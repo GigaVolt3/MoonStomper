@@ -57,6 +57,12 @@ class AppColors {
   static const Color rarity = Color(0xFFA78BFA);
   static const Color rarityOnLight = Color(0xFF6D28D9);
 
+  // Where Winds Meet gear star rarities.
+  static const Color wwmRarityCommon = Color(0xFFE5E7EB);
+  static const Color wwmRarityUncommon = Color(0xFF22C55E);
+  static const Color wwmRarityRare = Color(0xFF3B82F6);
+  static const Color wwmRarityEpic = Color(0xFFA855F7);
+
   static const Color textPrimaryDark = Color(0xFFF9FAFB);
   static const Color textSecondaryDark = Color(0xFF9CA3AF);
   static const Color textMutedDark = Color(0xFF9BA3B4);

@@ -19,6 +19,7 @@ import 'core/theme/app_theme.dart';
 import 'core/updates/update_service.dart';
 import 'core/services/voice_call_service.dart';
 import 'features/messages/messages_controller.dart';
+import 'features/wwm/wwm_controller.dart';
 import 'state/auth_controller.dart';
 import 'state/theme_controller.dart';
 
@@ -115,6 +116,11 @@ void main(List<String> args) async {
 
   UserResolverService.prewarm();
 
+  // WWM build DPS: initialize once auth is ready, and reset on logout/login.
+  _lastWwmAuthed = AuthController.instance.isAuthenticated;
+  AuthController.instance.addListener(_onAuthChangedForWwm);
+  unawaited(WwmController.instance.init());
+
   runApp(const MoonStomperApp());
 
 
@@ -130,6 +136,19 @@ void main(List<String> args) async {
 void installSessionHooks() {
   ApiClient.instance.onSessionExpired =
       AuthController.instance.handleSessionExpired;
+}
+
+bool _lastWwmAuthed = false;
+
+void _onAuthChangedForWwm() {
+  final bool authed = AuthController.instance.isAuthenticated;
+  if (authed == _lastWwmAuthed) return;
+  _lastWwmAuthed = authed;
+  if (authed) {
+    unawaited(WwmController.instance.init());
+  } else {
+    unawaited(WwmController.instance.reset());
+  }
 }
 
 Future<void> _registerWindowsProtocol() async {

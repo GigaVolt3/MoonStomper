@@ -14,6 +14,7 @@ import '../../features/events/events_dialogs.dart';
 import '../../features/events/events_logic.dart';
 import '../../features/guild_rewards/guild_rewards_service.dart';
 import '../../features/redeem_codes/code_repository.dart';
+import '../../features/wwm/widgets/wwm_home_card.dart';
 import '../../models/event_model.dart';
 import '../../models/tournament_model.dart';
 import '../../models/user_model.dart';
@@ -634,6 +635,8 @@ class _HomeScreenState extends State<HomeScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           _eventsCard(),
+          const SizedBox(height: 16),
+          const WwmHomeCard(),
           const SizedBox(height: 16),
           _rewardsCard(),
           const SizedBox(height: 16),

@@ -1,0 +1,29 @@
+{
+  "slots": {
+    "leftWeapon": "Left Weapon",
+    "rightWeapon": "Right Weapon",
+    "disc": "Disc",
+    "pendant": "Pendant",
+    "helmet": "Helmet",
+    "chestpiece": "Chestpiece",
+    "greaves": "Greaves",
+    "bracer": "Bracer"
+  },
+  "affixes": {
+    "minPhys": { "name": "Min Physical Attack" },
+    "maxPhys": { "name": "Max Physical Attack" },
+    "physDef": { "name": "Physical Defense" },
+    "maxHp": { "name": "Max HP" },
+    "power": { "name": "Power" },
+    "momentum": { "name": "Momentum" },
+    "precision": { "name": "Precision Rate", "percentage": true },
+    "crit": { "name": "Critical Rate", "percentage": true },
+    "affinity": { "name": "Affinity Rate", "percentage": true },
+    "allMartialArts": { "name": "All Martial Arts Boost", "percentage": true },
+    "spearDmgBoost": { "name": "Spear DMG Boost", "percentage": true },
+    "vsBossDmg": { "name": "Boss DMG Boost", "percentage": true },
+    "vsPlayerDmg": { "name": "Combat Boost on Players", "percentage": true },
+    "allMysticDmgBoost": { "name": "All Mystic Skill DMG Boost", "percentage": true },
+    "maxBellstrike": { "name": "Max Bellstrike Attack" }
+  }
+}

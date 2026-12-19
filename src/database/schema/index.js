@@ -14,7 +14,8 @@ import {
   GUIDE_WIKI_SCHEMA_SQL,
   GUIDE_WIKI_COLUMN_MIGRATIONS,
   REDEEM_CODES_SCHEMA_SQL,
-  CODE_REPORTS_SCHEMA_SQL
+  CODE_REPORTS_SCHEMA_SQL,
+  WWM_SCHEMA_SQL
 } from './features.js';
 import { ensureGuideContributorsPk } from './guideContributors.js';
 import { migrateWeeklyRewardTiming } from './weeklyTiming.js';
@@ -145,6 +146,14 @@ export const SCHEMA_MIGRATIONS = [
     name: 'publish_event_drafts',
     up(handle) {
       handle.prepare("UPDATE events SET status = 'published' WHERE status = 'draft'").run();
+    }
+  },
+  {
+    // Where Winds Meet build DPS: link, snapshots and deduplicated builds.
+    version: 12,
+    name: 'wwm_builds',
+    up(handle) {
+      execSchemaSql(handle, WWM_SCHEMA_SQL, 'wwm-builds');
     }
   }
 ];

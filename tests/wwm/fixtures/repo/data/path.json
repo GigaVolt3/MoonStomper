@@ -1,0 +1,264 @@
+{
+  "bellstrikeSplendor": {
+    "name": "Splendor",
+    "tag": "BellstrikeSplendor",
+    "status": "available",
+    "buildGroup": "bellstrike-splendor",
+    "defaultBuild": "splendor-fully-relayed",
+    "graduated": ["splendor-full"],
+    "defaultRotation": "dummy-1-min-81-waves",
+    "lockedWeapons": ["namelessSword", "namelessSpear"],
+    "arsenal": "Bellstrike",
+    "curatedInnerWays": [
+      "BattleAnthem",
+      "InsightfulStrike",
+      "MoraleChant",
+      "MountainsMight",
+      "SwordMorph",
+      "YueYongFangYuan"
+    ],
+    "experimentalInnerWays": []
+  },
+  "bellstrikeUmbra": {
+    "name": "Umbra",
+    "tag": "BellstrikeUmbra",
+    "status": "available",
+    "buildGroup": "bellstrike-umbra",
+    "defaultBuild": "umbra-fully-relayed",
+    "graduated": ["umbra-full"],
+    "defaultRotation": "dummy-1-min-38-bb",
+    "lockedWeapons": ["strategicSword", "heavenquakerSpear"],
+    "arsenal": "Bellstrike",
+    "curatedInnerWays": [
+      "BitterSeasons",
+      "InsightfulStrike",
+      "MoraleChant",
+      "SwordHorizon",
+      "WolfchasersArt",
+      "YueYongFangYuan"
+    ],
+    "experimentalInnerWays": []
+  },
+  "bellstrikeBolt": {
+    "name": "Bolt",
+    "tag": "BellstrikeBolt",
+    "status": "available",
+    "buildGroup": "bellstrike-bolt",
+    "defaultBuild": "bolt-fully-relayed-hawkwing",
+    "graduated": ["bolt-full"],
+    "defaultRotation": "bolt-dummy-1-min",
+    "arsenal": "Bellstrike",
+    "lockedWeapons": ["jueyuXuanfengSpear", "boshanQuyueSpear"],
+    "curatedInnerWays": [
+      "FuLiangYiYe",
+      "InsightfulStrike",
+      "MingFeiTongPan",
+      "ShenDuanQingFeng",
+      "SuiXingQieTao",
+      "YueYongFangYuan"
+    ],
+    "experimentalInnerWays": ["BitterSeasons"]
+  },
+  "stonesplitMight": {
+    "name": "Might",
+    "tag": "StonesplitMight",
+    "status": "available",
+    "buildGroup": "stonesplit-might",
+    "defaultBuild": "might-fully-relayed-max",
+    "graduated": ["might-full-max"],
+    "defaultRotation": "dummy-1-min",
+    "lockedWeapons": ["thundercry", "stormbreaker"],
+    "arsenal": "Stonesplit",
+    "curatedInnerWays": [
+      "AdaptiveSteel",
+      "ArtOfResistance",
+      "BattleAnthem",
+      "BreakingPoint",
+      "ExquisiteScenery",
+      "MoraleChant",
+      "ThroatPiercingArt"
+    ],
+    "experimentalInnerWays": ["Mistwing"]
+  },
+  "stonesplitStrength": {
+    "name": "Strength",
+    "tag": "StonesplitStrength",
+    "status": "available",
+    "buildGroup": "stonesplit-strength",
+    "defaultBuild": "mixed-fully-relayed-min",
+    "graduated": ["mixed-full-min", "pure-full-min"],
+    "defaultRotation": "mixed-dummy-1-min",
+    "lockedWeapons": ["snowparting", "phalanxbane"],
+    "arsenal": "Stonesplit",
+    "curatedInnerWays": [
+      "BreakingPoint",
+      "EnvigoratedWarrior",
+      "FrostCladNight",
+      "MoraleChant",
+      "SteadfastDevotion",
+      "ThroatPiercingArt"
+    ],
+    "experimentalInnerWays": ["BitterSeasons", "EchoesOfOblivion", "Mistwing"]
+  },
+  "silkbindJade": {
+    "name": "Jade",
+    "tag": "SilkbindJade",
+    "status": "available",
+    "buildGroup": "silkbind-jade",
+    "defaultBuild": "jade-bp-max",
+    "graduated": ["jade-graduate", "jade-full-bp", "jade-graduate-short"],
+    "defaultRotation": "jade-grounded",
+    "lockedWeapons": ["vernalUmbrella", "inkwellFan"],
+    "arsenal": "Silkbind",
+    "curatedInnerWays": [
+      "BitterSeasons",
+      "BlossomBarrage",
+      "BreakingPoint",
+      "EnvigoratedWarrior",
+      "MoraleChant",
+      "StarReacher",
+      "ThroatPiercingArt",
+      "ThunderousBloom"
+    ],
+    "experimentalInnerWays": ["Mistwing"]
+  },
+  "silkbindDeluge": {
+    "name": "Deluge",
+    "tag": "SilkbindDeluge",
+    "status": "available",
+    "buildGroup": "silkbind-deluge",
+    "defaultBuild": "deluge-fully-relayed-max-ib",
+    "graduated": ["deluge-full-max-ib"],
+    "defaultRotation": "dummy-1-min-wts-team",
+    "lockedWeapons": ["panaceaFan", "soulshadeUmbrella"],
+    "arsenal": "Silkbind",
+    "curatedInnerWays": [
+      "BreakingPoint",
+      "EnvigoratedWarrior",
+      "FivefoldBleed",
+      "FuryHarvest",
+      "LightAndShadowAlike",
+      "MoraleChant",
+      "RoyalRemedy",
+      "SeasonalEdge"
+    ],
+    "experimentalInnerWays": ["InsightfulStrike", "MendingLoom", "Mistwing", "RestoringBlossom"]
+  },
+  "silkbindWings": {
+    "name": "Wings",
+    "tag": "SilkbindWings",
+    "status": "available",
+    "buildGroup": "silkbind-wings",
+    "defaultBuild": "wings-fully-relayed-min",
+    "graduated": ["wings-graduate"],
+    "defaultRotation": "wings-dummy-1-min-jadebreaker",
+    "lockedWeapons": ["museflowWaistDrum", "willowbendFan"],
+    "arsenal": "Silkbind",
+    "curatedInnerWays": [
+      "BladesWill",
+      "BreakingPoint",
+      "EnvigoratedWarrior",
+      "HarmonySong",
+      "InkAndStrings",
+      "MoraleChant",
+      "ZephyrWhispers"
+    ],
+    "experimentalInnerWays": ["Mistwing"]
+  },
+  "bamboocutWind": {
+    "name": "Wind",
+    "tag": "BamboocutWind",
+    "status": "available",
+    "buildGroup": "bamboocut-wind",
+    "defaultBuild": "wind-fully-relayed-min",
+    "graduated": ["wind-full-min"],
+    "defaultRotation": "wind-dummy-1-min-infinite-vitality",
+    "lockedWeapons": ["infernalTwinblades", "mortalRopeDart"],
+    "arsenal": "Bamboocut",
+    "curatedInnerWays": [
+      "BitterSeasons",
+      "BreakingPoint",
+      "EchoesOfOblivion",
+      "EnvigoratedWarrior",
+      "FivefoldBleed",
+      "MoraleChant",
+      "Vendetta"
+    ],
+    "experimentalInnerWays": ["EmpiricalEdge", "Mistwing"]
+  },
+  "bamboocutDust": {
+    "name": "Dust",
+    "tag": "BamboocutDust",
+    "status": "available",
+    "buildGroup": "bamboocut-dust",
+    "defaultBuild": "dust-fully-relayed-min",
+    "graduated": ["dust-full-min"],
+    "defaultRotation": "dust-dummy-1-min",
+    "lockedWeapons": ["everspring", "unfettered"],
+    "arsenal": "Bamboocut",
+    "curatedInnerWays": [
+      "BitterSeasons",
+      "BreakingPoint",
+      "EnvigoratedWarrior",
+      "LightAnew",
+      "MoraleChant",
+      "PhantomRally",
+      "SongOfTang",
+      "TowlineSweep"
+    ],
+    "experimentalInnerWays": ["Mistwing"]
+  },
+  "bamboocutKite": {
+    "name": "Kite",
+    "tag": "BamboocutKite",
+    "status": "available",
+    "buildGroup": "bamboocut-kite",
+    "defaultBuild": "kite-fully-relayed-min-bp",
+    "graduated": ["kite-full-min-bp"],
+    "defaultRotation": "dummy-1-min-iv-bp",
+    "lockedWeapons": ["heavenwill", "skygrasp"],
+    "arsenal": "Bamboocut",
+    "curatedInnerWays": [
+      "BattleAnthem",
+      "BreakingPoint",
+      "EmpiricalEdge",
+      "EnvigoratedWarrior",
+      "MoraleChant",
+      "SeasonalEdge",
+      "SkyGripped",
+      "SoaringHigh"
+    ],
+    "experimentalInnerWays": ["Mistwing"]
+  },
+  "bamboocutDraught": {
+    "name": "Draught",
+    "tag": "BamboocutDraught",
+    "status": "available",
+    "buildGroup": "bamboocut-draught",
+    "defaultBuild": "draught-fully-relayed-min",
+    "graduated": ["draught-full-min", "draught-full-max", "draught-full-min-bp", "draught-full-max-bp"],
+    "defaultRotation": "draught-dummy-1-min-10ms",
+    "lockedWeapons": ["skystrikeGauntlets", "rivenTwinblades"],
+    "arsenal": "Bamboocut",
+    "curatedInnerWays": [
+      "BreakingPoint",
+      "EnvigoratedWarrior",
+      "Eonpour",
+      "Mistwing",
+      "MoraleChant",
+      "Skyspeak",
+      "Volutefit"
+    ],
+    "experimentalInnerWays": []
+  },
+  "mixed": {
+    "name": "Mixed",
+    "status": "devOnly",
+    "buildGroup": "mixed",
+    "defaultBuild": "empty",
+    "graduated": ["empty"],
+    "defaultRotation": "empty",
+    "curatedInnerWays": [],
+    "experimentalInnerWays": []
+  }
+}

@@ -36,6 +36,7 @@ import { registerAccountRoutes } from './routes/account.js';
 import { registerMessagingRoutes } from './routes/messaging.js';
 import { registerGuildRewardRoutes } from './routes/guildRewards.js';
 import { registerCodeRoutes } from './routes/codes.js';
+import { registerWwmRoutes } from './routes/wwm.js';
 import { createAppAuthMiddleware } from './middleware/appAuth.js';
 import { initMessagingHub, getMessagingHub } from '../services/messagingHub.js';
 import { initGithubMediaStore, uploadMediaAsset, streamMediaAsset, deleteMediaAsset, getMediaConfig } from '../services/githubMediaStore.js';
@@ -3521,6 +3522,10 @@ a:hover{background:#2ea043}
     optionalAppAccount,
     requireOwner,
   });
+
+  // Where Winds Meet build DPS API. Engine modules are loaded lazily, so a
+  // missing engine never blocks dashboard boot.
+  registerWwmRoutes(app, { requireAuth });
 
 
 
@@ -8294,6 +8299,24 @@ a:hover{background:#2ea043}
 
   getClusterConfig();
   startClusterMonitor();
+
+  // WWM data bundle scheduler: lazy import so a missing/broken engine module
+  // never crashes the dashboard.
+  try {
+    import('../wwm/index.js')
+      .then((m) => {
+        try {
+          if (typeof m.startBundleScheduler === 'function') m.startBundleScheduler();
+        } catch (err) {
+          console.warn('[WWM] Bundle scheduler failed to start:', err?.message || err);
+        }
+      })
+      .catch((err) => {
+        console.warn('[WWM] Engine unavailable; bundle sync disabled:', err?.message || err);
+      });
+  } catch (err) {
+    console.warn('[WWM] Engine unavailable; bundle sync disabled:', err?.message || err);
+  }
 
 
 

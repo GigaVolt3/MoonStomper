@@ -447,3 +447,47 @@ export const CODE_REPORTS_SCHEMA_SQL = `
   );
   CREATE INDEX IF NOT EXISTS idx_code_reports_code ON code_reports(code);
 `;
+
+// Where Winds Meet build DPS: per-user link profile, raw roleInfo snapshots
+// (pruned to 90d / newest 50) and deduplicated builds keyed by fingerprint.
+// card_json/detail_json are the materialized API payloads; bundle_sha and
+// engine_ver let reads lazily recompute when data or engine changes.
+export const WWM_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS wwm_link (
+    user_id TEXT PRIMARY KEY,
+    role_id TEXT,
+    role_name TEXT,
+    link_json TEXT,
+    linked_at INTEGER,
+    last_fetch_at INTEGER,
+    last_fetch_status TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS wwm_snapshot (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    fetched_at INTEGER NOT NULL,
+    build_fp TEXT,
+    raw_json TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_wwm_snapshot_user_fetched ON wwm_snapshot (user_id, fetched_at);
+
+  CREATE TABLE IF NOT EXISTS wwm_build (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    build_fp TEXT NOT NULL,
+    first_seen INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL,
+    times_seen INTEGER NOT NULL DEFAULT 1,
+    label TEXT,
+    pinned INTEGER NOT NULL DEFAULT 0,
+    matched_build_override TEXT,
+    card_json TEXT,
+    detail_json TEXT,
+    dps REAL,
+    bundle_sha TEXT,
+    engine_ver TEXT,
+    UNIQUE (user_id, build_fp)
+  );
+  CREATE INDEX IF NOT EXISTS idx_wwm_build_user ON wwm_build (user_id);
+`;

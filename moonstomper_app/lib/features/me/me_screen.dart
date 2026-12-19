@@ -9,6 +9,9 @@ import '../../state/auth_controller.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/skeleton_loader.dart';
+import '../wwm/models/wwm_models.dart';
+import '../wwm/wwm_controller.dart';
+import '../wwm/widgets/wwm_formatters.dart';
 import 'me_section_tabs.dart';
 
 /// M1: Me is a list hub. Profile, My guild, Notifications, Settings,
@@ -155,6 +158,122 @@ class _MeScreenState extends State<MeScreen> {
     );
   }
 
+  Widget _wwmRow(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: ListenableBuilder(
+        listenable: WwmController.instance,
+        builder: (BuildContext context, Widget? _) {
+          final WwmController controller = WwmController.instance;
+          final WwmLink? link = controller.link;
+          final List<WwmBuildCard> builds = controller.builds;
+          final bool linked = link != null;
+          final String name = linked
+              ? (link.roleName.isNotEmpty ? link.roleName : 'Wanderer')
+              : '';
+          double? topDps;
+          num? topGear;
+          for (final WwmBuildCard b in builds) {
+            final double? dps = b.dps;
+            if (dps != null && (topDps == null || dps > topDps)) {
+              topDps = dps;
+            }
+            final num? gs = b.gearScore;
+            if (dps == null &&
+                gs != null &&
+                topDps == null &&
+                (topGear == null || gs > topGear)) {
+              topGear = gs;
+            }
+          }
+          final DateTime? updated =
+              controller.lastFetchAt ?? link?.lastFetchAt;
+          final String title = linked ? name : 'Where Winds Meet DPS';
+          final String subtitle;
+          if (linked) {
+            final List<String> parts = <String>[];
+            if (topDps != null) {
+              parts.add('Top DPS ${formatWwmDps(topDps)}');
+            } else if (topGear != null) {
+              parts.add('Gear score ${formatWwmGearScore(topGear)}');
+            } else {
+              parts.add('No builds yet');
+            }
+            if (updated != null) {
+              parts.add('Updated ${formatWwmRelative(updated)}');
+            }
+            subtitle = parts.join(' · ');
+          } else {
+            subtitle = 'Linked character, ranked builds and estimated DPS';
+          }
+          return AppCard(
+            onTap: () => context.push('/me/wwm'),
+            semanticLabel: 'Where Winds Meet DPS',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: const BoxDecoration(
+                        color: AppColors.darkCardHover,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.auto_graph_outlined,
+                        size: 18,
+                        color: AppColors.gold,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            title,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (linked) ...<Widget>[
+                            const SizedBox(height: 1),
+                            Text(
+                              'Where Winds Meet DPS',
+                              style: AppTypography.caption12Muted,
+                            ),
+                          ],
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitle,
+                            style: AppTypography.caption12Muted,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const Icon(
+                      Icons.chevron_right,
+                      size: 18,
+                      color: AppColors.textMutedDark,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final AuthController auth = AuthController.instance;
@@ -267,6 +386,7 @@ class _MeScreenState extends State<MeScreen> {
             subtitle: 'Name, UID, weapons, Inner Ways and nameplate',
             onTap: () => context.go('/me/profile'),
           ),
+          _wwmRow(context),
           _row(
             icon: Icons.groups_outlined,
             title: 'My guild and rewards',

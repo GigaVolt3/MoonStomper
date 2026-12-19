@@ -28,6 +28,8 @@ import '../../features/search/global_search_screen.dart';
 import '../../features/tournaments/tournament_screen.dart';
 import '../../features/wiki/wiki_admin_screen.dart';
 import '../../features/wiki/wiki_screen.dart';
+import '../../features/wwm/wwm_builds_screen.dart';
+import '../../features/wwm/wwm_link_screen.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_shell_scaffold.dart';
 
@@ -355,6 +357,16 @@ class AppRouter {
                     GoRoute(
                       path: 'owner-tools',
                       builder: (context, state) => const OwnerToolsScreen(),
+                    ),
+                    GoRoute(
+                      path: 'wwm',
+                      builder: (context, state) => const WwmBuildsScreen(),
+                      routes: <RouteBase>[
+                        GoRoute(
+                          path: 'link',
+                          builder: (context, state) => const WwmLinkScreen(),
+                        ),
+                      ],
                     ),
                   ],
                 ),

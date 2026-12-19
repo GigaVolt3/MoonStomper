@@ -1,0 +1,704 @@
+{
+  "code": 200,
+  "data": {
+    "roleId": "0019608928",
+    "roleName": "Volt-Z",
+    "roleAvatar": "70241",
+    "bodyType": 1,
+    "crDay": 398,
+    "level": 100,
+    "onlineTime": 13017251,
+    "createTime": 1763368489,
+    "school": 6,
+    "bg": 1,
+    "scores58": 12286,
+    "scores59": 16345,
+    "scores60": 11019,
+    "scores61": 11054,
+    "scores64": 5694,
+    "scores66": 4878,
+    "maxXiuWeiKungFu": 41171,
+    "fashionScore": 30552,
+    "xiuWeiKungFu": 39833,
+    "kongfuMain": 20204,
+    "kongfuSub": 20205,
+    "passiveSlots": [
+      751,
+      83,
+      752,
+      46
+    ],
+    "battleQs": {
+      "1": 2,
+      "2": 3,
+      "3": 33,
+      "4": 11,
+      "5": 38,
+      "6": 60,
+      "7": 32,
+      "8": 14
+    },
+    "wearEquips": {
+      "1": 1101773,
+      "2": 1101773,
+      "3": 1101761,
+      "4": 1101762,
+      "5": 1101734,
+      "8": 1101733,
+      "9": 1101737,
+      "10": 1101735,
+      "11": 1101766,
+      "21": 1101768
+    },
+    "wearEquipsDetailed": {
+      "1": {
+        "no": "1101773",
+        "exVo": {
+          "durability": 45,
+          "suffix": 85,
+          "baseAttrs": {
+            "MIN_W_ATK": 75,
+            "MAX_W_ATK": 175
+          },
+          "baseAffixes": [
+            {
+              "equipmentDetails": [
+                10113002,
+                72.7,
+                0.8024282560706403,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10193016,
+                0.074,
+                1,
+                3,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10193008,
+                90.6,
+                1,
+                3,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10193014,
+                0.052,
+                1,
+                3,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10193002,
+                55,
+                0.9581881533101045,
+                3,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                290808,
+                1,
+                1,
+                3,
+                false
+              ]
+            }
+          ]
+        }
+      },
+      "2": {
+        "no": "1101773",
+        "exVo": {
+          "durability": 79,
+          "suffix": 85,
+          "baseAttrs": {
+            "MIN_W_ATK": 75,
+            "MAX_W_ATK": 175
+          },
+          "baseAffixes": [
+            {
+              "equipmentDetails": [
+                10113002,
+                79.7,
+                0.8796909492273731,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10193011,
+                49.2,
+                0.9571984435797666,
+                3,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10193002,
+                55.7,
+                0.9703832752613241,
+                3,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10193014,
+                0.051000000000000004,
+                0.9807692307692308,
+                3,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10193008,
+                83.2,
+                0.9183222958057397,
+                3,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                290808,
+                1,
+                1,
+                3,
+                false
+              ]
+            }
+          ]
+        }
+      },
+      "3": {
+        "no": "1101761",
+        "exVo": {
+          "durability": 95,
+          "suffix": 86,
+          "baseAttrs": {
+            "W_DEF": 25,
+            "HP_MAX": 6879
+          },
+          "baseAffixes": [
+            {
+              "equipmentDetails": [
+                10143005,
+                0.041359999999999994,
+                0.7953846153846154,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10193120,
+                0.041359999999999994,
+                0.7953846153846154,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10193111,
+                41.548,
+                0.8083268482490273,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                100931001,
+                0.09212,
+                0.8080701754385964,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10193108,
+                73.13199999999999,
+                0.80719646799117,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                290903,
+                1,
+                1,
+                3,
+                false
+              ]
+            }
+          ]
+        }
+      },
+      "4": {
+        "no": "1101762",
+        "exVo": {
+          "durability": 98,
+          "suffix": 86,
+          "baseAttrs": {
+            "W_DEF": 25,
+            "HP_MAX": 13758
+          },
+          "baseAffixes": [
+            {
+              "equipmentDetails": [
+                10143005,
+                0.03298,
+                0.6342307692307693,
+                1,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10193111,
+                41.548,
+                0.8083268482490273,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10193108,
+                73.13199999999999,
+                0.80719646799117,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                100931001,
+                0.08923,
+                0.782719298245614,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10193120,
+                0.036,
+                0.6923076923076923,
+                1,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                291003,
+                1,
+                1,
+                3,
+                false
+              ]
+            }
+          ]
+        }
+      },
+      "5": {
+        "no": "1101734",
+        "exVo": {
+          "durability": 83,
+          "suffix": 86,
+          "baseAttrs": {
+            "W_DEF": 45,
+            "HP_MAX": 6192
+          },
+          "baseAffixes": [
+            {
+              "equipmentDetails": [
+                10152007,
+                46.400000000000006,
+                0.8083623693379792,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10194120,
+                0.044,
+                0.8461538461538461,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10194125,
+                0.03542,
+                0.9321052631578948,
+                3,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10194108,
+                77.8,
+                0.858719646799117,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10194111,
+                40,
+                0.7782101167315175,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                291104,
+                1,
+                1,
+                3,
+                false
+              ]
+            }
+          ]
+        }
+      },
+      "8": {
+        "no": "1101733",
+        "exVo": {
+          "durability": 91,
+          "suffix": 86,
+          "baseAttrs": {
+            "W_DEF": 23,
+            "HP_MAX": 6192
+          },
+          "baseAffixes": [
+            {
+              "equipmentDetails": [
+                10152003,
+                0.077,
+                0.8191489361702128,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10194125,
+                0.03,
+                0.7894736842105263,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10194102,
+                57.4,
+                1,
+                3,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10194119,
+                0.097,
+                0.9326923076923077,
+                3,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10194108,
+                54.5,
+                0.6015452538631347,
+                1,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                291204,
+                1,
+                1,
+                3,
+                false
+              ]
+            }
+          ]
+        }
+      },
+      "9": {
+        "no": "1101737",
+        "exVo": {
+          "durability": 31,
+          "suffix": 46,
+          "baseAttrs": {
+            "ARCHER_WEAKPOINT_DAMAGE": 346
+          },
+          "baseAffixes": [
+            {
+              "equipmentDetails": [
+                10172002,
+                0.229,
+                0.9956521739130435,
+                3,
+                false
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10184008,
+                11.100000000000001,
+                0.9652173913043479,
+                3,
+                false
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10184001,
+                4.2,
+                0.9333333333333333,
+                3,
+                false
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10184002,
+                0.20800000000000002,
+                0.9043478260869565,
+                3,
+                false
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10184005,
+                4.2,
+                0.9333333333333333,
+                3,
+                false
+              ]
+            }
+          ]
+        }
+      },
+      "10": {
+        "no": "1101735",
+        "exVo": {
+          "durability": 87,
+          "suffix": 85,
+          "baseAttrs": {
+            "MIN_W_ATK": 90
+          },
+          "baseAffixes": [
+            {
+              "equipmentDetails": [
+                10132002,
+                55.900000000000006,
+                0.6169977924944814,
+                1,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10194121,
+                0.027,
+                0.75,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10194119,
+                0.079,
+                0.7596153846153847,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10194102,
+                25.3,
+                0.4407665505226481,
+                0,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10194108,
+                76.7,
+                0.8465783664459162,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                293506,
+                1,
+                1,
+                3,
+                true
+              ]
+            }
+          ]
+        }
+      },
+      "11": {
+        "no": "1101766",
+        "exVo": {
+          "durability": 77,
+          "suffix": 85,
+          "baseAttrs": {
+            "MAX_W_ATK": 150
+          },
+          "baseAffixes": [
+            {
+              "equipmentDetails": [
+                10133002,
+                79.7,
+                0.8796909492273731,
+                2,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10193108,
+                83,
+                0.9161147902869757,
+                3,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10193120,
+                0.05,
+                0.9615384615384617,
+                3,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10193121,
+                0.034,
+                0.9444444444444445,
+                3,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10193102,
+                57.4,
+                1,
+                3,
+                true
+              ]
+            },
+            {
+              "equipmentDetails": [
+                293606,
+                1,
+                1,
+                3,
+                true
+              ]
+            }
+          ]
+        }
+      },
+      "21": {
+        "no": "1101768",
+        "exVo": {
+          "durability": 73,
+          "suffix": 46,
+          "baseAttrs": {
+            "ARCHER_DAMAGE": 386
+          },
+          "baseAffixes": [
+            {
+              "equipmentDetails": [
+                10173002,
+                0.211,
+                0.917391304347826,
+                3,
+                false
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10183004,
+                0.42,
+                0.9130434782608695,
+                3,
+                false
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10183007,
+                0.89,
+                0.967391304347826,
+                3,
+                false
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10183009,
+                0.42,
+                0.9333333333333332,
+                3,
+                false
+              ]
+            },
+            {
+              "equipmentDetails": [
+                10183003,
+                0.221,
+                0.9608695652173913,
+                3,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

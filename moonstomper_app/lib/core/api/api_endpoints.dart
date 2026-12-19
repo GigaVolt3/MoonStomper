@@ -4,7 +4,9 @@ class ApiEndpoints {
 
   static const String prodBaseUrl = 'https://moonstomper.onrender.com';
   static const String localBaseUrl = 'http://localhost:9303';
-  static String defaultBaseUrl = prodBaseUrl;
+  // Override for local testing: flutter run --dart-define=API_BASE_URL=http://localhost:9303
+  static String defaultBaseUrl =
+      const String.fromEnvironment('API_BASE_URL', defaultValue: prodBaseUrl);
 
   static const List<String> clusterCandidates = <String>[
     'https://moonstomper.onrender.com',
@@ -64,6 +66,11 @@ class ApiEndpoints {
 
 
   static const String userProfile = '/api/user/profile';
+  static const String wwmSnapshot = '/api/wwm/snapshot';
+  static const String wwmBuilds = '/api/wwm/builds';
+  static String wwmBuild(String id) => '/api/wwm/builds/${Uri.encodeComponent(id)}';
+  static const String wwmLink = '/api/wwm/link';
+  static const String wwmMeta = '/api/wwm/meta';
   static const String userProfileUpdate = '/api/user/profile/update';
   static const String botMetadata = '/api/bot/metadata';
   static const String userVacationStart = '/api/user/vacation/start';
