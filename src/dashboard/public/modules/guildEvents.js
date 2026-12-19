@@ -142,6 +142,12 @@ export async function renderGuildEvents() {
   if (deepLink.guild && guilds.some(g => g.id === deepLink.guild)) {
     State.currentGuildId = deepLink.guild;
   }
+  if (!deepLink.guild && State.user?.role !== 'owner') {
+    const profileGuildId = await loadProfileGuildId();
+    if (profileGuildId && guilds.some(g => String(g.id) === String(profileGuildId))) {
+      State.currentGuildId = profileGuildId;
+    }
+  }
   if (!State.currentGuildId || !guilds.some(g => g.id === State.currentGuildId)) {
     State.currentGuildId = guilds[0].id;
   }
@@ -577,6 +583,15 @@ const EDITOR_STEP_LABEL_FALLBACK = {
 };
 const EDITOR_PODIUM_INPUT_IDS = { '1st': 'evt-podium-1st', '2nd': 'evt-podium-2nd', '3rd': 'evt-podium-3rd' };
 let cachedGuildsList = [];
+let cachedProfileGuildIdPromise = null;
+function loadProfileGuildId() {
+  if (!cachedProfileGuildIdPromise) {
+    cachedProfileGuildIdPromise = api('/api/guild-rewards/my-guilds')
+      .then((r) => (r && (r.resolvedMainGuildId || r.mainGuildId)) || null)
+      .catch(() => null);
+  }
+  return cachedProfileGuildIdPromise;
+}
 
 async function editorRequest(url, { method = 'GET', body } = {}) {
   try {
@@ -856,6 +871,22 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
   let currentEventId = eventId ? String(eventId) : null;
   let mode = currentEventId ? 'edit' : 'create';
 
+  let guildServers = Array.isArray(opts.guilds)
+    ? opts.guilds.filter((g) => g && g.id)
+    : cachedGuildsList.slice();
+  // New events/tournaments can only be created in the guild selected on
+  // the user's profile; the server picker is locked to it (owners exempt).
+  if (!currentEventId && State.user?.role !== 'owner') {
+    const profileGuildId = await loadProfileGuildId();
+    const profileServer = profileGuildId
+      ? guildServers.find((g) => String(g.id) === String(profileGuildId))
+      : null;
+    if (profileServer) {
+      guildServers = [profileServer];
+      currentGuildId = String(profileGuildId);
+    }
+  }
+
   const bootstrap = await loadEditorBootstrap(currentGuildId, currentEventId);
   if (currentEventId && !bootstrap.details) {
     toast('Could not load this event.', 'error');
@@ -904,9 +935,6 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
     settled = true;
     resolver(result);
   }
-  const guildServers = Array.isArray(opts.guilds)
-    ? opts.guilds.filter((g) => g && g.id)
-    : cachedGuildsList.slice();
   let cleanupModalEnhance = null;
 
   function serverNameFor(gid) {

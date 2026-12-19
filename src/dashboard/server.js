@@ -89,6 +89,46 @@ function safeModuleExport(mod, name) {
   }
 }
 
+function tokenGuildIdSet(user, ...keys) {
+  const ids = new Set();
+  for (const key of keys) {
+    const list = user?.[key];
+    if (!Array.isArray(list)) continue;
+    for (const e of list) {
+      const id = typeof e === 'string' ? e : (e?.id || e?.guild_id || null);
+      if (id) ids.add(String(id));
+    }
+  }
+  return ids;
+}
+
+async function getSavedMainGuildId(userId) {
+  try {
+    const { getMainGuildId } = await import('../database/rewardDb.js');
+    const main = getMainGuildId(userId);
+    return main ? String(main) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Guild scope for member-facing event/tournament lists: an event is only
+// shown in the guild selected on the user's profile (their main guild), so
+// one server's events never appear in another server's view. Falls back to
+// the guilds on the user's token. Null = no scope (owner, guest, legacy
+// token without guild info) and everything is visible.
+async function resolveEventGuildScope(user) {
+  if (!user || user.role === 'owner') return null;
+  const main = await getSavedMainGuildId(user.userId);
+  if (main) return new Set([main]);
+  const ids = tokenGuildIdSet(user, 'sharedGuilds', 'managedGuilds');
+  return ids.size ? ids : null;
+}
+
+function eventInScope(scope, ev) {
+  return !scope || (ev?.guild_id != null && scope.has(String(ev.guild_id)));
+}
+
 
 
 
@@ -5705,10 +5745,13 @@ a:hover{background:#2ea043}
       const userId = req.user.userId;
 
 
+      const scope = await resolveEventGuildScope(req.user);
       const rows = (await memoryAll("SELECT * FROM events WHERE (status IS NULL OR status NOT IN ('cancelled', 'deleted')) ORDER BY start_time ASC, timestamp ASC"))
         .filter(Boolean)
         // Legacy 'draft' rows are returned as 'published' on read only; never write here.
-        .map(ev => (ev.status === 'draft' ? { ...ev, status: 'published' } : ev));
+        .map(ev => (ev.status === 'draft' ? { ...ev, status: 'published' } : ev))
+        // Only events from the guild selected on the user's profile are shown.
+        .filter(ev => eventInScope(scope, ev));
 
       const botClient = getClientInstance() || clientInstance;
 
@@ -5833,6 +5876,10 @@ a:hover{background:#2ea043}
       if (!event) return res.status(404).json({ error: 'Event not found' });
       if (event.status === 'completed' || event.status === 'cancelled' || event.status === 'deleted') {
         return res.status(400).json({ error: `This event is ${event.status}. Registration is closed.` });
+      }
+      const scope = await resolveEventGuildScope(req.user);
+      if (!eventInScope(scope, event)) {
+        return res.status(403).json({ error: 'This event belongs to another server. Events are only available in the guild selected on your profile.' });
       }
 
 
@@ -6244,6 +6291,15 @@ a:hover{background:#2ea043}
 
   app.post('/api/guild/:guildId/events', requireGuildAccess, async (req, res) => {
     try {
+      // A server admin can only create events/tournaments in the guild
+      // selected on their profile. Owners are exempt.
+      if (req.user.role !== 'owner') {
+        const mainGuildId = await getSavedMainGuildId(req.user.userId);
+        const managed = tokenGuildIdSet(req.user, 'managedGuilds');
+        if (mainGuildId && managed.has(mainGuildId) && mainGuildId !== String(req.params.guildId)) {
+          return res.status(403).json({ error: 'Events can only be created in the guild selected on your profile. Change your guild on your profile first.' });
+        }
+      }
       const { createEvent, saveCustomFieldsBatch } = await loadEventsDb();
       const syncService = await import('../services/eventSyncService.js');
       const { syncEventDiscordEmbed } = syncService;
@@ -7359,8 +7415,10 @@ a:hover{background:#2ea043}
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
     try {
       const { getEvents, getParticipants, getTournamentMatches } = await loadEventsDb();
+      const scope = await resolveEventGuildScope(req.user);
+      const onlyTournaments = (list) => list.filter(e => e.event_type === 'tournament' && eventInScope(scope, e));
       let allEvents = await getEvents();
-      let tournaments = allEvents.filter(e => e.event_type === 'tournament');
+      let tournaments = onlyTournaments(allEvents);
 
       // A fresh web replica can start before the GitHub restore finishes.
       // Self-heal by pulling the structured snapshot once when empty.
@@ -7370,7 +7428,7 @@ a:hover{background:#2ea043}
           const pulled = await pullFromGithubIfStale(60000);
           if (pulled && pulled.success) {
             allEvents = await getEvents();
-            tournaments = allEvents.filter(e => e.event_type === 'tournament');
+            tournaments = onlyTournaments(allEvents);
           }
         } catch {}
       }
@@ -7386,6 +7444,7 @@ a:hover{background:#2ea043}
         } catch {}
         return {
           id: t.id,
+          guild_id: t.guild_id || null,
           title: t.title,
           description: t.description,
           event_type: t.event_type || 'tournament',
@@ -7422,7 +7481,8 @@ a:hover{background:#2ea043}
       let targetEventId = req.params.eventId;
       if (targetEventId === 'active' || targetEventId === 'latest') {
         const allEvents = await getEvents();
-        const tournaments = allEvents.filter(e => e.event_type === 'tournament');
+        const scope = await resolveEventGuildScope(req.user);
+        const tournaments = allEvents.filter(e => e.event_type === 'tournament' && eventInScope(scope, e));
         const active = tournaments.find(t => t.status === 'in_progress' || t.status === 'open' || t.status === 'published')
           || [...tournaments].sort((a, b) => (b.start_time || b.timestamp || 0) - (a.start_time || a.timestamp || 0))[0];
         if (active) {
