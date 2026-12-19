@@ -1629,7 +1629,87 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
     );
   }
 
-  Widget _setCountRow({
+  /// Clean set picker mirroring the calculator site: only sets the user
+  /// picked are listed, each with 0/2/4 chips. Tapping the active chip
+  /// again clears that set back to the site default. Unpicked sets are
+  /// added from the dropdown at the bottom. Several sets can hold counts
+  /// at the same time, exactly like the site rows.
+  Widget _setSection({
+    required bool dark,
+    required String title,
+    required String addLabel,
+    required List<String> names,
+    required Map<String, int> sets,
+    required void Function(Map<String, int> updated) onSave,
+  }) {
+    final Color primary =
+        dark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+    final Color secondary =
+        dark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+    final List<String> picked = <String>[
+      for (final String n in names)
+        if (sets.containsKey(n)) n,
+    ];
+    final List<String> available = <String>[
+      for (final String n in names)
+        if (!sets.containsKey(n)) n,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: primary,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          picked.isEmpty
+              ? 'None picked — site defaults apply.'
+              : 'Tap a piece count to set it; tap it again to clear.',
+          style: TextStyle(fontSize: 12, color: secondary),
+        ),
+        const SizedBox(height: 6),
+        for (final String name in picked)
+          _setChipsRow(
+            dark: dark,
+            name: name,
+            sets: sets,
+            onSave: onSave,
+          ),
+        if (available.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 10),
+            child: DropdownButtonFormField<String>(
+              initialValue: null,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: addLabel,
+                labelStyle: TextStyle(color: primary, fontSize: 13),
+              ),
+              items: <DropdownMenuItem<String>>[
+                for (final String n in available)
+                  DropdownMenuItem<String>(
+                    value: n,
+                    child: Text(n, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (String? v) {
+                if (v == null) return;
+                final Map<String, int> updated = Map<String, int>.from(sets)
+                  ..[v] = 0;
+                onSave(updated);
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _setChipsRow({
     required bool dark,
     required String name,
     required Map<String, int> sets,
@@ -1637,39 +1717,37 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
   }) {
     final Color primary =
         dark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
-    final String current = sets[name]?.toString() ?? '';
-    return Row(
-      children: <Widget>[
-        Expanded(
-          child: Text(
-            name,
-            style: TextStyle(fontSize: 13, color: primary),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+    final int? current = sets[name];
+    void pick(int count) {
+      final Map<String, int> updated = Map<String, int>.from(sets);
+      if (current == count) {
+        updated.remove(name);
+      } else {
+        updated[name] = count;
+      }
+      onSave(updated);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              name,
+              style: TextStyle(fontSize: 13, color: primary),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
-        ),
-        const SizedBox(width: 10),
-        DropdownButton<String>(
-          value: current,
-          underline: const SizedBox.shrink(),
-          items: const <DropdownMenuItem<String>>[
-            DropdownMenuItem<String>(value: '', child: Text('Default')),
-            DropdownMenuItem<String>(value: '0', child: Text('0 pc')),
-            DropdownMenuItem<String>(value: '2', child: Text('2 pc')),
-            DropdownMenuItem<String>(value: '4', child: Text('4 pc')),
-          ],
-          onChanged: (String? v) {
-            if (v == null) return;
-            final Map<String, int> updated = Map<String, int>.from(sets);
-            if (v.isEmpty) {
-              updated.remove(name);
-            } else {
-              updated[name] = int.parse(v);
-            }
-            onSave(updated);
-          },
-        ),
-      ],
+          const SizedBox(width: 8),
+          _chip(dark, label: '0', selected: current == 0, onTap: () => pick(0)),
+          const SizedBox(width: 6),
+          _chip(dark, label: '2', selected: current == 2, onTap: () => pick(2)),
+          const SizedBox(width: 6),
+          _chip(dark, label: '4', selected: current == 4, onTap: () => pick(4)),
+        ],
+      ),
     );
   }
 
@@ -1873,49 +1951,30 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
                   },
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  'Weapon Set (pieces)',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: dark
-                        ? AppColors.textPrimaryDark
-                        : AppColors.textPrimaryLight,
-                  ),
+                _setSection(
+                  dark: dark,
+                  title: 'Weapon Set (pieces)',
+                  addLabel: 'Add weapon set',
+                  names: kWwmWeaponSetNames,
+                  sets: current.weaponSets,
+                  onSave: (Map<String, int> updated) {
+                    if (pair == null) return;
+                    unawaited(_savePairOptions(
+                        pair, current.copyWith(weaponSets: updated)));
+                  },
                 ),
-                for (final String name in kWwmWeaponSetNames)
-                  _setCountRow(
-                    dark: dark,
-                    name: name,
-                    sets: current.weaponSets,
-                    onSave: (Map<String, int> updated) {
-                      if (pair == null) return;
-                      unawaited(_savePairOptions(
-                          pair, current.copyWith(weaponSets: updated)));
-                    },
-                  ),
-                const SizedBox(height: 8),
-                Text(
-                  'Armor Set (pieces)',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: dark
-                        ? AppColors.textPrimaryDark
-                        : AppColors.textPrimaryLight,
-                  ),
+                _setSection(
+                  dark: dark,
+                  title: 'Armor Set (pieces)',
+                  addLabel: 'Add armor set',
+                  names: kWwmArmorSetNames,
+                  sets: current.armorSets,
+                  onSave: (Map<String, int> updated) {
+                    if (pair == null) return;
+                    unawaited(_savePairOptions(
+                        pair, current.copyWith(armorSets: updated)));
+                  },
                 ),
-                for (final String name in kWwmArmorSetNames)
-                  _setCountRow(
-                    dark: dark,
-                    name: name,
-                    sets: current.armorSets,
-                    onSave: (Map<String, int> updated) {
-                      if (pair == null) return;
-                      unawaited(_savePairOptions(
-                          pair, current.copyWith(armorSets: updated)));
-                    },
-                  ),
               ],
             ],
           ),
