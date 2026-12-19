@@ -1,4 +1,6 @@
 import { memoryGet, memoryAll, memoryRun } from '../database/turso.js';
+import { WWM_SCHEMA_SQL } from '../database/schema/features.js';
+import { splitSqlStatements } from '../database/schema/runner.js';
 
 // Where Winds Meet build DPS persistence layer. Uses the shared memory DB
 // helpers (memoryGet/memoryAll/memoryRun) by default; tests can inject a
@@ -24,10 +26,40 @@ function toNumber(value) {
   return Number.isFinite(n) ? n : 0;
 }
 
+// The GitHub DB pull drops empty local tables that the remote copy lacks, while
+// schema_migrations still records the WWM migration as applied, so the tables
+// can vanish at runtime. Recreate them on demand and retry the query once.
+const MISSING_WWM_TABLE = /no such table:\s*wwm_/i;
+
+function selfHealing(fn, runRaw) {
+  let healing = null;
+  const heal = () => {
+    if (!healing) {
+      healing = (async () => {
+        for (const stmt of splitSqlStatements(WWM_SCHEMA_SQL)) {
+          if (stmt.trim()) await runRaw(stmt, []);
+        }
+      })().finally(() => { healing = null; });
+    }
+    return healing;
+  };
+  return async (sql, params) => {
+    try {
+      return await fn(sql, params);
+    } catch (err) {
+      if (!MISSING_WWM_TABLE.test(String(err?.message || err))) throw err;
+      console.warn('[WWM] tables missing (likely dropped by DB sync) — recreating.');
+      await heal();
+      return fn(sql, params);
+    }
+  };
+}
+
 export function createWwmDb(helpers = {}) {
-  const get = helpers.get || memoryGet;
-  const all = helpers.all || memoryAll;
-  const run = helpers.run || memoryRun;
+  const rawRun = helpers.run || memoryRun;
+  const get = selfHealing(helpers.get || memoryGet, rawRun);
+  const all = selfHealing(helpers.all || memoryAll, rawRun);
+  const run = selfHealing(rawRun, rawRun);
 
   async function getLink(userId) {
     return (await get('SELECT * FROM wwm_link WHERE user_id = ?', [userId])) || null;
