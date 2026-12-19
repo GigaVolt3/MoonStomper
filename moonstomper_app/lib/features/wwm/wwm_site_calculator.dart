@@ -487,7 +487,7 @@ class WwmSiteCalculator {
 
   /// [optionsForPair] returns the user's saved setup for a martial-art
   /// pair once the import preview reveals the pair; null means defaults
-  /// (breakthrough still defaults to the highest level).
+  /// (unset options, breakthrough included, keep the site's live values).
   Future<WwmSiteResult> calculate(
     Map<String, dynamic> roleInfo, {
     WwmPairOptions? Function(List<String> martialArts)? optionsForPair,

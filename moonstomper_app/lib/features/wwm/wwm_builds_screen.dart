@@ -1743,10 +1743,9 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
                 ),
                 const SizedBox(height: 14),
                 DropdownButtonFormField<String>(
-                  initialValue: kWwmBreakthroughs
-                          .contains(current.effectiveBreakthrough)
-                      ? current.effectiveBreakthrough
-                      : kWwmHighestBreakthrough,
+                  initialValue: kWwmBreakthroughs.contains(current.breakthrough)
+                      ? current.breakthrough
+                      : null,
                   isExpanded: true,
                   decoration: InputDecoration(
                     labelText: 'Breakthrough',
@@ -1759,6 +1758,10 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
                     ),
                   ),
                   items: <DropdownMenuItem<String>>[
+                    const DropdownMenuItem<String>(
+                      value: null,
+                      child: Text('Site default (19)'),
+                    ),
                     for (final String level in kWwmBreakthroughs)
                       DropdownMenuItem<String>(
                         value: level,
@@ -1770,9 +1773,12 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
                       ),
                   ],
                   onChanged: (String? v) {
-                    if (v == null || pair == null) return;
+                    if (pair == null) return;
                     unawaited(_savePairOptions(
-                        pair, current.copyWith(breakthrough: v)));
+                        pair,
+                        v == null
+                            ? current.copyWith(clearBreakthrough: true)
+                            : current.copyWith(breakthrough: v)));
                   },
                 ),
                 const SizedBox(height: 10),

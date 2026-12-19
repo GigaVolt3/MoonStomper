@@ -286,7 +286,7 @@ class WwmController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Saved calculator setup for a martial-art pair (combo). Returns
   /// [WwmPairOptions.empty] when the user never configured that pair;
-  /// breakthrough still defaults to the highest level at apply time.
+  /// unset options (breakthrough included) keep the site's live values.
   WwmPairOptions pairOptionsFor(List<String> martialArts) {
     final String key = wwmPairKey(martialArts);
     if (key.isEmpty) return WwmPairOptions.empty;

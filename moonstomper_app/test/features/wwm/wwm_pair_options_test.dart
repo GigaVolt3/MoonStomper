@@ -47,16 +47,23 @@ void main() {
   });
 
   group('WwmPairOptions', () {
-    test('breakthrough defaults to highest level', () {
-      expect(WwmPairOptions.empty.effectiveBreakthrough, '25');
+    test('unset breakthrough stays unset (site live level kept)', () {
+      expect(WwmPairOptions.empty.breakthrough, isNull);
       expect(
-        const WwmPairOptions(breakthrough: '21').effectiveBreakthrough,
+        const WwmPairOptions(breakthrough: '21').breakthrough,
         '21',
       );
     });
 
-    test('site apply payload always carries effective breakthrough', () {
-      expect(WwmPairOptions.empty.toSiteApplyJson()['breakthrough'], '25');
+    test('site apply payload carries breakthrough only when picked', () {
+      expect(
+        WwmPairOptions.empty.toSiteApplyJson(),
+        isNot(containsPair('breakthrough', anything)),
+      );
+      expect(
+        const WwmPairOptions(breakthrough: '21').toSiteApplyJson(),
+        containsPair('breakthrough', '21'),
+      );
       expect(
         const WwmPairOptions(food: 'Food').toSiteApplyJson(),
         containsPair('food', 'Food'),

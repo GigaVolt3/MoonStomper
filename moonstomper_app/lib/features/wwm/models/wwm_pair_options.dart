@@ -20,7 +20,8 @@ class WwmSetupChoice {
 }
 
 /// Breakthrough levels offered by the site select. The site default is
-/// 19, but the app default is the highest level (25), still selectable.
+/// 19; the app leaves that live site value alone unless the user picks a
+/// level here. [kWwmHighestBreakthrough] names the top level for UI.
 const String kWwmHighestBreakthrough = '25';
 const List<String> kWwmBreakthroughs = <String>[
   '18', '19', '20', '21', '22', '23', '24', '25',
@@ -156,8 +157,8 @@ String wwmPairKey(Iterable<String> martialArts) {
 }
 
 /// User-chosen calculator setup for one martial-art pair. A null field
-/// means "leave the site/imported default alone", except breakthrough,
-/// whose effective value defaults to the highest level.
+/// means "leave the site/imported default alone" (breakthrough included:
+/// unset keeps the site's live level instead of forcing the highest).
 class WwmPairOptions {
   final String? breakthrough;
   final String? food;
@@ -182,11 +183,6 @@ class WwmPairOptions {
   });
 
   static const WwmPairOptions empty = WwmPairOptions();
-
-  /// Breakthrough actually applied on the site: the user's pick, or the
-  /// highest level when they never chose one for this pair.
-  String get effectiveBreakthrough =>
-      breakthrough ?? kWwmHighestBreakthrough;
 
   bool get isEmpty =>
       breakthrough == null &&
@@ -245,10 +241,10 @@ class WwmPairOptions {
         if (armorSets.isNotEmpty) 'armorSets': armorSets,
       };
 
-  /// Payload handed to the calculator page. Breakthrough is always the
-  /// effective value so a fresh pair still defaults to the highest level.
+  /// Payload handed to the calculator page. Breakthrough only rides
+  /// along when the user picked one; unset keeps the site's live level.
   Map<String, dynamic> toSiteApplyJson() => <String, dynamic>{
-        'breakthrough': effectiveBreakthrough,
+        if (breakthrough != null) 'breakthrough': breakthrough,
         if (food != null) 'food': food,
         if (enduranceFood != null) 'enduranceFood': enduranceFood,
         if (script != null) 'script': script,
