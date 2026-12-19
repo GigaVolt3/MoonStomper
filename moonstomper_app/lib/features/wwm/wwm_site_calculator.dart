@@ -255,6 +255,20 @@ List<WwmStatEntry> parseWwmStatEntries(dynamic value) {
   return out;
 }
 
+/// True when a collected result carries a readable DPS + build name.
+/// The calc status can read "Up to date" while the imported build's DPS
+/// panel is still mounting (cold/slow devices), so collection retries
+/// until this holds instead of failing on the first empty read.
+bool wwmCollectHasResult(dynamic raw) {
+  if (raw is! Map) return false;
+  if (parseWwmSiteNumber(raw['dpsText'] ?? raw['dps']) == null) return false;
+  final dynamic ctx = raw['context'];
+  if (ctx is List && ctx.any((dynamic e) => '$e'.trim().isNotEmpty)) {
+    return true;
+  }
+  return '${raw['buildName'] ?? ''}'.trim().isNotEmpty;
+}
+
 WwmSiteResult parseWwmSiteResult(
   Map<String, dynamic> raw, {
   String? recipeVersion,
@@ -735,7 +749,18 @@ class WwmSiteCalculator {
             'statLabelSel': recipe.statLabel,
             'statValueSel': recipe.statValue,
           };
-      final dynamic collected = await _evalJson(c, _collectResultJs, collectArgs);
+      dynamic collected = await _evalJson(c, _collectResultJs, collectArgs);
+      // Retry collection until DPS + build name are readable: on cold or
+      // slow devices the status reads "Up to date" before the imported
+      // build's panel mounts, and a single early read fails read-result.
+      final int collectDeadline =
+          watch.elapsedMilliseconds + recipe.calcMs;
+      while (!wwmCollectHasResult(collected) &&
+          watch.elapsedMilliseconds < collectDeadline) {
+        await Future<void>.delayed(Duration(
+            milliseconds: recipe.pollMs > 500 ? recipe.pollMs : 500));
+        collected = await _evalJson(c, _collectResultJs, collectArgs);
+      }
       // Breakdown tab (best effort).
       try {
         await _clickNav(c, recipe, watch, recipe.breakdownTab, 'breakdown-nav');
