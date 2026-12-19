@@ -5,7 +5,7 @@ import {
 import { navigate, openLoginScreen } from '../app.js';
 import {
   pickNextSignup, pickHomeEvents, latestCodes, topWikiPages,
-  rewardsProgress, isNewMember, isFreshHomeCache,
+  rewardsProgress, isNewMember, isFreshHomeCache, isTournamentEvent,
 } from '../js/home-state.js';
 import { isOffline } from '../js/list-state.js';
 
@@ -53,7 +53,13 @@ function writeCache(state) {
 
 function stateFromCache(cache) {
   const state = emptyState();
-  if (cache.events) state.events = { status: 'ok', data: { next: cache.events.next || null, carousel: cache.events.carousel?.length ? cache.events.carousel : (cache.events.next ? [cache.events.next] : []), items: null }, stale: true };
+  if (cache.events) {
+    // Drop tournaments saved by older caches: they belong to their own
+    // section, not the events card.
+    const cachedNext = !isTournamentEvent(cache.events.next) ? (cache.events.next || null) : null;
+    const cachedCarousel = (cache.events.carousel?.length ? cache.events.carousel : (cachedNext ? [cachedNext] : [])).filter((ev) => !isTournamentEvent(ev));
+    state.events = { status: 'ok', data: { next: cachedNext, carousel: cachedCarousel, items: null }, stale: true };
+  }
   if (cache.rewards) state.rewards = { status: 'ok', data: cache.rewards, stale: true };
   if (cache.codes) state.codes = { status: 'ok', data: { entries: cache.codes.entries || [] }, stale: true };
   if (cache.wiki) state.wiki = { status: 'ok', data: { pages: cache.wiki.pages || [] }, stale: true };

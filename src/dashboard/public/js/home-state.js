@@ -24,7 +24,14 @@ function hasLiveSignup(ev) {
   return Boolean(status && status !== 'cancelled' && status !== 'declined');
 }
 
+/** Tournaments have their own Home section; they never join the events card. */
+export function isTournamentEvent(ev) {
+  const type = String(ev?.event_type ?? ev?.eventType ?? ev?.type ?? '').toLowerCase();
+  return type === 'tournament';
+}
+
 function isUsableEvent(ev, now, graceMs) {
+  if (isTournamentEvent(ev)) return false;
   const eventStatus = String(ev?.status || '').toLowerCase();
   if (KILLED_EVENT_STATUSES.has(eventStatus)) return false;
   const start = startOfEvent(ev);

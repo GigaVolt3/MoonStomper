@@ -12,6 +12,9 @@ const Set<String> _deadEventStatuses = <String>{
 };
 
 bool _isUsableEvent(EventModel ev, DateTime floor) {
+  // Tournaments have their own Home card (right column); they never join
+  // the events card carousel.
+  if (ev.isTournament) return false;
   if (_deadEventStatuses.contains(ev.status.toLowerCase())) return false;
   final DateTime? start = ev.startTime;
   return start != null && start.isAfter(floor);

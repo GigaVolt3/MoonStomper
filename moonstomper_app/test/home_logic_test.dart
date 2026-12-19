@@ -8,6 +8,7 @@ EventModel _event({
   DateTime? start,
   String status = 'upcoming',
   String? myStatus,
+  String eventType = 'standard',
 }) {
   return EventModel(
     id: id,
@@ -17,6 +18,7 @@ EventModel _event({
     status: status,
     myStatus: myStatus,
     myRole: myStatus == null ? null : 'Healer',
+    eventType: eventType,
   );
 }
 
@@ -122,6 +124,36 @@ void main() {
       expect(
         picked.map((EventModel ev) => ev.id).toList(),
         <String>['mine-soon', 'mine-late', 'open-soon', 'open-late'],
+      );
+    });
+
+    test('keeps tournaments out of the events card (they have their own card)', () {
+      final List<EventModel> picked = pickHomeEvents(
+        <EventModel>[
+          _event(
+            id: 'tourny',
+            start: now.add(const Duration(hours: 1)),
+            myStatus: 'accepted',
+            eventType: 'tournament',
+          ),
+          _event(id: 'raid', start: now.add(const Duration(hours: 2))),
+        ],
+        now: now,
+      );
+      expect(picked.map((EventModel ev) => ev.id).toList(), <String>['raid']);
+      expect(
+        pickNextSignup(
+          <EventModel>[
+            _event(
+              id: 'tourny',
+              start: now.add(const Duration(hours: 1)),
+              myStatus: 'accepted',
+              eventType: 'tournament',
+            ),
+          ],
+          now: now,
+        ),
+        isNull,
       );
     });
 

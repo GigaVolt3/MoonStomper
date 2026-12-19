@@ -69,6 +69,15 @@ describe('HOME-W home events carousel order', () => {
     expect(pickHomeEvents(list, NOW).map((e) => e.id)).toEqual(['war', 'raid', 'gvg']);
   });
 
+  it('keeps tournaments out of the events card (they have their own section)', () => {
+    const list = [
+      event({ id: 'tourny', event_type: 'tournament', start_time: NOW + HOUR, my_registration: { status: 'accepted' } }),
+      event({ id: 'raid', start_time: NOW + 2 * HOUR }),
+    ];
+    expect(pickHomeEvents(list, NOW).map((e) => e.id)).toEqual(['raid']);
+    expect(pickNextSignup(list, NOW)).toBeNull();
+  });
+
   it('treats declined/cancelled signups as not joined', () => {
     const list = [
       event({ id: 'declined', start_time: NOW + HOUR, my_registration: { status: 'declined' } }),
