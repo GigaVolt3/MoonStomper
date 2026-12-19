@@ -2,6 +2,12 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.64] - 2026-12-19
+
+### ✨ New Features
+- Where Winds Meet: DPS options you use (food, script, divinecraft, arsenal, bow/ring set, weapon and armor sets, breakthrough) can now be set in the app, once per martial art combination. They are remembered and applied automatically every time that combination is fetched. Breakthrough defaults to the highest level.
+- Where Winds Meet: each build's detail now shows the setup that was used for its DPS calculation.
+
 ## [1.0.63] - 2026-12-19
 
 ### ✨ New Features
