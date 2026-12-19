@@ -20,6 +20,7 @@ import '../../widgets/app_card.dart';
 import '../../widgets/skeleton_loader.dart';
 
 import 'models/wwm_models.dart';
+import 'models/wwm_pair_options.dart';
 
 import 'widgets/wwm_build_card.dart';
 
@@ -136,6 +137,8 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
   String _filter = 'all';
 
   String _martialFilter = 'all';
+
+  String? _optionsPairKey;
 
 
 
@@ -364,6 +367,10 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
                 const SizedBox(height: 20),
 
                 _footer(context, dark),
+
+                const SizedBox(height: 20),
+
+                _dpsOptionsSection(context, dark),
 
                 const SizedBox(height: 20),
 
@@ -1562,6 +1569,354 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
   }
 
 
+
+  /// Distinct martial-art pairs (combos) present in the current builds,
+  /// keyed by [wwmPairKey] with first-seen display spellings.
+  Map<String, List<String>> _martialPairs() {
+    final Map<String, List<String>> pairs = <String, List<String>>{};
+    for (final WwmBuildCard b in _controller.builds) {
+      final List<String> pair = wwmMartialPairFor(
+        martialArts: b.martialArts,
+        martialMain: b.martialMain.name,
+        martialSub: b.martialSub.name,
+      );
+      if (pair.isEmpty) continue;
+      pairs.putIfAbsent(wwmPairKey(pair), () => pair);
+    }
+    return pairs;
+  }
+
+  Future<void> _savePairOptions(
+      List<String> pair, WwmPairOptions options) async {
+    await _controller.savePairOptions(pair, options);
+  }
+
+  Widget _choiceDropdown({
+    required bool dark,
+    required String label,
+    required String? value,
+    required List<WwmSetupChoice> choices,
+    required ValueChanged<String?> onChanged,
+  }) {
+    final Color primary =
+        dark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+    final String? safeValue =
+        value != null && choices.any((WwmSetupChoice c) => c.value == value)
+            ? value
+            : null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: DropdownButtonFormField<String?>(
+        initialValue: safeValue,
+        isExpanded: true,
+        decoration: InputDecoration(
+          labelText: label,
+          labelStyle: TextStyle(color: primary, fontSize: 13),
+        ),
+        items: <DropdownMenuItem<String?>>[
+          const DropdownMenuItem<String?>(
+            value: null,
+            child: Text('Site default'),
+          ),
+          for (final WwmSetupChoice c in choices)
+            DropdownMenuItem<String?>(
+              value: c.value,
+              child: Text(c.label, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: (String? v) => onChanged(v),
+      ),
+    );
+  }
+
+  Widget _setCountRow({
+    required bool dark,
+    required String name,
+    required Map<String, int> sets,
+    required void Function(Map<String, int> updated) onSave,
+  }) {
+    final Color primary =
+        dark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+    final String current = sets[name]?.toString() ?? '';
+    return Row(
+      children: <Widget>[
+        Expanded(
+          child: Text(
+            name,
+            style: TextStyle(fontSize: 13, color: primary),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        const SizedBox(width: 10),
+        DropdownButton<String>(
+          value: current,
+          underline: const SizedBox.shrink(),
+          items: const <DropdownMenuItem<String>>[
+            DropdownMenuItem<String>(value: '', child: Text('Default')),
+            DropdownMenuItem<String>(value: '0', child: Text('0 pc')),
+            DropdownMenuItem<String>(value: '2', child: Text('2 pc')),
+            DropdownMenuItem<String>(value: '4', child: Text('4 pc')),
+          ],
+          onChanged: (String? v) {
+            if (v == null) return;
+            final Map<String, int> updated = Map<String, int>.from(sets);
+            if (v.isEmpty) {
+              updated.remove(name);
+            } else {
+              updated[name] = int.parse(v);
+            }
+            onSave(updated);
+          },
+        ),
+      ],
+    );
+  }
+
+  /// Settings for calculator options that cannot be read from the game
+  /// API (food, script, divinecraft, arsenal, bow/ring set, weapon and
+  /// armor sets, breakthrough). Stored per martial-art pair, so the same
+  /// pair reuses its choices on every fetch.
+  Widget _dpsOptionsSection(BuildContext context, bool dark) {
+    final Color secondary =
+        dark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+
+    final Map<String, List<String>> pairs = _martialPairs();
+
+    final String? selectedKey = pairs.containsKey(_optionsPairKey)
+        ? _optionsPairKey
+        : (pairs.isEmpty ? null : pairs.keys.first);
+    final List<String>? pair =
+        selectedKey != null ? pairs[selectedKey] : null;
+    final WwmPairOptions current = pair == null
+        ? WwmPairOptions.empty
+        : _controller.pairOptionsFor(pair);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          'DPS OPTIONS BY MARTIAL ART',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.8,
+            color: secondary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        AppCard(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text(
+                'Food, script, divinecraft, arsenal, bow/ring set, weapon '
+                'and armor sets and breakthrough cannot be read from your '
+                'game account. Pick them once per martial-art pair; they '
+                'are remembered and applied on every fetch for that pair.',
+                style: TextStyle(fontSize: 12.5, height: 1.45, color: secondary),
+              ),
+              if (pairs.isEmpty) ...<Widget>[
+                const SizedBox(height: 10),
+                Text(
+                  'Fetch once to discover your martial arts, then set '
+                  'the options for each pair here.',
+                  style: TextStyle(fontSize: 12.5, color: secondary),
+                ),
+              ] else ...<Widget>[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: <Widget>[
+                    for (final MapEntry<String, List<String>> e
+                        in pairs.entries)
+                      _chip(
+                        dark,
+                        label: e.value.join(' / '),
+                        selected: e.key == selectedKey,
+                        onTap: () =>
+                            setState(() => _optionsPairKey = e.key),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                DropdownButtonFormField<String>(
+                  initialValue: kWwmBreakthroughs
+                          .contains(current.effectiveBreakthrough)
+                      ? current.effectiveBreakthrough
+                      : kWwmHighestBreakthrough,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: 'Breakthrough',
+                    labelStyle: TextStyle(
+                      color:
+                          dark
+                              ? AppColors.textPrimaryDark
+                              : AppColors.textPrimaryLight,
+                      fontSize: 13,
+                    ),
+                  ),
+                  items: <DropdownMenuItem<String>>[
+                    for (final String level in kWwmBreakthroughs)
+                      DropdownMenuItem<String>(
+                        value: level,
+                        child: Text(
+                          level == kWwmHighestBreakthrough
+                              ? '$level (highest)'
+                              : level,
+                        ),
+                      ),
+                  ],
+                  onChanged: (String? v) {
+                    if (v == null || pair == null) return;
+                    unawaited(_savePairOptions(
+                        pair, current.copyWith(breakthrough: v)));
+                  },
+                ),
+                const SizedBox(height: 10),
+                _choiceDropdown(
+                  dark: dark,
+                  label: 'Food (Physical Attack)',
+                  value: current.food,
+                  choices: kWwmFoodChoices,
+                  onChanged: (String? v) {
+                    if (pair == null) return;
+                    unawaited(_savePairOptions(
+                      pair,
+                      v == null
+                          ? current.copyWith(clearFood: true)
+                          : current.copyWith(food: v),
+                    ));
+                  },
+                ),
+                _choiceDropdown(
+                  dark: dark,
+                  label: 'Food (Endurance)',
+                  value: current.enduranceFood,
+                  choices: kWwmEnduranceFoodChoices,
+                  onChanged: (String? v) {
+                    if (pair == null) return;
+                    unawaited(_savePairOptions(
+                      pair,
+                      v == null
+                          ? current.copyWith(clearEnduranceFood: true)
+                          : current.copyWith(enduranceFood: v),
+                    ));
+                  },
+                ),
+                _choiceDropdown(
+                  dark: dark,
+                  label: 'Script',
+                  value: current.script,
+                  choices: kWwmScriptChoices,
+                  onChanged: (String? v) {
+                    if (pair == null) return;
+                    unawaited(_savePairOptions(
+                      pair,
+                      v == null
+                          ? current.copyWith(clearScript: true)
+                          : current.copyWith(script: v),
+                    ));
+                  },
+                ),
+                _choiceDropdown(
+                  dark: dark,
+                  label: 'Divinecraft',
+                  value: current.divinecraft,
+                  choices: kWwmDivinecraftChoices,
+                  onChanged: (String? v) {
+                    if (pair == null) return;
+                    unawaited(_savePairOptions(
+                      pair,
+                      v == null
+                          ? current.copyWith(clearDivinecraft: true)
+                          : current.copyWith(divinecraft: v),
+                    ));
+                  },
+                ),
+                _choiceDropdown(
+                  dark: dark,
+                  label: 'Arsenal',
+                  value: current.arsenal,
+                  choices: kWwmArsenalChoices,
+                  onChanged: (String? v) {
+                    if (pair == null) return;
+                    unawaited(_savePairOptions(
+                      pair,
+                      v == null
+                          ? current.copyWith(clearArsenal: true)
+                          : current.copyWith(arsenal: v),
+                    ));
+                  },
+                ),
+                _choiceDropdown(
+                  dark: dark,
+                  label: 'Bow/Ring Set',
+                  value: current.bowRingSet,
+                  choices: kWwmBowRingChoices,
+                  onChanged: (String? v) {
+                    if (pair == null) return;
+                    unawaited(_savePairOptions(
+                      pair,
+                      v == null
+                          ? current.copyWith(clearBowRingSet: true)
+                          : current.copyWith(bowRingSet: v),
+                    ));
+                  },
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Weapon Set (pieces)',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: dark
+                        ? AppColors.textPrimaryDark
+                        : AppColors.textPrimaryLight,
+                  ),
+                ),
+                for (final String name in kWwmWeaponSetNames)
+                  _setCountRow(
+                    dark: dark,
+                    name: name,
+                    sets: current.weaponSets,
+                    onSave: (Map<String, int> updated) {
+                      if (pair == null) return;
+                      unawaited(_savePairOptions(
+                          pair, current.copyWith(weaponSets: updated)));
+                    },
+                  ),
+                const SizedBox(height: 8),
+                Text(
+                  'Armor Set (pieces)',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: dark
+                        ? AppColors.textPrimaryDark
+                        : AppColors.textPrimaryLight,
+                  ),
+                ),
+                for (final String name in kWwmArmorSetNames)
+                  _setCountRow(
+                    dark: dark,
+                    name: name,
+                    sets: current.armorSets,
+                    onSave: (Map<String, int> updated) {
+                      if (pair == null) return;
+                      unawaited(_savePairOptions(
+                          pair, current.copyWith(armorSets: updated)));
+                    },
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
   Widget _settings(BuildContext context, bool dark) {
 

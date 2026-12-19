@@ -178,6 +178,24 @@ describe('WWM store-only service', () => {
     expect((await db.listBuilds('u3')).length).toBe(0);
   });
 
+  it('validateResult keeps valid setupOptions and rejects junk ones', () => {
+    const v = validateResult(sampleResult({
+      setupOptions: {
+        breakthrough: '25', food: 'Food', script: 'None', divinecraft: 'Fire',
+        arsenal: 'Stonesplit', bowRingSet: 'Precision',
+        weaponSets: { Cleftpeak: 4 }, armorSets: { Formbend: 2 },
+      },
+    }));
+    expect(v.setupOptions).toEqual({
+      breakthrough: '25', food: 'Food', script: 'None', divinecraft: 'Fire',
+      arsenal: 'Stonesplit', bowRingSet: 'Precision',
+      weaponSets: { Cleftpeak: 4 }, armorSets: { Formbend: 2 },
+    });
+    expect(validateResult(sampleResult()).setupOptions).toBeUndefined();
+    expect(() => validateResult(sampleResult({ setupOptions: 'x' }))).toThrow(/setupOptions/);
+    expect(() => validateResult(sampleResult({ setupOptions: { weaponSets: { Cleftpeak: 'many' } } }))).toThrow(/setupOptions/);
+  });
+
   it('updateBuild label/pin, deleteBuild, deleteLink, meta', async () => {
     const r = await service.processSnapshot('u4', ROLE, sampleResult());
     const renamed = await service.updateBuild('u4', r.build.id, { label: '  Mine  ', pinned: true });

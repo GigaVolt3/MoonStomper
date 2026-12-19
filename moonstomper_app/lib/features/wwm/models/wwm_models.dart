@@ -352,6 +352,10 @@ class WwmBuildCard {
   final String? recipeVersion;
   final DateTime? calculatedAt;
 
+  /// Setup selections in effect when this build was calculated
+  /// (breakthrough/food/script/divinecraft/arsenal/sets), when known.
+  final Map<String, dynamic> setupOptions;
+
   const WwmBuildCard({
     this.id = '',
     this.rank = 0,
@@ -382,6 +386,7 @@ class WwmBuildCard {
     this.siteVersion,
     this.recipeVersion,
     this.calculatedAt,
+    this.setupOptions = const <String, dynamic>{},
   });
 
   String get displayName {
@@ -521,6 +526,9 @@ class WwmBuildCard {
       siteVersion: _stringOrNull(pick('siteVersion')),
       recipeVersion: _stringOrNull(pick('recipeVersion')),
       calculatedAt: _date(pick('calculatedAt')),
+      setupOptions: pick('setupOptions') is Map
+          ? Map<String, dynamic>.from(pick('setupOptions') as Map)
+          : const <String, dynamic>{},
     );
   }
 }
@@ -695,6 +703,7 @@ class WwmBuildDetail extends WwmBuildCard {
     super.siteVersion,
     super.recipeVersion,
     super.calculatedAt,
+    super.setupOptions,
     this.breakdown,
     this.stats = const <String, num>{},
     this.gear = const <WwmGearPiece>[],
@@ -732,6 +741,7 @@ class WwmBuildDetail extends WwmBuildCard {
         siteVersion: siteVersion,
         recipeVersion: recipeVersion,
         calculatedAt: calculatedAt,
+        setupOptions: setupOptions,
       );
 
   factory WwmBuildDetail.fromJson(Map<String, dynamic> json) {
@@ -790,6 +800,7 @@ class WwmBuildDetail extends WwmBuildCard {
       siteVersion: base.siteVersion,
       recipeVersion: base.recipeVersion,
       calculatedAt: base.calculatedAt,
+      setupOptions: base.setupOptions,
       breakdown: breakdownMap != null &&
               (breakdownMap.containsKey('critRate') ||
                   breakdownMap.containsKey('crit_rate') ||

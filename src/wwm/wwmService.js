@@ -169,6 +169,29 @@ export function validateResult(raw) {
       share: optNum(v.share, `result.breakdown[${i}].share`),
     };
   });
+  // Setup selections read back from the calculator site (user-chosen per
+  // martial pair): string fields plus weapon/armor set piece counts.
+  let setupOptions = null;
+  if (raw.setupOptions !== null && raw.setupOptions !== undefined) {
+    if (!isObj(raw.setupOptions)) bad('result.setupOptions must be an object');
+    setupOptions = {};
+    for (const key of ['breakthrough', 'food', 'enduranceFood', 'script', 'divinecraft', 'arsenal', 'bowRingSet']) {
+      const v = optStr(raw.setupOptions[key], `result.setupOptions.${key}`);
+      if (v !== null) setupOptions[key] = v;
+    }
+    for (const key of ['weaponSets', 'armorSets']) {
+      const sets = raw.setupOptions[key];
+      if (sets === null || sets === undefined) continue;
+      if (!isObj(sets)) bad(`result.setupOptions.${key} must be an object`);
+      const clean = {};
+      for (const [name, count] of Object.entries(sets).slice(0, 32)) {
+        const n = typeof count === 'number' ? count : Number(count);
+        if (!Number.isFinite(n)) bad(`result.setupOptions.${key}.${name} must be a number`);
+        clean[String(name).slice(0, MAX_STR)] = n;
+      }
+      setupOptions[key] = clean;
+    }
+  }
   let calculatedAt = null;
   if (raw.calculatedAt !== null && raw.calculatedAt !== undefined && raw.calculatedAt !== '') {
     const d = new Date(raw.calculatedAt);
@@ -180,6 +203,7 @@ export function validateResult(raw) {
     siteVersion: optStr(raw.siteVersion, 'result.siteVersion'),
     recipeVersion: optStr(raw.recipeVersion, 'result.recipeVersion'),
     calculatedAt,
+    ...(setupOptions !== null ? { setupOptions } : {}),
   };
 }
 

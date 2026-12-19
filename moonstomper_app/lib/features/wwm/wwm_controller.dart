@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 
@@ -6,6 +7,7 @@ import '../../core/api/api_client.dart';
 import '../../core/storage/local_storage.dart';
 import '../../state/auth_controller.dart';
 import 'models/wwm_models.dart';
+import 'models/wwm_pair_options.dart';
 import 'wwm_service.dart';
 import 'wwm_site_calculator.dart';
 
@@ -22,6 +24,7 @@ class WwmController extends ChangeNotifier with WidgetsBindingObserver {
   static const Duration manualDebounce = Duration(minutes: 5);
   static const String _autoFetchKey = 'wwm_auto_fetch';
   static const String _lastFetchKey = 'wwm_last_fetch_at';
+  static const String _pairOptionsPrefix = 'wwm_dps_options_';
 
   WwmStatus _status = WwmStatus.unlinked;
   WwmLink? _link;
@@ -33,6 +36,8 @@ class WwmController extends ChangeNotifier with WidgetsBindingObserver {
   DateTime? _lastManualFetchAt;
   WwmSnapshotResult? _lastSnapshotResult;
   bool _autoFetch = true;
+  final Map<String, WwmPairOptions> _seededPairOptions =
+      <String, WwmPairOptions>{};
   bool _inFlight = false;
   bool _initializing = false;
   bool _observerAdded = false;
@@ -195,8 +200,11 @@ class WwmController extends ChangeNotifier with WidgetsBindingObserver {
       if (epoch != _epoch) return WwmFetchResult.failed;
       final WwmSiteResult siteResult;
       try {
-        siteResult =
-            await WwmSiteCalculator.instance.calculate(roleData);
+        siteResult = await WwmSiteCalculator.instance.calculate(
+          roleData,
+          optionsForPair: (List<String> martialArts) =>
+              pairOptionsFor(martialArts),
+        );
       } on WwmSiteCalculationException catch (e) {
         if (epoch != _epoch) return WwmFetchResult.failed;
         _status = WwmStatus.error;
@@ -276,6 +284,38 @@ class WwmController extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  /// Saved calculator setup for a martial-art pair (combo). Returns
+  /// [WwmPairOptions.empty] when the user never configured that pair;
+  /// breakthrough still defaults to the highest level at apply time.
+  WwmPairOptions pairOptionsFor(List<String> martialArts) {
+    final String key = wwmPairKey(martialArts);
+    if (key.isEmpty) return WwmPairOptions.empty;
+    final WwmPairOptions? seeded = _seededPairOptions[key];
+    if (seeded != null) return seeded;
+    final String? raw =
+        LocalStorage.instance.getString('$_pairOptionsPrefix$key');
+    if (raw == null || raw.isEmpty) return WwmPairOptions.empty;
+    try {
+      final dynamic decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return WwmPairOptions.fromJson(Map<String, dynamic>.from(decoded));
+      }
+    } catch (_) {}
+    return WwmPairOptions.empty;
+  }
+
+  /// Persists the setup for a martial-art pair so every later fetch for
+  /// the same pair re-applies it. Other pairs keep their own selections.
+  Future<void> savePairOptions(
+      List<String> martialArts, WwmPairOptions options) async {
+    final String key = wwmPairKey(martialArts);
+    if (key.isEmpty) return;
+    _seededPairOptions[key] = options;
+    await LocalStorage.instance
+        .setString('$_pairOptionsPrefix$key', jsonEncode(options.toJson()));
+    notifyListeners();
+  }
+
   /// Saves the captured game token, then immediately loads builds and fetches
   /// a fresh snapshot. Never throws to the UI; errors land on [error]/[status].
   Future<void> onLinked(String token) async {
@@ -349,8 +389,10 @@ class WwmController extends ChangeNotifier with WidgetsBindingObserver {
     DateTime? lastFetchAt,
     DateTime? lastManualFetchAt,
     WwmSnapshotResult? lastSnapshotResult,
+    Map<String, WwmPairOptions>? pairOptions,
   }) {
     _stopTimer();
+    if (pairOptions != null) _seededPairOptions.addAll(pairOptions);
     if (status != null) _status = status;
     _link = link;
     _meta = meta;

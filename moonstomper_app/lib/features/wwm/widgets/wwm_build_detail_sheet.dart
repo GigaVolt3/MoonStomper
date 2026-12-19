@@ -46,6 +46,37 @@ Future<void> showWwmBuildDetailSheet(BuildContext context, String buildId) {
 
 
 
+/// Display rows for the setup selections recorded at calculation time.
+List<MapEntry<String, String>> _setupOptionRows(
+    Map<String, dynamic> setup) {
+  final List<MapEntry<String, String>> rows = <MapEntry<String, String>>[];
+  void add(String label, String key) {
+    final dynamic v = setup[key];
+    if (v != null && '$v'.trim().isNotEmpty) rows.add(MapEntry(label, '$v'));
+  }
+
+  void addSets(String label, String key) {
+    final dynamic v = setup[key];
+    if (v is Map && v.isNotEmpty) {
+      rows.add(MapEntry(
+        label,
+        v.entries.map((MapEntry<dynamic, dynamic> e) => '${e.key} x${e.value}').join(', '),
+      ));
+    }
+  }
+
+  add('Breakthrough', 'breakthrough');
+  add('Food', 'food');
+  add('Endurance food', 'enduranceFood');
+  add('Script', 'script');
+  add('Divinecraft', 'divinecraft');
+  add('Arsenal', 'arsenal');
+  add('Bow/Ring set', 'bowRingSet');
+  addSets('Weapon sets', 'weaponSets');
+  addSets('Armor sets', 'armorSets');
+  return rows;
+}
+
 class _WwmBuildDetailSheet extends StatefulWidget {
 
   final String buildId;
@@ -1058,6 +1089,35 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
           ),
 
+        ],
+
+        if (_setupOptionRows(d.setupOptions).isNotEmpty) ...<Widget>[
+
+          const SizedBox(height: 18),
+
+          _sectionTitle('Setup used', primary),
+
+          const SizedBox(height: 8),
+
+          Container(
+            width: double.infinity,
+
+            decoration: BoxDecoration(
+              color: dark ? AppColors.darkCard : AppColors.lightCard,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: dark ? AppColors.darkBorder : AppColors.lightBorder,
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: <Widget>[
+                for (final MapEntry<String, String> e
+                    in _setupOptionRows(d.setupOptions))
+                  _kv(e.key, e.value),
+              ],
+            ),
+          ),
         ],
 
         if (d.statEntries.isNotEmpty) ...<Widget>[

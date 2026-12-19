@@ -41,6 +41,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import 'models/wwm_models.dart';
+import 'models/wwm_pair_options.dart';
 
 class WwmSiteCalculationException implements Exception {
   final String step;
@@ -87,6 +88,11 @@ class WwmSiteResult {
   final String? recipeVersion;
   final DateTime calculatedAt;
 
+  /// Setup selections read back from the site after applying the user's
+  /// per-pair options (breakthrough, food, script, divinecraft, arsenal,
+  /// bowRingSet, weaponSets, armorSets). Empty when readback failed.
+  final Map<String, dynamic> setupOptions;
+
   const WwmSiteResult({
     required this.dps,
     this.graduationRate,
@@ -101,6 +107,7 @@ class WwmSiteResult {
     this.siteVersion,
     this.recipeVersion,
     required this.calculatedAt,
+    this.setupOptions = const <String, dynamic>{},
   });
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -118,6 +125,7 @@ class WwmSiteResult {
         'siteVersion': siteVersion,
         'recipeVersion': recipeVersion,
         'calculatedAt': calculatedAt.toUtc().toIso8601String(),
+        if (setupOptions.isNotEmpty) 'setupOptions': setupOptions,
       };
 }
 
@@ -304,6 +312,9 @@ WwmSiteResult parseWwmSiteResult(
     siteVersion: raw['siteVersion']?.toString(),
     recipeVersion: recipeVersion ?? raw['recipeVersion']?.toString(),
     calculatedAt: calculatedAt ?? DateTime.now().toUtc(),
+    setupOptions: raw['setupOptions'] is Map
+        ? Map<String, dynamic>.from(raw['setupOptions'] as Map)
+        : const <String, dynamic>{},
   );
 }
 
@@ -460,13 +471,20 @@ class WwmSiteCalculator {
     return _cachedRecipe!;
   }
 
-  Future<WwmSiteResult> calculate(Map<String, dynamic> roleInfo) {
+  /// [optionsForPair] returns the user's saved setup for a martial-art
+  /// pair once the import preview reveals the pair; null means defaults
+  /// (breakthrough still defaults to the highest level).
+  Future<WwmSiteResult> calculate(
+    Map<String, dynamic> roleInfo, {
+    WwmPairOptions? Function(List<String> martialArts)? optionsForPair,
+  }) {
     final Completer<WwmSiteResult> completer = Completer<WwmSiteResult>();
     _chain = _chain.then((_) async {
       try {
         // Hard cap: a hung webview call must never leave the app "Fetching..."
         // forever (seen on Android). Drop the webview so the next run starts fresh.
-        completer.complete(await _run(roleInfo).timeout(runTimeout));
+        completer.complete(
+            await _run(roleInfo, optionsForPair).timeout(runTimeout));
       } on TimeoutException {
         await dispose();
         if (!completer.isCompleted) {
@@ -550,7 +568,10 @@ class WwmSiteCalculator {
     } catch (_) {}
   }
 
-  Future<WwmSiteResult> _run(Map<String, dynamic> roleInfo) async {
+  Future<WwmSiteResult> _run(
+    Map<String, dynamic> roleInfo,
+    WwmPairOptions? Function(List<String> martialArts)? optionsForPair,
+  ) async {
     _idleTimer?.cancel();
     final Stopwatch watch = Stopwatch()..start();
     final WwmSiteRecipe recipe = await loadRecipe();
@@ -627,6 +648,17 @@ class WwmSiteCalculator {
       final Map<String, dynamic> preview = previewRaw is Map
           ? Map<String, dynamic>.from(previewRaw)
           : <String, dynamic>{};
+      // The preview reveals the martial-art pair; resolve the user's
+      // saved setup for that pair (applied later on the Main page).
+      WwmPairOptions pairOptions = WwmPairOptions.empty;
+      try {
+        final List<String> previewMartials = parseWwmPreviewMartialArts(
+            preview['martialArts'], '${preview['previewText'] ?? ''}');
+        pairOptions =
+            optionsForPair?.call(previewMartials) ?? WwmPairOptions.empty;
+      } catch (e) {
+        debugPrint('[WWM] setup options resolve skipped: $e');
+      }
       // Tick active checkbox.
       await _poll<bool>('tick-active', watch, recipe, recipe.stepMs,
           () async {
@@ -665,6 +697,10 @@ class WwmSiteCalculator {
       });
       // Main nav.
       await _clickMainNav(c, recipe, watch);
+      // Apply the user's per-pair setup (food/script/divinecraft/arsenal/
+      // sets/breakthrough) on the Main page. Best effort: a missing
+      // control keeps the site default and never fails the calculation.
+      await _applySetupOptions(c, pairOptions);
       // Wait calculation up to date.
       await _poll<bool>('calculation', watch, recipe, recipe.calcMs,
           () async {
@@ -680,6 +716,13 @@ class WwmSiteCalculator {
         }
         return null;
       });
+      // Read back the setup selections actually in effect on the site.
+      dynamic setupReadback;
+      try {
+        setupReadback = await _evalJson(c, _collectSetupJs);
+      } catch (e) {
+        debugPrint('[WWM] setup readback skipped: $e');
+      }
       // Read the main results first: the DPS panel unmounts once another tab is opened.
       final Map<String, dynamic> collectArgs = <String, dynamic>{
             'dpsSel': recipe.dpsValue,
@@ -724,6 +767,9 @@ class WwmSiteCalculator {
       if (breakdownRows is List && breakdownRows.isNotEmpty) {
         raw['breakdown'] = breakdownRows;
       }
+      if (setupReadback is Map && setupReadback.isNotEmpty) {
+        raw['setupOptions'] = Map<String, dynamic>.from(setupReadback);
+      }
       raw['previewText'] = preview['previewText'] ?? '';
       raw['previewMartialArts'] = preview['martialArts'];
       raw['previewInnerWays'] = preview['innerWays'];
@@ -743,6 +789,17 @@ class WwmSiteCalculator {
       _idleTimer = Timer(idleRelease, () {
         unawaited(dispose());
       });
+    }
+  }
+
+  Future<void> _applySetupOptions(
+      InAppWebViewController c, WwmPairOptions options) async {
+    try {
+      await _evalJson(c, _applySetupJs, <String, dynamic>{
+        'opts': options.toSiteApplyJson(),
+      });
+    } catch (e) {
+      debugPrint('[WWM] setup apply skipped: $e');
     }
   }
 
@@ -936,6 +993,180 @@ class WwmSiteCalculator {
       siteVersion,
       stats,
       breakdown
+    };
+  ''';
+
+  // Applies the user's per-pair setup on the Main page: breakthrough
+  // select, then panel-scoped button clicks matched by normalized label
+  // (exact <strong>/first-line match first, prefix match as fallback).
+  // Weapon/armor set rows are .setup-field rows named by their first
+  // span, with 0/2/4 count buttons. Missing controls are skipped.
+  static const String _applySetupJs = r'''
+    const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const vis = (el) => !!(el && (el.offsetParent || el.getClientRects().length));
+    const clickBtn = (b) => {
+      if (!b) return false;
+      const o = {bubbles: true, cancelable: true, view: window};
+      try { b.dispatchEvent(new PointerEvent('pointerdown', o)); } catch(e) {}
+      try { b.dispatchEvent(new MouseEvent('mousedown', o)); } catch(e) {}
+      try { b.dispatchEvent(new PointerEvent('pointerup', o)); } catch(e) {}
+      try { b.dispatchEvent(new MouseEvent('mouseup', o)); } catch(e) {}
+      b.click();
+      return true;
+    };
+    const btnLabel = (b) => {
+      const st = b.querySelector('strong');
+      if (st) return (st.innerText || st.textContent || '').trim();
+      return (b.innerText || b.textContent || '').trim().split('\n')[0].trim();
+    };
+    const panelByHeading = (name) => {
+      const h = [...document.querySelectorAll('h2')]
+        .find(x => (x.innerText || '').trim() === name);
+      if (!h) return null;
+      let p = h;
+      for (let i = 0; i < 6 && p; i++) {
+        p = p.parentElement;
+        if (p && String(p.className || '').includes('panel')) return p;
+      }
+      p = h;
+      for (let i = 0; i < 4 && p; i++) p = p.parentElement;
+      return p || document;
+    };
+    const findBtn = (root, want) => {
+      if (!root || !want) return null;
+      const w = norm(want);
+      const btns = [...root.querySelectorAll('button')].filter(b => vis(b) && !b.disabled);
+      let b = btns.find(x => norm(btnLabel(x)) === w);
+      if (b) return b;
+      return btns.find(x => norm(x.innerText || '').startsWith(w)) || null;
+    };
+    const clickChoice = (root, want) => clickBtn(findBtn(root, want));
+    // Breakthrough select (options are plain level numbers).
+    if (opts.breakthrough) {
+      let sel = document.querySelector('.breakthrough-control select');
+      if (!sel) {
+        sel = [...document.querySelectorAll('select')].find(s =>
+          [...s.options].length >= 5 &&
+          [...s.options].every(o => /^\d+$/.test(o.value)));
+      }
+      if (sel && sel.value !== String(opts.breakthrough)) {
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLSelectElement.prototype, 'value').set;
+        setter.call(sel, String(opts.breakthrough));
+        sel.dispatchEvent(new Event('input', {bubbles: true}));
+        sel.dispatchEvent(new Event('change', {bubbles: true}));
+      }
+    }
+    if (opts.bowRingSet) clickChoice(panelByHeading('Bow/Ring Set'), opts.bowRingSet);
+    if (opts.arsenal) clickChoice(panelByHeading('Arsenal'), opts.arsenal);
+    if (opts.script) clickChoice(panelByHeading('Script'), opts.script);
+    if (opts.divinecraft) {
+      const panel = document.querySelector('.divinecraft-panel') ||
+        panelByHeading('Divinecraft');
+      clickChoice(panel, opts.divinecraft);
+    }
+    // Food rows: title span is "Physical Attack" / "Endurance".
+    const foodRow = (title) => {
+      const panel = panelByHeading('Food');
+      if (!panel) return null;
+      return [...panel.querySelectorAll('.setup-category-row')].find(r => {
+        const span = r.querySelector('span');
+        return span && norm(span.innerText || '') === norm(title);
+      }) || null;
+    };
+    if (opts.food) clickChoice(foodRow('Physical Attack'), opts.food);
+    if (opts.enduranceFood) clickChoice(foodRow('Endurance'), opts.enduranceFood);
+    // Weapon/armor set rows: name span + 0/2/4 count buttons.
+    const applySets = (panelName, sets) => {
+      if (!sets) return;
+      const panel = panelByHeading(panelName);
+      if (!panel) return;
+      const rows = [...panel.querySelectorAll('.setup-field')];
+      for (const [name, count] of Object.entries(sets)) {
+        const row = rows.find(r => {
+          const span = r.querySelector('span');
+          return span && norm(span.innerText || '') === norm(name);
+        });
+        if (!row) continue;
+        const btns = [...row.querySelectorAll('button')].filter(b => vis(b) && !b.disabled);
+        const btn = btns.find(b =>
+          (b.innerText || '').trim().split(/\s+/)[0] === String(count));
+        clickBtn(btn);
+      }
+    };
+    applySets('Weapon Set', opts.weaponSets);
+    applySets('Armor Set', opts.armorSets);
+    return true;
+  ''';
+
+  // Reads the setup selections currently in effect on the Main page.
+  static const String _collectSetupJs = r'''
+    const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const panelByHeading = (name) => {
+      const h = [...document.querySelectorAll('h2')]
+        .find(x => (x.innerText || '').trim() === name);
+      if (!h) return null;
+      let p = h;
+      for (let i = 0; i < 6 && p; i++) {
+        p = p.parentElement;
+        if (p && String(p.className || '').includes('panel')) return p;
+      }
+      p = h;
+      for (let i = 0; i < 4 && p; i++) p = p.parentElement;
+      return p || document;
+    };
+    const labelOf = (b) => {
+      const st = b.querySelector('strong');
+      if (st) return (st.innerText || st.textContent || '').trim();
+      let t = (b.innerText || b.textContent || '').trim().split('\n')[0].trim();
+      t = t.replace(/\s+(Active|[+\-][\d,.]+\s*DPS.*|[\d,.]+\s*DPS.*|0\s*DPS.*)$/, '').trim();
+      return t;
+    };
+    const selectedIn = (root) => {
+      if (!root) return null;
+      const b = [...root.querySelectorAll('button')].find(x =>
+        x.getAttribute('aria-pressed') === 'true' ||
+        String(x.className || '').includes('selected'));
+      return b ? labelOf(b) : null;
+    };
+    const foodRow = (title) => {
+      const panel = panelByHeading('Food');
+      if (!panel) return null;
+      return [...panel.querySelectorAll('.setup-category-row')].find(r => {
+        const span = r.querySelector('span');
+        return span && norm(span.innerText || '') === norm(title);
+      }) || null;
+    };
+    const setsIn = (panelName) => {
+      const out = {};
+      const panel = panelByHeading(panelName);
+      if (!panel) return out;
+      for (const row of [...panel.querySelectorAll('.setup-field')]) {
+        const span = row.querySelector('span');
+        if (!span) continue;
+        const name = (span.innerText || '').trim();
+        const b = [...row.querySelectorAll('button')].find(x =>
+          x.getAttribute('aria-pressed') === 'true' ||
+          String(x.className || '').includes('selected'));
+        if (!b || !name) continue;
+        const n = parseInt((b.innerText || '').trim().split(/\s+/)[0], 10);
+        if (Number.isFinite(n)) out[name] = n;
+      }
+      return out;
+    };
+    const btSel = document.querySelector('.breakthrough-control select');
+    const divPanel = document.querySelector('.divinecraft-panel') ||
+      panelByHeading('Divinecraft');
+    return {
+      breakthrough: btSel ? btSel.value : null,
+      food: selectedIn(foodRow('Physical Attack')),
+      enduranceFood: selectedIn(foodRow('Endurance')),
+      script: selectedIn(panelByHeading('Script')),
+      divinecraft: selectedIn(divPanel),
+      arsenal: selectedIn(panelByHeading('Arsenal')),
+      bowRingSet: selectedIn(panelByHeading('Bow/Ring Set')),
+      weaponSets: setsIn('Weapon Set'),
+      armorSets: setsIn('Armor Set'),
     };
   ''';
 }
