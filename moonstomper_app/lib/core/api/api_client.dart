@@ -119,6 +119,12 @@ class ApiClient {
   }
 
   void init() {
+    // An explicit --dart-define=API_BASE_URL wins over any saved server URL.
+    const String forcedUrl = String.fromEnvironment('API_BASE_URL');
+    if (forcedUrl.isNotEmpty) {
+      _baseUrl = UrlPolicy.normalizeBaseUrl(forcedUrl) ?? forcedUrl;
+      return;
+    }
     final String? savedUrl = LocalStorage.instance.getString('server_url');
     final String? normalized = savedUrl == null ? null : UrlPolicy.normalizeBaseUrl(savedUrl);
     if (normalized != null &&

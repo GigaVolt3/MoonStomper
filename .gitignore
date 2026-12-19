@@ -168,3 +168,4 @@ desktop.ini
 src/database/wwm_bundle.json
 src/database/wwm_official_dict.json
 src/database/wwm_bundle.prev.json
+!tests/wwm/fixtures/repo/data/build/

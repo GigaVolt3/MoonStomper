@@ -99,6 +99,12 @@ void main(List<String> args) async {
     await AuthController.instance.redeemDeviceCode(deepLinkCode);
   } else {
     await AuthController.instance.initSession();
+    // Debug-only: sign in through the backend's dev login (DEV_MODE servers only),
+    // e.g. flutter run --dart-define=DEV_LOGIN_ROLE=owner
+    const String devLoginRole = String.fromEnvironment('DEV_LOGIN_ROLE');
+    if (kDebugMode && devLoginRole.isNotEmpty) {
+      await AuthController.instance.devLogin(devLoginRole);
+    }
   }
 
 
