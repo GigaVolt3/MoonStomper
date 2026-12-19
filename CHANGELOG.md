@@ -2,6 +2,15 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.66] - 2026-12-19
+
+### 🐛 Bug Fixes
+- Where Winds Meet: breakthrough now keeps the calculator site's live level instead of always showing the maximum. Pick a different level in DPS options only if you want to override it.
+- Where Winds Meet: weapon set and armor set options are now clean 0/2/4 piece pickers. Only sets you pick are shown, and several sets can be set at the same time, just like on the calculator site.
+- Messages: pressing Enter now sends the message (Shift+Enter still adds a new line).
+- Voice calls: audio in private (DM) calls now plays correctly — calls could connect but stay silent.
+- Messages & friends: new messages and chats are backed up much more quickly, so a server restart is less likely to lose them.
+
 ## [1.0.65] - 2026-12-19
 
 ### 🐛 Bug Fixes
