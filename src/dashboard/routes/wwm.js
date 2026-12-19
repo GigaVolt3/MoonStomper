@@ -27,6 +27,7 @@ function fail(res, status, error) {
 }
 
 function errorStatus(err) {
+  if (err?.status === 400 || err?.name === 'WwmValidationError') return 400;
   const message = String(err?.message || err || '');
   if (/unavailable/i.test(message)) return 503;
   return 500;
@@ -43,20 +44,24 @@ function isObject(v) {
   return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 }
 
-// Loose roleInfo validation: an object carrying roleId or wearEquips. Also
-// tolerates a bare roleInfo object or the raw { code, data } envelope.
+// Official roleInfo unwrap: accepts { roleInfo }, bare roleInfo, or the raw
+// { code, data } envelope. Service does full validation (wearEquipsDetailed).
 function extractRoleInfo(body) {
   if (!isObject(body)) return null;
   let roleInfo = body.roleInfo;
-  if (roleInfo === undefined && (body.roleId !== undefined || body.wearEquips !== undefined)) {
+  if (roleInfo === undefined && (body.wearEquipsDetailed !== undefined || body.wearEquips !== undefined || body.data !== undefined)) {
     roleInfo = body;
   }
-  if (roleInfo === undefined && isObject(body.data) && (body.data.roleId !== undefined || body.data.wearEquips !== undefined)) {
-    roleInfo = body.data;
-  }
   if (!isObject(roleInfo)) return null;
-  if (roleInfo.roleId === undefined && roleInfo.wearEquips === undefined) return null;
   return roleInfo;
+}
+
+async function resolveRecipe(deps) {
+  if (typeof deps.getSiteRecipe === 'function') return deps.getSiteRecipe();
+  const service = await resolveService(deps).catch(() => null);
+  if (service && typeof service.getSiteRecipe === 'function') return service.getSiteRecipe();
+  const m = await import('../../wwm/wwmService.js');
+  return m.getSiteRecipe();
 }
 
 export function registerWwmRoutes(app, deps = {}) {
@@ -76,22 +81,36 @@ export function registerWwmRoutes(app, deps = {}) {
     return userId;
   }
 
-  // POST /api/wwm/snapshot  body { roleInfo }
+  // GET /api/wwm/site-recipe (public; no secrets — app drives the site itself)
+  app.get('/api/wwm/site-recipe', async (req, res) => {
+    try {
+      const recipe = await resolveRecipe(deps);
+      return res.json(recipe);
+    } catch (err) {
+      return fail(res, errorStatus(err), err?.message || 'Failed to load site recipe');
+    }
+  });
+
+  // POST /api/wwm/snapshot  body { roleInfo, result }
   app.post('/api/wwm/snapshot', jsonBody, requireAuth, async (req, res) => {
     try {
       const userId = userIdOf(req, res);
       if (userId === null) return;
       const roleInfo = extractRoleInfo(req.body);
       if (!roleInfo) {
-        return fail(res, 400, 'roleInfo must be an object containing roleId or wearEquips');
+        return fail(res, 400, 'roleInfo must be an object containing wearEquipsDetailed');
       }
+      const siteResult = isObject(req.body) ? req.body.result : undefined;
       const service = await resolveService(deps);
-      const result = await service.processSnapshot(userId, roleInfo);
+      const result = await service.processSnapshot(userId, roleInfo, siteResult);
+      const isNew = Boolean(result.isNew ?? result.isNewBuild);
       return res.json({
         ok: true,
         build: result.build,
-        isNewBuild: Boolean(result.isNewBuild),
+        isNew,
+        isNewBuild: isNew,
         rank: result.rank,
+        builds: Array.isArray(result.builds) ? result.builds : (result.build ? [result.build] : []),
       });
     } catch (err) {
       return fail(res, errorStatus(err), err?.message || 'Failed to process snapshot');

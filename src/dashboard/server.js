@@ -8300,23 +8300,7 @@ a:hover{background:#2ea043}
   getClusterConfig();
   startClusterMonitor();
 
-  // WWM data bundle scheduler: lazy import so a missing/broken engine module
-  // never crashes the dashboard.
-  try {
-    import('../wwm/index.js')
-      .then((m) => {
-        try {
-          if (typeof m.startBundleScheduler === 'function') m.startBundleScheduler();
-        } catch (err) {
-          console.warn('[WWM] Bundle scheduler failed to start:', err?.message || err);
-        }
-      })
-      .catch((err) => {
-        console.warn('[WWM] Engine unavailable; bundle sync disabled:', err?.message || err);
-      });
-  } catch (err) {
-    console.warn('[WWM] Engine unavailable; bundle sync disabled:', err?.message || err);
-  }
+  // WWM: store-only service; no engine/bundle scheduler to start.
 
 
 

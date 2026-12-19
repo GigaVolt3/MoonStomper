@@ -15,7 +15,8 @@ import {
   GUIDE_WIKI_COLUMN_MIGRATIONS,
   REDEEM_CODES_SCHEMA_SQL,
   CODE_REPORTS_SCHEMA_SQL,
-  WWM_SCHEMA_SQL
+  WWM_SCHEMA_SQL,
+  WWM_RESULT_COLUMN_MIGRATIONS
 } from './features.js';
 import { ensureGuideContributorsPk } from './guideContributors.js';
 import { migrateWeeklyRewardTiming } from './weeklyTiming.js';
@@ -154,6 +155,23 @@ export const SCHEMA_MIGRATIONS = [
     name: 'wwm_builds',
     up(handle) {
       execSchemaSql(handle, WWM_SCHEMA_SQL, 'wwm-builds');
+    }
+  },
+  {
+    // Store-only DPS: site-computed result columns on wwm_build.
+    version: 13,
+    name: 'wwm_build_result',
+    up(handle) {
+      execSchemaSql(handle, WWM_SCHEMA_SQL, 'wwm-builds-result');
+      ensureColumns(handle, WWM_RESULT_COLUMN_MIGRATIONS, 'wwm-builds-result');
+      // Old-engine builds have no site result_json and wrong DPS; purge them.
+      // wwm_snapshot has no FK but links via (user_id, build_fp) — remove its
+      // rows for purged builds first so none dangle.
+      handle.exec(`DELETE FROM wwm_snapshot WHERE build_fp IS NOT NULL AND EXISTS (
+        SELECT 1 FROM wwm_build b
+        WHERE b.user_id = wwm_snapshot.user_id AND b.build_fp = wwm_snapshot.build_fp AND b.result_json IS NULL
+      )`);
+      handle.exec('DELETE FROM wwm_build WHERE result_json IS NULL');
     }
   }
 ];

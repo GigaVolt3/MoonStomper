@@ -26,7 +26,6 @@ void main() {
         'unexpected': 1,
       },
       'meta': <String, dynamic>{
-        'bundleSha': 'abc123def',
         'bundleFetchedAt': 1766140000,
         'buildCount': '61',
         'engineVersion': 2,
@@ -44,7 +43,6 @@ void main() {
           'lastSeen': 1766140000000,
           'timesSeen': '3',
           'dps': '48200.5',
-          'dpsReason': null,
           'matchedBuild': <String, dynamic>{
             'id': 55,
             'name': 'Stonesplit Might',
@@ -52,8 +50,6 @@ void main() {
             'url': 'https://example.com/build/55',
             'unknown': 'ignored',
           },
-          'matchConfidence': '0.94',
-          'matchMethod': 'exact',
           'martialMain': <String, dynamic>{
             'id': 20204,
             'name': null,
@@ -66,11 +62,11 @@ void main() {
               'id': 751,
               'name': 'Cloud Flow',
               'iconUrl': 'https://example.com/iw.png',
+              'tier': 'T5',
             },
             null,
             'junk',
           ],
-          'mysticSkills': <dynamic>[],
           'gearRarities': <dynamic>[
             <String, dynamic>{'slot': '1', 'star': 5},
             <String, dynamic>{'slot': 2, 'star': '4'},
@@ -82,8 +78,6 @@ void main() {
           'rank': 2,
           'label': 'Custom',
           'dps': null,
-          'dpsReason': 'No matched rotation',
-          'matchConfidence': 0.5,
           'gearRarities': null,
           'innerWays': null,
         },
@@ -114,7 +108,6 @@ void main() {
     });
 
     test('parses meta and tolerates extra fields', () {
-      expect(response.meta.bundleSha, 'abc123def');
       expect(response.meta.bundleFetchedAt!.toUtc(),
           DateTime.fromMillisecondsSinceEpoch(1766140000 * 1000, isUtc: true));
       expect(response.meta.buildCount, 61);
@@ -135,25 +128,87 @@ void main() {
           DateTime.fromMillisecondsSinceEpoch(1766140000000, isUtc: true));
       expect(first.timesSeen, 3);
       expect(first.dps, 48200.5);
-      expect(first.dpsReason, isNull);
       expect(first.matchedBuild?.id, '55');
       expect(first.matchedBuild?.name, 'Stonesplit Might');
       expect(first.matchedBuild?.pathId, 'path-1');
       expect(first.matchedBuild?.url, 'https://example.com/build/55');
-      expect(first.matchConfidence, 0.94);
-      expect(first.matchMethod, 'exact');
       expect(first.martialMain.id, '20204');
       expect(first.martialMain.name, '');
       expect(first.martialMain.iconUrl, 'https://example.com/icon.png');
       expect(first.martialSub.id, '');
       expect(first.innerWays.length, 1);
       expect(first.innerWays.first.id, '751');
-      expect(first.mysticSkills, isEmpty);
       expect(first.gearRarities.length, 2);
       expect(first.gearRarities[0].slot, 1);
       expect(first.gearRarities[0].star, 5);
       expect(first.gearRarities[1].slot, 2);
       expect(first.gearRarities[1].star, 4);
+      expect(first.innerWays.first.tier, 'T5');
+    });
+
+    test('parses site-result fields flat and nested', () {
+      final WwmBuildCard card = WwmBuildCard.fromJson(<String, dynamic>{
+        'id': '9',
+        'name': 'Volt-Z Import',
+        'dps': 51863.59,
+        'graduationRate': 53.16,
+        'buildName': 'Volt-Z Import',
+        'rotationName': 'Dummy 1 Min',
+        'path': 'Bolt',
+        'martialArts': <dynamic>['Trialedge Spear', 'Peakwane Spear'],
+        'innerWays': <dynamic>[
+          <String, dynamic>{'name': 'Cloud Flow', 'tier': 'T5'},
+        ],
+        'notices': <dynamic>['Left Weapon skipped unsupported affix ID 290808.'],
+        'siteVersion': 'app-abc123.js',
+        'recipeVersion': '1',
+        'calculatedAt': '2026-12-19T10:00:00.000Z',
+      });
+      expect(card.name, 'Volt-Z Import');
+      expect(card.displayName, 'Volt-Z Import');
+      expect(card.graduationRate, 53.16);
+      expect(card.rotationName, 'Dummy 1 Min');
+      expect(card.path, 'Bolt');
+      expect(card.matchedBuild?.name, 'Volt-Z Import');
+      expect(card.matchedBuild?.path, 'Bolt');
+      expect(card.matchedBuild?.rotation, 'Dummy 1 Min');
+      expect(card.martialArts, <String>['Trialedge Spear', 'Peakwane Spear']);
+      expect(card.innerWaysDetailed.single.tier, 'T5');
+      expect(card.notices.single, contains('skipped'));
+      expect(card.siteVersion, 'app-abc123.js');
+      expect(card.recipeVersion, '1');
+      expect(card.calculatedAt, DateTime.utc(2026, 12, 19, 10));
+
+      final WwmBuildCard nested = WwmBuildCard.fromJson(<String, dynamic>{
+        'id': '10',
+        'dps': 100,
+        'result': <String, dynamic>{
+          'graduationRate': 53.16,
+          'buildName': 'Volt-Z Import',
+          'rotationName': 'Dummy 1 Min',
+          'path': 'Bolt',
+          'martialArts': <dynamic>['Trialedge Spear'],
+          'innerWays': <dynamic>[
+            <String, dynamic>{'name': 'IW', 'tier': null},
+          ],
+          'notices': <dynamic>['n1'],
+          'stats': <dynamic>[
+            <String, dynamic>{'label': 'Min Attack', 'value': 'Eff. 123'},
+          ],
+          'breakdown': <dynamic>[
+            <String, dynamic>{'label': 'Skill A', 'damage': 1000, 'dps': 100, 'share': 12.5},
+          ],
+          'siteVersion': 'app-x.js',
+          'recipeVersion': '2',
+          'calculatedAt': '2026-12-19T10:00:00.000Z',
+        },
+      });
+      expect(nested.buildName, 'Volt-Z Import');
+      expect(nested.statEntries.single.label, 'Min Attack');
+      expect(nested.statEntries.single.value, 'Eff. 123');
+      expect(nested.breakdownRows.single.label, 'Skill A');
+      expect(nested.breakdownRows.single.dps, 100);
+      expect(nested.breakdownRows.single.share, 12.5);
     });
 
     test('parses sparse build card with null dps and missing lists', () {
@@ -162,8 +217,6 @@ void main() {
       expect(second.rank, 2);
       expect(second.label, 'Custom');
       expect(second.dps, isNull);
-      expect(second.dpsReason, 'No matched rotation');
-      expect(second.matchConfidence, 0.5);
       expect(second.innerWays, isEmpty);
       expect(second.gearRarities, isEmpty);
       expect(second.matchedBuild, isNull);
@@ -173,14 +226,12 @@ void main() {
       expect(third.id, '');
       expect(third.rank, 3);
       expect(third.dps, isNull);
-      expect(third.matchConfidence, 0);
     });
 
     test('tolerates missing link, meta and builds', () {
       final WwmBuildsResponse empty =
           WwmBuildsResponse.fromJson(<String, dynamic>{'ok': true});
       expect(empty.link, isNull);
-      expect(empty.meta.bundleSha, '');
       expect(empty.meta.buildCount, 0);
       expect(empty.builds, isEmpty);
     });
@@ -200,15 +251,12 @@ void main() {
         'lastSeen': '2026-12-19T10:00:00.000Z',
         'timesSeen': 5,
         'dps': 48200.5,
-        'dpsReason': null,
         'matchedBuild': <String, dynamic>{
           'id': 55,
           'name': 'Stonesplit Might',
           'pathId': 'path-1',
           'url': 'https://example.com/build/55',
         },
-        'matchConfidence': 0.94,
-        'matchMethod': 'exact',
         'martialMain': <String, dynamic>{
           'id': 20204,
           'name': 'Stonesplit',
@@ -221,9 +269,6 @@ void main() {
         },
         'innerWays': <dynamic>[
           <String, dynamic>{'id': 751, 'name': 'Inner Way', 'iconUrl': 'u'},
-        ],
-        'mysticSkills': <dynamic>[
-          <String, dynamic>{'id': 60, 'name': 'Mystic', 'iconUrl': 'm'},
         ],
         'gearRarities': <dynamic>[
           <String, dynamic>{'slot': 1, 'star': 5},
@@ -290,15 +335,7 @@ void main() {
             'unknownGearField': 42,
           },
         ],
-        'candidates': <dynamic>[
-          <String, dynamic>{
-            'id': 55,
-            'name': 'Stonesplit Might',
-            'confidence': '0.94',
-          },
-        ],
         'notes': <dynamic>['Note one', null, 5],
-        'bundleSha': 'abc123def',
         'extraDetailField': true,
       },
     };
@@ -371,13 +408,8 @@ void main() {
       expect(gear.affixes[1].known, isFalse);
     });
 
-    test('parses candidates, notes and bundleSha', () {
-      expect(detail.candidates.length, 1);
-      expect(detail.candidates.first.id, '55');
-      expect(detail.candidates.first.name, 'Stonesplit Might');
-      expect(detail.candidates.first.confidence, 0.94);
+    test('parses notes', () {
       expect(detail.notes, <String>['Note one', '5']);
-      expect(detail.bundleSha, 'abc123def');
     });
 
     test('tolerates missing detail sections', () {
@@ -387,22 +419,15 @@ void main() {
       expect(sparse.breakdown, isNull);
       expect(sparse.stats, isEmpty);
       expect(sparse.gear, isEmpty);
-      expect(sparse.candidates, isEmpty);
       expect(sparse.notes, isEmpty);
-      expect(sparse.bundleSha, '');
     });
   });
 
   group('Optional future-proof fields', () {
-    test('parses previousBundleSha, recalculatedAt and gearScore when present',
-        () {
+    test('parses recalculatedAt and gearScore when present', () {
       final WwmMeta meta = WwmMeta.fromJson(<String, dynamic>{
-        'bundleSha': 'new-sha',
-        'previousBundleSha': 'old-sha',
         'recalculatedAt': '2026-12-19T10:00:00.000Z',
       });
-      expect(meta.bundleSha, 'new-sha');
-      expect(meta.previousBundleSha, 'old-sha');
       expect(meta.recalculatedAt, DateTime.utc(2026, 12, 19, 10));
 
       final WwmBuildCard card = WwmBuildCard.fromJson(<String, dynamic>{
@@ -426,10 +451,7 @@ void main() {
     });
 
     test('absent optional fields default to null', () {
-      final WwmMeta meta = WwmMeta.fromJson(<String, dynamic>{
-        'bundleSha': 'sha',
-      });
-      expect(meta.previousBundleSha, isNull);
+      final WwmMeta meta = WwmMeta.fromJson(<String, dynamic>{});
       expect(meta.recalculatedAt, isNull);
       final WwmBuildCard card = WwmBuildCard.fromJson(<String, dynamic>{
         'id': '1',
@@ -439,17 +461,13 @@ void main() {
 
     test('wrong types for optional fields are tolerated as null', () {
       final WwmMeta meta = WwmMeta.fromJson(<String, dynamic>{
-        'previousBundleSha': <String, dynamic>{'bad': true},
         'recalculatedAt': 'not-a-date',
       });
-      expect(meta.previousBundleSha, isNull);
       expect(meta.recalculatedAt, isNull);
 
       final WwmMeta meta2 = WwmMeta.fromJson(<String, dynamic>{
-        'previousBundleSha': <dynamic>[1, 2],
         'recalculatedAt': <dynamic>[1, 2],
       });
-      expect(meta2.previousBundleSha, isNull);
       expect(meta2.recalculatedAt, isNull);
 
       final WwmBuildCard card = WwmBuildCard.fromJson(<String, dynamic>{
@@ -485,6 +503,22 @@ void main() {
       expect(result.rank, 3);
       expect(result.build.id, '1001');
       expect(result.build.dps, 48200.5);
+    });
+
+    test('parses new isNew/builds shape', () {
+      final WwmSnapshotResult result = WwmSnapshotResult.fromJson(<String, dynamic>{
+        'ok': true,
+        'isNew': true,
+        'rank': 2,
+        'build': <String, dynamic>{'id': 'b1', 'rank': 2, 'dps': 200},
+        'builds': <dynamic>[
+          <String, dynamic>{'id': 'b1', 'dps': 200},
+          <String, dynamic>{'id': 'b2', 'dps': 100},
+        ],
+      });
+      expect(result.isNew, isTrue);
+      expect(result.isNewBuild, isTrue);
+      expect(result.builds.length, 2);
     });
 
     test('tolerates missing build', () {

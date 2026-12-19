@@ -487,7 +487,25 @@ export const WWM_SCHEMA_SQL = `
     dps REAL,
     bundle_sha TEXT,
     engine_ver TEXT,
+    graduation_rate REAL,
+    build_name TEXT,
+    rotation_name TEXT,
+    path TEXT,
+    result_json TEXT,
+    calculated_at TEXT,
     UNIQUE (user_id, build_fp)
   );
   CREATE INDEX IF NOT EXISTS idx_wwm_build_user ON wwm_build (user_id);
 `;
+
+// Store-only DPS (v13): results computed by the public where-builds-meet site
+// (driven by the app) and POSTed to us. Existing DBs get these via ALTER in
+// migration 13; fresh DBs get them from WWM_SCHEMA_SQL above.
+export const WWM_RESULT_COLUMN_MIGRATIONS = [
+  { table: 'wwm_build', col: 'graduation_rate', sql: 'ALTER TABLE wwm_build ADD COLUMN graduation_rate REAL' },
+  { table: 'wwm_build', col: 'build_name', sql: 'ALTER TABLE wwm_build ADD COLUMN build_name TEXT' },
+  { table: 'wwm_build', col: 'rotation_name', sql: 'ALTER TABLE wwm_build ADD COLUMN rotation_name TEXT' },
+  { table: 'wwm_build', col: 'path', sql: 'ALTER TABLE wwm_build ADD COLUMN path TEXT' },
+  { table: 'wwm_build', col: 'result_json', sql: 'ALTER TABLE wwm_build ADD COLUMN result_json TEXT' },
+  { table: 'wwm_build', col: 'calculated_at', sql: 'ALTER TABLE wwm_build ADD COLUMN calculated_at TEXT' }
+];

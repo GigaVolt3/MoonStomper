@@ -1,0 +1,36 @@
+{
+  "version": "2",
+  "url": "https://greydust.github.io/where-builds-meet/?tab=build",
+  "timeouts": {
+    "overallMs": 90000,
+    "stepMs": 20000,
+    "calcMs": 45000,
+    "pollMs": 400
+  },
+  "buttons": {
+    "importFromOfficial": "Import from Official",
+    "importGear": "Import Gear",
+    "mainNav": "Main",
+    "mainNavScope": "Main sections",
+    "breakdownTab": "DPS Breakdown"
+  },
+  "selectors": {
+    "importTextarea": "textarea[aria-label=\"Official dashboard gear JSON\"]",
+    "activeBuildCheckboxLabel": "Make this build active on its path",
+    "calcStatus": "[data-calculation-status]",
+    "calcReadyText": "Up to date",
+    "dpsValue": ".dps-value",
+    "graduationRate": ".graduation-rate strong",
+    "dpsContext": ".dps-context strong",
+    "headerPath": "#header-path",
+    "dialog": "[role=\"dialog\"], dialog, [class*=\"modal\" i], [class*=\"dialog\" i]",
+    "statsRow": ".stats-panel label.field",
+    "breakdownTable": ".breakdown-skill-panel",
+    "statLabel": ".field-label",
+    "statValue": ".inline-derived-value",
+    "breakdownRow": ".breakdown-table-row",
+    "previewWarnings": "[class*=\"warnings\"] li",
+    "previewMartial": "[class*=\"weaponsBadge\"]",
+    "previewInnerWay": "select[aria-label^=\"Build inner way\"]"
+  }
+}

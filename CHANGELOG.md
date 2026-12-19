@@ -2,6 +2,14 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.61] - 2026-12-19
+
+### ✨ New Features
+- Where Winds Meet build DPS: link your Where Winds Meet account on the Me page and see the DPS of your current gear on Home and Me. Every gear and martial art combination you use is kept as its own card, ranked from highest to lowest DPS.
+- DPS is calculated by the where-builds-meet website itself, so you get its exact rotation and numbers, and you get its updates automatically when it changes.
+- Each build shows its combat path, rotation, graduation rate, martial arts, Inner Ways with tiers, effective stats, and notices for any gear stats the website does not support yet.
+- Builds refresh automatically every 3 hours while the app is open, or right away with Fetch now.
+
 ## [1.0.60] - 2026-12-19
 
 ### 🐛 Bug Fixes

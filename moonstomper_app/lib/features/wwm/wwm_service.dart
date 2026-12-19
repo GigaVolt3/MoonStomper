@@ -8,6 +8,7 @@ import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/storage/local_storage.dart';
 import 'models/wwm_models.dart';
+import 'wwm_site_calculator.dart';
 
 /// The official WWM game token expired or was rejected (codes -1..-4).
 class WwmTokenExpired implements Exception {
@@ -117,15 +118,24 @@ class WwmService {
     return Map<String, dynamic>.from(data);
   }
 
-  Future<WwmSnapshotResult> postSnapshot(Map<String, dynamic> roleData) async {
+  Future<WwmSnapshotResult> postSnapshot(
+    Map<String, dynamic> roleData, [
+    WwmSiteResult? result,
+  ]) async {
     final Map<String, dynamic> res = await _request(
       () => ApiClient.instance.post(
         ApiEndpoints.wwmSnapshot,
-        body: <String, dynamic>{'roleInfo': roleData},
+        body: <String, dynamic>{
+          'roleInfo': roleData,
+          if (result != null) 'result': result.toJson(),
+        },
       ),
     );
     return WwmSnapshotResult.fromJson(res);
   }
+
+  Future<WwmSiteRecipe> getSiteRecipe() =>
+      WwmSiteCalculator.instance.loadRecipe(force: true);
 
   Future<WwmBuildsResponse> getBuilds({String sort = 'dps'}) async {
     final Map<String, dynamic> res = await _request(

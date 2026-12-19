@@ -24,7 +24,11 @@ WwmBuildCard _card({
   String martialMain = 'Blade',
   bool isNew = false,
   List<WwmNamedIcon> innerWays = const <WwmNamedIcon>[],
-  List<WwmNamedIcon> mysticSkills = const <WwmNamedIcon>[],
+  String? buildName = 'Volt-Z Import',
+  String? path = 'Bolt',
+  String? rotationName = 'Dummy 1 Min',
+  double? graduationRate = 53.16,
+  List<String> martialArts = const <String>['Trialedge Spear', 'Peakwane Spear'],
 }) {
   return WwmBuildCard(
     id: id,
@@ -34,10 +38,15 @@ WwmBuildCard _card({
     isNew: isNew,
     martialMain: WwmNamedIcon(id: 'main', name: martialMain),
     innerWays: innerWays,
-    mysticSkills: mysticSkills,
+    buildName: buildName,
+    path: path,
+    rotationName: rotationName,
+    graduationRate: graduationRate,
+    martialArts: martialArts,
     matchedBuild: dps == null
         ? null
-        : const WwmMatchedBuild(id: 'mb', name: 'Matched Build'),
+        : WwmMatchedBuild(
+            id: 'mb', name: buildName ?? 'Matched Build', path: path, rotation: rotationName),
   );
 }
 
@@ -69,13 +78,11 @@ void main() {
       expect(formatWwmGearScore(null), '--');
     });
 
-    test('recalculated chip shows for recent recalc or changed previous sha',
-        () {
+    test('recalculated chip shows for recent recalc', () {
       final DateTime now = DateTime.utc(2026, 12, 19, 12);
       expect(
         wwmShowRecalculatedChip(
           WwmMeta(recalculatedAt: now.subtract(const Duration(hours: 2))),
-          null,
           now: now,
         ),
         isTrue,
@@ -83,41 +90,21 @@ void main() {
       expect(
         wwmShowRecalculatedChip(
           WwmMeta(recalculatedAt: now.subtract(const Duration(days: 30))),
-          null,
           now: now,
         ),
         isFalse,
       );
-      expect(
-        wwmShowRecalculatedChip(
-          const WwmMeta(previousBundleSha: 'old-sha'),
-          'new-sha',
-          now: now,
-        ),
-        isTrue,
-      );
-      expect(
-        wwmShowRecalculatedChip(
-          const WwmMeta(previousBundleSha: 'same-sha'),
-          'same-sha',
-          now: now,
-        ),
-        isFalse,
-      );
+      expect(wwmShowRecalculatedChip(const WwmMeta(), now: now), isFalse);
     });
   });
 
   group('Build card', () {
-    testWidgets('shows only 4 inner ways and 8 mystic skills', (tester) async {
+    testWidgets('shows only 4 inner ways', (tester) async {
       final List<WwmNamedIcon> inner = List<WwmNamedIcon>.generate(
         12,
         (int i) => WwmNamedIcon(id: 'in$i', name: 'iw$i'),
       );
-      final List<WwmNamedIcon> mystic = List<WwmNamedIcon>.generate(
-        12,
-        (int i) => WwmNamedIcon(id: 'ms$i', name: 'ms$i'),
-      );
-      final WwmBuildCard card = _card(innerWays: inner, mysticSkills: mystic);
+      final WwmBuildCard card = _card(innerWays: inner);
 
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
@@ -137,20 +124,8 @@ void main() {
 
       final List<String> shownInner =
           names.where((String n) => n.startsWith('iw')).toList();
-      final List<String> shownMystic =
-          names.where((String n) => n.startsWith('ms')).toList();
 
       expect(shownInner, <String>['iw0', 'iw1', 'iw2', 'iw3']);
-      expect(shownMystic, <String>[
-        'ms0',
-        'ms1',
-        'ms2',
-        'ms3',
-        'ms4',
-        'ms5',
-        'ms6',
-        'ms7',
-      ]);
     });
 
     testWidgets('custom build with null dps shows gear score instead of DPS bar',
@@ -174,6 +149,20 @@ void main() {
       expect(find.text('Gear score 4,321'), findsOneWidget);
       expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(find.textContaining('DPS'), findsNothing);
+    });
+
+    testWidgets('card shows site path, rotation, graduation and martial arts', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: WwmBuildCardTile(card: _card())),
+        ),
+      ));
+      await tester.pump();
+      expect(find.text('Bolt'), findsOneWidget);
+      expect(find.text('Dummy 1 Min'), findsOneWidget);
+      expect(find.textContaining('53.2% graduation'), findsOneWidget);
+      expect(find.text('Trialedge Spear / Peakwane Spear'), findsOneWidget);
+      expect(find.textContaining('match'), findsNothing);
     });
 
     testWidgets('new builds animate with fade and slide', (tester) async {
@@ -235,7 +224,9 @@ void main() {
       expect(wwmMartialFilterOptions(builds), <String>[
         'all',
         'Blade',
+        'Peakwane Spear',
         'Spear',
+        'Trialedge Spear',
       ]);
       final List<WwmBuildCard> filtered =
           filterWwmBuildCards(builds, martial: 'Spear');

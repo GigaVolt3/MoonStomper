@@ -211,7 +211,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Text(
-              'No builds yet. Fetch now to estimate your build DPS.',
+              'No builds yet. Fetch now to calculate your build DPS.',
               style: TextStyle(fontSize: 13, color: secondary),
             ),
             const SizedBox(height: 10),
@@ -227,12 +227,13 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
     } else {
       final WwmBuildCard top = _topBuild(builds);
       final double? topDps = top.dps;
-      final String topMatched = top.matchedBuild?.name ?? '';
-      final String topTitle = top.label.isNotEmpty
-          ? top.label
-          : (topMatched.isNotEmpty
-              ? topMatched
-              : (top.rank > 0 ? 'Build #${top.rank}' : 'Build'));
+      final String topTitle = top.displayName;
+      final String topSubtitle = <String>[
+        if ((top.path ?? '').isNotEmpty) top.path!,
+        if ((top.rotationName ?? '').isNotEmpty) top.rotationName!,
+        if (top.graduationRate != null)
+          '${formatWwmGraduationRate(top.graduationRate)} graduation',
+      ].join(' · ');
       final List<WwmBuildCard> rest = builds
           .where((WwmBuildCard b) => b.id != top.id)
           .toList()
@@ -266,8 +267,8 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
                 children: <Widget>[
                   Text(
                     top.dps == null
-                        ? 'DPS estimate unavailable'
-                        : 'Estimated DPS',
+                        ? 'DPS unavailable'
+                        : 'DPS',
                     style: TextStyle(fontSize: 11.5, color: muted),
                   ),
                   const SizedBox(height: 2),
@@ -295,14 +296,6 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      if (formatWwmConfidence(top.matchConfidence).isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 5),
-                          child: WwmConfidenceChip(
-                            confidence: top.matchConfidence,
-                          ),
-                        ),
                     ],
                   ),
                   const SizedBox(height: 4),
@@ -316,22 +309,17 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  if (top.label.isNotEmpty && topMatched.isNotEmpty)
+                  if (topSubtitle.isNotEmpty)
                     Text(
-                      topMatched,
+                      topSubtitle,
                       style: TextStyle(fontSize: 12, color: secondary),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                  if (top.dps == null && (top.dpsReason ?? '').isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      top.dpsReason!,
-                      style: TextStyle(fontSize: 12, color: secondary),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
+                  Text(
+                    'Calculated by where-builds-meet website',
+                    style: TextStyle(fontSize: 11, color: muted),
+                  ),
                 ],
               ),
             ),

@@ -102,7 +102,7 @@ class WwmNamedIconChip extends StatelessWidget {
 }
 
 /// A single ranked build card. Shows rank, DPS vs #1, identity, matched
-/// build / confidence, icons, gear rarity pips and seen stats.
+/// icons, gear rarity pips and seen stats.
 class WwmBuildCardTile extends StatelessWidget {
   final WwmBuildCard card;
   final double? bestDps;
@@ -126,15 +126,15 @@ class WwmBuildCardTile extends StatelessWidget {
 
     final dynamic c = card;
     final int rank = wwmInt(wwmGet(c, 'rank'));
-    final String label = wwmStr(wwmGet(c, 'label'));
-    final String matchedName = wwmMatchedName(c);
     final double? dps = wwmDouble(wwmGet(c, 'dps'));
-    final String dpsReason = wwmStr(wwmGet(c, 'dpsReason'));
     final dynamic gearRaw = wwmGet(c, 'gearScore');
     final num? gearScore =
         gearRaw is num ? gearRaw : num.tryParse(gearRaw?.toString() ?? '');
     final bool showGearScore = dps == null && gearScore != null;
-    final double? confidence = wwmDouble(wwmGet(c, 'matchConfidence'));
+    final String rotationName = card.rotationName ?? '';
+    final String path = card.path ?? '';
+    final double? graduationRate = card.graduationRate;
+    final List<String> martialArts = card.martialArts;
     final bool pinned = wwmBool(wwmGet(c, 'pinned'));
     final bool isNew = wwmBool(wwmGet(c, 'isNew'));
     final bool isCurrent = wwmBool(wwmGet(c, 'isCurrent'));
@@ -142,11 +142,7 @@ class WwmBuildCardTile extends StatelessWidget {
     final DateTime? firstSeen = _asDate(wwmGet(c, 'firstSeen'));
     final DateTime? lastSeen = _asDate(wwmGet(c, 'lastSeen'));
 
-    final String title = label.isNotEmpty
-        ? label
-        : matchedName.isNotEmpty
-            ? matchedName
-            : (rank > 0 ? 'Build #$rank' : 'Build');
+    final String title = card.displayName;
 
     final double best = bestDps ?? dps ?? 0;
     final double ratio = (dps != null && best > 0)
@@ -182,36 +178,66 @@ class WwmBuildCardTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 3),
-                    if (matchedName.isNotEmpty)
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: <Widget>[
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        if (path.isNotEmpty)
+                          Text(path,
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: secondary)),
+                        if (rotationName.isNotEmpty)
+                          Text(rotationName,
+                              style:
+                                  TextStyle(fontSize: 12, color: secondary)),
+                        if (graduationRate != null)
                           Text(
-                            'Matched: $matchedName',
-                            style: TextStyle(fontSize: 12, color: secondary),
-                            maxLines: 1,
+                              '${formatWwmGraduationRate(graduationRate)} graduation',
+                              style: const TextStyle(
+                                  fontSize: 12, color: AppColors.jade)),
+                        if (path.isEmpty &&
+                            rotationName.isEmpty &&
+                            graduationRate == null)
+                          Text(
+                            'Custom build',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: dps == null
+                                  ? AppColors.gold
+                                  : (dark
+                                      ? AppColors.textMutedDark
+                                      : AppColors.textMutedLight),
+                            ),
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          if (formatWwmConfidence(confidence).isNotEmpty)
-                            _ConfidenceChip(confidence: confidence),
-                        ],
-                      )
-                    else
+                      ],
+                    ),
+                    if (martialArts.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 3),
                       Text(
-                        dpsReason.isNotEmpty ? dpsReason : 'Custom build',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: dps == null
-                              ? AppColors.gold
-                              : (dark
-                                  ? AppColors.textMutedDark
-                                  : AppColors.textMutedLight),
-                        ),
+                        martialArts.join(' / '),
+                        style: TextStyle(fontSize: 12, color: secondary),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
+                    ],
+                    if (card.innerWaysDetailed.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 3),
+                      Text(
+                        card.innerWaysDetailed
+                            .map((WwmInnerWay w) => w.tier == null
+                                ? '- ${w.name}'
+                                : '- ${w.name} (${w.tier})')
+                            .join(' · '),
+                        style: TextStyle(fontSize: 11.5, color: muted),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                     if (isCurrent || pinned || isNew) ...<Widget>[
                       const SizedBox(height: 6),
                       Wrap(
@@ -339,15 +365,13 @@ class WwmBuildCardTile extends StatelessWidget {
   bool _hasAnyIcons(dynamic c) {
     if (wwmGet(c, 'martialMain') != null) return true;
     if (wwmGet(c, 'martialSub') != null) return true;
-    if (wwmDynList(wwmGet(c, 'innerWays')).isNotEmpty) return true;
-    return wwmDynList(wwmGet(c, 'mysticSkills')).isNotEmpty;
+    return wwmDynList(wwmGet(c, 'innerWays')).isNotEmpty;
   }
 
   Widget _iconRow(dynamic c) {
     final dynamic main = wwmGet(c, 'martialMain');
     final dynamic sub = wwmGet(c, 'martialSub');
     final List<dynamic> inner = wwmDynList(wwmGet(c, 'innerWays'));
-    final List<dynamic> mystic = wwmDynList(wwmGet(c, 'mysticSkills'));
     return Wrap(
       spacing: 6,
       runSpacing: 6,
@@ -365,18 +389,12 @@ class WwmBuildCardTile extends StatelessWidget {
             size: 30,
             borderColor: AppColors.goldDark,
           ),
-        if (main != null || sub != null)
-          if (inner.isNotEmpty || mystic.isNotEmpty) const SizedBox(width: 4),
+        if ((main != null || sub != null) && inner.isNotEmpty)
+          const SizedBox(width: 4),
         ...inner.take(4).map((dynamic e) => WwmNamedIconChip(
               named: e,
               size: 26,
               borderColor: AppColors.azure,
-            )),
-        if (inner.isNotEmpty && mystic.isNotEmpty) const SizedBox(width: 4),
-        ...mystic.take(8).map((dynamic e) => WwmNamedIconChip(
-              named: e,
-              size: 26,
-              borderColor: AppColors.violet,
             )),
       ],
     );
@@ -419,44 +437,6 @@ class _RankBadge extends StatelessWidget {
       ),
     );
   }
-}
-
-class _ConfidenceChip extends StatelessWidget {
-  final double? confidence;
-
-  const _ConfidenceChip({this.confidence});
-
-  @override
-  Widget build(BuildContext context) {
-    final String label = wwmConfidenceChip(confidence);
-    if (label.isEmpty) return const SizedBox.shrink();
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: AppColors.jadeGlow,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: AppColors.jade.withValues(alpha: 0.5)),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          fontSize: 10.5,
-          fontWeight: FontWeight.w600,
-          color: AppColors.jade,
-        ),
-      ),
-    );
-  }
-}
-
-/// Confidence chip exported for the home card and detail sheet.
-class WwmConfidenceChip extends StatelessWidget {
-  final double? confidence;
-
-  const WwmConfidenceChip({super.key, this.confidence});
-
-  @override
-  Widget build(BuildContext context) => _ConfidenceChip(confidence: confidence);
 }
 
 /// Fade + slide intro for newly discovered builds (~300ms).

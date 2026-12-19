@@ -71,6 +71,7 @@ class ApiEndpoints {
   static String wwmBuild(String id) => '/api/wwm/builds/${Uri.encodeComponent(id)}';
   static const String wwmLink = '/api/wwm/link';
   static const String wwmMeta = '/api/wwm/meta';
+  static const String wwmSiteRecipe = '/api/wwm/site-recipe';
   static const String userProfileUpdate = '/api/user/profile/update';
   static const String botMetadata = '/api/bot/metadata';
   static const String userVacationStart = '/api/user/vacation/start';

@@ -7,6 +7,7 @@ import '../../core/storage/local_storage.dart';
 import '../../state/auth_controller.dart';
 import 'models/wwm_models.dart';
 import 'wwm_service.dart';
+import 'wwm_site_calculator.dart';
 
 enum WwmStatus { unlinked, idle, fetching, needsRelogin, error }
 
@@ -21,7 +22,6 @@ class WwmController extends ChangeNotifier with WidgetsBindingObserver {
   static const Duration manualDebounce = Duration(minutes: 5);
   static const String _autoFetchKey = 'wwm_auto_fetch';
   static const String _lastFetchKey = 'wwm_last_fetch_at';
-  static const String lastSeenBundleShaKey = 'wwm_last_seen_bundle_sha';
 
   WwmStatus _status = WwmStatus.unlinked;
   WwmLink? _link;
@@ -48,8 +48,6 @@ class WwmController extends ChangeNotifier with WidgetsBindingObserver {
   DateTime? get lastFetchAt => _lastFetchAt;
   bool get autoFetch => _autoFetch;
   WwmSnapshotResult? get lastSnapshotResult => _lastSnapshotResult;
-  String? get lastSeenBundleSha =>
-      LocalStorage.instance.getString(lastSeenBundleShaKey);
   bool get isLoggedIn => AuthController.instance.isAuthenticated;
 
   bool get _hasActiveAuth =>
@@ -118,7 +116,6 @@ class WwmController extends ChangeNotifier with WidgetsBindingObserver {
       _meta = res.meta;
       _builds = res.builds;
       _error = null;
-      await _rememberBundleSha(res.meta);
       if (epoch != _epoch) return;
       if (res.link?.lastFetchAt != null &&
           (_lastFetchAt == null ||
@@ -196,8 +193,21 @@ class WwmController extends ChangeNotifier with WidgetsBindingObserver {
       final Map<String, dynamic> roleData =
           await WwmService.instance.fetchRoleInfo(token);
       if (epoch != _epoch) return WwmFetchResult.failed;
+      final WwmSiteResult siteResult;
+      try {
+        siteResult =
+            await WwmSiteCalculator.instance.calculate(roleData);
+      } on WwmSiteCalculationException catch (e) {
+        if (epoch != _epoch) return WwmFetchResult.failed;
+        _status = WwmStatus.error;
+        _error =
+            'Calculator site changed - will retry. (${e.step})';
+        notifyListeners();
+        return WwmFetchResult.failed;
+      }
+      if (epoch != _epoch) return WwmFetchResult.failed;
       final WwmSnapshotResult result =
-          await WwmService.instance.postSnapshot(roleData);
+          await WwmService.instance.postSnapshot(roleData, siteResult);
       if (epoch != _epoch) return WwmFetchResult.failed;
 
       _lastFetchAt = DateTime.now();
@@ -213,7 +223,6 @@ class WwmController extends ChangeNotifier with WidgetsBindingObserver {
         _link = res.link ?? _link;
         _meta = res.meta;
         _builds = res.builds;
-        await _rememberBundleSha(res.meta);
       } catch (_) {
         // Snapshot succeeded; keep the old list until the next load.
       }
@@ -243,16 +252,6 @@ class WwmController extends ChangeNotifier with WidgetsBindingObserver {
       return WwmFetchResult.failed;
     } finally {
       if (epoch == _epoch) _inFlight = false;
-    }
-  }
-
-  Future<void> _rememberBundleSha(WwmMeta meta) async {
-    final String sha = meta.bundleSha.trim();
-    if (sha.isEmpty) return;
-    try {
-      await LocalStorage.instance.setString(lastSeenBundleShaKey, sha);
-    } catch (_) {
-      // Persisting the seen bundle sha is best-effort.
     }
   }
 
@@ -307,7 +306,6 @@ class WwmController extends ChangeNotifier with WidgetsBindingObserver {
     }
     await WwmService.instance.clearGameToken();
     await LocalStorage.instance.remove(_lastFetchKey);
-    await LocalStorage.instance.remove(lastSeenBundleShaKey);
     _stopTimer();
     _link = null;
     _meta = null;
@@ -337,7 +335,6 @@ class WwmController extends ChangeNotifier with WidgetsBindingObserver {
     try {
       await WwmService.instance.clearGameToken();
       await LocalStorage.instance.remove(_lastFetchKey);
-      await LocalStorage.instance.remove(lastSeenBundleShaKey);
     } catch (_) {}
     notifyListeners();
   }

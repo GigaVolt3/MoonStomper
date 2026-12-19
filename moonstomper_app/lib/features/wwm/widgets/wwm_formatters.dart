@@ -48,11 +48,9 @@ bool wwmIsRecentRecalc(
 }
 
 /// Footer hint: show a recalculated chip when the bundle was recalculated
-/// recently, or meta.previousBundleSha differs from the persisted last-seen
-/// bundle sha.
+/// recently.
 bool wwmShowRecalculatedChip(
-  dynamic meta,
-  String? lastSeenSha, {
+  dynamic meta, {
   DateTime? now,
 }) {
   if (meta == null) return false;
@@ -60,11 +58,7 @@ bool wwmShowRecalculatedChip(
   final DateTime? recalc = recalculatedAt is DateTime
       ? recalculatedAt
       : DateTime.tryParse(recalculatedAt?.toString() ?? '');
-  if (wwmIsRecentRecalc(recalc, now: now)) return true;
-  final String prev = wwmStr(wwmGet(meta, 'previousBundleSha')).trim();
-  final String seen = (lastSeenSha ?? '').trim();
-  if (prev.isNotEmpty && seen.isNotEmpty && prev != seen) return true;
-  return false;
+  return wwmIsRecentRecalc(recalc, now: now);
 }
 
 String formatWwmCompact(num? value) {
@@ -140,6 +134,12 @@ String formatWwmPercent(double? value, {int digits = 1}) {
   if (value == null || !value.isFinite) return '--';
   final double pct = value.abs() <= 1.5 ? value * 100 : value;
   return '${pct.toStringAsFixed(digits)}%';
+}
+
+/// Graduation rate already 0..100 from the site, e.g. 53.16 -> "53.2%".
+String formatWwmGraduationRate(double? value) {
+  if (value == null || !value.isFinite) return '';
+  return '${value.toStringAsFixed(1)}%';
 }
 
 String formatWwmMultiplier(double? value) {
@@ -304,12 +304,6 @@ dynamic wwmGet(dynamic obj, String key) {
         return obj.isCurrent;
       case 'isNewBuild':
         return obj.isNewBuild;
-      case 'dpsReason':
-        return obj.dpsReason;
-      case 'matchConfidence':
-        return obj.matchConfidence;
-      case 'matchMethod':
-        return obj.matchMethod;
       case 'timesSeen':
         return obj.timesSeen;
       case 'firstSeen':
@@ -322,22 +316,43 @@ dynamic wwmGet(dynamic obj, String key) {
         return obj.martialSub;
       case 'innerWays':
         return obj.innerWays;
-      case 'mysticSkills':
-        return obj.mysticSkills;
       case 'gearRarities':
         return obj.gearRarities;
+      case 'nameBuild':
+      case 'buildName':
+        return obj.buildName;
+      case 'rotationName':
+        return obj.rotationName;
+      case 'rotation':
+        return obj.rotation;
+      case 'path':
+        return obj.path;
+      case 'graduationRate':
+        return obj.graduationRate;
+      case 'martialArts':
+        return obj.martialArts;
+      case 'innerWaysDetailed':
+        return obj.innerWaysDetailed;
+      case 'notices':
+        return obj.notices;
+      case 'statEntries':
+        return obj.statEntries;
+      case 'breakdownRows':
+        return obj.breakdownRows;
+      case 'siteVersion':
+        return obj.siteVersion;
+      case 'recipeVersion':
+        return obj.recipeVersion;
+      case 'calculatedAt':
+        return obj.calculatedAt;
       case 'breakdown':
         return obj.breakdown;
       case 'stats':
         return obj.stats;
       case 'gear':
         return obj.gear;
-      case 'candidates':
-        return obj.candidates;
       case 'notes':
         return obj.notes;
-      case 'bundleSha':
-        return obj.bundleSha;
       case 'slot':
         return obj.slot;
       case 'slotName':
@@ -396,8 +411,6 @@ dynamic wwmGet(dynamic obj, String key) {
         return obj.buildCount;
       case 'engineVersion':
         return obj.engineVersion;
-      case 'previousBundleSha':
-        return obj.previousBundleSha;
       case 'recalculatedAt':
         return obj.recalculatedAt;
       case 'link':

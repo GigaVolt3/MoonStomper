@@ -18,6 +18,12 @@ const BUILD_UPDATE_FIELDS = new Set([
   'dps',
   'bundle_sha',
   'engine_ver',
+  'graduation_rate',
+  'build_name',
+  'rotation_name',
+  'path',
+  'result_json',
+  'calculated_at',
 ]);
 
 function toNumber(value) {
@@ -177,8 +183,9 @@ export function createWwmDb(helpers = {}) {
       const res = await run(
         `INSERT INTO wwm_build
            (user_id, build_fp, first_seen, last_seen, times_seen, label, pinned, matched_build_override,
-            card_json, detail_json, dps, bundle_sha, engine_ver)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            card_json, detail_json, dps, bundle_sha, engine_ver,
+            graduation_rate, build_name, rotation_name, path, result_json, calculated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           userId,
           data.build_fp ?? data.buildFp ?? '',
@@ -191,8 +198,14 @@ export function createWwmDb(helpers = {}) {
           data.card_json ?? data.cardJson ?? null,
           data.detail_json ?? data.detailJson ?? null,
           data.dps ?? null,
-          data.bundle_sha ?? data.bundleSha ?? null,
+          data.bundle_sha ?? null,
           data.engine_ver ?? data.engineVer ?? null,
+          data.graduation_rate ?? data.graduationRate ?? null,
+          data.build_name ?? data.buildName ?? null,
+          data.rotation_name ?? data.rotationName ?? null,
+          data.path ?? null,
+          data.result_json ?? data.resultJson ?? null,
+          data.calculated_at ?? data.calculatedAt ?? null,
         ]
       );
       return toNumber(res?.lastInsertRowid);

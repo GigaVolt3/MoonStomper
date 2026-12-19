@@ -1,8 +1,0 @@
-{
-  "fakeSet": {
-    "name": "Fixture Set",
-    "options": {
-      "0": { "name": "0", "effect": { "stat": {} } }
-    }
-  }
-}
