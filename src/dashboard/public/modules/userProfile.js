@@ -366,6 +366,7 @@ async function renderUserProfile() {
   const u = State.user;
   const prof = data.profile || {};
   const vac = prof.vacation || {};
+  const redeemCodesUsed = Number(data.redeemCodesUsed) || 0;
   const hasIgn = Boolean(prof.game_username && String(prof.game_username).trim());
 
   if (!hasIgn && State.user?.isTestUser) {
@@ -439,6 +440,7 @@ async function renderUserProfile() {
             <div class="me-row"><span class="me-row-main"><span class="me-row-title">UID</span><span class="me-row-desc me-code">${prof.game_uid ? escHtml(prof.game_uid) : 'Not set'}</span></span></div>
             <div class="me-row"><span class="me-row-main"><span class="me-row-title">Weapons</span><span class="me-row-desc">${escHtml(prof.loadout?.primary || 'None')} &middot; ${escHtml(prof.loadout?.secondary || 'None')}</span></span></div>
             <div class="me-row"><span class="me-row-main"><span class="me-row-title">Sect</span><span class="me-row-desc">${escHtml(prof.sect || 'Sectless Wanderer')}</span></span></div>
+            <div class="me-row"><span class="me-row-main"><span class="me-row-title">Redeem codes used</span><span class="me-row-desc">${redeemCodesUsed} code${redeemCodesUsed === 1 ? '' : 's'} marked used</span></span></div>
             <div class="me-row"><span class="me-row-main"><span class="me-row-title">Bio</span><span class="me-row-desc">${escHtml(prof.bio || 'No bio yet.')}</span></span></div>
           </div>
         </section>

@@ -199,6 +199,8 @@ describe('/exchangecode and codeDiscordPoster', () => {
     expect(sleepCalls).toEqual([1000, 1000, 1000]);
     expect(sentMessages[0].embeds[0].data.title).toBe('New redeem codes');
     expect(sentMessages[0].embeds[0].data.fields).toHaveLength(10);
+    expect(sentMessages[0].components).toHaveLength(2);
+    expect(sentMessages[0].components[0].toJSON().components[0].emoji.name).toBe('✅');
 
     // Replaying the first 40 codes posts nothing due to posted_codes dedupe
     const replay = await postNewCodesToGuilds({

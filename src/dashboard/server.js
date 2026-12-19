@@ -2034,17 +2034,22 @@ a:hover{background:#2ea043}
   app.get('/api/user/profile', requireAuth, async (req, res) => {
     try {
       const { userId } = req.user;
+      const usedRow = await memoryGet(
+        "SELECT COUNT(*) AS cnt FROM code_usage WHERE account_id = ? AND state = 'used'",
+        [userId]
+      );
+      const redeemCodesUsed = Number(usedRow?.cnt || 0);
       const row = await memoryGet('SELECT profile_data, username, updated_at FROM profiles WHERE user_id = ?', [userId]);
-      if (!row) return res.json({ exists: false, profile: null });
+      if (!row) return res.json({ exists: false, profile: null, redeemCodesUsed });
       try {
         const parsedProfile = JSON.parse(row.profile_data);
         if (parsedProfile && parsedProfile.loadout) {
           if (!parsedProfile.primary_weapon && parsedProfile.loadout.primary) parsedProfile.primary_weapon = parsedProfile.loadout.primary;
           if (!parsedProfile.secondary_weapon && parsedProfile.loadout.secondary) parsedProfile.secondary_weapon = parsedProfile.loadout.secondary;
         }
-        return res.json({ exists: true, profile: parsedProfile, username: row.username, updatedAt: row.updated_at });
+        return res.json({ exists: true, profile: parsedProfile, username: row.username, updatedAt: row.updated_at, redeemCodesUsed });
       } catch (e) {
-        return res.json({ exists: false, profile: null });
+        return res.json({ exists: false, profile: null, redeemCodesUsed });
       }
     } catch (e) {
       res.status(500).json({ error: 'Failed to load profile' });

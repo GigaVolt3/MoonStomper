@@ -173,6 +173,24 @@ class WuxiaNameplateCard extends StatelessWidget {
                             ),
                           ],
                         ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            const Icon(Icons.redeem_outlined,
+                                size: 13,
+                                color: AppColors.textSecondaryDark),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                'Redeem codes used: ${profile.redeemCodesUsed}',
+                                style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.textSecondaryDark),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
                         if (guildTag != null &&
                             guildTag!.trim().isNotEmpty) ...[
                           const SizedBox(height: 6),

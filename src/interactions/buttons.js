@@ -512,6 +512,11 @@ export async function handleButton(interaction) {
     return handleMembershipReviewButton(interaction);
   }
 
+  if (customId.startsWith('code_used:')) {
+    const { handleCodeUsedButton } = await import('../services/codeUsageService.js');
+    return handleCodeUsedButton(interaction);
+  }
+
   if (customId.startsWith('event_')) {
     const { handleEventButton } = await import('./eventsInteraction.js');
     return handleEventButton(interaction);

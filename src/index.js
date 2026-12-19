@@ -364,6 +364,8 @@ scheduler.addPhase('DiscordLogin', [
             scheduleAFKMaintenance();
             const { startCodeSyncScheduler } = await import('./services/codeSyncService.js');
             startCodeSyncScheduler();
+            const { ensurePostedCodeComponents } = await import('./services/codeDiscordPoster.js');
+            await ensurePostedCodeComponents({ client: clientObj }).catch(() => null);
           } catch (err) {
             console.error('[Activation] Failed to start schedulers:', err.message);
           }

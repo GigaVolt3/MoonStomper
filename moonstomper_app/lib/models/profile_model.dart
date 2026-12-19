@@ -132,6 +132,7 @@ class ProfileModel {
   final LeaveStatus leaveStatus;
   final Map<String, dynamic> relationships;
   final int level;
+  final int redeemCodesUsed;
 
   const ProfileModel({
     required this.userId,
@@ -156,6 +157,7 @@ class ProfileModel {
     this.leaveStatus = const LeaveStatus(),
     this.relationships = const <String, dynamic>{},
     this.level = 1,
+    this.redeemCodesUsed = 0,
   });
 
   int get highestTier {
@@ -316,6 +318,11 @@ class ProfileModel {
       );
     }
 
+    final dynamic rawRedeemCodesUsed = rawJson['redeemCodesUsed'] ??
+        json['redeemCodesUsed'] ??
+        rawJson['redeem_codes_used'] ??
+        json['redeem_codes_used'];
+
     return ProfileModel(
       userId: uId,
       discordUsername: dName,
@@ -335,6 +342,9 @@ class ProfileModel {
       relationships: (json['relationships'] as Map<String, dynamic>?) ??
           const <String, dynamic>{},
       level: (json['level'] as num?)?.toInt() ?? 1,
+      redeemCodesUsed: rawRedeemCodesUsed is num
+          ? rawRedeemCodesUsed.toInt()
+          : int.tryParse(rawRedeemCodesUsed?.toString() ?? '') ?? 0,
     );
   }
 
@@ -359,6 +369,7 @@ class ProfileModel {
       'leave_status': leaveStatus.toJson(),
       'relationships': relationships,
       'level': level,
+      'redeemCodesUsed': redeemCodesUsed,
     };
   }
 }

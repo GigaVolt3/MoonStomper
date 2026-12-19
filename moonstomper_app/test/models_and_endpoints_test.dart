@@ -78,6 +78,7 @@ void main() {
         'exists': true,
         'username': 'Volt-Z',
         'updatedAt': 1793534263353,
+        'redeemCodesUsed': 7,
         'profile': {
           'game_username': 'HeroWanderer',
           'bio': 'Master of the Spear',
@@ -100,6 +101,7 @@ void main() {
       expect(profile.innerWays.length, equals(4));
       expect(profile.vacation.isOnVacation, isTrue);
       expect(profile.vacation.reason, equals('Traveling across mountains'));
+      expect(profile.redeemCodesUsed, equals(7));
     });
 
     test('EventModel parses /api/user-events enriched response', () {

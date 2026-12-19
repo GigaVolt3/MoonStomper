@@ -1,9 +1,10 @@
 import _discordPkg from 'discord.js';
-const { EmbedBuilder } = _discordPkg;
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } = _discordPkg;
 import { db as memoryDb } from '../database/memoryDb.js';
 import { markTableDirty } from '../database/githubDbSync.js';
 import { eventBus, Events } from './eventBus.js';
 import { isCodesEnabled } from './codeSyncService.js';
+import { CODE_USED_BUTTON_PREFIX } from './codeUsageService.js';
 import { dashboardUrl } from '../utils/dashboardLinks.js';
 import { isBotActive } from '../utils/syncManager.js';
 
@@ -101,6 +102,7 @@ export function buildCodeBatchEmbed(batch, { totalCount, updatedAt, codesPageUrl
 
   const descParts = [
     `New redeem codes (${totalCount}) — added ${addedLabel}`,
+    'Click a code button below to mark it used on your profile.',
     `Full list: ${pageLink}`,
     'Source: codes.yar.gg'
   ];
@@ -128,6 +130,88 @@ export function buildCodeBatchEmbed(batch, { totalCount, updatedAt, codesPageUrl
   }
 
   return embed;
+}
+
+export function buildCodeComponents(batch) {
+  const items = (Array.isArray(batch) ? batch : [])
+    .filter((item) => item && item.code)
+    .slice(0, 25);
+  const rows = [];
+
+  for (let i = 0; i < items.length; i += 5) {
+    const row = new ActionRowBuilder();
+    for (const item of items.slice(i, i + 5)) {
+      const code = String(item.code);
+      row.addComponents(
+        new ButtonBuilder()
+          .setCustomId(`${CODE_USED_BUTTON_PREFIX}${code}`)
+          .setLabel(code.slice(0, 80))
+          .setEmoji('✅')
+          .setStyle(ButtonStyle.Success)
+      );
+    }
+    rows.push(row);
+  }
+
+  return rows;
+}
+
+function codeButtonIdsFromMessage(message) {
+  const ids = [];
+  for (const row of message?.components || []) {
+    const components = Array.isArray(row?.components) ? row.components : (row?.toJSON?.().components || []);
+    for (const component of components) {
+      const customId = component?.customId ?? component?.custom_id;
+      if (typeof customId === 'string' && customId.startsWith(CODE_USED_BUTTON_PREFIX)) {
+        ids.push(customId);
+      }
+    }
+  }
+  return ids;
+}
+
+/**
+ * Best effort: attach code buttons to messages posted before buttons existed.
+ */
+export async function ensurePostedCodeComponents({ client, db = memoryDb } = {}) {
+  if (!client || client.isDummy) return { updated: 0, failed: 0 };
+
+  const rows = db.prepare(`
+    SELECT p.guild_id, p.message_id, b.channel_id
+    FROM posted_codes p JOIN guild_code_channels b ON b.guild_id = p.guild_id
+    WHERE p.message_id IS NOT NULL AND b.enabled = 1
+    GROUP BY p.guild_id, p.message_id
+  `).all();
+  const selectCodes = db.prepare(
+    'SELECT code FROM posted_codes WHERE guild_id = ? AND message_id = ? ORDER BY rowid'
+  );
+
+  let updated = 0;
+  let failed = 0;
+  for (const row of rows) {
+    try {
+      const codes = selectCodes.all(row.guild_id, row.message_id).map((r) => r.code).filter(Boolean);
+      if (codes.length === 0) continue;
+      const expectedIds = codes.map((code) => `${CODE_USED_BUTTON_PREFIX}${code}`);
+      const channel = await client.channels.fetch(row.channel_id);
+      const message = await channel?.messages?.fetch(row.message_id);
+      if (!message) {
+        failed++;
+        continue;
+      }
+      const currentIds = codeButtonIdsFromMessage(message);
+      if (currentIds.length === expectedIds.length && expectedIds.every((id) => currentIds.includes(id))) {
+        continue;
+      }
+      await message.edit({ components: buildCodeComponents(codes.map((code) => ({ code }))) });
+      updated++;
+    } catch (err) {
+      failed++;
+      console.warn('[CodePoster] Could not add code buttons to an existing post:', err?.message || err);
+    }
+  }
+
+  return { updated, failed };
 }
 
 async function disableGoneGuildChannel({ db, client, binding, markDirty }) {
@@ -241,7 +325,10 @@ export async function postNewCodesToGuilds({
       });
 
       try {
-        const sent = await channel.send({ embeds: [embed] });
+        const sent = await channel.send({
+          embeds: [embed],
+          components: buildCodeComponents(chunk)
+        });
         const now = nowFn();
         const messageId = sent?.id ? String(sent.id) : null;
         db.transaction(() => {
