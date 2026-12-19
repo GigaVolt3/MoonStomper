@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { appGet, appAll, appRun } from '../database/appChatDb.js';
+import { appGet, appAll, appRun, markAppChatDirty } from '../database/appChatDb.js';
 
 export const MAX_MESSAGE_LENGTH = 4000;
 export const MAX_GROUP_MEMBERS = 50;
@@ -252,6 +252,9 @@ export async function createDirectConversation(userId, otherUserId) {
     'INSERT INTO conversation_members (conversation_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)',
     [id, other, 'member', now]
   );
+  // Priority: a crash/restart inside the regular 15-25min snapshot window
+  // restores an older DB and the new conversation/friend vanishes.
+  markAppChatDirty({ priority: true });
   return getConversationDetails(id, userId);
 }
 
@@ -288,6 +291,7 @@ export async function createGroupConversation(userId, { name, memberIds = [], av
       [id, memberId, memberId === String(userId) ? 'admin' : 'member', now]
     );
   }
+  markAppChatDirty({ priority: true });
   return getConversationDetails(id, userId);
 }
 
@@ -696,6 +700,9 @@ export async function sendMessage(conversationId, userId, { content = '', replyT
   const messageId = Number(result.lastInsertRowid);
   if (files.length) await insertAttachments(messageId, files);
   await appRun('UPDATE conversations SET updated_at = ? WHERE id = ?', [now, String(conversationId)]);
+  // Priority: coalesced 2-3min backup instead of the 15-25min regular
+  // window, so a crash/restart cannot roll back just-sent messages.
+  markAppChatDirty({ priority: true });
   return getMessageForUser(messageId, userId);
 }
 

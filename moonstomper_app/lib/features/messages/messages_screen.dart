@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -1401,12 +1402,26 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 tooltip: 'Attach image/media (max 25 MB)',
               ),
               Expanded(
-                child: TextField(
-                  controller: _composerController,
-                  minLines: 1,
-                  maxLines: 4,
-                  onChanged: (_) => _ctrl.noteTyping(),
-                  onSubmitted: (_) => _sendMessage(),
+                child: Focus(
+                  // Multiline TextField: Enter inserts a newline and
+                  // onSubmitted never fires on desktop keyboards. Send on
+                  // plain Enter; Shift+Enter keeps the newline.
+                  onKeyEvent: (FocusNode node, KeyEvent event) {
+                    if (event is KeyDownEvent &&
+                        event.logicalKey == LogicalKeyboardKey.enter &&
+                        !HardwareKeyboard.instance.isShiftPressed) {
+                      _sendMessage();
+                      return KeyEventResult.handled;
+                    }
+                    return KeyEventResult.ignored;
+                  },
+                  child: TextField(
+                    controller: _composerController,
+                    minLines: 1,
+                    maxLines: 4,
+                    textInputAction: TextInputAction.send,
+                    onChanged: (_) => _ctrl.noteTyping(),
+                    onSubmitted: (_) => _sendMessage(),
                   decoration: InputDecoration(
                     hintText: 'Write a message...',
                     isDense: true,
@@ -1416,6 +1431,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                       borderRadius: BorderRadius.circular(14),
                       borderSide: BorderSide(color: border),
                     ),
+                  ),
                   ),
                 ),
               ),
@@ -1964,6 +1980,24 @@ class _MessagesScreenState extends State<MessagesScreen> {
     );
   }
 
+  // Remote audio only renders while the origin renderers are mounted in
+  // the tree (same offstage pattern as the guild voice stage); without
+  // mounted views a DM call connects but stays silent.
+  Widget _voiceAudioViews(VoiceCallService voice) {
+    return Offstage(
+      child: SizedBox(
+        width: 1,
+        height: 1,
+        child: Stack(
+          children: voice.renderers.entries
+              .map((MapEntry<String, RTCVideoRenderer> e) =>
+                  RTCVideoView(e.value))
+              .toList(growable: false),
+        ),
+      ),
+    );
+  }
+
   Widget _buildPrivateVoiceBar(
       Color surface, Color border, ConversationItem conv) {
     final VoiceCallService voice = VoiceCallService.instance;
@@ -1981,6 +2015,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
         decoration: barDecoration(),
         child: Row(
           children: <Widget>[
+            _voiceAudioViews(voice),
             const Icon(Icons.sensors, size: 16, color: AppColors.jade),
             const SizedBox(width: 8),
             const Expanded(
@@ -2030,6 +2065,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
       decoration: barDecoration(),
       child: Row(
         children: <Widget>[
+          _voiceAudioViews(voice),
           Icon(
             Icons.sensors,
             size: 18,
