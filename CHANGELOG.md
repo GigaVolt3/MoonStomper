@@ -2,6 +2,12 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.60] - 2026-12-19
+
+### 🐛 Bug Fixes
+- Tournaments no longer appear inside the Home events card, since they already have their own tournament section.
+- Events and tournaments now only show for the guild selected on your profile, so another guild's events and tournaments no longer mix into your lists.
+
 ## [1.0.59] - 2026-12-18
 
 ### 🚀 Improvements
