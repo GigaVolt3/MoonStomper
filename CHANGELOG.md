@@ -2,6 +2,12 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.65] - 2026-12-19
+
+### 🐛 Bug Fixes
+- Where Winds Meet: build DPS now loads reliably on newly installed apps and slower devices. Fetching could fail with a "calculator site changed" message even though the calculator site had not changed.
+- Downloads: the installer downloaded from the website now always matches the latest release, instead of possibly re-serving an older cached copy.
+
 ## [1.0.64] - 2026-12-19
 
 ### ✨ New Features
