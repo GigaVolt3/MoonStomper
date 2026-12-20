@@ -2,6 +2,15 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.79] - 2026-12-20
+
+### ✨ New Features
+- Events & tournaments: "Edit event" is now available on every event in Manage > Events in the app, and in a tournament's Organizer tools. It loads the current title, description, dates, end time, roles, channel and tournament settings so you can change them instead of recreating the event.
+- Discord announcements: each event menu now has "Announce in Discord" / "Announce again in Discord" to post a fresh embed with signup buttons to the event's channel. The app also has an Announce in Discord button in event management.
+
+### 🐛 Bug Fixes
+- Website event editor: editing an event now opens on its current details (Basics) instead of the empty event-type step, so the existing information is visible immediately.
+
 ## [1.0.78] - 2026-12-20
 
 ### ⚡ Performance
