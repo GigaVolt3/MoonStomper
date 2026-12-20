@@ -2,6 +2,11 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.70] - 2026-12-20
+
+### ✨ New Features
+- Where Winds Meet: upgrade testing now looks beyond low rolls. It also tests swapping Affinity or Precision into Momentum-style conversion stats and tries a sideways stat change on every piece, using only legal gear pools. It tests up to 16 single changes before testing combined upgrades.
+
 ## [1.0.69] - 2026-12-20
 
 ### 🐛 Bug Fixes
