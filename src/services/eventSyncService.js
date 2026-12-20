@@ -494,13 +494,9 @@ export async function buildEventComponents(eventId, guild) {
       new ButtonBuilder().setCustomId(`event_signup_absent_${eventId}`).setLabel('Leave Tournament').setStyle(ButtonStyle.Danger).setDisabled(isClosed),
       new ButtonBuilder().setLabel('Match History / Bracket').setStyle(ButtonStyle.Link).setURL(tournamentPageUrl)
     );
-    const row2 = new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`event_tournament_matchmake_${eventId}`).setLabel('Generate Matches').setStyle(ButtonStyle.Primary),
-      new ButtonBuilder().setCustomId(`event_tournament_judge_${eventId}`).setLabel('Assign Judge').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId(`event_tournament_declare_${eventId}`).setLabel('Declare Match Winner').setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId(`event_tournament_podium_${eventId}`).setLabel('Set Podium (1st/2nd/3rd)').setStyle(ButtonStyle.Secondary)
-    );
-    return [row1, row2];
+    // Organizer actions (generate matches, judges, declare winner, podium)
+    // stay in the dashboard/Organizer tools, never on the public Discord embed.
+    return [row1];
   }
 
   const eventRoles = getEventRoles(eventId);

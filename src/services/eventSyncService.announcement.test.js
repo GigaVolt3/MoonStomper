@@ -144,6 +144,17 @@ describe('sendRecurringEventNotifications idempotency', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('keeps organizer buttons off the public tournament announcement', async () => {
+    h.state.event = baseEvent({ event_type: 'tournament', tournament_format: '3v3' });
+    const components = await mod.buildEventComponents('evt-1', null);
+    const rows = components.map((row) => row.toJSON());
+    expect(rows.length).toBe(1);
+    const labels = rows.flatMap((row) => row.components.map((c) => c.label));
+    expect(labels).toEqual(['Register Tournament', 'Leave Tournament', 'Match History / Bracket']);
+    const customIds = rows.flatMap((row) => row.components.map((c) => c.custom_id || ''));
+    expect(customIds.some((id) => id.includes('event_tournament_'))).toBe(false);
+  });
+
   it('uses the durable DB marker when the caller has a stale null snapshot', async () => {
     h.state.event = baseEvent({ message_id: 'saved-message' });
     const edit = vi.fn(async () => ({}));
