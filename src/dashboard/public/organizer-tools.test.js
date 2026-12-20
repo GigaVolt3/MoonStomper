@@ -37,6 +37,11 @@ describe('ORG-1 organizer tools sheet (web)', () => {
     expect(bracket).toContain('loadTournamentData(false, true)');
   });
 
+  it('loads overlay and button styles on the standalone tournament page', () => {
+    expect(page).toContain('href="/components.css"');
+    expect(page).toContain('href="/modals.css"');
+  });
+
   it('reuses the shared overlay and names losses on destructive actions', () => {
     expect(bracket).toContain("await import('/js/overlay.js')");
     expect(bracket).toContain('showDestructiveConfirm({');
