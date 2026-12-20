@@ -198,7 +198,7 @@ void main() {
 
       final WwmSlotAudit ring = advice.auditForSlot(9)!;
       expect(ring.status, 'check');
-      expect(ring.notes.join(' '), contains('Not counted by calculator'));
+      expect(ring.notes.join(' '), contains('Not counted by the calculator'));
       expect(ring.adviceForAffix(ring.piece.affixes.first)!.action,
           WwmAffixAction.notCounted);
 
@@ -210,7 +210,8 @@ void main() {
       expect(advice.badReplace.join(' '), contains('Chestpiece'));
       expect(advice.badReplace.join(' '), isNot(contains('Ring')));
       expect(advice.notCounted.join(' '), contains('Ring'));
-      expect(advice.goodKeep.join(' '), contains('Disc'));
+      expect(advice.goodKeep, isEmpty);
+      expect(advice.raiseValue.join(' '), contains('Disc'));
     });
 
     test('candidates include raise-to-max and swap mutations', () {
@@ -458,12 +459,12 @@ void main() {
       ));
       await tester.pump();
       expect(find.text('UPGRADE SUGGESTIONS'), findsOneWidget);
-      expect(find.text('Stat audit - not DPS-tested'), findsOneWidget);
+      expect(find.text('Not tested yet'), findsOneWidget);
       expect(find.textContaining('Tested with calculator'), findsOneWidget);
       expect(find.textContaining('#1 BEST'), findsOneWidget);
       expect(find.textContaining('53,104.2 DPS'), findsOneWidget);
-      expect(find.text('Swap affix'), findsWidgets);
-      expect(find.textContaining('Raise value'), findsWidgets);
+      expect(find.text('Change stat'), findsWidgets);
+      expect(find.textContaining('Roll higher'), findsWidgets);
       await tester.tap(find.text('Test again'));
       await tester.pump();
       expect(tapped, isTrue);

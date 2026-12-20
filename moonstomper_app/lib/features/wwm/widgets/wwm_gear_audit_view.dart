@@ -84,7 +84,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                     border: Border.all(color: orange.withValues(alpha: 0.4)),
                   ),
                   child: Text(
-                    'Stat audit - not DPS-tested',
+                    'Not tested yet',
                     style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w600,
@@ -237,13 +237,13 @@ class WwmGearAuditPanel extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         if (advice.goodKeep.isNotEmpty)
-                          _auditLine('Keep:', advice.goodKeep.join(', '), green,
-                              secondary),
+                          _auditLine('Keep as is:', advice.goodKeep.join(', '),
+                              green, secondary),
                         if (advice.badReplace.isNotEmpty)
-                          _auditLine('Replace:', advice.badReplace.join('; '),
-                              orange, secondary),
+                          _auditLine('Change stat:',
+                              advice.badReplace.join('; '), orange, secondary),
                         if (advice.raiseValue.isNotEmpty)
-                          _auditLine('Raise value:',
+                          _auditLine('Roll higher:',
                               advice.raiseValue.join('; '), gold, secondary),
                         if (advice.notCounted.isNotEmpty)
                           _auditLine('Not counted:',
@@ -260,8 +260,8 @@ class WwmGearAuditPanel extends StatelessWidget {
                 if (report == null && error == null && !testing) ...<Widget>[
                   const SizedBox(height: 6),
                   Text(
-                    'Suggestions use roll gaps. DPS results appear only after a real calculator re-run.',
-                    style: TextStyle(fontSize: 10.5, height: 14, color: muted),
+                    'Tap Test upgrades to run the real calculator. DPS numbers only show after testing.',
+                    style: TextStyle(fontSize: 10.5, height: 1.3, color: muted),
                   ),
                 ],
               ],
@@ -286,7 +286,7 @@ class WwmGearAuditPanel extends StatelessWidget {
             )
           : Icon(Icons.science_outlined,
               size: 16, color: dark ? AppColors.gold : AppColors.goldOnLight),
-      label: Text(report == null ? 'Test best changes' : 'Test again'),
+      label: Text(report == null ? 'Test upgrades' : 'Test again'),
       style: TextButton.styleFrom(
         foregroundColor: primary,
         backgroundColor:
@@ -309,7 +309,7 @@ class WwmGearAuditPanel extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 3),
       child: Text.rich(
         TextSpan(
-          style: TextStyle(fontSize: 11, height: 15, color: body),
+          style: TextStyle(fontSize: 11, height: 1.35, color: body),
           children: <InlineSpan>[
             TextSpan(
                 text: '$label ',
@@ -368,7 +368,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                 ),
               ),
               Text(
-                'Best gear combinations',
+                'Best tested upgrades',
                 style: TextStyle(
                     fontSize: 12, fontWeight: FontWeight.w700, color: primary),
               ),
@@ -395,7 +395,7 @@ class WwmGearAuditPanel extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               report.notes.take(2).join(' · '),
-              style: TextStyle(fontSize: 10, height: 14, color: muted),
+              style: TextStyle(fontSize: 10, height: 1.3, color: muted),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
@@ -497,7 +497,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                     decoration: BoxDecoration(
-                      color: (m.actionLabel == 'Swap affix'
+                      color: (m.actionLabel == 'Change stat'
                               ? orange
                               : AppColors.gold)
                           .withValues(alpha: 0.14),
@@ -508,7 +508,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 9.5,
                         fontWeight: FontWeight.w800,
-                        color: m.actionLabel == 'Swap affix'
+                        color: m.actionLabel == 'Change stat'
                             ? orange
                             : (dark
                                 ? AppColors.goldLight
@@ -520,8 +520,8 @@ class WwmGearAuditPanel extends StatelessWidget {
                   Expanded(
                     child: Text(
                       m.changeText,
-                      style:
-                          TextStyle(fontSize: 11, height: 15, color: secondary),
+                      style: TextStyle(
+                          fontSize: 11, height: 1.35, color: secondary),
                     ),
                   ),
                 ],

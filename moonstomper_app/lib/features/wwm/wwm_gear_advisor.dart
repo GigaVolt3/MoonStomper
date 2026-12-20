@@ -11,9 +11,9 @@ extension WwmAffixActionLabel on WwmAffixAction {
       case WwmAffixAction.keep:
         return 'Keep';
       case WwmAffixAction.raiseValue:
-        return 'Raise value';
+        return 'Roll higher';
       case WwmAffixAction.swapAffix:
-        return 'Swap affix';
+        return 'Change stat';
       case WwmAffixAction.notCounted:
         return 'Not counted';
     }
@@ -162,7 +162,7 @@ class WwmSlotAudit {
       case 'check':
         return 'Check';
       case 'minor':
-        return 'Raise value';
+        return 'Roll higher';
       default:
         return 'Good';
     }
@@ -369,12 +369,11 @@ class WwmGearAdvice {
 
       if (!pool.modeled) {
         if (pending.isNotEmpty) {
-          notes.add(
-              'Not counted by calculator - $slotTitle stats are not modeled.');
+          notes.add('Not counted by the calculator.');
           notCounted.add(
               '$slotTitle: ${pending.length} stat${pending.length == 1 ? '' : 's'} not counted');
         } else {
-          notes.add('Good - keep as is.');
+          notes.add('Nothing to change.');
         }
       } else {
         for (final _PendingAffix p in swaps) {
@@ -385,8 +384,7 @@ class WwmGearAdvice {
           final String extra =
               p.affix.key == 'vsPlayerDmg' ? ' for bosses' : '';
           final String kind = p.isBase ? 'base affix' : 'affix';
-          notes.add(
-              'Swap $kind: $label -> $target$extra (different affix needed).');
+          notes.add('Change $kind: $label -> $target$extra.');
         }
         if (raises.isNotEmpty) {
           final List<String> labels = raises
@@ -400,8 +398,7 @@ class WwmGearAdvice {
           final int lo = (qs.first * 100).round();
           final int hi = (qs.last * 100).round();
           final String range = lo == hi ? '$lo% of max' : '$lo-$hi% of max';
-          notes.add(
-              'Raise value: ${labels.join(', ')} ($range). Same affix, higher value needed.');
+          notes.add('Roll higher: ${labels.join(', ')} ($range).');
         }
         final bool hasCrit = pending
             .any((_PendingAffix p) => p.affix.known && p.affix.key == 'crit');
@@ -411,9 +408,9 @@ class WwmGearAdvice {
           notes.add('Missing Critical Rate for DPS.');
         }
         if (uncounted.isNotEmpty) {
-          notes.add('Not counted by calculator.');
+          notes.add('Not counted by the calculator.');
         }
-        if (notes.isEmpty) notes.add('Good - keep as is.');
+        if (notes.isEmpty) notes.add('Nothing to change.');
       }
 
       final int swapCount = swaps.length;
@@ -441,22 +438,7 @@ class WwmGearAdvice {
       );
       audits.add(audit);
 
-      if (!pool.modeled) {
-        // Ring/Bow handled above; no good/bad/raise summary entries.
-      } else if (swaps.isEmpty && uncounted.isEmpty) {
-        final List<String> raiseLabels = raises
-            .map((_PendingAffix p) => p.affix.label.isNotEmpty
-                ? p.affix.label
-                : _statLabel(p.affix.key, 'Stat'))
-            .toSet()
-            .toList();
-        goodKeep.add(raiseLabels.isEmpty
-            ? slotTitle
-            : '$slotTitle (minor value raise only)');
-        if (raiseLabels.isNotEmpty) {
-          raiseValue.add('$slotTitle: ${raiseLabels.join(', ')}');
-        }
-      } else {
+      if (pool.modeled) {
         if (swaps.isNotEmpty) {
           final List<String> swapLabels = swaps
               .map((_PendingAffix p) {
@@ -485,6 +467,9 @@ class WwmGearAdvice {
         if (raiseLabels.isNotEmpty) {
           raiseValue.add('$slotTitle: ${raiseLabels.join(', ')}');
         }
+        if (swaps.isEmpty && raises.isEmpty && uncounted.isEmpty) {
+          goodKeep.add(slotTitle);
+        }
       }
 
       // One swap candidate per slot is enough to measure its value.
@@ -506,17 +491,16 @@ class WwmGearAdvice {
         candidates.add(WwmGearCandidate(
           id: 'swap:${piece.slot}:${a.affixId}:${swapToEmit.occurrence}',
           isSwap: true,
-          actionLabel: 'Swap affix',
+          actionLabel: 'Change stat',
           title: change,
-          detail:
-              'Different affix needed (legal ${swapToEmit.isBase ? 'base' : 'additional'} pool).',
+          detail: 'Change to a stat this piece can roll.',
           quality: swapToEmit.quality,
           mutation: WwmGearMutation(
             slot: piece.slot,
             slotName: slotTitle,
             affixId: a.affixId,
             occurrence: swapToEmit.occurrence,
-            actionLabel: 'Swap affix',
+            actionLabel: 'Change stat',
             changeText: change,
             newAffixId: newId,
             newRawValue: swapToEmit.target!.rawValue,
@@ -537,16 +521,16 @@ class WwmGearAdvice {
           candidates.add(WwmGearCandidate(
             id: 'raise:${piece.slot}:${a.affixId}:${p.occurrence}',
             isSwap: false,
-            actionLabel: 'Raise value',
+            actionLabel: 'Roll higher',
             title: '$slotTitle: $label',
-            detail: 'Same affix, raise value ($pct% of max -> 100%).',
+            detail: 'Same stat, roll higher ($pct% of max -> 100%).',
             quality: p.quality,
             mutation: WwmGearMutation(
               slot: piece.slot,
               slotName: slotTitle,
               affixId: a.affixId,
               occurrence: p.occurrence,
-              actionLabel: 'Raise value',
+              actionLabel: 'Roll higher',
               changeText: '$slotTitle: $label ($pct% of max -> 100%)',
               newRawValue: newRaw,
               newTier: 3,

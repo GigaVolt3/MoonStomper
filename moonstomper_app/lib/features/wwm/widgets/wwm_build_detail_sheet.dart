@@ -466,21 +466,6 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
           ],
         ),
         const SizedBox(height: 18),
-        if (gearAdvice.hasGear) ...<Widget>[
-          const SizedBox(height: 18),
-          WwmGearAuditPanel(
-            advice: gearAdvice,
-            currentPerfection: d.graduationRate,
-            report: gearReport,
-            testing: _testingGear,
-            progress: _gearTestProgress,
-            error: _gearTestError,
-            onTest: d.dps == null
-                ? null
-                : () => unawaited(_runGearTest(d, gearAdvice, gearTestKey)),
-          ),
-        ],
-        const SizedBox(height: 18),
         _sectionTitle('Build', primary),
         const SizedBox(height: 8),
         Container(
@@ -686,6 +671,20 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
           _sectionTitle('Gear', primary),
           const SizedBox(height: 8),
           _gearGrid(d.gear, gearAdvice, dark, primary, secondary, muted),
+        ],
+        if (gearAdvice.hasGear) ...<Widget>[
+          const SizedBox(height: 18),
+          WwmGearAuditPanel(
+            advice: gearAdvice,
+            currentPerfection: d.graduationRate,
+            report: gearReport,
+            testing: _testingGear,
+            progress: _gearTestProgress,
+            error: _gearTestError,
+            onTest: d.dps == null
+                ? null
+                : () => unawaited(_runGearTest(d, gearAdvice, gearTestKey)),
+          ),
         ],
         if (d.notes.isNotEmpty) ...<Widget>[
           const SizedBox(height: 18),
@@ -999,8 +998,8 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
         color = dark ? AppColors.jade : AppColors.successOnLight;
     }
     final String title = audit.status == 'good'
-        ? 'No urgent change'
-        : (audit.status == 'check' ? 'Check this piece' : 'To raise DPS');
+        ? 'Nothing to change'
+        : (audit.status == 'check' ? 'Not counted' : 'What to change');
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(top: 8),
@@ -1042,7 +1041,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                     child: Text(
                       note,
                       style: TextStyle(
-                          fontSize: 11.5, height: 16.5, color: secondary),
+                          fontSize: 11.5, height: 1.4, color: secondary),
                     ),
                   ),
                 ],
@@ -1453,7 +1452,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
     if (e is WwmException) return e.message;
     if (e is ApiException) {
       if (e.statusCode == 404 || e.message.contains('API endpoint not found')) {
-        return 'Gear testing needs the updated server. Try again after the server update finishes.';
+        return 'Server still updating. Try again in a minute.';
       }
       return e.message;
     }
