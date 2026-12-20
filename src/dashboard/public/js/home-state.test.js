@@ -100,6 +100,7 @@ describe('HOME-W live tournament', () => {
   it('falls back to open and ignores completed tournaments', () => {
     expect(pickLiveTournament([{ id: 'fin', status: 'completed' }])).toBeNull();
     expect(pickLiveTournament([{ id: 'open', status: 'open' }])?.id).toBe('open');
+    expect(pickLiveTournament([{ id: 'act', status: 'active' }])?.id).toBe('act');
   });
 });
 

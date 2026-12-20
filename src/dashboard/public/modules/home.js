@@ -4,7 +4,7 @@ import {
 } from '../core.js';
 import { navigate, openLoginScreen } from '../app.js';
 import {
-  pickNextSignup, pickHomeEvents, latestCodes, topWikiPages,
+  pickNextSignup, pickHomeEvents, pickLiveTournament, latestCodes, topWikiPages,
   rewardsProgress, isNewMember, isFreshHomeCache, isTournamentEvent,
 } from '../js/home-state.js';
 import { isOffline } from '../js/list-state.js';
@@ -13,10 +13,11 @@ import { isOffline } from '../js/list-state.js';
 // failing source never blanks the page (the plan's main risk).
 
 const HOME_CACHE_KEY = 'moonstomper_home_cache_v1';
-const CARD_KEYS = ['events', 'rewards', 'codes', 'wiki'];
+const CARD_KEYS = ['events', 'rewards', 'tournament', 'codes', 'wiki'];
 const LOADERS = {
   events: loadEventsCard,
   rewards: loadRewardsCard,
+  tournament: loadTournamentCard,
   codes: loadCodesCard,
   wiki: loadWikiCard,
 };
@@ -46,6 +47,7 @@ function writeCache(state) {
   const payload = { savedAt: Date.now() };
   if (state.events.status === 'ok' && state.events.data) payload.events = { next: state.events.data.next || null, carousel: state.events.data.carousel || [] };
   if (state.rewards.status === 'ok' && state.rewards.data) payload.rewards = state.rewards.data;
+  if (state.tournament.status === 'ok' && state.tournament.data) payload.tournament = { live: state.tournament.data.live || null };
   if (state.codes.status === 'ok' && state.codes.data) payload.codes = { entries: state.codes.data.entries || [] };
   if (state.wiki.status === 'ok' && state.wiki.data) payload.wiki = { pages: state.wiki.data.pages || [] };
   try { localStorage.setItem(HOME_CACHE_KEY, JSON.stringify(payload)); } catch {}
@@ -61,6 +63,7 @@ function stateFromCache(cache) {
     state.events = { status: 'ok', data: { next: cachedNext, carousel: cachedCarousel, items: null }, stale: true };
   }
   if (cache.rewards) state.rewards = { status: 'ok', data: cache.rewards, stale: true };
+  if (cache.tournament) state.tournament = { status: 'ok', data: { live: cache.tournament.live || null }, stale: true };
   if (cache.codes) state.codes = { status: 'ok', data: { entries: cache.codes.entries || [] }, stale: true };
   if (cache.wiki) state.wiki = { status: 'ok', data: { pages: cache.wiki.pages || [] }, stale: true };
   return state;
@@ -75,6 +78,11 @@ async function fetchArray(url, label) {
 async function loadEventsCard() {
   const events = await fetchArray('/api/user-events', 'your events');
   return { next: pickNextSignup(events), carousel: pickHomeEvents(events), items: events };
+}
+
+async function loadTournamentCard() {
+  const list = await fetchArray('/api/tournaments', 'tournaments');
+  return { live: pickLiveTournament(list) };
 }
 
 async function loadCodesCard() {
@@ -233,6 +241,7 @@ function renderPage() {
           ${codesCardHtml()}
         </div>
         <div class="home-col">
+          ${tournamentCardHtml()}
           ${wikiCardHtml()}
         </div>
       </div>
@@ -430,6 +439,38 @@ function rewardsCardHtml() {
     <div class="home-card-actions">${action}</div>
     ${state.stale ? '<p class="home-stale-note">Saved from your last visit.</p>' : ''}
   `);
+}
+
+function tournamentCardHtml() {
+  const state = homeState.tournament;
+  if (state.status === 'loading') return cardSkeletonHtml('home-tournament-title', 'Tournament', 'Loading tournaments');
+  if (state.status === 'error') return cardErrorHtml('tournament', 'home-tournament-title', 'Tournament', 'Tournament', state.error);
+
+  const live = state.data?.live;
+  if (!live) {
+    return cardShell('home-tournament-title', 'Tournament', 'No tournament live right now', `
+      <p class="home-card-sub">Brackets, standings and rules for every guild tournament live under Events.</p>
+      <div class="home-card-actions">
+        <button type="button" class="btn btn-secondary" data-home-nav="user-events?segment=tournaments">Browse tournaments</button>
+      </div>
+    `);
+  }
+
+  const status = String(live.status || '').toLowerCase();
+  const isLive = status === 'in_progress' || status === 'live' || status === 'active';
+  const format = live.tournament_format || '1v1';
+  const players = Number(live.participant_count) || 0;
+  const matches = Number(live.match_count) || 0;
+  const meta = `${format} · ${players} players · ${matches} matches`;
+  return cardShell('home-tournament-title', 'Tournament', live.title || 'Tournament', `
+    <p class="home-card-sub">${escHtml(meta)}</p>
+    ${live.reward ? `<p class="home-card-sub">Reward: ${escHtml(live.reward)}</p>` : ''}
+    <div class="home-card-actions">
+      <a class="btn btn-secondary" href="/tournament/${encodeURIComponent(live.id)}">View bracket</a>
+      <button type="button" class="btn btn-ghost btn-sm" data-home-nav="user-events?segment=tournaments">Browse tournaments</button>
+    </div>
+    ${state.stale ? '<p class="home-stale-note">Saved from your last visit.</p>' : ''}
+  `, `<span class="chip ${isLive ? 'chip-danger' : 'chip-info'}">${isLive ? '<span class="live-dot" aria-hidden="true"></span> Live' : 'Open'}</span>`);
 }
 
 function isNewCode(code) {

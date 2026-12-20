@@ -72,7 +72,7 @@ export function pickLiveTournament(tournaments) {
   const list = Array.isArray(tournaments) ? tournaments : [];
   const rank = (status) => {
     const s = String(status || '').toLowerCase();
-    if (s === 'in_progress' || s === 'live') return 0;
+    if (s === 'in_progress' || s === 'live' || s === 'active') return 0;
     if (s === 'open' || s === 'published') return 1;
     if (s === 'upcoming' || s === 'scheduled') return 2;
     return 99;

@@ -37,6 +37,12 @@ describe('HOME-W route wiring', () => {
     expect(home).not.toMatch(/\son(click|error|load)=/i);
   });
 
+  it('renders the dedicated tournament card on Home', () => {
+    expect(home).toContain('loadTournamentCard');
+    expect(home).toContain('tournamentCardHtml()');
+    expect(home).toContain('pickLiveTournament');
+  });
+
   it('preserves Manage section routes and hidden user routes in allowedPages across refreshes', () => {
     expect(app).toContain('MANAGE_SECTIONS.map(s => s.route)');
     expect(app).toContain("'wiki-admin'");
