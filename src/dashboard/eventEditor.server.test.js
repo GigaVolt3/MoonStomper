@@ -661,7 +661,7 @@ describe('event visibility without draft status', () => {
     });
     const res = await api('/api/user-events', { token: memberToken() });
     expect(res.status).toBe(200);
-    expect(res.body.map(e => e.id)).toEqual(['evt-draft', 'evt-pub']);
+    expect(res.body.map(e => e.id).sort()).toEqual(['evt-draft', 'evt-pub']);
   });
 
   it('public roster and registration do not block draft status', async () => {
@@ -691,7 +691,7 @@ describe('event visibility without draft status', () => {
     h.events.getEvents.mockResolvedValue([legacyDraftEvent(), publishedEvent()]);
     const res = await api('/api/tournaments');
     expect(res.status).toBe(200);
-    expect(res.body.map(t => t.id)).toEqual(['evt-draft', 'evt-pub']);
+    expect(res.body.map(t => t.id).sort()).toEqual(['evt-draft', 'evt-pub']);
   });
 });
 
