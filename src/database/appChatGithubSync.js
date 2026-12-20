@@ -20,7 +20,7 @@ export const PRIORITY_DEBOUNCE_MAX_MS = 180 * 1000;
 // Hard floor between scheduler-driven uploads: 1,000 simultaneous signups
 // coalesce into one Release upload per window, not one per user.
 export const APP_CHAT_MIN_SYNC_INTERVAL_MS =
-  parseInt(process.env.APP_CHAT_MIN_SYNC_INTERVAL_MS || '', 10) || 150 * 1000;
+  parseInt(process.env.APP_CHAT_MIN_SYNC_INTERVAL_MS || '', 10) || 240 * 1000;
 export const SHUTDOWN_FLUSH_TIMEOUT_MS = 18000;
 // Max time a credential write (signup/password) waits for its GitHub upload
 // before the HTTP response goes out. The upload keeps running past this.
@@ -503,14 +503,29 @@ async function downloadReleaseAsset(fetchImpl, config, asset, signal = null) {
 }
 
 async function pruneOldSnapshotAssets(fetchImpl, config, release, uploadedAsset, keepCount, signal = null) {
-  const allAssets = await listReleaseAssets(fetchImpl, config, release, signal).catch(() => []);
+  // The release object returned by GET /releases/tags/<tag> already includes
+  // its assets array (complete while under 30 entries). Reuse it instead of
+  // spending an extra rate-limited GET /assets call on every upload.
+  const keepLimit = Math.max(1, keepCount);
+  const releaseAssets = Array.isArray(release?.assets) ? release.assets : null;
+  const knownIncludesUploaded = Boolean(
+    releaseAssets?.some((a) => a.id === uploadedAsset.id || a.name === uploadedAsset.name)
+  );
+  const knownAssets = releaseAssets
+    ? (knownIncludesUploaded ? releaseAssets : [...releaseAssets, uploadedAsset])
+    : [uploadedAsset];
+  const releaseListComplete = Boolean(releaseAssets) && releaseAssets.length < 30;
+  if (releaseListComplete && knownAssets.length <= keepLimit) return 0;
+
+  const allAssets = releaseListComplete
+    ? knownAssets
+    : await listReleaseAssets(fetchImpl, config, release, signal).catch(() => knownAssets);
   const candidates = sortSnapshotAssetsNewestFirst(
     allAssets.some((a) => a.id === uploadedAsset.id || a.name === uploadedAsset.name)
       ? allAssets
       : [...allAssets, uploadedAsset]
   );
 
-  const keepLimit = Math.max(1, keepCount);
   const toDelete = [];
   let kept = 0;
   for (const asset of candidates) {

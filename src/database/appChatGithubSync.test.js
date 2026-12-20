@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import Database from 'libsql';
+import { resetGithubRateGuardForTests, getGithubRateState } from '../utils/githubRateGuard.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '../..');
 
@@ -161,6 +162,7 @@ describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () 
   beforeEach(() => {
     appChatDb.closeAppDb();
     syncMod.resetAppChatSyncForTests();
+    resetGithubRateGuardForTests();
     process.env.MOONSTOMPER_APP_DB = path.join(tempDir, `app-chat-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
     process.env.GITHUB_DB_REPO = 'test-owner/test-repo';
     process.env.GITHUB_DB_TOKEN = 'ghp_test_token_not_real';
@@ -278,6 +280,42 @@ describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () 
     } finally {
       checkDb.close();
     }
+  });
+
+  it('creates the release and uploads snapshots on a low-quota (60/h) token instead of pausing after the first response', async () => {
+    const mock = createMockGithubReleasesServer({ releaseExists: false });
+    const resetSec = Math.floor(Date.now() / 1000) + 30 * 60;
+    const rateHeaders = new Map([
+      ['x-ratelimit-limit', '60'],
+      ['x-ratelimit-remaining', '55'],
+      ['x-ratelimit-reset', String(resetSec)],
+    ]);
+    const fetchImpl = async (url, init = {}) => {
+      const res = await mock.fetchImpl(url, init);
+      const origGet = res.headers && res.headers.get ? res.headers.get.bind(res.headers) : () => null;
+      if (res.headers) {
+        res.headers.get = (k) => {
+          const low = String(k).toLowerCase();
+          if (rateHeaders.has(low)) return rateHeaders.get(low);
+          return origGet(k);
+        };
+      }
+      return res;
+    };
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-lowquota', 'lowquota', 'Low Quota', 'hash', 1, 1)`
+    );
+
+    const first = await syncMod.syncAppChatBackupNow({ fetchImpl, force: true });
+    expect(first.success).toBe(true);
+    expect(mock.getRelease()).toBeTruthy();
+    expect(mock.getRelease().assets).toHaveLength(1);
+    expect(getGithubRateState().paused).toBe(false);
+
+    const second = await syncMod.syncAppChatBackupNow({ fetchImpl, force: true });
+    expect(second.success).toBe(true);
+    expect(mock.getRelease().assets).toHaveLength(2);
   });
 
   it('uploads new snapshot BEFORE deleting older assets and retains latest 2 rollback assets', async () => {

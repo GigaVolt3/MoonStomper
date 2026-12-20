@@ -175,6 +175,45 @@ describe('GitHub rate-limit guard', () => {
     expect(JSON.parse(fs.readFileSync(path.join(LOCAL_STORE_DIR, 'dirty.json'), 'utf8'))).toContain('events');
   });
 
+  it('scales the pause threshold to low-quota tokens so 60/h tokens do not pause after every response', async () => {
+    const resetSec = Math.floor(Date.now() / 1000) + 30 * 60;
+    recordRateLimitHeaders({
+      'x-ratelimit-limit': '60',
+      'x-ratelimit-remaining': '55',
+      'x-ratelimit-reset': String(resetSec),
+    });
+    expect(getGithubRateState()).toMatchObject({ limit: 60, remaining: 55, paused: false, safetyThreshold: 6 });
+
+    // Next API call must be allowed to run (the old fixed 200 threshold
+    // paused forever and blocked every app-chat release upload).
+    let called = 0;
+    const okFetch = async () => {
+      called++;
+      return { status: 200, ok: true, headers: { get: () => null } };
+    };
+    const res = await githubFetchWithRetry(okFetch, 'https://api.github.com/x', {}, { mutating: true });
+    expect(res.status).toBe(200);
+    expect(called).toBe(1);
+
+    // Still pauses once the low-quota token really runs down.
+    recordRateLimitHeaders({
+      'x-ratelimit-limit': '60',
+      'x-ratelimit-remaining': '5',
+      'x-ratelimit-reset': String(resetSec),
+    });
+    expect(getGithubRateState().paused).toBe(true);
+  });
+
+  it('keeps the 200-request reserve when the token advertises a high quota', () => {
+    const resetSec = Math.floor(Date.now() / 1000) + 30 * 60;
+    recordRateLimitHeaders({
+      'x-ratelimit-limit': '5000',
+      'x-ratelimit-remaining': '150',
+      'x-ratelimit-reset': String(resetSec),
+    });
+    expect(getGithubRateState()).toMatchObject({ limit: 5000, paused: true, safetyThreshold: 200 });
+  });
+
   it('serializes mutating calls through the mutex', async () => {
     let active = 0;
     let maxActive = 0;

@@ -25,6 +25,7 @@ const BACKOFF_SCHEDULE_MS = [250, 2000, 5000];
 
 const state = {
   remaining: null,
+  limit: null,
   resetAt: null,
   pausedUntil: 0,
   totalRequests: 0,
@@ -51,24 +52,42 @@ function headerGet(headers, name) {
 
 export function recordRateLimitHeaders(headers) {
   const remainingRaw = headerGet(headers, 'x-ratelimit-remaining');
+  const limitRaw = headerGet(headers, 'x-ratelimit-limit');
   const resetRaw = headerGet(headers, 'x-ratelimit-reset');
   if (remainingRaw != null && remainingRaw !== '') {
     const remaining = Number(remainingRaw);
     if (Number.isFinite(remaining)) state.remaining = remaining;
   }
+  if (limitRaw != null && limitRaw !== '') {
+    const limit = Number(limitRaw);
+    if (Number.isFinite(limit) && limit > 0) state.limit = limit;
+  }
   if (resetRaw != null && resetRaw !== '') {
     const resetSec = Number(resetRaw);
     if (Number.isFinite(resetSec) && resetSec > 0) state.resetAt = resetSec * 1000;
   }
+  // GitHub tokens can have very different hourly quotas (classic 5000,
+  // observed fine-grained tokens as low as 60). A fixed 200-request reserve
+  // pauses every call forever on low-quota tokens, which blocked app-chat
+  // backups from ever creating their release asset. Scale the reserve to the
+  // advertised limit: 200 for 5000/h, 10% (min 1) for smaller quotas.
+  const threshold = effectiveSafetyThreshold();
   if (
     state.remaining != null &&
-    state.remaining < SAFETY_REMAINING_THRESHOLD &&
+    state.remaining < threshold &&
     state.resetAt &&
     state.resetAt > Date.now()
   ) {
     state.pausedUntil = Math.max(state.pausedUntil, state.resetAt);
     state.pausedCount++;
   }
+}
+
+function effectiveSafetyThreshold() {
+  if (state.limit != null && state.limit > 0) {
+    return Math.min(SAFETY_REMAINING_THRESHOLD, Math.max(1, Math.floor(state.limit * 0.1)));
+  }
+  return SAFETY_REMAINING_THRESHOLD;
 }
 
 function parseRetryAfterMs(headers, now) {
@@ -104,6 +123,7 @@ export function isGithubSyncPaused(now = Date.now()) {
 export function getGithubRateState() {
   return {
     remaining: state.remaining,
+    limit: state.limit,
     resetAt: state.resetAt,
     pausedUntil: state.pausedUntil || null,
     paused: isGithubSyncPaused(),
@@ -111,12 +131,13 @@ export function getGithubRateState() {
     retriedRequests: state.retriedRequests,
     pausedCount: state.pausedCount,
     windowRequests: state.windowRequests,
-    safetyThreshold: SAFETY_REMAINING_THRESHOLD,
+    safetyThreshold: effectiveSafetyThreshold(),
   };
 }
 
 export function resetGithubRateGuardForTests() {
   state.remaining = null;
+  state.limit = null;
   state.resetAt = null;
   state.pausedUntil = 0;
   state.totalRequests = 0;
