@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
+import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../models/event_model.dart';
@@ -7,6 +8,39 @@ import '../../state/guild_controller.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
 import '../../core/theme/app_typography.dart';
+
+/// Loads the full server event detail (including roles) so the editor can
+/// show every current value instead of starting from blank create defaults.
+Future<EventModel> loadEventForEditing(
+  String guildId,
+  String eventId, {
+  EventModel? fallback,
+}) async {
+  try {
+    final dynamic res = await ApiClient.instance.get(
+      ApiEndpoints.guildEvent(guildId, eventId),
+      useCache: false,
+    );
+    if (res is Map) {
+      final dynamic rawEvent = res['event'];
+      if (rawEvent is Map) {
+        final Map<String, dynamic> raw =
+            Map<String, dynamic>.from(rawEvent);
+        if ((raw['guild_id']?.toString() ?? '').isEmpty) {
+          raw['guild_id'] = guildId;
+        }
+        if ((raw['id']?.toString() ?? '').isEmpty) raw['id'] = eventId;
+        final dynamic roles = res['eventRoles'] ?? res['event_roles'];
+        if (roles is List) raw['event_roles'] = roles;
+        return EventModel.fromJson(raw);
+      }
+    }
+  } catch (e) {
+    debugPrint('[EventEditor] detail load failed: $e');
+  }
+  if (fallback != null) return fallback;
+  throw Exception('Could not load event details.');
+}
 
 class EventEditorDialog extends StatefulWidget {
   final EventModel? editEvent;
@@ -53,10 +87,17 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
 
 
   List<Map<String, dynamic>> _eventRoles = <Map<String, dynamic>>[];
+  String _initialRolesSignature = '';
 
   bool _isLoading = false;
   bool _isSaving = false;
   String? _errorMessage;
+
+  String _rolesSignature(List<Map<String, dynamic>> roles) => roles
+      .map((Map<String, dynamic> r) =>
+          "${r['id'] ?? ''}|${r['name'] ?? ''}|${r['emoji'] ?? ''}|"
+          "${r['max_slots'] ?? ''}|${r['guild_role_id'] ?? ''}")
+      .join(';');
 
   @override
   void initState() {
@@ -76,18 +117,33 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
       _selectedGuildId = ev.guildId;
       _eventType = ev.eventType;
       _tournamentFormat = ev.tournamentFormat ?? '1v1';
+      _maxLives = ev.maxLives;
       if (ev.startTime != null) {
         _startDate = ev.startTime!;
         _startTime =
             TimeOfDay(hour: ev.startTime!.hour, minute: ev.startTime!.minute);
       }
+      if (ev.endTime != null) {
+        _endDate = ev.endTime;
+        _endTime =
+            TimeOfDay(hour: ev.endTime!.hour, minute: ev.endTime!.minute);
+      }
       _recurrenceType = ev.recurrenceType ?? 'none';
+      _selectedChannelId = (ev.channelId ?? '').isEmpty ? null : ev.channelId;
+      _selectedAutoRoleId =
+          (ev.autoRoleId ?? '').isEmpty ? null : ev.autoRoleId;
+      _allowWaitlist = ev.allowWaitlist;
+      _requireApproval = ev.requireApproval;
+      _pingEveryone = ev.pingEveryone;
       if (ev.eventRoles.isNotEmpty) {
         _eventRoles = ev.eventRoles
             .map((r) => <String, dynamic>{
+                  if (r.id.isNotEmpty) 'id': r.id,
                   'name': r.name,
                   'emoji': r.emoji ?? '',
                   'max_slots': r.maxSlots,
+                  if (r.guildRoleId != null && r.guildRoleId!.isNotEmpty)
+                    'guild_role_id': r.guildRoleId,
                 })
             .toList();
       }
@@ -105,6 +161,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
         <String, dynamic>{'name': 'Healer', 'emoji': '🌿', 'max_slots': 2},
       ];
     }
+    _initialRolesSignature = _rolesSignature(_eventRoles);
 
     _loadGuildMeta();
   }
@@ -356,7 +413,9 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
       }
 
 
-      if (savedEventId.isNotEmpty && _eventRoles.isNotEmpty) {
+      final bool rolesChanged = widget.editEvent == null ||
+          _rolesSignature(_eventRoles) != _initialRolesSignature;
+      if (savedEventId.isNotEmpty && _eventRoles.isNotEmpty && rolesChanged) {
         final dynamic roleRes = await ApiClient.instance.put(
           '/api/guild/$_selectedGuildId/events/$savedEventId/roles',
           body: <String, dynamic>{'roles': _eventRoles},
@@ -708,6 +767,41 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                                     onPressed: () => _pickTime(true),
                                   ),
                                 ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    icon: const Icon(Icons.event_available_outlined, size: 16),
+                                    label: Text(_endDate == null
+                                        ? 'End date (optional)'
+                                        : '${_endDate!.year}-${_endDate!.month.toString().padLeft(2, '0')}-${_endDate!.day.toString().padLeft(2, '0')}'),
+                                    onPressed: () => _pickDate(false),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    icon: const Icon(Icons.timer_outlined, size: 16),
+                                    label: Text(_endTime == null
+                                        ? 'End time'
+                                        : '${_endTime!.hour.toString().padLeft(2, '0')}:${_endTime!.minute.toString().padLeft(2, '0')}'),
+                                    onPressed: () => _pickTime(false),
+                                  ),
+                                ),
+                                if (_endDate != null || _endTime != null) ...[
+                                  const SizedBox(width: 4),
+                                  IconButton(
+                                    tooltip: 'Clear end time',
+                                    icon: const Icon(Icons.close, size: 16),
+                                    onPressed: () => setState(() {
+                                      _endDate = null;
+                                      _endTime = null;
+                                    }),
+                                  ),
+                                ],
                               ],
                             ),
                             const SizedBox(height: 10),

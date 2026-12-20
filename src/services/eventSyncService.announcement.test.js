@@ -123,6 +123,27 @@ describe('sendRecurringEventNotifications idempotency', () => {
     expect(h.state.updated).toContainEqual(['evt-1', { message_id: 'new-message' }]);
   });
 
+  it('announceEventDiscord posts a fresh embed even when an old message exists', async () => {
+    h.state.event = baseEvent({ message_id: 'old-message' });
+    const { client, send, fetchMessage } = makeClient();
+    const res = await mod.announceEventDiscord(client, 'evt-1');
+    expect(res).toEqual({ ok: true, messageId: 'new-message' });
+    expect(fetchMessage).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0].content).toBe('@everyone');
+    expect(send.mock.calls[0][0].embeds.length).toBe(1);
+    expect(h.state.updated).toContainEqual(['evt-1', { message_id: 'new-message' }]);
+  });
+
+  it('announceEventDiscord rejects events without an announcement channel', async () => {
+    h.state.event = baseEvent({ channel_id: '' });
+    const { client, send } = makeClient();
+    const res = await mod.announceEventDiscord(client, 'evt-1');
+    expect(res.ok).toBe(false);
+    expect(String(res.error)).toContain('channel');
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('uses the durable DB marker when the caller has a stale null snapshot', async () => {
     h.state.event = baseEvent({ message_id: 'saved-message' });
     const edit = vi.fn(async () => ({}));

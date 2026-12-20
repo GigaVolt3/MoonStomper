@@ -11,18 +11,22 @@ String normalizeEventStatus(String? raw, String fallback) {
 }
 
 class EventRoleModel {
+  final String id;
   final String name;
   final String? emoji;
   final int maxSlots;
   final int currentSlots;
   final bool isFull;
+  final String? guildRoleId;
 
   const EventRoleModel({
+    this.id = '',
     required this.name,
     this.emoji,
     this.maxSlots = 0,
     this.currentSlots = 0,
     this.isFull = false,
+    this.guildRoleId,
   });
 
   factory EventRoleModel.fromJson(Map<String, dynamic> json) {
@@ -48,11 +52,13 @@ class EventRoleModel {
     }
 
     return EventRoleModel(
+      id: json['id']?.toString() ?? json['role_id']?.toString() ?? '',
       name: rawName,
       emoji: rawEmoji,
       maxSlots: (json['max_slots'] as num?)?.toInt() ?? (json['maxSlots'] as num?)?.toInt() ?? 0,
       currentSlots: (json['current_slots'] as num?)?.toInt() ?? (json['currentSlots'] as num?)?.toInt() ?? 0,
       isFull: json['is_full'] == true || json['isFull'] == true,
+      guildRoleId: json['guild_role_id']?.toString() ?? json['guildRoleId']?.toString(),
     );
   }
 
@@ -120,6 +126,15 @@ class EventCustomFieldModel {
   }
 }
 
+bool _eventFlag(dynamic value, {required bool fallback}) {
+  if (value == null) return fallback;
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  final String text = value.toString().trim().toLowerCase();
+  if (text.isEmpty) return fallback;
+  return !(text == '0' || text == 'false' || text == 'no');
+}
+
 class EventModel {
   final String id;
   final String guildId;
@@ -128,6 +143,7 @@ class EventModel {
   final String title;
   final String description;
   final DateTime? startTime;
+  final DateTime? endTime;
   final int maxParticipants;
   final int participantCount;
   final int waitlistCount;
@@ -153,6 +169,13 @@ class EventModel {
   final int recurrenceWeeks;
   final String leaderId;
   final int winnerCount;
+  final int maxLives;
+  final String placementMode;
+  final String? channelId;
+  final String? autoRoleId;
+  final bool allowWaitlist;
+  final bool requireApproval;
+  final bool pingEveryone;
   final List<String> winners;
   final List<EventRoleModel> eventRoles;
   final List<EventParticipantModel> participants;
@@ -165,6 +188,7 @@ class EventModel {
     required this.title,
     this.description = '',
     this.startTime,
+    this.endTime,
     this.maxParticipants = 10,
     this.participantCount = 0,
     this.waitlistCount = 0,
@@ -190,6 +214,13 @@ class EventModel {
     this.recurrenceWeeks = 0,
     this.leaderId = '',
     this.winnerCount = 1,
+    this.maxLives = 1,
+    this.placementMode = 'podium_only',
+    this.channelId,
+    this.autoRoleId,
+    this.allowWaitlist = true,
+    this.requireApproval = false,
+    this.pingEveryone = false,
     this.winners = const <String>[],
     this.eventRoles = const <EventRoleModel>[],
     this.participants = const <EventParticipantModel>[],
@@ -296,6 +327,7 @@ class EventModel {
       title: json['title']?.toString() ?? 'Guild Event',
       description: json['description']?.toString() ?? '',
       startTime: parsedStart,
+      endTime: parseSortDate(json['end_time'] ?? json['endTime']),
       maxParticipants: (json['max_participants'] as num?)?.toInt() ??
           (json['maxParticipants'] as num?)?.toInt() ??
           10,
@@ -327,6 +359,13 @@ class EventModel {
       recurrenceWeeks: (json['recurrence_weeks'] as num?)?.toInt() ?? (json['recurrenceWeeks'] as num?)?.toInt() ?? 0,
       leaderId: json['leader_id']?.toString() ?? json['leaderId']?.toString() ?? '',
       winnerCount: (json['winner_count'] as num?)?.toInt() ?? 1,
+      maxLives: (json['max_lives'] as num?)?.toInt() ?? (json['maxLives'] as num?)?.toInt() ?? 1,
+      placementMode: json['placement_mode']?.toString() ?? json['placementMode']?.toString() ?? 'podium_only',
+      channelId: json['channel_id']?.toString() ?? json['channelId']?.toString(),
+      autoRoleId: json['auto_role_id']?.toString() ?? json['autoRoleId']?.toString(),
+      allowWaitlist: _eventFlag(json['allow_waitlist'] ?? json['allowWaitlist'], fallback: true),
+      requireApproval: _eventFlag(json['require_approval'] ?? json['requireApproval'], fallback: false),
+      pingEveryone: _eventFlag(json['ping_everyone'] ?? json['pingEveryone'], fallback: false),
       winners: winners,
       eventRoles: rawRoles != null
           ? rawRoles

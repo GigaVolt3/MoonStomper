@@ -722,6 +722,65 @@ export async function syncEventDiscordEmbed(client, eventId) {
 
 
 
+// Posts a fresh Discord announcement for an event (embed, buttons, and
+// optional @everyone ping). Unlike syncEventDiscordEmbed this always creates a
+// new message, so admins can re-announce a tournament/event from Manage > Events.
+export async function announceEventDiscord(client, eventId) {
+  const event = getEvent(eventId);
+  if (!event) return { ok: false, error: 'Event not found.' };
+  if (!event.channel_id) {
+    return { ok: false, error: 'Pick a Discord announcement channel in Edit event first.' };
+  }
+  const clientInstance = client || getClientInstance();
+  const isDummy = !clientInstance || clientInstance.isDummy;
+  let guild = null;
+  if (!isDummy && clientInstance.guilds?.cache && event.guild_id) {
+    guild = clientInstance.guilds.cache.get(event.guild_id) || null;
+  }
+  const embed = await buildEventEmbed(eventId, guild);
+  const components = await buildEventComponents(eventId, guild);
+
+  if (!isDummy && clientInstance.channels) {
+    try {
+      const channel = await clientInstance.channels.fetch(event.channel_id).catch(() => null);
+      if (channel) {
+        const payload = { embeds: [embed], components };
+        if (event.ping_everyone) payload.content = '@everyone';
+        const sent = await channel.send(payload);
+        if (sent && sent.id) {
+          await tdb('updateEvent', eventId, { message_id: sent.id });
+          return { ok: true, messageId: sent.id };
+        }
+      }
+    } catch (err) {
+      console.error(`[EventAnnounce] Client send failed for ${eventId}:`, err.message);
+    }
+  }
+
+  if (process.env.DISCORD_TOKEN) {
+    try {
+      const { REST, Routes } = await import('discord.js');
+      const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
+      const body = {
+        embeds: [embed.toJSON()],
+        components: components.map((c) => c.toJSON()),
+      };
+      if (event.ping_everyone) body.content = '@everyone';
+      const created = await rest.post(Routes.channelMessages(event.channel_id), { body });
+      if (created && created.id) {
+        await tdb('updateEvent', eventId, { message_id: created.id });
+        return { ok: true, messageId: created.id };
+      }
+    } catch (err) {
+      console.error(`[EventAnnounce] REST send failed for ${eventId}:`, err.message);
+    }
+  }
+  return {
+    ok: false,
+    error: 'Could not post the announcement in Discord. Check the bot can send messages in that channel.',
+  };
+}
+
 export async function handleAutoRoleAssignment(guildId, userId, roleId, add = true) {
   if (!roleId) return;
   const clientInstance = getClientInstance();

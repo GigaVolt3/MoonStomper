@@ -45,7 +45,7 @@ describe('event editor contract - shared editor + entry points', () => {
     expect(events).toContain('data-click="guild.events.new-tournament"');
     expect(events).toContain('function buildInitialEditorValues(bootstrap, mode, createType');
     expect(events).toContain('const createWithPresetType = mode === \'create\' && EVENT_TYPES.includes(opts.type);');
-    expect(events).toContain('let stepIndex = createWithPresetType ? 1 : 0;');
+    expect(events).toContain('let stepIndex = (createWithPresetType || mode === \'edit\') ? 1 : 0;');
     expect(events).toContain('defaults(type, { now: Date.now() })');
   });
 

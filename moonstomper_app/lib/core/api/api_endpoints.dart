@@ -170,6 +170,7 @@ class ApiEndpoints {
       '/api/guild/$id/resolve-module-request';
   static String guildEvents(String id) => '/api/guild/$id/events';
   static String guildEvent(String guildId, String eventId) => '/api/guild/$guildId/events/$eventId';
+  static String eventAnnounce(String guildId, String eventId) => '/api/guild/$guildId/events/$eventId/announce';
   static String guildChannelsAndRoles(String guildId) =>
       '/api/guild/$guildId/channels-and-roles';
   static String guildEventTemplates(String guildId) =>

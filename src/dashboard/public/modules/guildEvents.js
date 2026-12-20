@@ -531,6 +531,32 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
     }
   };
 
+  const announceEventAgain = async (ev) => {
+    if (!ev) return;
+    if (!ev.channel_id) {
+      toast('Pick a Discord announcement channel in Edit event first.', 'error');
+      return;
+    }
+    const ok = await showOverlayConfirm({
+      title: ev.message_id ? 'Announce this event again?' : 'Announce this event in Discord?',
+      bodyText: `Posts the full event embed and buttons for "${ev.title}" in the selected channel.${ev.ping_everyone ? ' This will ping @everyone.' : ''}`,
+      confirmLabel: ev.message_id ? 'Announce again' : 'Announce',
+    });
+    if (!ok) return;
+    try {
+      const res = await api(`/api/guild/${guildId}/events/${ev.id}/announce`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      if (res && res.success) {
+        toast('Announcement posted in Discord');
+        loadEvents(guildId, filterMode);
+      }
+    } catch (err) {
+      toast((err && err.message) || 'Could not post the announcement in Discord.', 'error');
+    }
+  };
+
   const deleteEvent = async (ev) => {
     const ok = await confirmAction({
       title: 'Delete this event?',
@@ -569,6 +595,7 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
       if (ev.event_type === 'tournament') {
         items.push({ label: 'View bracket', onSelect: () => { window.location.assign(`/tournament/${encodeURIComponent(ev.id)}`); } });
       }
+      items.push({ label: ev.message_id ? 'Announce again in Discord' : 'Announce in Discord', onSelect: () => { void announceEventAgain(ev); } });
       items.push({ label: 'Delete', danger: true, onSelect: () => { void deleteEvent(ev); } });
       moreMenu(btn, items);
     });
@@ -916,7 +943,9 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
   let rolesSnapshot = JSON.stringify(buildRolesPayload(values, { applyTo: 'series' }).roles);
   let remindersSnapshot = JSON.stringify(buildRemindersPayload(values).reminders);
   const createWithPresetType = mode === 'create' && EVENT_TYPES.includes(opts.type);
-  let stepIndex = createWithPresetType ? 1 : 0;
+  // Editing opens on Basics (title/description) instead of the type picker so
+  // the current event details are immediately visible.
+  let stepIndex = (createWithPresetType || mode === 'edit') ? 1 : 0;
   let errors = [];
   let saveError = '';
   let failedSection = null;

@@ -6773,6 +6773,36 @@ a:hover{background:#2ea043}
       res.status(500).json({ error: 'Failed to update event' });
     }
   });
+  app.post('/api/guild/:guildId/events/:eventId/announce', requireAuth, async (req, res) => {
+    try {
+      const existing = await loadEventForGuild(req, res);
+      if (!existing) return;
+      const { getTournamentJudges } = await loadEventsDb();
+      const judges = typeof getTournamentJudges === 'function'
+        ? ((await getTournamentJudges(req.params.eventId)) || [])
+        : [];
+      if (!(await checkCanManageEvent(req.user, existing, judges))) {
+        return res.status(403).json({ error: 'Only the event creator, judges, server admins, or the bot owner can announce this event.' });
+      }
+      if (!existing.channel_id) {
+        return res.status(400).json({ error: 'Pick a Discord announcement channel in Edit event first.' });
+      }
+      if (['completed', 'cancelled', 'deleted'].includes(String(existing.status || '').toLowerCase())) {
+        return res.status(409).json({ error: 'Completed or cancelled events can no longer be announced.' });
+      }
+      const { announceEventDiscord } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      const result = await announceEventDiscord(botClient, req.params.eventId);
+      if (!result || !result.ok) {
+        return res.status(502).json({ error: (result && result.error) || 'Could not post the announcement in Discord.' });
+      }
+      res.json({ success: true, messageId: result.messageId });
+    } catch (e) {
+      console.error('❌ Error in POST /api/guild/:guildId/events/:eventId/announce:', e);
+      res.status(500).json({ error: 'Failed to announce event in Discord.' });
+    }
+  });
+
   app.get('/api/stickers', requireAuth, async (req, res) => {
     try {
 

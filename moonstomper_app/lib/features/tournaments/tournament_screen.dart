@@ -8,6 +8,7 @@ import '../../state/auth_controller.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/app_overlay.dart';
 import '../../widgets/skeleton_loader.dart';
+import '../../models/event_model.dart';
 import '../events/event_editor_dialog.dart';
 import '../events/date_sort.dart';
 import '../events/events_logic.dart';
@@ -431,8 +432,49 @@ class _TournamentScreenState extends State<TournamentScreen>
     );
   }
 
+  Future<void> _openEventEditor(TournamentModel tourney) async {
+    final String guildId = tourney.guildId;
+    if (guildId.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Could not determine this tournament server.')),
+        );
+      }
+      return;
+    }
+    EventModel model;
+    try {
+      model = await loadEventForEditing(guildId, tourney.eventId);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Could not load event details. Try again.')),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    final bool? saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext ctx) => EventEditorDialog(editEvent: model),
+    );
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Event saved.')),
+      );
+      await _fetchTournamentData(specificEventId: tourney.eventId);
+    }
+  }
+
   Future<void> _handleAdminTool(String tool, TournamentModel tourney) async {
     switch (tool) {
+      case 'edit':
+        {
+          await _openEventEditor(tourney);
+        }
       case 'generate':
         {
           if (await _confirm('Generate matches?',

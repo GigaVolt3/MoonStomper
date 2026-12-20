@@ -72,10 +72,19 @@ class _EventsScreenState extends State<EventsScreen> {
   }
 
   Future<void> _openEventEditorModal({EventModel? editEvent}) async {
+    EventModel? event = editEvent;
+    if (event != null && event.guildId.isNotEmpty && event.id.isNotEmpty) {
+      event = await loadEventForEditing(
+        event.guildId,
+        event.id,
+        fallback: event,
+      );
+    }
+    if (!mounted) return;
     final bool? changed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => EventEditorDialog(editEvent: editEvent),
+      builder: (ctx) => EventEditorDialog(editEvent: event),
     );
     if (changed == true) {
       _fetchEvents();

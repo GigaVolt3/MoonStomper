@@ -42,6 +42,7 @@ class OrganizerToolsSheet extends StatelessWidget {
           style: TextStyle(fontSize: 13, height: 19 / 13),
         ),
         const SizedBox(height: 16),
+        _tool(context, 'Edit event', Icons.edit_calendar_outlined, 'edit'),
         AppButton(
           label: 'Generate matches',
           icon: Icons.play_arrow,
@@ -55,11 +56,13 @@ class OrganizerToolsSheet extends StatelessWidget {
         _tool(context, 'No contest', Icons.block, 'noContest'),
         _tool(context, 'Restart tournament', Icons.settings_backup_restore,
             'restart'),
-        _tool(context, 'Skip cooldown', Icons.timer_off_outlined, 'skipCooldown'),
+        _tool(
+            context, 'Skip cooldown', Icons.timer_off_outlined, 'skipCooldown'),
         _tool(context, 'End tournament', Icons.flag_outlined, 'endTournament'),
         _tool(context, 'Judges', Icons.gavel_outlined, 'manageJudges'),
         if (is3v3)
-          _tool(context, '3v3 role confirm', Icons.groups_outlined, 'confirmRoles'),
+          _tool(context, '3v3 role confirm', Icons.groups_outlined,
+              'confirmRoles'),
         if (is3v3 && hasMatches)
           _tool(context, 'Generate 3v3 teams', Icons.shuffle, 'generateTeams'),
         if (logs.isNotEmpty) ...<Widget>[

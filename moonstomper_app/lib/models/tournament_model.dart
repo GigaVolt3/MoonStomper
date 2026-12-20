@@ -198,6 +198,7 @@ class TournamentParticipantModel {
 
 class TournamentModel {
   final String eventId;
+  final String guildId;
   final String title;
   final String description;
   final String eventType;
@@ -221,6 +222,7 @@ class TournamentModel {
 
   const TournamentModel({
     required this.eventId,
+    this.guildId = '',
     required this.title,
     this.description = '',
     this.eventType = 'tournament',
@@ -298,6 +300,8 @@ class TournamentModel {
 
     return TournamentModel(
       eventId: ev['id']?.toString() ?? '',
+      guildId: ev['guild_id']?.toString() ?? ev['guildId']?.toString() ??
+          json['guild_id']?.toString() ?? json['guildId']?.toString() ?? '',
       title: ev['title']?.toString() ?? 'Wuxia Martial Tournament',
       description: ev['description']?.toString() ?? '',
       eventType: ev['event_type']?.toString() ?? json['event_type']?.toString() ?? 'tournament',

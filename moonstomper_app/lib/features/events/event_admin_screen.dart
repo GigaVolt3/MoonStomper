@@ -14,6 +14,7 @@ import '../../widgets/app_snackbar.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import 'event_admin_parsers.dart';
+import 'event_editor_dialog.dart';
 import '../../core/theme/app_typography.dart';
 
 
@@ -258,6 +259,54 @@ class _EventAdminScreenState extends State<EventAdminScreen>
     } catch (e) {
       debugPrint(e.toString());
       _toast('Failed to update participant. Try again.', isError: true);
+    }
+  }
+
+  Future<void> _announceEvent(Map<String, dynamic> event) async {
+    final String? guildId = _guildId;
+    final String eventId = EventAdminParsers.id(event);
+    if (guildId == null || guildId.isEmpty || eventId.isEmpty) return;
+    final bool confirmed = await _confirm(
+      'Announce event in Discord?',
+      'Posts the full embed and signup buttons for '
+      '"${EventAdminParsers.text(event, 'title')}" in its configured channel.',
+    );
+    if (!confirmed) return;
+    try {
+      await ApiClient.instance.post(
+        ApiEndpoints.eventAnnounce(guildId, eventId),
+        body: <String, dynamic>{},
+      );
+      _toast('Announcement posted in Discord.');
+    } catch (e) {
+      debugPrint(e.toString());
+      _toast('Could not post the announcement in Discord.', isError: true);
+    }
+  }
+
+  Future<void> _editEvent(Map<String, dynamic> event) async {
+    final String? guildId = _guildId;
+    final String eventId = EventAdminParsers.id(event);
+    if (guildId == null || guildId.isEmpty || eventId.isEmpty) return;
+    final Map<String, dynamic> fallbackRaw =
+        Map<String, dynamic>.from(event);
+    fallbackRaw['guild_id'] ??= guildId;
+    final EventModel fallback = EventModel.fromJson(fallbackRaw);
+    EventModel model = fallback;
+    try {
+      model = await loadEventForEditing(guildId, eventId, fallback: fallback);
+    } catch (e) {
+      debugPrint(e.toString());
+    }
+    if (!mounted) return;
+    final bool? saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext ctx) => EventEditorDialog(editEvent: model),
+    );
+    if (saved == true && mounted) {
+      _toast('Event saved.');
+      await _loadAll();
     }
   }
 
@@ -664,6 +713,18 @@ class _EventAdminScreenState extends State<EventAdminScreen>
                 Wrap(
                   spacing: 8,
                   children: <Widget>[
+                    AppButton(
+                      label: 'Edit event',
+                      icon: Icons.edit_outlined,
+                      variant: AppButtonVariant.secondary,
+                      onPressed: () => _editEvent(event),
+                    ),
+                    AppButton(
+                      label: 'Announce in Discord',
+                      icon: Icons.campaign_outlined,
+                      variant: AppButtonVariant.secondary,
+                      onPressed: () => _announceEvent(event),
+                    ),
                     AppButton(
                       label: EventAdminParsers.text(event, 'status', '') ==
                               'paused'
