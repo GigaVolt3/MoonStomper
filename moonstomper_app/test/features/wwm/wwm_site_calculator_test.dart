@@ -32,7 +32,7 @@ void main() {
           'siteVersion': 'app-abc123.js',
           'previewText':
               'Import name Volt-Z Import\nTrialedge Spear / Peakwane Spear\n'
-              'Left Weapon skipped unsupported affix ID 290808.',
+                  'Left Weapon skipped unsupported affix ID 290808.',
           'previewMartialArts': <dynamic>[],
           'previewInnerWays': <dynamic>[
             <String, dynamic>{'name': 'Cloud Flow T5', 'tier': null},
@@ -55,8 +55,7 @@ void main() {
       expect(r.buildName, 'Volt-Z Import');
       expect(r.rotationName, 'Dummy 1 Min');
       expect(r.path, 'Bolt');
-      expect(r.martialArts,
-          <String>['Trialedge Spear', 'Peakwane Spear']);
+      expect(r.martialArts, <String>['Trialedge Spear', 'Peakwane Spear']);
       expect(r.innerWays.single.name, 'Cloud Flow');
       expect(r.innerWays.single.tier, 'T5');
       expect(r.notices.single, contains('skipped'));
@@ -100,17 +99,19 @@ void main() {
       expect(r.overallMs, 1234);
       expect(r.stepMs, WwmSiteRecipe.defaults.stepMs);
       expect(r.importGear, 'Go');
-      expect(r.importFromOfficial,
-          WwmSiteRecipe.defaults.importFromOfficial);
+      expect(r.importFromOfficial, WwmSiteRecipe.defaults.importFromOfficial);
       expect(r.dpsValue, '.new-dps');
       expect(r.graduationRate, WwmSiteRecipe.defaults.graduationRate);
+      expect(r.buildTab, 'Build');
+      expect(r.pollMs, 100);
     });
 
     test('empty map yields defaults', () {
-      final WwmSiteRecipe r =
-          WwmSiteRecipe.fromJson(<String, dynamic>{});
+      final WwmSiteRecipe r = WwmSiteRecipe.fromJson(<String, dynamic>{});
       expect(r.version, '1');
       expect(r.calcMs, 45000);
+      expect(r.pollMs, 100);
+      expect(r.buildTab, 'Build');
     });
   });
 

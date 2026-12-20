@@ -241,10 +241,11 @@ describe('site recipe loader', () => {
     expect(recipe.selectors.importTextarea).toBe('textarea[aria-label="Official dashboard gear JSON"]');
     expect(recipe.buttons.importFromOfficial).toBe('Import from Official');
     expect(recipe.selectors.calcReadyText).toBe('Up to date');
+    expect(recipe.buttons.buildTab).toBe('Build');
     expect(recipe.timeouts.calcMs).toBe(45000);
     expect(recipe.timeouts.overallMs).toBe(90000);
     expect(recipe.timeouts.stepMs).toBe(20000);
-    expect(recipe.timeouts.pollMs).toBe(400);
+    expect(recipe.timeouts.pollMs).toBe(100);
   });
   it('remote override wins and caches; falls back to file on error', async () => {
     let calls = 0;

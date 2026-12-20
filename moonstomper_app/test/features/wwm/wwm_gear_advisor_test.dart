@@ -460,16 +460,27 @@ void main() {
     });
 
     test('speed defaults stay 3 desktop / 2 mobile and persist', () async {
+      WwmGearTester.cpuCountOverride = 16;
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       expect(WwmGearTester.lanesForSpeed(WwmGearTestSpeed.normal), 3);
       expect(WwmGearTester.lanesForSpeed(WwmGearTestSpeed.fast), 5);
       expect(WwmGearTester.lanesForSpeed(WwmGearTestSpeed.max), 8);
 
+      // Extra parallel lanes never exceed the available logical CPUs.
+      WwmGearTester.cpuCountOverride = 4;
+      expect(WwmGearTester.lanesForSpeed(WwmGearTestSpeed.normal), 3);
+      expect(WwmGearTester.lanesForSpeed(WwmGearTestSpeed.fast), 4);
+      expect(WwmGearTester.lanesForSpeed(WwmGearTestSpeed.max), 4);
+
+      WwmGearTester.cpuCountOverride = 8;
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       expect(WwmGearTester.lanesForSpeed(WwmGearTestSpeed.normal), 2);
       expect(WwmGearTester.lanesForSpeed(WwmGearTestSpeed.fast), 3);
       expect(WwmGearTester.lanesForSpeed(WwmGearTestSpeed.max), 5);
+
+      WwmGearTester.cpuCountOverride = 4;
+      expect(WwmGearTester.lanesForSpeed(WwmGearTestSpeed.max), 4);
 
       expect(WwmGearTester.instance.speed, WwmGearTestSpeed.normal);
       await WwmGearTester.instance.setSpeed(WwmGearTestSpeed.fast);
@@ -485,11 +496,15 @@ void main() {
       WwmGearTester.instance.parallelLimitOverride = 3;
       int inFlight = 0;
       int maxInFlight = 0;
+      int calls = 0;
       WwmGearTester.instance.calculateOverride =
           (Map<String, dynamic> roleInfo, _) async {
+        final int call = calls++;
         inFlight++;
         if (inFlight > maxInFlight) maxInFlight = inFlight;
-        await Future<void>.delayed(const Duration(milliseconds: 15));
+        // Stagger completion order so slower/faster lanes finish out of order.
+        await Future<void>.delayed(
+            Duration(milliseconds: 30 - (call % 3) * 10));
         inFlight--;
         return _result(fakeDps(roleInfo));
       };
@@ -504,6 +519,8 @@ void main() {
       expect(maxInFlight, greaterThanOrEqualTo(2));
       expect(report.best, isNotEmpty);
       expect(report.best.first.dps, closeTo(1240, 0.01));
+      expect(report.best.first.mutations.length, 3);
+      expect(report.testedCount, calls);
     });
 
     test('groups identical tested results and lists equivalent changes',
@@ -598,6 +615,7 @@ void main() {
         (WidgetTester tester) async {
       final WwmGearAdvice advice = WwmGearAdvice.fromBuild(_detail());
       WwmGearTestSpeed selected = WwmGearTestSpeed.normal;
+      WwmGearTester.cpuCountOverride = 16;
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       await tester.pumpWidget(MaterialApp(

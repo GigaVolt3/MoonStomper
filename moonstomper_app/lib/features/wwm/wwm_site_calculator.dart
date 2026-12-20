@@ -7,13 +7,14 @@
 // {
 //   "version": "1",
 //   "url": "https://greydust.github.io/where-builds-meet/?tab=build",
-//   "timeouts": {"overallMs": 90000, "stepMs": 20000, "calcMs": 45000, "pollMs": 400},
+//   "timeouts": {"overallMs": 90000, "stepMs": 20000, "calcMs": 45000, "pollMs": 100},
 //   "buttons": {
 //     "importFromOfficial": "Import from Official",
 //     "importGear": "Import Gear",
 //     "mainNav": "Main",
 //     "mainNavScope": "Main sections",
-//     "breakdownTab": "DPS Breakdown"
+//     "breakdownTab": "DPS Breakdown",
+//     "buildTab": "Build"
 //   },
 //   "selectors": {
 //     "importTextarea": "textarea[aria-label=\"Official dashboard gear JSON\"]",
@@ -32,6 +33,7 @@
 // Empty selector strings fall back to generic heuristics in the page.
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -120,8 +122,7 @@ class WwmSiteResult {
         'innerWays': innerWays.map((WwmInnerWay w) => w.toJson()).toList(),
         'notices': notices,
         'stats': stats.map((WwmStatEntry s) => s.toJson()).toList(),
-        'breakdown':
-            breakdown.map((WwmBreakdownRow r) => r.toJson()).toList(),
+        'breakdown': breakdown.map((WwmBreakdownRow r) => r.toJson()).toList(),
         'siteVersion': siteVersion,
         'recipeVersion': recipeVersion,
         'calculatedAt': calculatedAt.toUtc().toIso8601String(),
@@ -136,9 +137,7 @@ List<WwmInnerWay> parseWwmPreviewInnerWays(dynamic value) {
       if (e is Map) {
         final WwmInnerWay w =
             WwmInnerWay.fromJson(Map<String, dynamic>.from(e));
-        out.add(w.tier == null
-            ? parseWwmInnerWayLine(w.name)
-            : w);
+        out.add(w.tier == null ? parseWwmInnerWayLine(w.name) : w);
       } else if (e != null && e.toString().trim().isNotEmpty) {
         out.add(parseWwmInnerWayLine(e.toString()));
       }
@@ -150,9 +149,9 @@ List<WwmInnerWay> parseWwmPreviewInnerWays(dynamic value) {
 WwmInnerWay parseWwmInnerWayLine(String line) {
   String name = line.trim();
   String? tier;
-  final RegExpMatch? m = RegExp(r'[\(\[]?\b(Tier\s*\d+|T\d+)\b[\)\]]?\s*$',
-          caseSensitive: false)
-      .firstMatch(name);
+  final RegExpMatch? m =
+      RegExp(r'[\(\[]?\b(Tier\s*\d+|T\d+)\b[\)\]]?\s*$', caseSensitive: false)
+          .firstMatch(name);
   if (m != null) {
     tier = m.group(1);
     name = name.substring(0, m.start).trim();
@@ -165,9 +164,7 @@ List<String> parseWwmPreviewMartialArts(dynamic value, String previewText) {
   final List<String> out = <String>[];
   if (value is List) {
     for (final dynamic e in value) {
-      final String s = e is Map
-          ? '${e['name'] ?? ''}'
-          : '${e ?? ''}';
+      final String s = e is Map ? '${e['name'] ?? ''}' : '${e ?? ''}';
       if (s.trim().isNotEmpty) out.add(s.trim());
     }
   }
@@ -207,14 +204,12 @@ List<WwmBreakdownRow> parseWwmBreakdownRows(dynamic value) {
               ? List<dynamic>.from(m['values'] as List)
               : <dynamic>[]);
       if (label.isEmpty) continue;
-      final List<double?> nums =
-          cells.map(parseWwmSiteNumber).toList();
+      final List<double?> nums = cells.map(parseWwmSiteNumber).toList();
       out.add(_rowFromNumbers(label, nums));
     } else if (row is List && row.isNotEmpty) {
       final String label = '${row.first}'.trim();
       if (label.isEmpty) continue;
-      final List<double?> nums =
-          row.skip(1).map(parseWwmSiteNumber).toList();
+      final List<double?> nums = row.skip(1).map(parseWwmSiteNumber).toList();
       out.add(_rowFromNumbers(label, nums));
     }
   }
@@ -225,7 +220,8 @@ WwmBreakdownRow _rowFromNumbers(String label, List<double?> n) {
   // Generic table: [label, damage, dps, share...] with trailing extras ignored.
   double? at(int i) => i < n.length ? n[i] : null;
   if (n.length >= 3) {
-    return WwmBreakdownRow(label: label, damage: at(0), dps: at(1), share: at(2));
+    return WwmBreakdownRow(
+        label: label, damage: at(0), dps: at(1), share: at(2));
   }
   if (n.length == 2) {
     return WwmBreakdownRow(label: label, damage: at(0), dps: at(1));
@@ -310,7 +306,8 @@ WwmSiteResult parseWwmSiteResult(
   }
   return WwmSiteResult(
     dps: dps,
-    graduationRate: parseWwmPercent(raw['graduationText'] ?? raw['graduationRate']),
+    graduationRate:
+        parseWwmPercent(raw['graduationText'] ?? raw['graduationRate']),
     buildName: buildName,
     rotationName: context.length > 1 && context[1].isNotEmpty
         ? context[1]
@@ -318,8 +315,8 @@ WwmSiteResult parseWwmSiteResult(
     path: wwmPathFromHeader(raw['headerPath'] ?? raw['path']),
     martialArts: parseWwmPreviewMartialArts(
         raw['martialArts'] ?? raw['previewMartialArts'], previewText),
-    innerWays: parseWwmPreviewInnerWays(
-        raw['innerWays'] ?? raw['previewInnerWays']),
+    innerWays:
+        parseWwmPreviewInnerWays(raw['innerWays'] ?? raw['previewInnerWays']),
     notices: notices,
     stats: parseWwmStatEntries(raw['stats']),
     breakdown: parseWwmBreakdownRows(raw['breakdown']),
@@ -344,6 +341,7 @@ class WwmSiteRecipe {
   final String mainNav;
   final String mainNavScope;
   final String breakdownTab;
+  final String buildTab;
   final String importTextarea;
   final String activeBuildCheckboxLabel;
   final String calcStatus;
@@ -368,14 +366,14 @@ class WwmSiteRecipe {
     this.overallMs = 90000,
     this.stepMs = 20000,
     this.calcMs = 45000,
-    this.pollMs = 400,
+    this.pollMs = 100,
     this.importFromOfficial = 'Import from Official',
     this.importGear = 'Import Gear',
     this.mainNav = 'Main',
     this.mainNavScope = 'Main sections',
     this.breakdownTab = 'DPS Breakdown',
-    this.importTextarea =
-        'textarea[aria-label="Official dashboard gear JSON"]',
+    this.buildTab = 'Build',
+    this.importTextarea = 'textarea[aria-label="Official dashboard gear JSON"]',
     this.activeBuildCheckboxLabel = 'Make this build active on its path',
     this.calcStatus = '[data-calculation-status]',
     this.calcReadyText = 'Up to date',
@@ -402,12 +400,15 @@ class WwmSiteRecipe {
     String s(dynamic v, String fb) =>
         (v is String && v.trim().isNotEmpty) ? v : fb;
     int i(dynamic v, int fb) => v is num && v > 0 ? v.toInt() : fb;
-    final Map<String, dynamic> t =
-        json['timeouts'] is Map ? Map<String, dynamic>.from(json['timeouts'] as Map) : <String, dynamic>{};
-    final Map<String, dynamic> b =
-        json['buttons'] is Map ? Map<String, dynamic>.from(json['buttons'] as Map) : <String, dynamic>{};
-    final Map<String, dynamic> sel =
-        json['selectors'] is Map ? Map<String, dynamic>.from(json['selectors'] as Map) : <String, dynamic>{};
+    final Map<String, dynamic> t = json['timeouts'] is Map
+        ? Map<String, dynamic>.from(json['timeouts'] as Map)
+        : <String, dynamic>{};
+    final Map<String, dynamic> b = json['buttons'] is Map
+        ? Map<String, dynamic>.from(json['buttons'] as Map)
+        : <String, dynamic>{};
+    final Map<String, dynamic> sel = json['selectors'] is Map
+        ? Map<String, dynamic>.from(json['selectors'] as Map)
+        : <String, dynamic>{};
     return WwmSiteRecipe(
       version: s(json['version']?.toString(), d.version),
       url: s(json['url'], d.url),
@@ -420,6 +421,7 @@ class WwmSiteRecipe {
       mainNav: s(b['mainNav'], d.mainNav),
       mainNavScope: s(b['mainNavScope'], d.mainNavScope),
       breakdownTab: s(b['breakdownTab'], d.breakdownTab),
+      buildTab: s(b['buildTab'], d.buildTab),
       importTextarea: s(sel['importTextarea'], d.importTextarea),
       activeBuildCheckboxLabel:
           s(sel['activeBuildCheckboxLabel'], d.activeBuildCheckboxLabel),
@@ -447,14 +449,26 @@ typedef WwmRecipeLoader = Future<Map<String, dynamic>> Function();
 class WwmSiteCalculator {
   /// Use [WwmSiteCalculator.instance] for normal fetches. A separate instance
   /// can run gear tests in a background WebView without blocking the main one.
-  WwmSiteCalculator();
+  ///
+  /// [reusePage] keeps the loaded site page between calculations instead of
+  /// reloading it every time; [includeBreakdown] can be turned off when the
+  /// caller only needs DPS and graduation rate.
+  WwmSiteCalculator({
+    this.reusePage = false,
+    this.includeBreakdown = true,
+  });
+
   static final WwmSiteCalculator instance = WwmSiteCalculator();
+
+  final bool reusePage;
+  final bool includeBreakdown;
 
   HeadlessInAppWebView? _web;
   InAppWebViewController? _controller;
   Timer? _idleTimer;
   Future<void> _chain = Future<void>.value();
   WwmSiteRecipe? _cachedRecipe;
+  bool _pageLoaded = false;
 
   @visibleForTesting
   WwmRecipeLoader? recipeLoaderOverride;
@@ -499,8 +513,8 @@ class WwmSiteCalculator {
       try {
         // Hard cap: a hung webview call must never leave the app "Fetching..."
         // forever (seen on Android). Drop the webview so the next run starts fresh.
-        completer.complete(
-            await _run(roleInfo, optionsForPair).timeout(runTimeout));
+        completer
+            .complete(await _run(roleInfo, optionsForPair).timeout(runTimeout));
       } on TimeoutException {
         await dispose();
         if (!completer.isCompleted) {
@@ -568,8 +582,15 @@ class WwmSiteCalculator {
       if (watch.elapsedMilliseconds >= deadline) {
         throw WwmSiteCalculationException(step, 'Timed out waiting for site.');
       }
-      await Future<void>.delayed(Duration(milliseconds: recipe.pollMs));
+      await Future<void>.delayed(Duration(milliseconds: _pollDelayMs(recipe)));
     }
+  }
+
+  int _pollDelayMs(WwmSiteRecipe recipe) {
+    final int ms = recipe.pollMs;
+    if (ms < 40) return 40;
+    if (ms > 150) return 150;
+    return ms;
   }
 
   Future<void> dispose() async {
@@ -579,6 +600,7 @@ class WwmSiteCalculator {
     final HeadlessInAppWebView? web = _web;
     _web = null;
     _controller = null;
+    _pageLoaded = false;
     try {
       await web?.dispose();
     } catch (_) {}
@@ -591,20 +613,34 @@ class WwmSiteCalculator {
     _idleTimer?.cancel();
     final Stopwatch watch = Stopwatch()..start();
     final WwmSiteRecipe recipe = await loadRecipe();
+    bool completed = false;
     try {
       final InAppWebViewController c = await _ensure(recipe);
-      // Clean state then reload.
-      await _runStep('clean-state', watch, recipe, () async {
-        await _evalJson(c, '''
-          try { localStorage.clear(); } catch(e) {}
-          try { sessionStorage.clear(); } catch(e) {}
-          return true;
-        ''');
-        await c.loadUrl(urlRequest: URLRequest(url: WebUri(recipe.url)));
-      });
+      if (reusePage && _pageLoaded) {
+        // Warm page: clear the isolated storage and reset the site stores by
+        // switching to the Build tab instead of reloading the whole app.
+        await _runStep('clean-state', watch, recipe, () async {
+          await _evalJson(c, '''
+            try { localStorage.clear(); } catch(e) {}
+            try { sessionStorage.clear(); } catch(e) {}
+            return true;
+          ''');
+          await _clickNav(c, recipe, watch, recipe.buildTab, 'build-tab');
+        });
+      } else {
+        // Clean state then reload.
+        await _runStep('clean-state', watch, recipe, () async {
+          await _evalJson(c, '''
+            try { localStorage.clear(); } catch(e) {}
+            try { sessionStorage.clear(); } catch(e) {}
+            return true;
+          ''');
+          await c.loadUrl(urlRequest: URLRequest(url: WebUri(recipe.url)));
+        });
+      }
       await _poll<Object>('load', watch, recipe, recipe.stepMs, () async {
-        final dynamic ready = await _evalJson(
-            c, 'return document.readyState === "complete" || document.readyState === "interactive";');
+        final dynamic ready = await _evalJson(c,
+            'return document.readyState === "complete" || document.readyState === "interactive";');
         if (ready == true) {
           final dynamic btn = await _evalJson(c, _clickByTextJs(false),
               <String, dynamic>{'text': recipe.importFromOfficial});
@@ -618,7 +654,8 @@ class WwmSiteCalculator {
         final dynamic ok = await _evalJson(c, _clickByTextJs(true),
             <String, dynamic>{'text': recipe.importFromOfficial});
         if (ok == true) {
-          final dynamic ta = await _evalJson(c,
+          final dynamic ta = await _evalJson(
+              c,
               'return !!document.querySelector(textareaSel);',
               <String, dynamic>{'textareaSel': recipe.importTextarea});
           if (ta == true) return Object();
@@ -653,14 +690,14 @@ class WwmSiteCalculator {
         return ok == true ? true : null;
       });
       // Capture preview (notices / martial / inner ways text).
-      final dynamic previewRaw = await _evalJson(c, _collectPreviewJs,
-          <String, dynamic>{
-            'dialogSel': recipe.dialog,
-            'checkboxLabel': recipe.activeBuildCheckboxLabel,
-            'warnSel': recipe.previewWarnings,
-            'martialSel': recipe.previewMartial,
-            'innerWaySel': recipe.previewInnerWay,
-          });
+      final dynamic previewRaw =
+          await _evalJson(c, _collectPreviewJs, <String, dynamic>{
+        'dialogSel': recipe.dialog,
+        'checkboxLabel': recipe.activeBuildCheckboxLabel,
+        'warnSel': recipe.previewWarnings,
+        'martialSel': recipe.previewMartial,
+        'innerWaySel': recipe.previewInnerWay,
+      });
       final Map<String, dynamic> preview = previewRaw is Map
           ? Map<String, dynamic>.from(previewRaw)
           : <String, dynamic>{};
@@ -676,8 +713,7 @@ class WwmSiteCalculator {
         debugPrint('[WWM] setup options resolve skipped: $e');
       }
       // Tick active checkbox.
-      await _poll<bool>('tick-active', watch, recipe, recipe.stepMs,
-          () async {
+      await _poll<bool>('tick-active', watch, recipe, recipe.stepMs, () async {
         final dynamic ok = await _evalJson(c, '''
           const labels = [...document.querySelectorAll('label')];
           const label = labels.find((el) => (el.innerText || el.textContent || '').includes(checkboxLabel));
@@ -693,12 +729,15 @@ class WwmSiteCalculator {
         return ok == true ? true : null;
       });
       // Second Import Gear, retry until dialog closes.
+      int lastImportClick = 0;
       await _poll<bool>('import-gear-second', watch, recipe, recipe.stepMs,
           () async {
-        await _evalJson(c, _clickByTextJs(true),
-            <String, dynamic>{'text': recipe.importGear});
-        await Future<void>.delayed(
-            Duration(milliseconds: recipe.pollMs > 1000 ? recipe.pollMs : 1000));
+        final int now = DateTime.now().millisecondsSinceEpoch;
+        if (lastImportClick == 0 || now - lastImportClick >= 900) {
+          lastImportClick = now;
+          await _evalJson(c, _clickByTextJs(true),
+              <String, dynamic>{'text': recipe.importGear});
+        }
         final dynamic closed = await _evalJson(c, '''
           const vis = (el) => !!(el && (el.offsetParent || el.getClientRects().length));
           const ta = document.querySelector(textareaSel);
@@ -718,8 +757,7 @@ class WwmSiteCalculator {
       // control keeps the site default and never fails the calculation.
       await _applySetupOptions(c, pairOptions);
       // Wait calculation up to date.
-      await _poll<bool>('calculation', watch, recipe, recipe.calcMs,
-          () async {
+      await _poll<bool>('calculation', watch, recipe, recipe.calcMs, () async {
         final dynamic st = await _evalJson(c, '''
           const el = document.querySelector(calcSel);
           if (!el) return null;
@@ -741,51 +779,54 @@ class WwmSiteCalculator {
       }
       // Read the main results first: the DPS panel unmounts once another tab is opened.
       final Map<String, dynamic> collectArgs = <String, dynamic>{
-            'dpsSel': recipe.dpsValue,
-            'gradSel': recipe.graduationRate,
-            'contextSel': recipe.dpsContext,
-            'headerSel': recipe.headerPath,
-            'tableSel': recipe.breakdownTable,
-            'rowSel': recipe.breakdownRow,
-            'statsSel': recipe.statsRow,
-            'statLabelSel': recipe.statLabel,
-            'statValueSel': recipe.statValue,
-          };
+        'dpsSel': recipe.dpsValue,
+        'gradSel': recipe.graduationRate,
+        'contextSel': recipe.dpsContext,
+        'headerSel': recipe.headerPath,
+        'tableSel': recipe.breakdownTable,
+        'rowSel': recipe.breakdownRow,
+        'statsSel': recipe.statsRow,
+        'statLabelSel': recipe.statLabel,
+        'statValueSel': recipe.statValue,
+      };
       dynamic collected = await _evalJson(c, _collectResultJs, collectArgs);
       // Retry collection until DPS + build name are readable: on cold or
       // slow devices the status reads "Up to date" before the imported
       // build's panel mounts, and a single early read fails read-result.
-      final int collectDeadline =
-          watch.elapsedMilliseconds + recipe.calcMs;
+      final int collectDeadline = watch.elapsedMilliseconds + recipe.calcMs;
       while (!wwmCollectHasResult(collected) &&
           watch.elapsedMilliseconds < collectDeadline) {
-        await Future<void>.delayed(Duration(
-            milliseconds: recipe.pollMs > 500 ? recipe.pollMs : 500));
+        await Future<void>.delayed(
+            Duration(milliseconds: _pollDelayMs(recipe)));
         collected = await _evalJson(c, _collectResultJs, collectArgs);
       }
-      // Breakdown tab (best effort).
-      try {
-        await _clickNav(c, recipe, watch, recipe.breakdownTab, 'breakdown-nav');
-        await _poll<bool>('breakdown-tab', watch, recipe, recipe.stepMs,
-            () async {
-          final dynamic rows = await _evalJson(c, '''
-            const panel = document.querySelector(tableSel);
-            return !!panel && panel.querySelectorAll(rowSel).length > 0;
-          ''', <String, dynamic>{
-            'tableSel': recipe.breakdownTable,
-            'rowSel': recipe.breakdownRow,
-          });
-          return rows == true ? true : null;
-        });
-      } catch (e) {
-        // Breakdown is optional enrichment.
-        debugPrint('[WWM] breakdown skipped: $e');
-      }
       dynamic breakdownRows;
-      try {
-        final dynamic again = await _evalJson(c, _collectResultJs, collectArgs);
-        if (again is Map) breakdownRows = again['breakdown'];
-      } catch (_) {}
+      if (includeBreakdown) {
+        // Breakdown tab (best effort).
+        try {
+          await _clickNav(
+              c, recipe, watch, recipe.breakdownTab, 'breakdown-nav');
+          await _poll<bool>('breakdown-tab', watch, recipe, recipe.stepMs,
+              () async {
+            final dynamic rows = await _evalJson(c, '''
+              const panel = document.querySelector(tableSel);
+              return !!panel && panel.querySelectorAll(rowSel).length > 0;
+            ''', <String, dynamic>{
+              'tableSel': recipe.breakdownTable,
+              'rowSel': recipe.breakdownRow,
+            });
+            return rows == true ? true : null;
+          });
+        } catch (e) {
+          // Breakdown is optional enrichment.
+          debugPrint('[WWM] breakdown skipped: $e');
+        }
+        try {
+          final dynamic again =
+              await _evalJson(c, _collectResultJs, collectArgs);
+          if (again is Map) breakdownRows = again['breakdown'];
+        } catch (_) {}
+      }
       if (collected is! Map) {
         throw const WwmSiteCalculationException(
             'read-result', 'Could not read calculator results.');
@@ -800,17 +841,22 @@ class WwmSiteCalculator {
       raw['previewText'] = preview['previewText'] ?? '';
       raw['previewMartialArts'] = preview['martialArts'];
       raw['previewInnerWays'] = preview['innerWays'];
-      if (preview['notices'] is List && (preview['notices'] as List).isNotEmpty) {
+      if (preview['notices'] is List &&
+          (preview['notices'] as List).isNotEmpty) {
         raw['notices'] = preview['notices'];
       }
-      return parseWwmSiteResult(raw,
-          recipeVersion: recipe.version,
-          calculatedAt: DateTime.now().toUtc());
+      final WwmSiteResult result = parseWwmSiteResult(raw,
+          recipeVersion: recipe.version, calculatedAt: DateTime.now().toUtc());
+      completed = true;
+      return result;
     } on WwmSiteCalculationException {
+      _pageLoaded = false;
       rethrow;
     } catch (e) {
+      _pageLoaded = false;
       throw WwmSiteCalculationException('unknown', '$e');
     } finally {
+      if (completed) _pageLoaded = true;
       watch.stop();
       _idleTimer?.cancel();
       _idleTimer = Timer(idleRelease, () {
@@ -841,8 +887,8 @@ class WwmSiteCalculator {
 
   Future<void> _clickImportGear(
       InAppWebViewController c, WwmSiteRecipe recipe, String step) async {
-    final dynamic ok = await _evalJson(c, _clickByTextJs(true),
-        <String, dynamic>{'text': recipe.importGear});
+    final dynamic ok = await _evalJson(
+        c, _clickByTextJs(true), <String, dynamic>{'text': recipe.importGear});
     if (ok != true) {
       throw WwmSiteCalculationException(step, 'Import Gear button not found.');
     }
@@ -877,7 +923,8 @@ class WwmSiteCalculator {
     double ratio = 1;
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       try {
-        ratio = WidgetsBinding.instance.platformDispatcher.views.first.devicePixelRatio;
+        ratio = WidgetsBinding
+            .instance.platformDispatcher.views.first.devicePixelRatio;
       } catch (_) {}
       if (ratio < 1) ratio = 1;
     }
@@ -895,6 +942,13 @@ class WwmSiteCalculator {
       // ratio to keep a ~1366px-wide page (otherwise phones get the mobile layout).
       initialSize: _desktopViewportSize(),
       initialUrlRequest: URLRequest(url: WebUri(recipe.url)),
+      initialUserScripts: UnmodifiableListView<UserScript>(<UserScript>[
+        UserScript(
+          source: _isolatedStorageJs,
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+          forMainFrameOnly: true,
+        ),
+      ]),
       initialSettings: InAppWebViewSettings(
         javaScriptEnabled: true,
         cacheEnabled: true,
@@ -923,18 +977,83 @@ class WwmSiteCalculator {
       await _web!.run().timeout(Duration(milliseconds: recipe.stepMs));
     } catch (_) {
       await dispose();
-      throw const WwmSiteCalculationException('load', 'Calculator view did not start.');
+      throw const WwmSiteCalculationException(
+          'load', 'Calculator view did not start.');
     }
     try {
-      await loaded.future
-          .timeout(Duration(milliseconds: recipe.stepMs));
+      await loaded.future.timeout(Duration(milliseconds: recipe.stepMs));
     } catch (e) {
       await dispose();
       if (e is WwmSiteCalculationException) rethrow;
-      throw WwmSiteCalculationException('load', 'Calculator site did not load.');
+      throw WwmSiteCalculationException(
+          'load', 'Calculator site did not load.');
     }
     return _controller!;
   }
+
+  // Every headless WebView gets its own in-memory localStorage/sessionStorage.
+  // WebViews in the same app can share the native browser profile; without
+  // this, parallel upgrade tests clear and overwrite each other's saved build
+  // state mid-calculation.
+  static const String _isolatedStorageJs = r'''
+    (() => {
+      try {
+        if (window.__wwmIsolatedStorage) return;
+        const makeStorage = () => {
+          const data = new Map();
+          const methods = {
+            getItem: (k) => data.has(String(k)) ? data.get(String(k)) : null,
+            setItem: (k, v) => { data.set(String(k), String(v)); },
+            removeItem: (k) => { data.delete(String(k)); },
+            clear: () => { data.clear(); },
+            key: (i) => {
+              const keys = Array.from(data.keys());
+              const n = Number(i);
+              return Number.isInteger(n) && n >= 0 && n < keys.length ? keys[n] : null;
+            },
+          };
+          return new Proxy({}, {
+            get: (_, prop) => {
+              if (prop === 'length') return data.size;
+              if (typeof prop === 'string' && Object.prototype.hasOwnProperty.call(methods, prop)) return methods[prop];
+              if (typeof prop === 'string') return data.has(prop) ? data.get(prop) : undefined;
+              return undefined;
+            },
+            set: (_, prop, value) => {
+              if (typeof prop === 'string') data.set(prop, String(value));
+              return true;
+            },
+            deleteProperty: (_, prop) => {
+              if (typeof prop === 'string') data.delete(prop);
+              return true;
+            },
+            has: (_, prop) => typeof prop === 'string' &&
+              (Object.prototype.hasOwnProperty.call(methods, prop) || data.has(prop) || prop === 'length'),
+            ownKeys: () => Array.from(data.keys()),
+            getOwnPropertyDescriptor: (_, prop) => {
+              if (typeof prop === 'string' && data.has(prop)) {
+                return { configurable: true, enumerable: true, writable: true, value: data.get(prop) };
+              }
+              return undefined;
+            },
+          });
+        };
+        const local = makeStorage();
+        const session = makeStorage();
+        try {
+          Object.defineProperty(window, 'localStorage', { configurable: true, get: () => local });
+        } catch (_) {
+          try { Object.defineProperty(Window.prototype, 'localStorage', { configurable: true, get: () => local }); } catch (_) {}
+        }
+        try {
+          Object.defineProperty(window, 'sessionStorage', { configurable: true, get: () => session });
+        } catch (_) {
+          try { Object.defineProperty(Window.prototype, 'sessionStorage', { configurable: true, get: () => session }); } catch (_) {}
+        }
+        window.__wwmIsolatedStorage = true;
+      } catch (_) {}
+    })();
+  ''';
 
   static String _clickByTextJs(bool doClick) => '''
     // Only visible buttons: the site keeps hidden duplicates (e.g. two "Import Gear").

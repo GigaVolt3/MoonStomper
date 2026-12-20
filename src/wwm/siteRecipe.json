@@ -5,14 +5,15 @@
     "overallMs": 90000,
     "stepMs": 20000,
     "calcMs": 45000,
-    "pollMs": 400
+    "pollMs": 100
   },
   "buttons": {
     "importFromOfficial": "Import from Official",
     "importGear": "Import Gear",
     "mainNav": "Main",
     "mainNavScope": "Main sections",
-    "breakdownTab": "DPS Breakdown"
+    "breakdownTab": "DPS Breakdown",
+    "buildTab": "Build"
   },
   "selectors": {
     "importTextarea": "textarea[aria-label=\"Official dashboard gear JSON\"]",

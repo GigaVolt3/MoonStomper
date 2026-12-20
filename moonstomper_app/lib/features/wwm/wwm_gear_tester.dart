@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -94,6 +95,9 @@ class WwmGearTester {
   @visibleForTesting
   int? parallelLimitOverride;
 
+  @visibleForTesting
+  static int? cpuCountOverride;
+
   WwmGearTestReport? cached(String cacheKey) => _cache[cacheKey];
 
   @visibleForTesting
@@ -108,6 +112,7 @@ class WwmGearTester {
     calculateOverride = null;
     parallelLimitOverride = null;
     _speed = null;
+    cpuCountOverride = null;
     unawaited(LocalStorage.instance.remove(speedStorageKey));
   }
 
@@ -129,20 +134,34 @@ class WwmGearTester {
     return WwmGearTestSpeed.normal;
   }
 
+  static int get _cpuCount {
+    final int? override = cpuCountOverride;
+    if (override != null) return override < 1 ? 1 : override;
+    try {
+      return math.max(1, Platform.numberOfProcessors);
+    } catch (_) {
+      return 4;
+    }
+  }
+
   /// Parallel headless WebViews used for each speed level. Defaults stay at
-  /// 3 on desktop and 2 on mobile.
+  /// 3 on desktop and 2 on mobile. Fast/Max never exceed the logical CPU
+  /// count, because extra WebView renderers just fight for CPU.
   static int lanesForSpeed(WwmGearTestSpeed speed) {
     if (kIsWeb) return 1;
     final bool mobile = defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS;
+    final int floor = mobile ? 2 : maxParallelTests;
+    final int desired;
     switch (speed) {
       case WwmGearTestSpeed.normal:
-        return mobile ? 2 : maxParallelTests;
+        return floor;
       case WwmGearTestSpeed.fast:
-        return mobile ? 3 : 5;
+        desired = mobile ? 3 : 5;
       case WwmGearTestSpeed.max:
-        return mobile ? 5 : 8;
+        desired = mobile ? 5 : 8;
     }
+    return math.min(desired, math.max(floor, _cpuCount));
   }
 
   int get _parallelLimit {
@@ -153,7 +172,10 @@ class WwmGearTester {
 
   WwmSiteCalculator _workerForLane(int lane) {
     while (_workers.length <= lane) {
-      _workers.add(WwmSiteCalculator());
+      _workers.add(WwmSiteCalculator(
+        reusePage: true,
+        includeBreakdown: false,
+      ));
     }
     return _workers[lane];
   }
