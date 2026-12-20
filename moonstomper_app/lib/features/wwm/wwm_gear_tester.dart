@@ -1,10 +1,16 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/storage/local_storage.dart';
 import 'models/wwm_pair_options.dart';
 import 'wwm_gear_advisor.dart';
 import 'wwm_site_calculator.dart';
+
+/// User-selectable processing speed for upgrade tests. Faster modes run more
+/// headless calculator WebViews in parallel and use more CPU and memory.
+enum WwmGearTestSpeed { normal, fast, max }
 
 class WwmGearProgress {
   final int done;
@@ -69,9 +75,15 @@ class WwmGearTester {
   static const int maxSingleTests = 24;
   static const Duration idleRelease = Duration(seconds: 60);
 
-  WwmSiteCalculator? _worker;
+  /// Default parallel headless calculator WebViews on desktop. Mobile
+  /// platforms default to 2 because each headless WebView costs memory.
+  static const int maxParallelTests = 3;
+  static const String speedStorageKey = 'wwm_gear_test_speed';
+
+  final List<WwmSiteCalculator> _workers = <WwmSiteCalculator>[];
   Timer? _idleTimer;
   final Map<String, WwmGearTestReport> _cache = <String, WwmGearTestReport>{};
+  WwmGearTestSpeed? _speed;
 
   @visibleForTesting
   Future<WwmSiteResult> Function(
@@ -79,15 +91,71 @@ class WwmGearTester {
     WwmPairOptions? Function(List<String> martialArts)? optionsForPair,
   )? calculateOverride;
 
+  @visibleForTesting
+  int? parallelLimitOverride;
+
   WwmGearTestReport? cached(String cacheKey) => _cache[cacheKey];
 
   @visibleForTesting
   void resetForTesting() {
     _idleTimer?.cancel();
     _idleTimer = null;
-    _worker = null;
+    for (final WwmSiteCalculator w in _workers) {
+      unawaited(w.dispose());
+    }
+    _workers.clear();
     _cache.clear();
     calculateOverride = null;
+    parallelLimitOverride = null;
+    _speed = null;
+    unawaited(LocalStorage.instance.remove(speedStorageKey));
+  }
+
+  /// Selected processing speed (persisted across app restarts).
+  WwmGearTestSpeed get speed {
+    return _speed ??= _readStoredSpeed();
+  }
+
+  Future<void> setSpeed(WwmGearTestSpeed value) async {
+    _speed = value;
+    await LocalStorage.instance.setString(speedStorageKey, value.name);
+  }
+
+  WwmGearTestSpeed _readStoredSpeed() {
+    final String? raw = LocalStorage.instance.getString(speedStorageKey);
+    for (final WwmGearTestSpeed s in WwmGearTestSpeed.values) {
+      if (s.name == raw) return s;
+    }
+    return WwmGearTestSpeed.normal;
+  }
+
+  /// Parallel headless WebViews used for each speed level. Defaults stay at
+  /// 3 on desktop and 2 on mobile.
+  static int lanesForSpeed(WwmGearTestSpeed speed) {
+    if (kIsWeb) return 1;
+    final bool mobile = defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    switch (speed) {
+      case WwmGearTestSpeed.normal:
+        return mobile ? 2 : maxParallelTests;
+      case WwmGearTestSpeed.fast:
+        return mobile ? 3 : 5;
+      case WwmGearTestSpeed.max:
+        return mobile ? 5 : 8;
+    }
+  }
+
+  int get _parallelLimit {
+    final int? override = parallelLimitOverride;
+    if (override != null) return override < 1 ? 1 : override;
+    return lanesForSpeed(speed);
+  }
+
+  WwmSiteCalculator _workerForLane(int lane) {
+    while (_workers.length <= lane) {
+      _workers.add(WwmSiteCalculator());
+    }
+    return _workers[lane];
   }
 
   Future<WwmGearTestReport> testBuild({
@@ -112,33 +180,62 @@ class WwmGearTester {
         advice.candidates.take(maxSingleTests).toList();
     final Stopwatch watch = Stopwatch()..start();
     final List<String> notes = <String>[];
-    final List<_SingleResult> singleResults = <_SingleResult>[];
 
     final int estimatedTotal = singles.length +
         (singles.length >= 2 ? 1 : 0) +
         (singles.length >= 3 ? 1 : 0);
     int done = 0;
 
-    for (final WwmGearCandidate c in singles) {
-      _report(onProgress,
-          WwmGearProgress(done: done, total: estimatedTotal, label: c.title));
-      try {
-        final Map<String, dynamic> modified = c.mutation.apply(roleInfo);
-        final WwmSiteResult res = await _calculate(modified, optionsForPair);
-        final WwmGearTestOutcome out = _outcome(
-          <WwmGearMutation>[c.mutation],
-          res,
-          baselineDps,
-          baselinePerfect,
-        );
-        singleResults.add(_SingleResult(candidate: c, outcome: out));
-        if (out.dpsDelta.abs() < 0.01) {
-          notes.add('No DPS change (site ignored or no gain): ${c.title}');
+    // Run candidates in parallel lanes, one headless WebView calculator per
+    // lane. Each lane pulls the next candidate from a shared queue so slower
+    // candidates never stall the other lanes.
+    final List<_SingleResult?> singleSlots =
+        List<_SingleResult?>.filled(singles.length, null);
+    final List<String?> singleNotes =
+        List<String?>.filled(singles.length, null);
+    int nextSingle = 0;
+    Future<void> singleLane(int lane) async {
+      while (true) {
+        final int i = nextSingle++;
+        if (i >= singles.length) return;
+        final WwmGearCandidate c = singles[i];
+        _report(onProgress,
+            WwmGearProgress(done: done, total: estimatedTotal, label: c.title));
+        try {
+          final Map<String, dynamic> modified = c.mutation.apply(roleInfo);
+          final WwmSiteResult res =
+              await _calculate(lane, modified, optionsForPair);
+          final WwmGearTestOutcome out = _outcome(
+            <WwmGearMutation>[c.mutation],
+            res,
+            baselineDps,
+            baselinePerfect,
+          );
+          singleSlots[i] = _SingleResult(candidate: c, outcome: out);
+          if (out.dpsDelta.abs() < 0.01) {
+            singleNotes[i] =
+                'No DPS change (site ignored or no gain): ${c.title}';
+          }
+        } catch (_) {
+          singleNotes[i] =
+              'Skipped (calculator rejected or timed out): ${c.title}';
+        } finally {
+          done++;
         }
-      } catch (_) {
-        notes.add('Skipped (calculator rejected or timed out): ${c.title}');
       }
-      done++;
+    }
+
+    final int singleLanes = math.min(_parallelLimit, singles.length);
+    await Future.wait(<Future<void>>[
+      for (int lane = 0; lane < singleLanes; lane++) singleLane(lane),
+    ]);
+
+    final List<_SingleResult> singleResults = <_SingleResult>[
+      for (final _SingleResult? r in singleSlots)
+        if (r != null) r,
+    ];
+    for (final String? note in singleNotes) {
+      if (note != null) notes.add(note);
     }
 
     final List<_SingleResult> rankedPositive = singleResults
@@ -153,8 +250,7 @@ class WwmGearTester {
         .map((_SingleResult r) => r.outcome)
         .toList(growable: false);
 
-    final List<WwmGearTestOutcome> combos = <WwmGearTestOutcome>[];
-    final Set<String> testedComboKeys = <String>{};
+    final List<List<WwmGearCandidate>> combosToRun = <List<WwmGearCandidate>>[];
     final List<List<WwmGearCandidate>> comboCandidates =
         <List<WwmGearCandidate>>[];
     if (rankedCandidates.length >= 2) {
@@ -163,33 +259,64 @@ class WwmGearTester {
     if (rankedCandidates.length >= 3) {
       comboCandidates.add(rankedCandidates.take(3).toList());
     }
+    final Set<String> testedComboKeys = <String>{};
     for (final List<WwmGearCandidate> combo in comboCandidates) {
       final String key = combo.map((WwmGearCandidate c) => c.id).join('+');
       if (!testedComboKeys.add(key)) continue;
-      _report(
-        onProgress,
-        WwmGearProgress(
-          done: done,
-          total: estimatedTotal,
-          label: 'Testing combined changes (${combo.length})',
-        ),
-      );
-      try {
-        Map<String, dynamic> modified = roleInfo;
-        for (final WwmGearCandidate c in combo) {
-          modified = c.mutation.apply(modified);
+      combosToRun.add(combo);
+    }
+
+    final List<WwmGearTestOutcome?> comboSlots =
+        List<WwmGearTestOutcome?>.filled(combosToRun.length, null);
+    final List<String?> comboNotes =
+        List<String?>.filled(combosToRun.length, null);
+    int nextCombo = 0;
+    Future<void> comboLane(int lane) async {
+      while (true) {
+        final int i = nextCombo++;
+        if (i >= combosToRun.length) return;
+        final List<WwmGearCandidate> combo = combosToRun[i];
+        _report(
+          onProgress,
+          WwmGearProgress(
+            done: done,
+            total: estimatedTotal,
+            label: 'Testing combined changes (${combo.length})',
+          ),
+        );
+        try {
+          Map<String, dynamic> modified = roleInfo;
+          for (final WwmGearCandidate c in combo) {
+            modified = c.mutation.apply(modified);
+          }
+          final WwmSiteResult res =
+              await _calculate(lane, modified, optionsForPair);
+          comboSlots[i] = _outcome(
+            combo.map((WwmGearCandidate c) => c.mutation).toList(),
+            res,
+            baselineDps,
+            baselinePerfect,
+          );
+        } catch (_) {
+          comboNotes[i] =
+              'Skipped combination (calculator rejected or timed out).';
+        } finally {
+          done++;
         }
-        final WwmSiteResult res = await _calculate(modified, optionsForPair);
-        combos.add(_outcome(
-          combo.map((WwmGearCandidate c) => c.mutation).toList(),
-          res,
-          baselineDps,
-          baselinePerfect,
-        ));
-      } catch (_) {
-        notes.add('Skipped combination (calculator rejected or timed out).');
       }
-      done++;
+    }
+
+    final int comboLanes = math.min(_parallelLimit, combosToRun.length);
+    await Future.wait(<Future<void>>[
+      for (int lane = 0; lane < comboLanes; lane++) comboLane(lane),
+    ]);
+
+    final List<WwmGearTestOutcome> combos = <WwmGearTestOutcome>[
+      for (final WwmGearTestOutcome? o in comboSlots)
+        if (o != null) o,
+    ];
+    for (final String? note in comboNotes) {
+      if (note != null) notes.add(note);
     }
 
     final List<WwmGearTestOutcome> all = <WwmGearTestOutcome>[
@@ -247,14 +374,15 @@ class WwmGearTester {
   }
 
   Future<WwmSiteResult> _calculate(
+    int lane,
     Map<String, dynamic> roleInfo,
     WwmPairOptions? Function(List<String> martialArts)? optionsForPair,
   ) {
     final override = calculateOverride;
     if (override != null) return override(roleInfo, optionsForPair);
     _idleTimer?.cancel();
-    _worker ??= WwmSiteCalculator();
-    return _worker!.calculate(roleInfo, optionsForPair: optionsForPair);
+    return _workerForLane(lane)
+        .calculate(roleInfo, optionsForPair: optionsForPair);
   }
 
   WwmGearTestOutcome _outcome(
@@ -289,10 +417,13 @@ class WwmGearTester {
   void _scheduleIdleRelease() {
     _idleTimer?.cancel();
     _idleTimer = Timer(idleRelease, () {
-      final WwmSiteCalculator? w = _worker;
-      _worker = null;
+      final List<WwmSiteCalculator> workers =
+          List<WwmSiteCalculator>.of(_workers);
+      _workers.clear();
       _idleTimer = null;
-      if (w != null) unawaited(w.dispose());
+      for (final WwmSiteCalculator w in workers) {
+        unawaited(w.dispose());
+      }
     });
   }
 }

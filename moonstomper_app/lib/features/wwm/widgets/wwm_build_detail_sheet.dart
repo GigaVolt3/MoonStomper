@@ -83,6 +83,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
   WwmGearTestReport? _gearTestReport;
   WwmGearProgress? _gearTestProgress;
   String? _gearTestError;
+  late WwmGearTestSpeed _gearTestSpeed;
 
   late Future<WwmBuildDetail> _future;
 
@@ -92,7 +93,14 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
   void initState() {
     super.initState();
 
+    _gearTestSpeed = WwmGearTester.instance.speed;
     _future = WwmService.instance.getBuild(widget.buildId);
+  }
+
+  void _setGearTestSpeed(WwmGearTestSpeed speed) {
+    if (_testingGear || _gearTestSpeed == speed) return;
+    setState(() => _gearTestSpeed = speed);
+    unawaited(WwmGearTester.instance.setSpeed(speed));
   }
 
   void _reload() {
@@ -681,6 +689,8 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
             testing: _testingGear,
             progress: _gearTestProgress,
             error: _gearTestError,
+            speed: _gearTestSpeed,
+            onSpeedChanged: _setGearTestSpeed,
             onTest: d.dps == null
                 ? null
                 : () => unawaited(_runGearTest(d, gearAdvice, gearTestKey)),

@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moonstomper_app/core/storage/local_storage.dart';
 import 'package:moonstomper_app/features/wwm/models/wwm_models.dart';
 import 'package:moonstomper_app/features/wwm/wwm_gear_advisor.dart';
 import 'package:moonstomper_app/features/wwm/wwm_gear_tester.dart';
@@ -457,6 +459,53 @@ void main() {
       expect(calls, greaterThan(callsBefore));
     });
 
+    test('speed defaults stay 3 desktop / 2 mobile and persist', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      expect(WwmGearTester.lanesForSpeed(WwmGearTestSpeed.normal), 3);
+      expect(WwmGearTester.lanesForSpeed(WwmGearTestSpeed.fast), 5);
+      expect(WwmGearTester.lanesForSpeed(WwmGearTestSpeed.max), 8);
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      expect(WwmGearTester.lanesForSpeed(WwmGearTestSpeed.normal), 2);
+      expect(WwmGearTester.lanesForSpeed(WwmGearTestSpeed.fast), 3);
+      expect(WwmGearTester.lanesForSpeed(WwmGearTestSpeed.max), 5);
+
+      expect(WwmGearTester.instance.speed, WwmGearTestSpeed.normal);
+      await WwmGearTester.instance.setSpeed(WwmGearTestSpeed.fast);
+      expect(WwmGearTester.instance.speed, WwmGearTestSpeed.fast);
+      expect(
+        LocalStorage.instance.getString(WwmGearTester.speedStorageKey),
+        'fast',
+      );
+    });
+
+    test('runs candidate tests across parallel lanes', () async {
+      final WwmGearAdvice advice = WwmGearAdvice.fromBuild(_detail());
+      WwmGearTester.instance.parallelLimitOverride = 3;
+      int inFlight = 0;
+      int maxInFlight = 0;
+      WwmGearTester.instance.calculateOverride =
+          (Map<String, dynamic> roleInfo, _) async {
+        inFlight++;
+        if (inFlight > maxInFlight) maxInFlight = inFlight;
+        await Future<void>.delayed(const Duration(milliseconds: 15));
+        inFlight--;
+        return _result(fakeDps(roleInfo));
+      };
+
+      final WwmGearTestReport report = await WwmGearTester.instance.testBuild(
+        cacheKey: 'build-parallel',
+        roleInfo: _roleInfo(),
+        advice: advice,
+        baselineDps: 1000,
+        baselinePerfect: 53.2,
+      );
+      expect(maxInFlight, greaterThanOrEqualTo(2));
+      expect(report.best, isNotEmpty);
+      expect(report.best.first.dps, closeTo(1240, 0.01));
+    });
+
     test('groups identical tested results and lists equivalent changes',
         () async {
       final WwmGearAdvice advice = WwmGearAdvice.fromBuild(_detail());
@@ -543,6 +592,42 @@ void main() {
       await tester.tap(find.text('Test again'));
       await tester.pump();
       expect(tapped, isTrue);
+    });
+
+    testWidgets('speed option shows parallel lanes and overhead warning',
+        (WidgetTester tester) async {
+      final WwmGearAdvice advice = WwmGearAdvice.fromBuild(_detail());
+      WwmGearTestSpeed selected = WwmGearTestSpeed.normal;
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: WwmGearAuditPanel(
+              advice: advice,
+              currentPerfection: 53.2,
+              speed: selected,
+              onTest: () {},
+              onSpeedChanged: (WwmGearTestSpeed s) => selected = s,
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      expect(find.text('Speed: Normal (3 parallel)'), findsOneWidget);
+      expect(
+        find.textContaining('more CPU and memory overhead'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Speed: Normal (3 parallel)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Fast - 5 parallel'), findsOneWidget);
+      expect(find.text('Max - 8 parallel'), findsOneWidget);
+      await tester.tap(find.text('Fast - 5 parallel'));
+      await tester.pumpAndSettle();
+      expect(selected, WwmGearTestSpeed.fast);
+      debugDefaultTargetPlatformOverride = null;
     });
   });
 }

@@ -14,6 +14,8 @@ class WwmGearAuditPanel extends StatelessWidget {
   final WwmGearProgress? progress;
   final String? error;
   final VoidCallback? onTest;
+  final WwmGearTestSpeed speed;
+  final ValueChanged<WwmGearTestSpeed>? onSpeedChanged;
 
   const WwmGearAuditPanel({
     super.key,
@@ -24,6 +26,8 @@ class WwmGearAuditPanel extends StatelessWidget {
     this.progress,
     this.error,
     this.onTest,
+    this.speed = WwmGearTestSpeed.normal,
+    this.onSpeedChanged,
   });
 
   @override
@@ -154,6 +158,8 @@ class WwmGearAuditPanel extends StatelessWidget {
                         'No gear changes found for this build.',
                         style: TextStyle(fontSize: 11.5, color: muted),
                       ),
+                    if (advice.hasCandidates && onSpeedChanged != null)
+                      _speedButton(dark, primary, secondary, muted, border),
                     if (!testing &&
                         advice.hasCandidates &&
                         report == null &&
@@ -172,6 +178,13 @@ class WwmGearAuditPanel extends StatelessWidget {
                       ),
                   ],
                 ),
+                if (advice.hasCandidates && onSpeedChanged != null) ...<Widget>[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Faster = more parallel calculators, more CPU and memory overhead.',
+                    style: TextStyle(fontSize: 10, height: 1.3, color: muted),
+                  ),
+                ],
                 if (testing) ...<Widget>[
                   const SizedBox(height: 8),
                   LinearProgressIndicator(
@@ -263,6 +276,118 @@ class WwmGearAuditPanel extends StatelessWidget {
           borderRadius: BorderRadius.circular(8),
           side: BorderSide(
               color: dark ? AppColors.darkBorder : AppColors.lightBorder),
+        ),
+      ),
+    );
+  }
+
+  String _speedLabel(WwmGearTestSpeed value) {
+    switch (value) {
+      case WwmGearTestSpeed.normal:
+        return 'Normal';
+      case WwmGearTestSpeed.fast:
+        return 'Fast';
+      case WwmGearTestSpeed.max:
+        return 'Max';
+    }
+  }
+
+  String _speedHint(WwmGearTestSpeed value) {
+    switch (value) {
+      case WwmGearTestSpeed.normal:
+        return 'Default balance of speed and resources.';
+      case WwmGearTestSpeed.fast:
+        return 'Faster, more CPU and memory overhead.';
+      case WwmGearTestSpeed.max:
+        return 'Fastest, highest CPU and memory overhead.';
+    }
+  }
+
+  Widget _speedButton(
+    bool dark,
+    Color primary,
+    Color secondary,
+    Color muted,
+    Color border,
+  ) {
+    final int lanes = WwmGearTester.lanesForSpeed(speed);
+    final Color gold = dark ? AppColors.gold : AppColors.goldOnLight;
+    final Color bg = dark ? AppColors.darkCardHover : AppColors.lightCardHover;
+    return PopupMenuButton<WwmGearTestSpeed>(
+      enabled: !testing,
+      tooltip: 'Processing speed',
+      initialValue: speed,
+      onSelected: onSpeedChanged,
+      position: PopupMenuPosition.under,
+      color: dark ? AppColors.darkCard : AppColors.lightCard,
+      constraints: const BoxConstraints(minWidth: 270, maxWidth: 340),
+      itemBuilder: (BuildContext context) => <PopupMenuEntry<WwmGearTestSpeed>>[
+        for (final WwmGearTestSpeed s in WwmGearTestSpeed.values)
+          PopupMenuItem<WwmGearTestSpeed>(
+            value: s,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  s == speed
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                  size: 16,
+                  color: s == speed ? gold : muted,
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        '${_speedLabel(s)} - '
+                        '${WwmGearTester.lanesForSpeed(s)} parallel',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: primary,
+                        ),
+                      ),
+                      Text(
+                        _speedHint(s),
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          height: 1.25,
+                          color: secondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        constraints: const BoxConstraints(minHeight: 34),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: border),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(Icons.speed_outlined, size: 16, color: gold),
+            const SizedBox(width: 5),
+            Text(
+              'Speed: ${_speedLabel(speed)} ($lanes parallel)',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: primary,
+              ),
+            ),
+            Icon(Icons.arrow_drop_down, size: 18, color: secondary),
+          ],
         ),
       ),
     );
