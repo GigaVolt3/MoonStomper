@@ -2,6 +2,15 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.67] - 2026-12-20
+
+### ✨ New Features
+- Where Winds Meet: build details now show gear suggestions for every piece - keep, raise value, swap affix or not counted - plus a clear good / replace / raise summary.
+- Where Winds Meet: "Test best changes" runs gear upgrades in a background calculator, then shows the best tested combinations with real DPS and gear perfection changes. Results are cached per build.
+
+### 🚀 Improvements
+- Where Winds Meet: older saved builds rebuild their gear stats automatically, so suggestions work without recalculating.
+
 ## [1.0.66] - 2026-12-19
 
 ### 🐛 Bug Fixes
