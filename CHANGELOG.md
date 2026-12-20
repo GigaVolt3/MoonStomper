@@ -2,6 +2,12 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.69] - 2026-12-20
+
+### 🐛 Bug Fixes
+- Where Winds Meet: upgrade suggestions now sit below the gear cards, with tight spacing and no giant gaps.
+- Where Winds Meet: gear suggestion wording is simpler - Keep as is, Change stat, Roll higher, Not counted - and a slot is no longer listed as both "keep" and "roll higher" at the same time.
+
 ## [1.0.68] - 2026-12-20
 
 ### 🐛 Bug Fixes
