@@ -15,7 +15,7 @@ services:
     healthCheckPath: /health
     # Time allowed after SIGTERM for the final GitHub DB backup (default 30s).
     maxShutdownDelaySeconds: 60
-    autoDeploy: false
+    autoDeploy: true
     envVars:
       - key: NODE_VERSION
         value: 22.12.0
