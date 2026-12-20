@@ -2,6 +2,12 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.71] - 2026-12-20
+
+### 🐛 Bug Fixes
+- Where Winds Meet: "Test upgrades" now shows only changes that actually increased DPS in the calculator. Lower or same-DPS changes are hidden.
+- Where Winds Meet: removed untested stat recommendations from the suggestions panel and gear cards. Real calculator testing is now the only source of upgrade suggestions.
+
 ## [1.0.70] - 2026-12-20
 
 ### ✨ New Features
