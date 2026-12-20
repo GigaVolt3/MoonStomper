@@ -2,6 +2,11 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.72] - 2026-12-20
+
+### ✨ New Features
+- Where Winds Meet: when Precision, Critical Rate or Affinity is at or over its cap, upgrade testing now also tests replacing those stats with legal alternatives like Momentum, Power, Agility, Critical Rate or Max Physical Attack. Only changes that raise real DPS in the calculator are shown.
+
 ## [1.0.71] - 2026-12-20
 
 ### 🐛 Bug Fixes
