@@ -957,101 +957,6 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
     );
   }
 
-  Widget _gearStatusChip(WwmSlotAudit audit, bool dark) {
-    final Color color;
-    switch (audit.status) {
-      case 'bad':
-        color = dark ? AppColors.crimson : AppColors.dangerOnLight;
-      case 'check':
-        color = dark ? AppColors.azure : AppColors.infoOnLight;
-      case 'minor':
-        color = dark ? AppColors.goldLight : AppColors.goldOnLight;
-      default:
-        color = dark ? AppColors.jade : AppColors.successOnLight;
-    }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Text(
-        audit.statusLabel,
-        style:
-            TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: color),
-      ),
-    );
-  }
-
-  Widget _gearFixesBox(WwmSlotAudit audit, bool dark, Color primary,
-      Color secondary, Color muted) {
-    final Color color;
-    switch (audit.status) {
-      case 'bad':
-        color = dark ? AppColors.orange : AppColors.warningOnLight;
-      case 'check':
-        color = dark ? AppColors.azure : AppColors.infoOnLight;
-      case 'minor':
-        color = dark ? AppColors.goldLight : AppColors.goldOnLight;
-      default:
-        color = dark ? AppColors.jade : AppColors.successOnLight;
-    }
-    final String title = audit.status == 'good'
-        ? 'Nothing to change'
-        : (audit.status == 'check' ? 'Not counted' : 'What to change');
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.all(9),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: color.withValues(alpha: 0.28)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            title.toUpperCase(),
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.5,
-              color: color,
-            ),
-          ),
-          const SizedBox(height: 5),
-          for (final String note in audit.notes)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 3),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Padding(
-                    padding: const EdgeInsets.only(top: 5, right: 5),
-                    child: Container(
-                      width: 4,
-                      height: 4,
-                      decoration:
-                          BoxDecoration(color: color, shape: BoxShape.circle),
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      note,
-                      style: TextStyle(
-                          fontSize: 11.5, height: 1.4, color: secondary),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
   Widget _gearGrid(
     List<WwmGearPiece> gear,
     WwmGearAdvice advice,
@@ -1195,11 +1100,6 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                     ],
                   ),
                 ),
-                if (audit != null)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: _gearStatusChip(audit, dark),
-                  ),
                 if (hasStats)
                   Icon(
                     open ? Icons.expand_less : Icons.expand_more,
@@ -1274,12 +1174,14 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                 if (!a.known) {
                   final bool isSetEffect = a.kind == 'setEffect';
                   final WwmAffixAdvice? adv = audit?.adviceForAffix(a);
+                  final bool showChip =
+                      adv != null && adv.action == WwmAffixAction.notCounted;
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 2),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        if (!isSetEffect && adv != null) ...<Widget>[
+                        if (!isSetEffect && showChip) ...<Widget>[
                           _gearActionChip(adv, dark),
                           const SizedBox(width: 6),
                         ],
@@ -1348,7 +1250,8 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                                 ),
                               ),
                             ),
-                          if (audit?.adviceForAffix(a) != null)
+                          if (audit?.adviceForAffix(a)?.action ==
+                              WwmAffixAction.notCounted)
                             Padding(
                               padding: const EdgeInsets.only(right: 6),
                               child: _gearActionChip(
@@ -1382,8 +1285,6 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                 );
               }),
             ],
-            if (open && audit != null)
-              _gearFixesBox(audit, dark, primary, secondary, muted),
           ],
         ),
       ),

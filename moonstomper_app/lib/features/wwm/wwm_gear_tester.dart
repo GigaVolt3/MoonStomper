@@ -198,10 +198,13 @@ class WwmGearTester {
     watch.stop();
     _scheduleIdleRelease();
 
+    final List<WwmGearTestOutcome> wins = all
+        .where((WwmGearTestOutcome o) => o.dpsDelta > 0.01)
+        .toList(growable: false);
     final WwmGearTestReport report = WwmGearTestReport(
       baselineDps: baselineDps,
       baselinePerfect: baselinePerfect,
-      best: all.take(3).toList(growable: false),
+      best: wins.take(3).toList(growable: false),
       testedCount: singleOutcomes.length + combos.length,
       singleCount: singleOutcomes.length,
       elapsed: watch.elapsed,

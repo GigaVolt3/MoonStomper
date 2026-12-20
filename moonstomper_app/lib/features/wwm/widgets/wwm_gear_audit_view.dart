@@ -40,7 +40,6 @@ class WwmGearAuditPanel extends StatelessWidget {
     final Color gold = dark ? AppColors.gold : AppColors.goldOnLight;
     final Color green = dark ? AppColors.jade : AppColors.successOnLight;
     final Color orange = dark ? AppColors.orange : AppColors.warningOnLight;
-    final Color blue = dark ? AppColors.azure : AppColors.infoOnLight;
 
     return Container(
       width: double.infinity,
@@ -67,7 +66,7 @@ class WwmGearAuditPanel extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: <Widget>[
                 Text(
-                  'UPGRADE SUGGESTIONS',
+                  'UPGRADE TESTS',
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
@@ -84,7 +83,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                     border: Border.all(color: orange.withValues(alpha: 0.4)),
                   ),
                   child: Text(
-                    'Not tested yet',
+                    report == null ? 'Not tested yet' : 'Calculator tested',
                     style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w600,
@@ -160,7 +159,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                         report == null &&
                         onTest != null)
                       Text(
-                        '${advice.candidates.length} upgrades found',
+                        '${advice.candidates.length} legal changes found',
                         style: TextStyle(fontSize: 11, color: muted),
                       ),
                     if (!testing &&
@@ -217,41 +216,6 @@ class WwmGearAuditPanel extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (advice.goodKeep.isNotEmpty ||
-                    advice.badReplace.isNotEmpty ||
-                    advice.raiseValue.isNotEmpty ||
-                    advice.notCounted.isNotEmpty) ...<Widget>[
-                  const SizedBox(height: 8),
-                  Container(
-                    width: double.infinity,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-                    decoration: BoxDecoration(
-                      color:
-                          dark ? AppColors.darkSurface : AppColors.lightCanvas,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: border),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        if (advice.goodKeep.isNotEmpty)
-                          _auditLine('Keep as is:', advice.goodKeep.join(', '),
-                              green, secondary),
-                        if (advice.badReplace.isNotEmpty)
-                          _auditLine('Change stat:',
-                              advice.badReplace.join('; '), orange, secondary),
-                        if (advice.raiseValue.isNotEmpty)
-                          _auditLine('Roll higher:',
-                              advice.raiseValue.join('; '), gold, secondary),
-                        if (advice.notCounted.isNotEmpty)
-                          _auditLine('Not counted:',
-                              advice.notCounted.join('; '), blue, secondary),
-                      ],
-                    ),
-                  ),
-                ],
                 if (report != null) ...<Widget>[
                   const SizedBox(height: 8),
                   _testedResults(report!, dark, primary, secondary, muted,
@@ -260,7 +224,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                 if (report == null && error == null && !testing) ...<Widget>[
                   const SizedBox(height: 6),
                   Text(
-                    'Tap Test upgrades to run the real calculator. DPS numbers only show after testing.',
+                    'Tests legal stat changes in the calculator. Only higher-DPS upgrades are shown.',
                     style: TextStyle(fontSize: 10.5, height: 1.3, color: muted),
                   ),
                 ],
@@ -300,25 +264,6 @@ class WwmGearAuditPanel extends StatelessWidget {
           side: BorderSide(
               color: dark ? AppColors.darkBorder : AppColors.lightBorder),
         ),
-      ),
-    );
-  }
-
-  Widget _auditLine(String label, String text, Color color, Color body) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 3),
-      child: Text.rich(
-        TextSpan(
-          style: TextStyle(fontSize: 11, height: 1.35, color: body),
-          children: <InlineSpan>[
-            TextSpan(
-                text: '$label ',
-                style: TextStyle(fontWeight: FontWeight.w700, color: color)),
-            TextSpan(text: text),
-          ],
-        ),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
       ),
     );
   }
@@ -383,22 +328,13 @@ class WwmGearAuditPanel extends StatelessWidget {
           const SizedBox(height: 7),
           if (report.best.isEmpty)
             Text(
-              'Every tested change was rejected or timed out.',
+              'No tested change gave higher DPS.',
               style: TextStyle(fontSize: 11.5, color: secondary),
             ),
           for (int i = 0; i < report.best.length; i++) ...<Widget>[
             if (i > 0) const SizedBox(height: 6),
             _outcomeCard(report.best[i], i, dark, primary, secondary, muted,
                 green, orange, border),
-          ],
-          if (report.notes.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 6),
-            Text(
-              report.notes.take(2).join(' · '),
-              style: TextStyle(fontSize: 10, height: 1.3, color: muted),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
           ],
         ],
       ),

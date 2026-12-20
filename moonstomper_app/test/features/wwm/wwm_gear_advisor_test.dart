@@ -432,8 +432,7 @@ void main() {
         baselineDps: 1000,
       );
       expect(report.notes.join(' '), contains('Skipped'));
-      expect(
-          report.best.every((WwmGearTestOutcome o) => o.dpsDelta <= 0), isTrue);
+      expect(report.best, isEmpty);
     });
   });
 
@@ -474,13 +473,13 @@ void main() {
         ),
       ));
       await tester.pump();
-      expect(find.text('UPGRADE SUGGESTIONS'), findsOneWidget);
-      expect(find.text('Not tested yet'), findsOneWidget);
+      expect(find.text('UPGRADE TESTS'), findsOneWidget);
+      expect(find.text('Calculator tested'), findsOneWidget);
       expect(find.textContaining('Tested with calculator'), findsOneWidget);
       expect(find.textContaining('#1 BEST'), findsOneWidget);
       expect(find.textContaining('53,104.2 DPS'), findsOneWidget);
       expect(find.text('Change stat'), findsWidgets);
-      expect(find.textContaining('Roll higher'), findsWidgets);
+
       await tester.tap(find.text('Test again'));
       await tester.pump();
       expect(tapped, isTrue);
