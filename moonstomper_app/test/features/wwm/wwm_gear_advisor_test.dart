@@ -282,6 +282,44 @@ void main() {
       expect(weapon.notes.join(' '), isNot(contains('Swap base affix')));
     });
 
+    test('excess rate stats add replacement candidates', () {
+      final WwmBuildDetail detail = WwmBuildDetail(
+        id: '3',
+        statEntries: const <WwmStatEntry>[
+          WwmStatEntry(label: 'Precision Rate', value: '102%'),
+          WwmStatEntry(label: 'Critical Rate', value: '85%'),
+          WwmStatEntry(label: 'Affinity Rate', value: '42%'),
+        ],
+        gear: <WwmGearPiece>[
+          WwmGearPiece(
+            slot: 10,
+            slotName: 'Disc',
+            affixes: <WwmAffix>[
+              _affix('10194102', 'power', 'Power', 57.4, 1.0, isBase: true),
+              _affix('10194119', 'crit', 'Critical Rate', 10.4, 1.0,
+                  kind: 'percent'),
+              _affix('10194120', 'affinity', 'Affinity Rate', 5.2, 1.0,
+                  kind: 'percent'),
+              _affix('10194118', 'precision', 'Precision Rate', 9.4, 1.0,
+                  kind: 'percent'),
+            ],
+          ),
+        ],
+      );
+      final WwmGearAdvice advice = WwmGearAdvice.fromBuild(detail);
+      bool hasSwap(String affixId, String target) =>
+          advice.candidates.any((WwmGearCandidate c) =>
+              c.isSwap &&
+              c.mutation.affixId == affixId &&
+              c.title.contains(target));
+      expect(hasSwap('10194118', 'Power'), isTrue);
+      expect(hasSwap('10194118', 'Agility'), isTrue);
+      expect(hasSwap('10194118', 'Critical Rate'), isTrue);
+      expect(hasSwap('10194119', 'Momentum'), isTrue);
+      expect(hasSwap('10194119', 'Max Physical Attack'), isTrue);
+      expect(hasSwap('10194120', 'Agility'), isTrue);
+    });
+
     test('parses isBase and legal pool from gear JSON', () {
       final WwmGearPiece piece = WwmGearPiece.fromJson(<String, dynamic>{
         'slot': 1,

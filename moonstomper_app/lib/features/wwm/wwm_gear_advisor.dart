@@ -245,6 +245,16 @@ class WwmGearAdvice {
       }
     }
 
+    final Map<String, double> percentStats = _readPercentStats(detail);
+    final double precisionPct = percentStats['Precision Rate'] ?? 0;
+    final double critPct = percentStats['Critical Rate'] ?? 0;
+    final double affinityPct = percentStats['Affinity Rate'] ?? 0;
+    final double directAffinityPct = percentStats['Direct Affinity Rate'] ?? 0;
+    final bool precisionExcess = precisionPct >= 99.5;
+    final bool critExcess = critPct >= 75;
+    final bool affinityExcess =
+        affinityPct >= 39.5 || (affinityPct + directAffinityPct) >= 99.5;
+
     final List<WwmSlotAudit> audits = <WwmSlotAudit>[];
     final List<WwmGearCandidate> candidates = <WwmGearCandidate>[];
     final List<String> goodKeep = <String>[];
@@ -564,8 +574,23 @@ class WwmGearAdvice {
         for (final _PendingAffix p in legalPending) {
           if (p.affix.key == 'affinity') {
             addExploreSwap(p, 'momentum', 1);
+            if (affinityExcess) {
+              addExploreSwap(p, 'power', 1);
+              addExploreSwap(p, 'agility', 1);
+              addExploreSwap(p, 'crit', 1);
+            }
           } else if (p.affix.key == 'precision') {
             addExploreSwap(p, 'momentum', 1);
+            if (precisionExcess) {
+              addExploreSwap(p, 'power', 1);
+              addExploreSwap(p, 'agility', 1);
+              addExploreSwap(p, 'crit', 1);
+            }
+          } else if (p.affix.key == 'crit' && critExcess) {
+            addExploreSwap(p, 'momentum', 1);
+            addExploreSwap(p, 'power', 1);
+            addExploreSwap(p, 'agility', 1);
+            addExploreSwap(p, 'maxPhys', 1);
           }
         }
 
@@ -970,6 +995,27 @@ int _statExploreRank(String key) {
     'precision': 5,
   };
   return ranks[key] ?? 4;
+}
+
+Map<String, double> _readPercentStats(WwmBuildDetail detail) {
+  final Map<String, double> out = <String, double>{};
+  void put(String label, dynamic raw) {
+    if (label.isEmpty || raw == null) return;
+    final String text = raw.toString();
+    final RegExpMatch? m = RegExp(r'-?\d+(?:\.\d+)?').firstMatch(text);
+    if (m == null) return;
+    final double? n = double.tryParse(m.group(0)!);
+    if (n == null) return;
+    out[label] = n;
+  }
+
+  for (final WwmStatEntry e in detail.statEntries) {
+    put(e.label, e.value);
+  }
+  detail.stats.forEach((String label, num value) {
+    put(label, value);
+  });
+  return out;
 }
 
 double _quality(double raw) {
