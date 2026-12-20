@@ -6,6 +6,7 @@ import { signAuthToken, verifyAuthToken } from './authTokens.js';
 import { computeGuildClaims, permissionBits, PERM_ADMINISTRATOR, PERM_MANAGE_GUILD } from './guildClaims.js';
 import { commandHistoryConditions, getCommandCount, getCommandDailyActivity, getRecentCommands, getCommandTotals, getTopCommands, getTopUsers } from '../utils/commandMetrics.js';
 import { participantsInState, turnoutSummary } from '../utils/turnout.js';
+import { isHealerRoleName, effectiveHealerFlag } from '../utils/healerRole.js';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import { LRUCache } from 'lru-cache';
 import path from 'path';
@@ -1577,6 +1578,13 @@ a:hover{background:#2ea043}
         }
       } catch {}
 
+      let resolvedAvatar = decoded.avatar;
+      try {
+        const { loadUserAvatarSettings } = await import('../services/profileAvatar.js');
+        const avatarInfo = await loadUserAvatarSettings(decoded.userId, { fallbackDiscordAvatar: decoded.avatar || '' });
+        if (avatarInfo.url) resolvedAvatar = avatarInfo.url;
+      } catch {}
+
       return res.json({
         loggedIn: true,
         user: {
@@ -1584,7 +1592,7 @@ a:hover{background:#2ea043}
           username: displayUsername,
           appUsername,
           discordUsername,
-          avatar: decoded.avatar,
+          avatar: resolvedAvatar,
           role: decoded.role,
           game_username,
           game_uid,
@@ -2047,6 +2055,18 @@ a:hover{background:#2ea043}
           if (!parsedProfile.primary_weapon && parsedProfile.loadout.primary) parsedProfile.primary_weapon = parsedProfile.loadout.primary;
           if (!parsedProfile.secondary_weapon && parsedProfile.loadout.secondary) parsedProfile.secondary_weapon = parsedProfile.loadout.secondary;
         }
+        try {
+          const { loadUserAvatarSettings } = await import('../services/profileAvatar.js');
+          const avatarInfo = await loadUserAvatarSettings(userId, { fallbackDiscordAvatar: req.user?.avatar || '' });
+          parsedProfile.avatar = avatarInfo.url;
+          parsedProfile.avatar_source = avatarInfo.preference;
+          parsedProfile.avatar_resolved_source = avatarInfo.source;
+          parsedProfile.avatar_options = {
+            discord: avatarInfo.discordAvatar,
+            wwm: avatarInfo.wwmAvatar,
+            wwm_linked: avatarInfo.wwmLinked,
+          };
+        } catch {}
         return res.json({ exists: true, profile: parsedProfile, username: row.username, updatedAt: row.updated_at, redeemCodesUsed });
       } catch (e) {
         return res.json({ exists: false, profile: null, redeemCodesUsed });
@@ -5854,7 +5874,7 @@ a:hover{background:#2ea043}
             role_selected: myParticipant.role_selected,
             approval_status: myParticipant.approval_status || 'approved',
             team_id: myParticipant.team_id || null,
-            is_healer: myParticipant.is_healer === 1 ? 1 : 0,
+            is_healer: effectiveHealerFlag(myParticipant),
             timestamp: myParticipant.timestamp,
             note: myParticipant.note || ''
           } : null,
@@ -5926,9 +5946,12 @@ a:hover{background:#2ea043}
       const resolvedTeamId = !is3v3
         ? (existingParticipant?.team_id || null)
         : (bodyTeamId !== undefined ? (String(bodyTeamId || '').trim().replace(/\s+/g, ' ').slice(0, 30) || null) : (existingParticipant?.team_id || null));
-      const resolvedIsHealer = (is3v3 && bodyIsHealer !== undefined)
-        ? ((bodyIsHealer === true || bodyIsHealer === 1 || bodyIsHealer === '1') ? 1 : 0)
-        : undefined;
+      const roleHealer = (is3v3 && role_selected) ? (isHealerRoleName(role_selected) ? 1 : 0) : undefined;
+      const resolvedIsHealer = !is3v3
+        ? undefined
+        : (bodyIsHealer !== undefined
+          ? ((bodyIsHealer === true || bodyIsHealer === 1 || bodyIsHealer === '1') ? 1 : 0)
+          : roleHealer);
 
       if (status === 'accepted') {
         const participants = allParticipants;
@@ -7643,7 +7666,7 @@ a:hover{background:#2ea043}
           uid: /^\d{10}$/.test(uid) ? uid : null,
           status: p.status,
           approval_status: p.approval_status || 'approved',
-          is_healer: p.is_healer === 1 ? 1 : 0,
+          is_healer: effectiveHealerFlag(p),
           checked_in: (p.checked_in === undefined || p.checked_in === null) ? 1 : p.checked_in,
           role_confirmed: p.role_confirmed ? 1 : 0,
           team_id: p.team_id || '',

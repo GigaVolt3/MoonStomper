@@ -20,6 +20,10 @@ delegate('click', {
 let cachedUserEvents = [];
 let managedGuildServers = [];
 
+function isHealerRoleName(name) {
+  return /\bheal(?:er|ers|ing)?\b/i.test(String(name || ''));
+}
+
 function resolveManagedGuildForCreate(servers, filterId) {
   const guilds = (Array.isArray(servers) ? servers : []).filter((g) => g && g.id);
   if (!guilds.length) return null;
@@ -830,7 +834,7 @@ export async function openEventSheet(ev, initialTab = 'details') {
         </div>` : ''}
         <div class="form-group">
           <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-            <input type="checkbox" id="reg-is-healer" ${myReg?.is_healer ? 'checked' : ''}> I play as Healer <span class="text-muted">(at most 1 healer per team)</span>
+            <input type="checkbox" id="reg-is-healer" ${(myReg ? myReg.is_healer : isHealerRoleName(defaultRole)) ? 'checked' : ''}> I play as Healer <span class="text-muted">(at most 1 healer per team)</span>
           </label>
         </div>` : ''}
         <div class="modal-actions">
@@ -925,6 +929,13 @@ export async function openEventSheet(ev, initialTab = 'details') {
   });
 
   const form = panel.querySelector('#event-reg-form');
+  panel.querySelectorAll('input[name="event-role-radio"]').forEach(radio => {
+    radio.addEventListener('change', () => {
+      if (!radio.checked) return;
+      const isHealerEl = panel.querySelector('#reg-is-healer');
+      if (isHealerEl) isHealerEl.checked = isHealerRoleName(radio.value);
+    });
+  });
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const submitBtn = panel.querySelector('#reg-submit-btn');

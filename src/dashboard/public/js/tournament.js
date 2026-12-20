@@ -1369,7 +1369,7 @@
                   <th style="padding:10px 8px;">Check-In</th>
                   <th style="padding:10px 8px;">Competitor</th>
                   <th style="padding:10px 8px;">Team ${isFixedMode ? '' : '(fixed mode)'}</th>
-                  <th style="padding:10px 8px;">Healer Status</th>
+                  <th style="padding:10px 8px;">Healer</th>
                   <th style="padding:10px 8px;">Role Status</th>
                 </tr>
               </thead>
@@ -1386,10 +1386,7 @@
                       <input type="text" class="inp-3v3-team" data-user-id="${esc(p.user_id)}" value="${esc(p.team_id || '')}" placeholder="Team name" maxlength="30" style="background:transparent; border:1px solid rgba(var(--rgb-white), 0.15); border-radius:6px; padding:3px 8px; color:var(--text-bright, var(--color-white)); font-size:0.85rem; width:130px;" ${!canManage ? 'disabled' : ''}>
                     </td>
                     <td style="padding:10px 8px;">
-                      <label style="cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
-                        <input type="checkbox" class="chk-3v3-healer" data-user-id="${esc(p.user_id)}" ${p.is_healer === 1 ? 'checked' : ''} ${!canManage ? 'disabled' : ''}>
-                        <span>${p.is_healer === 1 ? 'Yes (Healer)' : 'No (DPS/Tank)'}</span>
-                      </label>
+                      <input type="checkbox" class="chk-3v3-healer" data-user-id="${esc(p.user_id)}" aria-label="Healer" title="Yes - Healer" ${p.is_healer === 1 ? 'checked' : ''} ${!canManage ? 'disabled' : ''}>
                     </td>
                     <td style="padding:10px 8px;">
                       ${p.role_confirmed ? '<span style="color:var(--color-tour-green); font-weight:600;">Confirmed</span>' : '<span style="color:var(--color-tour-amber);">Pending</span>'}
@@ -1402,7 +1399,7 @@
                     <td style="padding:10px 8px;">—</td>
                     <td style="padding:10px 8px; font-weight:600;">${esc(p.display || p.username)}</td>
                     <td style="padding:10px 8px;">${esc(p.team_id || '')}</td>
-                    <td style="padding:10px 8px;">${p.is_healer === 1 ? 'Yes (Healer)' : 'No (DPS/Tank)'}</td>
+                    <td style="padding:10px 8px;">${p.is_healer === 1 ? 'Yes' : 'No'}</td>
                     <td style="padding:10px 8px;">
                       <span style="color:var(--color-tour-red); font-weight:700;">Disqualified / Left</span>
                       ${canManage ? `<button type="button" class="btn btn-secondary btn-3v3-reinstate" data-user-id="${esc(p.user_id)}" style="margin-left:8px; padding:2px 10px; font-size:0.75rem;">Reinstate</button>` : ''}
@@ -1440,6 +1437,16 @@
 
 
       if (canManage) {
+        const updateHealerCounts = () => {
+          const checks = [...container.querySelectorAll('.chk-3v3-healer')];
+          const healers = checks.filter(c => c.checked).length;
+          const healerEl = document.getElementById('cnt-3v3-healers');
+          const nonHealerEl = document.getElementById('cnt-3v3-nonhealers');
+          if (healerEl) healerEl.textContent = String(healers);
+          if (nonHealerEl) nonHealerEl.textContent = String(checks.length - healers);
+        };
+        container.querySelectorAll('.chk-3v3-healer').forEach(chk => chk.addEventListener('change', updateHealerCounts));
+
         document.getElementById('btn-3v3-save-roles')?.addEventListener('click', async () => {
           const updates = [];
           document.querySelectorAll('#tbody-3v3-roles tr').forEach(row => {

@@ -10,6 +10,7 @@ import { isImageEmoji, ensureGuildEmoji } from '../utils/emojiManager.js';
 import { getProfile } from '../database/db.js';
 import * as eventsDb from '../database/eventsDb.js';
 import { participantsInState } from '../utils/turnout.js';
+import { effectiveHealerFlag } from '../utils/healerRole.js';
 import { getCachedPrimaryUrl } from '../utils/instanceRegistry.js';
 import { pooledMap } from '../utils/bounded.js';
 
@@ -2085,7 +2086,7 @@ export async function advanceTournamentRoundCore(eventId, currentRound, winnerId
   const healerByUserId = {};
   const dqUserIds = new Set();
   for (const p of liveParticipants || []) {
-    healerByUserId[String(p.user_id)] = p.is_healer === 1 ? 1 : 0;
+    healerByUserId[String(p.user_id)] = effectiveHealerFlag(p) === 1 ? 1 : 0;
     if (p.status && p.status !== 'accepted') dqUserIds.add(String(p.user_id));
   }
   const BYE = 'BYE§BYE§BYE (Auto-Advance)';
@@ -2866,7 +2867,7 @@ export function groupFixed3v3Teams(participants = []) {
     }
     const fielded = members.slice(0, 3);
     const extra = members.slice(3);
-    const hCount = fielded.filter(m => m.is_healer === 1).length;
+    const hCount = fielded.filter(m => effectiveHealerFlag(m) === 1).length;
     if (hCount > 1) {
       // Hard rule: a team with more than 1 healer is never fielded.
       blocked.push({ team_name: group.team_name, size: members.length, healers: hCount });
@@ -2952,8 +2953,8 @@ export function drawTeamsFromIndividuals(playerKeys = [], healerByUserId = {}) {
 export function generateBalanced3v3Teams(participants = []) {
   const active = eligible3v3Participants(participants);
 
-  const healers = active.filter(p => p.is_healer === 1);
-  const nonHealers = active.filter(p => !p.is_healer);
+  const healers = active.filter(p => effectiveHealerFlag(p) === 1);
+  const nonHealers = active.filter(p => effectiveHealerFlag(p) !== 1);
 
   const totalPlayers = active.length;
   const numTeams = Math.floor(totalPlayers / 3);

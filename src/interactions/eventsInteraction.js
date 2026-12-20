@@ -9,6 +9,7 @@ import {
 import { getProfile } from '../database/db.js';
 import { getEventRoles } from '../database/eventRolesDb.js';
 import { participantsInState } from '../utils/turnout.js';
+import { isHealerRoleName } from '../utils/healerRole.js';
 import {
   buildEventEmbed, buildEventComponents, syncEventDiscordEmbed,
   handleAutoRoleAssignment, handleAutoChannelCreation,
@@ -841,6 +842,10 @@ async function processSignup(interaction, eventId, statusChoice, roleSelected, c
   }
 
   const participantName = effectiveIgn || interaction.user.displayName || interaction.user.username;
+  const is3v3Event = event.event_type === 'tournament' && (event.tournament_format || '') === '3v3';
+  const derivedHealer = (is3v3Event && roleSelected)
+    ? (isHealerRoleName(roleSelected) ? 1 : 0)
+    : undefined;
 
   upsertParticipant({
     event_id: eventId,
@@ -849,7 +854,8 @@ async function processSignup(interaction, eventId, statusChoice, roleSelected, c
     status: finalStatus,
     role_selected: roleSelected,
     approval_status: approvalStatus,
-    team_id: existing?.team_id || null
+    team_id: existing?.team_id || null,
+    is_healer: derivedHealer
   });
 
 
