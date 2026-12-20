@@ -2,6 +2,11 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.78] - 2026-12-20
+
+### ⚡ Performance
+- Where Winds Meet: "Test upgrades" is much faster on phones - the hidden calculator page no longer renders at an oversized phone-scaled resolution, sharply cutting memory and CPU use.
+
 ## [1.0.77] - 2026-12-20
 
 ### ⚡ Performance
