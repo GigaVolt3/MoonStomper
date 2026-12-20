@@ -64,7 +64,7 @@ class WwmGearTester {
   WwmGearTester._();
   static final WwmGearTester instance = WwmGearTester._();
 
-  static const int maxSingleTests = 8;
+  static const int maxSingleTests = 16;
   static const Duration idleRelease = Duration(seconds: 60);
 
   WwmSiteCalculator? _worker;
@@ -106,15 +106,8 @@ class WwmGearTester {
       throw StateError('No gear changes found to test.');
     }
 
-    final List<WwmGearCandidate> singlesAll = <WwmGearCandidate>[];
-    for (final WwmGearCandidate c in advice.candidates) {
-      if (c.isSwap) singlesAll.add(c);
-    }
-    for (final WwmGearCandidate c in advice.candidates) {
-      if (!c.isSwap) singlesAll.add(c);
-    }
     final List<WwmGearCandidate> singles =
-        singlesAll.take(maxSingleTests).toList();
+        advice.candidates.take(maxSingleTests).toList();
     final Stopwatch watch = Stopwatch()..start();
     final List<String> notes = <String>[];
     final List<_SingleResult> singleResults = <_SingleResult>[];

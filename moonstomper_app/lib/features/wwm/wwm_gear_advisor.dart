@@ -126,6 +126,7 @@ class WwmGearCandidate {
   final String detail;
   final WwmGearMutation mutation;
   final double quality;
+  final int priority;
 
   const WwmGearCandidate({
     required this.id,
@@ -135,6 +136,7 @@ class WwmGearCandidate {
     required this.detail,
     required this.mutation,
     required this.quality,
+    this.priority = 0,
   });
 }
 
@@ -495,6 +497,7 @@ class WwmGearAdvice {
           title: change,
           detail: 'Change to a stat this piece can roll.',
           quality: swapToEmit.quality,
+          priority: 0,
           mutation: WwmGearMutation(
             slot: piece.slot,
             slotName: slotTitle,
@@ -510,6 +513,102 @@ class WwmGearAdvice {
       }
 
       if (pool.modeled) {
+        final List<_PendingAffix> legalPending = pending
+            .where((_PendingAffix p) =>
+                p.affix.known &&
+                p.affix.key.isNotEmpty &&
+                (p.isBase ? pool.base : pool.additional).contains(p.affix.key))
+            .toList();
+        final Set<String> seenTargets = <String>{};
+        if (swapToEmit != null && swapToEmit.target != null) {
+          seenTargets.add(
+              '${swapToEmit.affix.affixId}#${swapToEmit.occurrence}#${swapToEmit.target!.key}');
+        }
+        void addExploreSwap(_PendingAffix p, String targetKey, int priority) {
+          final Set<String> allowed = p.isBase ? pool.base : pool.additional;
+          if (p.affix.key == targetKey || !allowed.contains(targetKey)) return;
+          final String dedupe = '${p.affix.affixId}#${p.occurrence}#$targetKey';
+          if (!seenTargets.add(dedupe)) return;
+          final _SwapTarget? target =
+              _targetForKey(targetKey, sources, allowed);
+          if (target == null) return;
+          final String oldLabel = p.affix.label.isNotEmpty
+              ? p.affix.label
+              : _statLabel(p.affix.key, 'Stat');
+          final String change =
+              '$slotTitle ${p.isBase ? 'base affix' : 'affix'}: $oldLabel -> ${target.label}';
+          candidates.add(WwmGearCandidate(
+            id: 'swap:${piece.slot}:${p.affix.affixId}:${p.occurrence}:$targetKey',
+            isSwap: true,
+            actionLabel: 'Change stat',
+            title: change,
+            detail: 'Test replacing this stat with ${target.label}.',
+            quality: p.quality,
+            priority: priority,
+            mutation: WwmGearMutation(
+              slot: piece.slot,
+              slotName: slotTitle,
+              affixId: p.affix.affixId,
+              occurrence: p.occurrence,
+              actionLabel: 'Change stat',
+              changeText: change,
+              newAffixId: target.affixId,
+              newRawValue: target.rawValue,
+              newTier: target.tier,
+            ),
+          ));
+        }
+
+        // Saturated/stacked rate stats are worth testing as swaps into
+        // conversion stats like Momentum (Physical Attack + Affinity).
+        for (final _PendingAffix p in legalPending) {
+          if (p.affix.key == 'affinity') {
+            addExploreSwap(p, 'momentum', 1);
+          } else if (p.affix.key == 'precision') {
+            addExploreSwap(p, 'momentum', 1);
+          }
+        }
+
+        // One general sideways swap per piece, using its weakest stat line
+        // and a useful stat the piece does not have yet.
+        if (legalPending.isNotEmpty) {
+          _PendingAffix source = legalPending.first;
+          int bestScore = 999;
+          double bestQ = 2;
+          for (final _PendingAffix p in legalPending) {
+            final int score = _statExploreRank(p.affix.key);
+            if (score < bestScore ||
+                (score == bestScore && p.quality < bestQ)) {
+              source = p;
+              bestScore = score;
+              bestQ = p.quality;
+            }
+          }
+          final Set<String> allowed =
+              source.isBase ? pool.base : pool.additional;
+          final Set<String> present =
+              pending.map((_PendingAffix p) => p.affix.key).toSet();
+          for (final String key in const <String>[
+            'crit',
+            'momentum',
+            'power',
+            'agility',
+            'maxPhys',
+            'minPhys',
+            'allMartialArts',
+            'allMysticDmgBoost',
+            'vsBossDmg',
+          ]) {
+            if (!allowed.contains(key) ||
+                present.contains(key) ||
+                key == source.affix.key) {
+              continue;
+            }
+            addExploreSwap(source, key, 3);
+            break;
+          }
+        }
+
         for (final _PendingAffix p in raises) {
           final WwmAffix a = p.affix;
           if (p.quality <= 0.02 || p.quality >= 0.999) continue;
@@ -525,6 +624,7 @@ class WwmGearAdvice {
             title: '$slotTitle: $label',
             detail: 'Same stat, roll higher ($pct% of max -> 100%).',
             quality: p.quality,
+            priority: 2,
             mutation: WwmGearMutation(
               slot: piece.slot,
               slotName: slotTitle,
@@ -540,8 +640,8 @@ class WwmGearAdvice {
       }
     }
 
-    // Swaps first, then lowest-value raises.
     candidates.sort((WwmGearCandidate a, WwmGearCandidate b) {
+      if (a.priority != b.priority) return a.priority.compareTo(b.priority);
       if (a.isSwap != b.isSwap) return a.isSwap ? -1 : 1;
       return a.quality.compareTo(b.quality);
     });
@@ -802,6 +902,74 @@ _SwapTarget? _bossSwapTarget(WwmAffix affix, double q, Set<String> allowed) {
     rawValue: maxRaw,
     tier: 3,
   );
+}
+
+class _TargetSpec {
+  final String label;
+  final String affixId;
+  final double rawValue;
+
+  const _TargetSpec(this.label, this.affixId, this.rawValue);
+}
+
+const Map<String, _TargetSpec> _targetSpecs = <String, _TargetSpec>{
+  'crit': _TargetSpec('Critical Rate', '120104', 0.104),
+  'precision': _TargetSpec('Precision Rate', '120103', 0.094),
+  'affinity': _TargetSpec('Affinity Rate', '120105', 0.052),
+  'power': _TargetSpec('Power', '130102', 57.4),
+  'momentum': _TargetSpec('Momentum', '130105', 57.4),
+  'agility': _TargetSpec('Agility', '130104', 57.4),
+  'maxPhys': _TargetSpec('Max Physical Attack', '110102', 90.6),
+  'minPhys': _TargetSpec('Min Physical Attack', '110101', 90.6),
+  'allMartialArts': _TargetSpec('All Martial Arts Boost', '140127', 0.036),
+  'allMysticDmgBoost':
+      _TargetSpec('All Mystic Skill DMG Boost', '100931001', 0.114),
+  'vsBossDmg': _TargetSpec('Boss DMG Boost', '10194124', 0.038),
+  'maxBellstrike': _TargetSpec('Max Bellstrike Attack', '10193111', 51.4),
+};
+
+_SwapTarget? _targetForKey(
+  String key,
+  Map<String, _StatSource> sources,
+  Set<String> allowed,
+) {
+  if (!allowed.contains(key)) return null;
+  final _StatSource? src = sources[key];
+  if (src != null) {
+    return _SwapTarget(
+      key: src.key,
+      label: src.label,
+      affixId: src.affixId,
+      rawValue: src.rawForKind,
+      tier: 3,
+    );
+  }
+  final _TargetSpec? spec = _targetSpecs[key];
+  if (spec == null) return null;
+  return _SwapTarget(
+    key: key,
+    label: spec.label,
+    affixId: spec.affixId,
+    rawValue: spec.rawValue,
+    tier: 3,
+  );
+}
+
+int _statExploreRank(String key) {
+  const Map<String, int> ranks = <String, int>{
+    'crit': 10,
+    'maxPhys': 9,
+    'power': 9,
+    'momentum': 9,
+    'agility': 8,
+    'allMartialArts': 8,
+    'allMysticDmgBoost': 8,
+    'vsBossDmg': 9,
+    'maxBellstrike': 7,
+    'affinity': 5,
+    'precision': 5,
+  };
+  return ranks[key] ?? 4;
 }
 
 double _quality(double raw) {

@@ -160,7 +160,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                         report == null &&
                         onTest != null)
                       Text(
-                        '${advice.candidates.length} changes ready to test',
+                        '${advice.candidates.length} upgrades found',
                         style: TextStyle(fontSize: 11, color: muted),
                       ),
                     if (!testing &&

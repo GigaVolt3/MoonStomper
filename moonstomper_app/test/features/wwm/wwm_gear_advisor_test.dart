@@ -227,6 +227,16 @@ void main() {
       );
       expect(chestSwap.mutation.newAffixId, '10194119');
       expect(chestSwap.mutation.newRawValue, closeTo(0.104, 0.002));
+
+      final WwmGearCandidate affinityToMomentum = advice.candidates.firstWhere(
+        (WwmGearCandidate c) =>
+            c.isSwap &&
+            c.mutation.affixId == '10193120' &&
+            c.title.contains('Momentum'),
+      );
+      expect(affinityToMomentum.mutation.newAffixId, '130105');
+      expect(affinityToMomentum.mutation.newRawValue, closeTo(57.4, 0.01));
+      expect(affinityToMomentum.priority, 1);
     });
 
     test('base affix only swaps to legal base pool stats', () {
@@ -255,9 +265,15 @@ void main() {
       );
       final WwmGearAdvice advice = WwmGearAdvice.fromBuild(detail);
       expect(
-          advice.candidates
-              .any((WwmGearCandidate c) => c.isSwap && c.mutation.slot == 1),
+          advice.candidates.any((WwmGearCandidate c) =>
+              c.isSwap &&
+              c.mutation.slot == 1 &&
+              c.title.contains('Critical Rate')),
           isFalse);
+      expect(
+          advice.candidates.any((WwmGearCandidate c) =>
+              c.isSwap && c.mutation.slot == 1 && c.title.contains('Momentum')),
+          isTrue);
       expect(
           advice.candidates.any((WwmGearCandidate c) =>
               !c.isSwap && c.mutation.affixId == '10113002'),
@@ -374,7 +390,7 @@ void main() {
       expect(report.best.first.dpsDelta, closeTo(240, 0.01));
       expect(report.best.first.perfectDelta, closeTo(0.8, 0.01));
       expect(report.testedCount, calls);
-      expect(report.testedCount, lessThanOrEqualTo(10));
+      expect(report.testedCount, lessThanOrEqualTo(18));
       expect(progress, isNotEmpty);
 
       final int callsBefore = calls;
