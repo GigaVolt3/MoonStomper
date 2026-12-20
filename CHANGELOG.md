@@ -2,6 +2,15 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.76] - 2026-12-20
+
+### ⚡ Performance
+- Where Winds Meet: "Test upgrades" now checks several upgrades at the same time, so results arrive faster. A new Speed option next to the button lets you choose Normal, Fast or Max - faster modes run more checks at once and use more CPU and memory. Your choice is saved.
+
+### 🐛 Bug Fixes
+- Events: registration role choices now match on the website and the app, with Tank, Healer and DPS available for every event and the Substitute option removed.
+- Tournament bracket: random 3v3 teams no longer show a Team name column.
+
 ## [1.0.75] - 2026-12-20
 
 ### ✨ New Features

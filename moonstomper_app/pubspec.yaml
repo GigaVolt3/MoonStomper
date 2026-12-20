@@ -1,7 +1,7 @@
 name: moonstomper_app
 description: "MoonStomper - Where Winds Meet Native Client"
 publish_to: 'none'
-version: 1.0.75+10203
+version: 1.0.76+10204
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
