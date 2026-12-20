@@ -2,6 +2,11 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.80] - 2026-12-20
+
+### 🐛 Bug Fixes
+- Discord tournament announcements: removed the organizer-only buttons (Generate Matches, Assign Judge, Declare Match Winner and Set Podium) from the public embed. Only Register Tournament, Leave Tournament and Match History / Bracket remain; organizer actions stay in the dashboard and app.
+
 ## [1.0.79] - 2026-12-20
 
 ### ✨ New Features
