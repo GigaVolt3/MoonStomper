@@ -2,6 +2,17 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.75] - 2026-12-20
+
+### ✨ New Features
+- Tournaments: registration is now one click away from the Home tournament card, the tournaments list and the bracket page, on both the website and the app.
+- 3v3 tournaments: signups now mark you as a healer automatically when you pick the Healer role, and the app lets you set your team name and healer status during signup.
+
+### 🐛 Bug Fixes
+- Tournaments: events taking registrations now show "Registration Open" instead of "Live".
+- 3v3 role panel: removed the confusing Role Status column; the Healer checkbox is the single role control, with Disqualify/Reinstate actions kept separately.
+- Tournament bracket page: Organizer tools now uses the proper dark overlay and button styling.
+
 ## [1.0.74] - 2026-12-20
 
 ### 🐛 Bug Fixes
