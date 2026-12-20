@@ -237,6 +237,12 @@ void main() {
       expect(affinityToMomentum.mutation.newAffixId, '130105');
       expect(affinityToMomentum.mutation.newRawValue, closeTo(57.4, 0.01));
       expect(affinityToMomentum.priority, 1);
+      expect(
+          advice.candidates.any((WwmGearCandidate c) =>
+              c.isSwap &&
+              c.mutation.affixId == '10193120' &&
+              c.title.contains('Max Physical Attack')),
+          isTrue);
     });
 
     test('base affix only swaps to legal base pool stats', () {
@@ -428,7 +434,7 @@ void main() {
       expect(report.best.first.dpsDelta, closeTo(240, 0.01));
       expect(report.best.first.perfectDelta, closeTo(0.8, 0.01));
       expect(report.testedCount, calls);
-      expect(report.testedCount, lessThanOrEqualTo(18));
+      expect(report.testedCount, lessThanOrEqualTo(26));
       expect(progress, isNotEmpty);
 
       final int callsBefore = calls;
@@ -449,6 +455,22 @@ void main() {
         force: true,
       );
       expect(calls, greaterThan(callsBefore));
+    });
+
+    test('groups identical tested results and lists equivalent changes',
+        () async {
+      final WwmGearAdvice advice = WwmGearAdvice.fromBuild(_detail());
+      WwmGearTester.instance.calculateOverride =
+          (Map<String, dynamic> roleInfo, _) async => _result(1100);
+      final WwmGearTestReport report = await WwmGearTester.instance.testBuild(
+        cacheKey: 'build-same',
+        roleInfo: _roleInfo(),
+        advice: advice,
+        baselineDps: 1000,
+      );
+      expect(report.best.length, 1);
+      expect(report.best.single.dpsDelta, closeTo(100, 0.01));
+      expect(report.best.single.equivalentChanges, isNotEmpty);
     });
 
     test('skips rejected candidates and reports notes', () async {

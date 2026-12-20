@@ -254,6 +254,21 @@ class WwmGearAdvice {
     final bool critExcess = critPct >= 75;
     final bool affinityExcess =
         affinityPct >= 39.5 || (affinityPct + directAffinityPct) >= 99.5;
+    final String? pathAttrKey = _pathAttributeKey(detail.path);
+    final List<String> mainSwapTargets = <String>[
+      'maxPhys',
+      'power',
+      'momentum',
+      'agility',
+      'crit',
+      if (pathAttrKey != null) pathAttrKey,
+    ];
+    final List<String> otherSwapTargets = <String>[
+      'minPhys',
+      'allMartialArts',
+      'allMysticDmgBoost',
+      'vsBossDmg',
+    ];
 
     final List<WwmSlotAudit> audits = <WwmSlotAudit>[];
     final List<WwmGearCandidate> candidates = <WwmGearCandidate>[];
@@ -534,14 +549,16 @@ class WwmGearAdvice {
           seenTargets.add(
               '${swapToEmit.affix.affixId}#${swapToEmit.occurrence}#${swapToEmit.target!.key}');
         }
-        void addExploreSwap(_PendingAffix p, String targetKey, int priority) {
+        bool addExploreSwap(_PendingAffix p, String targetKey, int priority) {
           final Set<String> allowed = p.isBase ? pool.base : pool.additional;
-          if (p.affix.key == targetKey || !allowed.contains(targetKey)) return;
+          if (p.affix.key == targetKey || !allowed.contains(targetKey)) {
+            return false;
+          }
           final String dedupe = '${p.affix.affixId}#${p.occurrence}#$targetKey';
-          if (!seenTargets.add(dedupe)) return;
+          if (!seenTargets.add(dedupe)) return false;
           final _SwapTarget? target =
               _targetForKey(targetKey, sources, allowed);
-          if (target == null) return;
+          if (target == null) return false;
           final String oldLabel = p.affix.label.isNotEmpty
               ? p.affix.label
               : _statLabel(p.affix.key, 'Stat');
@@ -567,30 +584,29 @@ class WwmGearAdvice {
               newTier: target.tier,
             ),
           ));
+          return true;
         }
 
-        // Saturated/stacked rate stats are worth testing as swaps into
-        // conversion stats like Momentum (Physical Attack + Affinity).
+        // Rate/excess stats: test every useful legal replacement, not just
+        // one guessed stat. The calculator decides which one really wins.
+        void testRateSwaps(_PendingAffix p, {required bool includeOther}) {
+          for (final String target in mainSwapTargets) {
+            addExploreSwap(p, target, 1);
+          }
+          if (includeOther) {
+            for (final String target in otherSwapTargets) {
+              addExploreSwap(p, target, 2);
+            }
+          }
+        }
+
         for (final _PendingAffix p in legalPending) {
           if (p.affix.key == 'affinity') {
-            addExploreSwap(p, 'momentum', 1);
-            if (affinityExcess) {
-              addExploreSwap(p, 'power', 1);
-              addExploreSwap(p, 'agility', 1);
-              addExploreSwap(p, 'crit', 1);
-            }
-          } else if (p.affix.key == 'precision') {
-            addExploreSwap(p, 'momentum', 1);
-            if (precisionExcess) {
-              addExploreSwap(p, 'power', 1);
-              addExploreSwap(p, 'agility', 1);
-              addExploreSwap(p, 'crit', 1);
-            }
+            testRateSwaps(p, includeOther: affinityExcess);
+          } else if (p.affix.key == 'precision' && precisionExcess) {
+            testRateSwaps(p, includeOther: true);
           } else if (p.affix.key == 'crit' && critExcess) {
-            addExploreSwap(p, 'momentum', 1);
-            addExploreSwap(p, 'power', 1);
-            addExploreSwap(p, 'agility', 1);
-            addExploreSwap(p, 'maxPhys', 1);
+            testRateSwaps(p, includeOther: true);
           }
         }
 
@@ -629,8 +645,7 @@ class WwmGearAdvice {
                 key == source.affix.key) {
               continue;
             }
-            addExploreSwap(source, key, 3);
-            break;
+            if (addExploreSwap(source, key, 3)) break;
           }
         }
 
@@ -951,7 +966,29 @@ const Map<String, _TargetSpec> _targetSpecs = <String, _TargetSpec>{
       _TargetSpec('All Mystic Skill DMG Boost', '100931001', 0.114),
   'vsBossDmg': _TargetSpec('Boss DMG Boost', '10194124', 0.038),
   'maxBellstrike': _TargetSpec('Max Bellstrike Attack', '10193111', 51.4),
+  'maxStonesplit': _TargetSpec('Max Stonesplit Attack', '110106', 51.4),
+  'maxSilkbind': _TargetSpec('Max Silkbind Attack', '110108', 51.4),
+  'maxBamboocut': _TargetSpec('Max Bamboocut Attack', '110110', 51.4),
 };
+
+String? _pathAttributeKey(String? path) {
+  final String p = (path ?? '').trim().toLowerCase();
+  if (p.isEmpty) return null;
+  if (p.contains('bolt') || p.contains('splendor') || p.contains('umbra')) {
+    return 'maxBellstrike';
+  }
+  if (p.contains('might') || p.contains('strength')) {
+    return 'maxStonesplit';
+  }
+  if (p.contains('jade') || p.contains('deluge')) return 'maxSilkbind';
+  if (p.contains('wind') ||
+      p.contains('dust') ||
+      p.contains('kite') ||
+      p.contains('draught')) {
+    return 'maxBamboocut';
+  }
+  return null;
+}
 
 _SwapTarget? _targetForKey(
   String key,

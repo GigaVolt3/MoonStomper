@@ -422,6 +422,15 @@ class WwmGearAuditPanel extends StatelessWidget {
               color: o.dpsDelta >= 0 ? green : orange,
             ),
           ),
+          if (o.equivalentChanges.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 3),
+            Text(
+              'Same result: ${o.equivalentChanges.join(' or ')}',
+              style: TextStyle(fontSize: 10.5, height: 1.3, color: muted),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
           const SizedBox(height: 5),
           for (final WwmGearMutation m in o.mutations)
             Padding(

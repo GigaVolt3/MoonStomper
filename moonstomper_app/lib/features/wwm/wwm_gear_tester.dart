@@ -24,6 +24,7 @@ class WwmGearTestOutcome {
   final double? graduationRate;
   final double dpsDelta;
   final double? perfectDelta;
+  final List<String> equivalentChanges;
 
   const WwmGearTestOutcome({
     required this.mutations,
@@ -31,6 +32,7 @@ class WwmGearTestOutcome {
     required this.graduationRate,
     required this.dpsDelta,
     required this.perfectDelta,
+    this.equivalentChanges = const <String>[],
   });
 
   bool get isCombo => mutations.length > 1;
@@ -64,7 +66,7 @@ class WwmGearTester {
   WwmGearTester._();
   static final WwmGearTester instance = WwmGearTester._();
 
-  static const int maxSingleTests = 16;
+  static const int maxSingleTests = 24;
   static const Duration idleRelease = Duration(seconds: 60);
 
   WwmSiteCalculator? _worker;
@@ -201,10 +203,39 @@ class WwmGearTester {
     final List<WwmGearTestOutcome> wins = all
         .where((WwmGearTestOutcome o) => o.dpsDelta > 0.01)
         .toList(growable: false);
+    final List<WwmGearTestOutcome> distinctWins = <WwmGearTestOutcome>[];
+    final Map<String, WwmGearTestOutcome> byResult =
+        <String, WwmGearTestOutcome>{};
+    for (final WwmGearTestOutcome o in wins) {
+      final String resultKey =
+          '${o.dps.toStringAsFixed(1)}|${o.graduationRate?.toStringAsFixed(1) ?? ''}';
+      final WwmGearTestOutcome? existing = byResult[resultKey];
+      if (existing == null) {
+        final WwmGearTestOutcome copy = WwmGearTestOutcome(
+          mutations: o.mutations,
+          dps: o.dps,
+          graduationRate: o.graduationRate,
+          dpsDelta: o.dpsDelta,
+          perfectDelta: o.perfectDelta,
+          equivalentChanges: <String>[],
+        );
+        byResult[resultKey] = copy;
+        distinctWins.add(copy);
+      } else if (o.mutations.length == existing.mutations.length) {
+        for (final WwmGearMutation m in o.mutations) {
+          final String change = m.changeText;
+          if (existing.mutations
+                  .every((WwmGearMutation e) => e.changeText != change) &&
+              !existing.equivalentChanges.contains(change)) {
+            existing.equivalentChanges.add(change);
+          }
+        }
+      }
+    }
     final WwmGearTestReport report = WwmGearTestReport(
       baselineDps: baselineDps,
       baselinePerfect: baselinePerfect,
-      best: wins.take(3).toList(growable: false),
+      best: distinctWins.take(3).toList(growable: false),
       testedCount: singleOutcomes.length + combos.length,
       singleCount: singleOutcomes.length,
       elapsed: watch.elapsed,
