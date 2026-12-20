@@ -24,6 +24,7 @@ class WwmAffixAdvice {
   final int slot;
   final WwmAffix affix;
   final int occurrence;
+  final bool isBase;
   final WwmAffixAction action;
   final String? targetLabel;
   final String? targetKey;
@@ -35,6 +36,7 @@ class WwmAffixAdvice {
     required this.slot,
     required this.affix,
     required this.occurrence,
+    this.isBase = false,
     required this.action,
     this.targetLabel,
     this.targetKey,
@@ -196,6 +198,7 @@ class WwmGearAdvice {
   final List<String> goodKeep;
   final List<String> badReplace;
   final List<String> raiseValue;
+  final List<String> notCounted;
 
   const WwmGearAdvice({
     this.slots = const <WwmSlotAudit>[],
@@ -203,6 +206,7 @@ class WwmGearAdvice {
     this.goodKeep = const <String>[],
     this.badReplace = const <String>[],
     this.raiseValue = const <String>[],
+    this.notCounted = const <String>[],
   });
 
   bool get hasGear => slots.isNotEmpty;
@@ -244,46 +248,63 @@ class WwmGearAdvice {
     final List<String> goodKeep = <String>[];
     final List<String> badReplace = <String>[];
     final List<String> raiseValue = <String>[];
+    final List<String> notCounted = <String>[];
 
     for (final WwmGearPiece piece in detail.gear) {
       final String slotTitle = wwmGearSlotTitle(piece.slot, piece.slotName);
+      final _WwmPool pool = _poolForPiece(piece);
       final Map<String, int> seenIds = <String, int>{};
       final List<_PendingAffix> pending = <_PendingAffix>[];
+      final bool anyMarkedBase =
+          piece.affixes.any((WwmAffix a) => a.kind != 'setEffect' && a.isBase);
+      int statIndex = 0;
 
       for (final WwmAffix a in piece.affixes) {
         final int occurrence = seenIds[a.affixId] ?? 0;
         seenIds[a.affixId] = occurrence + 1;
         if (a.kind == 'setEffect') continue;
+        final bool isBase = a.isBase || (!anyMarkedBase && statIndex == 0);
+        statIndex++;
         final double q = _quality(a.rollQuality);
+        final Set<String> allowed = isBase ? pool.base : pool.additional;
         WwmAffixAction action;
         _SwapTarget? target;
-        if (!a.known) {
-          action = piece.slot == 21
-              ? WwmAffixAction.notCounted
-              : WwmAffixAction.swapAffix;
-          if (action == WwmAffixAction.swapAffix) {
-            target = _targetSource(sources,
-                const <String>['crit', 'power', 'affinity', 'maxPhys'], a.key);
-            if (target == null) action = WwmAffixAction.notCounted;
-          }
-        } else if (a.key == 'vsPlayerDmg') {
+
+        if (!pool.modeled) {
+          action = WwmAffixAction.notCounted;
+        } else if (!a.known) {
           action = WwmAffixAction.swapAffix;
-          target = _bossSwapTarget(a, q);
-        } else if (q > 0.02 && a.value > 0 && q < 0.9) {
-          action = WwmAffixAction.raiseValue;
+          target = _targetSource(
+            sources,
+            const <String>['crit', 'power', 'affinity', 'maxPhys'],
+            a.key,
+            allowed,
+          );
+          if (target == null) action = WwmAffixAction.notCounted;
+        } else if (a.key == 'vsPlayerDmg') {
+          if (allowed.contains('vsBossDmg')) {
+            action = WwmAffixAction.swapAffix;
+            target = _bossSwapTarget(a, q, allowed);
+            if (target == null) action = _valueAction(q, a);
+          } else {
+            action = _valueAction(q, a);
+          }
         } else {
-          action = WwmAffixAction.keep;
+          action = _valueAction(q, a);
         }
+
         pending.add(_PendingAffix(
           affix: a,
           occurrence: occurrence,
+          isBase: isBase,
           quality: q,
           action: action,
           target: target,
         ));
       }
 
-      // Duplicate stat lines: the weakest duplicate should become a missing DPS stat.
+      // Only surplus Affinity / Precision lines are swap candidates; stacking
+      // Max Physical Attack / Power / Crit is usually intended.
       final Map<String, List<_PendingAffix>> byKey =
           <String, List<_PendingAffix>>{};
       for (final _PendingAffix p in pending) {
@@ -294,8 +315,6 @@ class WwmGearAdvice {
         }
       }
       for (final MapEntry<String, List<_PendingAffix>> group in byKey.entries) {
-        // Only surplus defensive/rate lines are candidates for swapping;
-        // stacking Max Physical Attack / Power / Crit is usually intended.
         if (group.value.length < 2) continue;
         if (group.key != 'affinity' && group.key != 'precision') continue;
         _PendingAffix weakest = group.value.first;
@@ -303,6 +322,8 @@ class WwmGearAdvice {
           if (p.quality < weakest.quality) weakest = p;
         }
         if (weakest.action == WwmAffixAction.swapAffix) continue;
+        final Set<String> allowed =
+            weakest.isBase ? pool.base : pool.additional;
         final _SwapTarget? target = _targetSource(
           sources,
           const <String>[
@@ -313,6 +334,7 @@ class WwmGearAdvice {
             'allMartialArts'
           ],
           group.key,
+          allowed,
         );
         if (target != null) {
           weakest.action = WwmAffixAction.swapAffix;
@@ -324,12 +346,14 @@ class WwmGearAdvice {
       final List<String> notes = <String>[];
       final List<_PendingAffix> swaps = <_PendingAffix>[];
       final List<_PendingAffix> raises = <_PendingAffix>[];
+      final List<_PendingAffix> uncounted = <_PendingAffix>[];
 
       for (final _PendingAffix p in pending) {
         final WwmAffixAdvice adv = WwmAffixAdvice(
           slot: piece.slot,
           affix: p.affix,
           occurrence: p.occurrence,
+          isBase: p.isBase,
           action: p.action,
           targetLabel: p.target?.label,
           targetKey: p.target?.key,
@@ -340,67 +364,69 @@ class WwmGearAdvice {
         affixAdvices.add(adv);
         if (p.action == WwmAffixAction.swapAffix) swaps.add(p);
         if (p.action == WwmAffixAction.raiseValue) raises.add(p);
+        if (p.action == WwmAffixAction.notCounted) uncounted.add(p);
       }
 
-      final bool hasCrit = pending
-          .any((_PendingAffix p) => p.affix.known && p.affix.key == 'crit');
-      final bool swapToCrit =
-          swaps.any((_PendingAffix p) => p.target?.key == 'crit');
-      final bool allUnknownSwap =
-          swaps.isNotEmpty && swaps.every((_PendingAffix p) => !p.affix.known);
-      final bool ringCheck = piece.slot == 9 && allUnknownSwap;
-
-      if (swaps.isNotEmpty) {
-        if (allUnknownSwap && swaps.length > 1) {
-          final String target = swaps.first.target?.label ?? 'Critical Rate';
+      if (!pool.modeled) {
+        if (pending.isNotEmpty) {
           notes.add(
-              'Swap affix: ${swaps.length} unrecognized stats -> $target (different affix needed).');
+              'Not counted by calculator - $slotTitle stats are not modeled.');
+          notCounted.add(
+              '$slotTitle: ${pending.length} stat${pending.length == 1 ? '' : 's'} not counted');
         } else {
-          for (final _PendingAffix p in swaps) {
-            final String label = p.affix.label.isNotEmpty
-                ? p.affix.label
-                : _statLabel(p.affix.key, 'Stat');
-            final String target = p.target?.label ?? 'a better stat';
-            final String extra =
-                p.affix.key == 'vsPlayerDmg' ? ' for bosses' : '';
-            notes.add(
-                'Swap affix: $label -> $target$extra (different affix needed).');
-          }
+          notes.add('Good - keep as is.');
         }
+      } else {
+        for (final _PendingAffix p in swaps) {
+          final String label = p.affix.label.isNotEmpty
+              ? p.affix.label
+              : _statLabel(p.affix.key, 'Stat');
+          final String target = p.target?.label ?? 'a better stat';
+          final String extra =
+              p.affix.key == 'vsPlayerDmg' ? ' for bosses' : '';
+          final String kind = p.isBase ? 'base affix' : 'affix';
+          notes.add(
+              'Swap $kind: $label -> $target$extra (different affix needed).');
+        }
+        if (raises.isNotEmpty) {
+          final List<String> labels = raises
+              .map((_PendingAffix p) => p.affix.label.isNotEmpty
+                  ? p.affix.label
+                  : _statLabel(p.affix.key, 'Stat'))
+              .toSet()
+              .toList();
+          final List<double> qs =
+              raises.map((_PendingAffix p) => p.quality).toList()..sort();
+          final int lo = (qs.first * 100).round();
+          final int hi = (qs.last * 100).round();
+          final String range = lo == hi ? '$lo% of max' : '$lo-$hi% of max';
+          notes.add(
+              'Raise value: ${labels.join(', ')} ($range). Same affix, higher value needed.');
+        }
+        final bool hasCrit = pending
+            .any((_PendingAffix p) => p.affix.known && p.affix.key == 'crit');
+        final bool swapToCrit =
+            swaps.any((_PendingAffix p) => p.target?.key == 'crit');
+        if (!hasCrit && !swapToCrit && piece.slot != 21) {
+          notes.add('Missing Critical Rate for DPS.');
+        }
+        if (uncounted.isNotEmpty) {
+          notes.add('Not counted by calculator.');
+        }
+        if (notes.isEmpty) notes.add('Good - keep as is.');
       }
-      if (raises.isNotEmpty) {
-        final List<String> labels = raises
-            .map((_PendingAffix p) => p.affix.label.isNotEmpty
-                ? p.affix.label
-                : _statLabel(p.affix.key, 'Stat'))
-            .toSet()
-            .toList();
-        final List<double> qs =
-            raises.map((_PendingAffix p) => p.quality).toList()..sort();
-        final int lo = (qs.first * 100).round();
-        final int hi = (qs.last * 100).round();
-        final String range = lo == hi ? '$lo% of max' : '$lo-$hi% of max';
-        notes.add(
-            'Raise value: ${labels.join(', ')} ($range). Same affix, higher value needed.');
-      }
-      if (!hasCrit && !swapToCrit && piece.slot != 21) {
-        notes.add('Missing Critical Rate for DPS.');
-      }
-      if (notes.isEmpty &&
-          pending.any(
-              (_PendingAffix p) => p.action == WwmAffixAction.notCounted)) {
-        notes.add(
-            'Not counted for this build - skip unless you use a Bow build.');
-      }
-      if (notes.isEmpty) notes.add('Good - keep as is.');
 
       final int swapCount = swaps.length;
       final int fixCount = swapCount + (raises.isEmpty ? 0 : 1);
       final String status;
-      if (swaps.isNotEmpty) {
-        status = ringCheck || piece.slot == 21 ? 'check' : 'bad';
+      if (!pool.modeled) {
+        status = 'check';
+      } else if (swaps.isNotEmpty) {
+        status = 'bad';
       } else if (raises.isNotEmpty) {
         status = 'minor';
+      } else if (uncounted.isNotEmpty) {
+        status = 'check';
       } else {
         status = 'good';
       }
@@ -415,7 +441,9 @@ class WwmGearAdvice {
       );
       audits.add(audit);
 
-      if (swaps.isEmpty) {
+      if (!pool.modeled) {
+        // Ring/Bow handled above; no good/bad/raise summary entries.
+      } else if (swaps.isEmpty && uncounted.isEmpty) {
         final List<String> raiseLabels = raises
             .map((_PendingAffix p) => p.affix.label.isNotEmpty
                 ? p.affix.label
@@ -429,21 +457,25 @@ class WwmGearAdvice {
           raiseValue.add('$slotTitle: ${raiseLabels.join(', ')}');
         }
       } else {
-        final List<String> swapLabels = swaps
-            .map((_PendingAffix p) {
-              final String label = p.affix.known
-                  ? (p.affix.label.isNotEmpty
-                      ? p.affix.label
-                      : _statLabel(p.affix.key, 'Stat'))
-                  : 'unrecognized stat';
-              return '$label -> ${p.target?.label ?? 'better stat'}';
-            })
-            .toSet()
-            .toList();
-        final String summary = allUnknownSwap && swaps.length > 1
-            ? '${swaps.length} unrecognized stats -> ${swaps.first.target?.label ?? 'DPS stat'}'
-            : swapLabels.join(', ');
-        badReplace.add('$slotTitle: $summary');
+        if (swaps.isNotEmpty) {
+          final List<String> swapLabels = swaps
+              .map((_PendingAffix p) {
+                final String label = p.affix.known
+                    ? (p.affix.label.isNotEmpty
+                        ? p.affix.label
+                        : _statLabel(p.affix.key, 'Stat'))
+                    : 'unrecognized stat';
+                final String kind = p.isBase ? 'base ' : '';
+                return '$kind$label -> ${p.target?.label ?? 'better stat'}';
+              })
+              .toSet()
+              .toList();
+          badReplace.add('$slotTitle: ${swapLabels.join(', ')}');
+        }
+        if (uncounted.isNotEmpty) {
+          notCounted.add(
+              '$slotTitle: ${uncounted.length} stat${uncounted.length == 1 ? '' : 's'} not counted');
+        }
         final List<String> raiseLabels = raises
             .map((_PendingAffix p) => p.affix.label.isNotEmpty
                 ? p.affix.label
@@ -462,19 +494,22 @@ class WwmGearAdvice {
         swapToEmit = p;
         break;
       }
-      if (swapToEmit != null) {
+      if (pool.modeled && swapToEmit != null) {
         final WwmAffix a = swapToEmit.affix;
         final String oldLabel = a.known
             ? (a.label.isNotEmpty ? a.label : _statLabel(a.key, 'Stat'))
             : 'Unrecognized stat';
         final String target = swapToEmit.target!.label;
         final String newId = swapToEmit.target!.affixId;
+        final String kind = swapToEmit.isBase ? 'base affix' : 'affix';
+        final String change = '$slotTitle $kind: $oldLabel -> $target';
         candidates.add(WwmGearCandidate(
           id: 'swap:${piece.slot}:${a.affixId}:${swapToEmit.occurrence}',
           isSwap: true,
           actionLabel: 'Swap affix',
-          title: '$slotTitle: $oldLabel -> $target',
-          detail: 'Different affix needed.',
+          title: change,
+          detail:
+              'Different affix needed (legal ${swapToEmit.isBase ? 'base' : 'additional'} pool).',
           quality: swapToEmit.quality,
           mutation: WwmGearMutation(
             slot: piece.slot,
@@ -482,7 +517,7 @@ class WwmGearAdvice {
             affixId: a.affixId,
             occurrence: swapToEmit.occurrence,
             actionLabel: 'Swap affix',
-            changeText: '$slotTitle: $oldLabel -> $target',
+            changeText: change,
             newAffixId: newId,
             newRawValue: swapToEmit.target!.rawValue,
             newTier: swapToEmit.target!.tier,
@@ -490,32 +525,34 @@ class WwmGearAdvice {
         ));
       }
 
-      for (final _PendingAffix p in raises) {
-        final WwmAffix a = p.affix;
-        if (p.quality <= 0.02 || p.quality >= 0.999) continue;
-        final String label =
-            a.label.isNotEmpty ? a.label : _statLabel(a.key, 'Stat');
-        final double maxDisplayed = a.value / p.quality;
-        final double newRaw = _rawFromDisplay(maxDisplayed, a.kind);
-        final int pct = (p.quality * 100).round();
-        candidates.add(WwmGearCandidate(
-          id: 'raise:${piece.slot}:${a.affixId}:${p.occurrence}',
-          isSwap: false,
-          actionLabel: 'Raise value',
-          title: '$slotTitle: $label',
-          detail: 'Same affix, raise value ($pct% of max -> 100%).',
-          quality: p.quality,
-          mutation: WwmGearMutation(
-            slot: piece.slot,
-            slotName: slotTitle,
-            affixId: a.affixId,
-            occurrence: p.occurrence,
+      if (pool.modeled) {
+        for (final _PendingAffix p in raises) {
+          final WwmAffix a = p.affix;
+          if (p.quality <= 0.02 || p.quality >= 0.999) continue;
+          final String label =
+              a.label.isNotEmpty ? a.label : _statLabel(a.key, 'Stat');
+          final double maxDisplayed = a.value / p.quality;
+          final double newRaw = _rawFromDisplay(maxDisplayed, a.kind);
+          final int pct = (p.quality * 100).round();
+          candidates.add(WwmGearCandidate(
+            id: 'raise:${piece.slot}:${a.affixId}:${p.occurrence}',
+            isSwap: false,
             actionLabel: 'Raise value',
-            changeText: '$slotTitle: $label ($pct% of max -> 100%)',
-            newRawValue: newRaw,
-            newTier: 3,
-          ),
-        ));
+            title: '$slotTitle: $label',
+            detail: 'Same affix, raise value ($pct% of max -> 100%).',
+            quality: p.quality,
+            mutation: WwmGearMutation(
+              slot: piece.slot,
+              slotName: slotTitle,
+              affixId: a.affixId,
+              occurrence: p.occurrence,
+              actionLabel: 'Raise value',
+              changeText: '$slotTitle: $label ($pct% of max -> 100%)',
+              newRawValue: newRaw,
+              newTier: 3,
+            ),
+          ));
+        }
       }
     }
 
@@ -531,13 +568,20 @@ class WwmGearAdvice {
       goodKeep: goodKeep,
       badReplace: badReplace,
       raiseValue: raiseValue,
+      notCounted: notCounted,
     );
   }
+}
+
+WwmAffixAction _valueAction(double q, WwmAffix a) {
+  if (q > 0.02 && a.value > 0 && q < 0.9) return WwmAffixAction.raiseValue;
+  return WwmAffixAction.keep;
 }
 
 class _PendingAffix {
   final WwmAffix affix;
   final int occurrence;
+  final bool isBase;
   final double quality;
   WwmAffixAction action;
   _SwapTarget? target;
@@ -545,9 +589,22 @@ class _PendingAffix {
   _PendingAffix({
     required this.affix,
     required this.occurrence,
+    required this.isBase,
     required this.quality,
     required this.action,
     this.target,
+  });
+}
+
+class _WwmPool {
+  final bool modeled;
+  final Set<String> base;
+  final Set<String> additional;
+
+  const _WwmPool({
+    required this.modeled,
+    required this.base,
+    required this.additional,
   });
 }
 
@@ -585,13 +642,155 @@ class _SwapTarget {
   });
 }
 
+_WwmPool _poolForPiece(WwmGearPiece piece) {
+  final WwmGearLegalPool fromServer = piece.legalPool;
+  if (fromServer.modeled) {
+    return _WwmPool(
+      modeled: true,
+      base: fromServer.base.toSet(),
+      additional: fromServer.additional.toSet(),
+    );
+  }
+  return _fallbackPool(piece.slot);
+}
+
+_WwmPool _fallbackPool(int slot) {
+  const Set<String> universal = <String>{
+    'maxHp',
+    'physicalDefense',
+    'body',
+    'defense',
+  };
+  const Set<String> elemental = <String>{
+    'minBellstrike',
+    'maxBellstrike',
+    'minStonesplit',
+    'maxStonesplit',
+    'minSilkbind',
+    'maxSilkbind',
+    'minBamboocut',
+    'maxBamboocut',
+  };
+  if (slot == 9 || slot == 21) {
+    return const _WwmPool(
+        modeled: false, base: <String>{}, additional: <String>{});
+  }
+  if (slot == 1 || slot == 2) {
+    return _WwmPool(
+      modeled: true,
+      base: const <String>{
+        'minPhys',
+        'maxPhys',
+        'minVoidAttack',
+        'maxVoidAttack',
+        'agility',
+        'momentum',
+        ...elemental,
+      },
+      additional: const <String>{
+        'power',
+        'agility',
+        'momentum',
+        'minPhys',
+        'maxPhys',
+        'minVoidAttack',
+        'maxVoidAttack',
+        'precision',
+        'crit',
+        'affinity',
+        ...universal,
+      },
+    );
+  }
+  if (slot == 10 || slot == 11) {
+    return const _WwmPool(
+      modeled: true,
+      base: <String>{
+        'minPhys',
+        'maxPhys',
+        ...elemental,
+      },
+      additional: <String>{
+        'power',
+        'agility',
+        'momentum',
+        'minPhys',
+        'maxPhys',
+        ...elemental,
+        'precision',
+        'crit',
+        'affinity',
+        'allMartialArts',
+        ...universal,
+      },
+    );
+  }
+  if (slot == 3 || slot == 4) {
+    return const _WwmPool(
+      modeled: true,
+      base: <String>{
+        'maxHp',
+        'physicalDefense',
+        'precision',
+        'crit',
+        'affinity'
+      },
+      additional: <String>{
+        'power',
+        'agility',
+        'momentum',
+        'minPhys',
+        'maxPhys',
+        ...elemental,
+        'precision',
+        'crit',
+        'affinity',
+        'allMysticDmgBoost',
+        ...universal,
+      },
+    );
+  }
+  if (slot == 5 || slot == 8) {
+    return const _WwmPool(
+      modeled: true,
+      base: <String>{
+        'maxHp',
+        'physicalDefense',
+        'precision',
+        'crit',
+        'affinity',
+        'body',
+        'power',
+      },
+      additional: <String>{
+        'power',
+        'agility',
+        'momentum',
+        'minPhys',
+        'maxPhys',
+        ...elemental,
+        'precision',
+        'crit',
+        'affinity',
+        'vsBossDmg',
+        'vsPlayerDmg',
+        ...universal,
+      },
+    );
+  }
+  return const _WwmPool(
+      modeled: false, base: <String>{}, additional: <String>{});
+}
+
 _SwapTarget? _targetSource(
   Map<String, _StatSource> sources,
   List<String> priority,
   String excludeKey,
+  Set<String> allowed,
 ) {
   for (final String key in priority) {
     if (key == excludeKey) continue;
+    if (!allowed.contains(key)) continue;
     final _StatSource? src = sources[key];
     if (src != null) {
       return _SwapTarget(
@@ -606,7 +805,8 @@ _SwapTarget? _targetSource(
   return null;
 }
 
-_SwapTarget? _bossSwapTarget(WwmAffix affix, double q) {
+_SwapTarget? _bossSwapTarget(WwmAffix affix, double q, Set<String> allowed) {
+  if (!allowed.contains('vsBossDmg')) return null;
   final int? id = int.tryParse(affix.affixId);
   if (id == null || q <= 0.02) return null;
   final double raw = _rawFromDisplay(affix.value, affix.kind);

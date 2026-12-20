@@ -23,6 +23,7 @@ const VALID_SORTS = new Set(['dps', 'recent', 'used']);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const RECIPE_FILE = path.join(__dirname, 'siteRecipe.json');
 const GEAR_STATS_FILE = path.join(__dirname, 'data', 'gearStats.json');
+const GEAR_POOLS_FILE = path.join(__dirname, 'data', 'gearPools.json');
 
 // ── Gear stats ───────────────────────────────────────────────────────────────
 // Slot ids from the game's wearEquips map. Names follow the where-builds-meet
@@ -51,6 +52,36 @@ function loadGearStats() {
   }
   return gearStatsCache;
 }
+let gearPoolsCache = null;
+function loadGearPools() {
+  if (gearPoolsCache) return gearPoolsCache;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(GEAR_POOLS_FILE, 'utf8'));
+    gearPoolsCache = {
+      slots: isObj(parsed.slots) ? parsed.slots : {},
+      categories: isObj(parsed.categories) ? parsed.categories : {},
+      unmodeledSlots: Array.isArray(parsed.unmodeledSlots) ? parsed.unmodeledSlots.map(Number) : [9, 21],
+    };
+  } catch {
+    gearPoolsCache = { slots: {}, categories: {}, unmodeledSlots: [9, 21] };
+  }
+  return gearPoolsCache;
+}
+// Legal base/additional affix keys for a slot, from where-builds-meet gear.json.
+export function gearPoolForSlot(slot) {
+  const pools = loadGearPools();
+  const n = Number(slot);
+  const key = String(slot);
+  if (pools.unmodeledSlots.includes(n)) return { modeled: false, base: [], additional: [] };
+  const category = pools.slots[key];
+  const cat = category ? pools.categories[category] : null;
+  if (!cat) return { modeled: false, base: [], additional: [] };
+  return {
+    modeled: true,
+    base: Array.isArray(cat.base) ? cat.base : [],
+    additional: Array.isArray(cat.additional) ? cat.additional : [],
+  };
+}
 // "maxBellstrike" -> "Max Bellstrike Attack", "swordDmgBoost" -> "Sword DMG Boost".
 function humanizeStatKey(key) {
   const words = String(key).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ').split(/\s+/).filter(Boolean)
@@ -76,22 +107,25 @@ export function gearStatsFromExVo(exVo, stats = loadGearStats()) {
     return { key, label: statLabel(stats, statKey, key), value, known: true };
   });
   const affixes = [];
+  let affixIndex = 0;
   for (const entry of Array.isArray(ex.baseAffixes) ? ex.baseAffixes : []) {
     const d = Array.isArray(entry?.equipmentDetails) ? entry.equipmentDetails : (Array.isArray(entry) ? entry : null);
     if (!d || d[0] === undefined || d[0] === null || d[0] === '') continue;
+    const isBase = affixIndex === 0;
+    affixIndex++;
     const affixId = String(d[0]);
     const statKey = cleanStr(stats.affixMap[affixId]) || null;
     const rollQuality = numOrNull(d[2]) ?? 0;
     const tier = numOrNull(d[3]) ?? 0;
     // 29xxxx ids flagged false are set/engrave effects, not stats.
     if (!statKey && d[4] === false && /^29\d{4}$/.test(affixId)) {
-      affixes.push({ affixId, key: affixId, label: `Set effect #${affixId}`, value: 0, rollQuality, tier, known: false, kind: 'setEffect' });
+      affixes.push({ affixId, key: affixId, label: `Set effect #${affixId}`, value: 0, rollQuality, tier, known: false, kind: 'setEffect', isBase });
       continue;
     }
     const { value, percent } = statValue(d[1]);
     affixes.push({
       affixId, key: statKey || affixId, label: statKey ? statLabel(stats, statKey) : '', value, rollQuality, tier,
-      known: Boolean(statKey), kind: percent ? 'percent' : '',
+      known: Boolean(statKey), kind: percent ? 'percent' : '', isBase,
     });
   }
   return { baseAttrs, affixes };
@@ -288,6 +322,7 @@ export function createWwmService(options = {}) {
         slot: Number.isFinite(Number(slot)) ? Number(slot) : slot, slotName: SLOT_NAMES[slot] || `Slot ${slot}`, itemId, star,
         iconUrl: cleanStr(eq?.icon_url || eq?.long_icon_url || eq?.iconUrl) || null,
         durability: numOrNull(det.exVo?.durability), baseAttrs, affixes,
+        legalPool: gearPoolForSlot(slot),
       };
     });
   }
@@ -504,6 +539,16 @@ export function createWwmService(options = {}) {
         if (isObj(raw.wearEquipsDetailed)) gear = gearFromRole(raw, await safeDict());
       } catch { /* keep empty gear */ }
     }
+    gear = gear.map((g) => {
+      let statIndex = 0;
+      const affixes = (Array.isArray(g.affixes) ? g.affixes : []).map((a) => {
+        if (a.kind === 'setEffect') return a;
+        const isBase = typeof a.isBase === 'boolean' ? a.isBase : statIndex === 0;
+        statIndex++;
+        return { ...a, isBase };
+      });
+      return { ...g, affixes, legalPool: gearPoolForSlot(g.slot) };
+    });
     return {
       ...entry.card, result: Object.keys(result).length ? result : null,
       breakdown: Array.isArray(result.breakdown) ? result.breakdown : (Array.isArray(d.breakdown) ? d.breakdown : []),

@@ -14,6 +14,7 @@ WwmAffix _affix(
   double quality, {
   bool known = true,
   String kind = '',
+  bool isBase = false,
 }) {
   return WwmAffix(
     affixId: id,
@@ -24,6 +25,7 @@ WwmAffix _affix(
     tier: 3,
     known: known,
     kind: kind,
+    isBase: isBase,
   );
 }
 
@@ -39,7 +41,7 @@ WwmBuildDetail _detail() {
         star: 5,
         affixes: <WwmAffix>[
           _affix('10143005', 'affinity', 'Affinity Rate', 3.3, 0.634,
-              kind: 'percent'),
+              kind: 'percent', isBase: true),
           _affix('10193108', 'maxPhys', 'Max Physical Attack', 73.13, 0.807),
           _affix('10193120', 'affinity', 'Affinity Rate', 3.6, 0.692,
               kind: 'percent'),
@@ -52,7 +54,7 @@ WwmBuildDetail _detail() {
         slotName: 'Greaves',
         star: 5,
         affixes: <WwmAffix>[
-          _affix('10152007', 'power', 'Power', 46.4, 0.808),
+          _affix('10152007', 'power', 'Power', 46.4, 0.808, isBase: true),
           _affix(
               '10194125', 'vsPlayerDmg', 'Combat Boost on Players', 3.54, 0.932,
               kind: 'percent'),
@@ -64,7 +66,7 @@ WwmBuildDetail _detail() {
         star: 4,
         affixes: <WwmAffix>[
           _affix('10172002', '10172002', '', 22.9, 0.996,
-              known: false, kind: 'percent'),
+              known: false, kind: 'percent', isBase: true),
           _affix('10184008', '10184008', '', 11.1, 0.965, known: false),
         ],
       ),
@@ -73,7 +75,7 @@ WwmBuildDetail _detail() {
         slotName: 'Disc',
         star: 4,
         affixes: <WwmAffix>[
-          _affix('10194102', 'power', 'Power', 25.3, 0.4407),
+          _affix('10194102', 'power', 'Power', 25.3, 0.4407, isBase: true),
           _affix('10194119', 'crit', 'Critical Rate', 7.9, 0.7596,
               kind: 'percent'),
           _affix('10194108', 'maxPhys', 'Max Physical Attack', 76.7, 0.8466),
@@ -88,7 +90,7 @@ WwmBuildDetail _detail() {
         star: 5,
         affixes: <WwmAffix>[
           _affix('10173002', '10173002', '', 21.1, 0.917,
-              known: false, kind: 'percent'),
+              known: false, kind: 'percent', isBase: true),
         ],
       ),
     ],
@@ -196,16 +198,19 @@ void main() {
 
       final WwmSlotAudit ring = advice.auditForSlot(9)!;
       expect(ring.status, 'check');
-      expect(ring.notes.join(' '), contains('unrecognized'));
+      expect(ring.notes.join(' '), contains('Not counted by calculator'));
+      expect(ring.adviceForAffix(ring.piece.affixes.first)!.action,
+          WwmAffixAction.notCounted);
 
       final WwmSlotAudit bow = advice.auditForSlot(21)!;
       expect(bow.adviceForAffix(bow.piece.affixes.first)!.action,
           WwmAffixAction.notCounted);
-      expect(bow.status, 'good');
+      expect(bow.status, 'check');
 
       expect(advice.badReplace.join(' '), contains('Chestpiece'));
-      expect(advice.badReplace.join(' '), contains('Ring'));
-      expect(advice.goodKeep.join(' '), contains('Bow'));
+      expect(advice.badReplace.join(' '), isNot(contains('Ring')));
+      expect(advice.notCounted.join(' '), contains('Ring'));
+      expect(advice.goodKeep.join(' '), contains('Disc'));
     });
 
     test('candidates include raise-to-max and swap mutations', () {
@@ -221,6 +226,70 @@ void main() {
       );
       expect(chestSwap.mutation.newAffixId, '10194119');
       expect(chestSwap.mutation.newRawValue, closeTo(0.104, 0.002));
+    });
+
+    test('base affix only swaps to legal base pool stats', () {
+      final WwmBuildDetail detail = WwmBuildDetail(
+        id: '2',
+        gear: <WwmGearPiece>[
+          WwmGearPiece(
+            slot: 1,
+            slotName: 'Left Weapon',
+            affixes: <WwmAffix>[
+              _affix('10113002', 'maxPhys', 'Max Physical Attack', 72.7, 0.802,
+                  isBase: true),
+              _affix('10193016', 'spearDmgBoost', 'Spear DMG Boost', 7.4, 1.0,
+                  kind: 'percent'),
+            ],
+          ),
+          WwmGearPiece(
+            slot: 10,
+            slotName: 'Disc',
+            affixes: <WwmAffix>[
+              _affix('10194119', 'crit', 'Critical Rate', 7.9, 0.76,
+                  kind: 'percent', isBase: true),
+            ],
+          ),
+        ],
+      );
+      final WwmGearAdvice advice = WwmGearAdvice.fromBuild(detail);
+      expect(
+          advice.candidates
+              .any((WwmGearCandidate c) => c.isSwap && c.mutation.slot == 1),
+          isFalse);
+      expect(
+          advice.candidates.any((WwmGearCandidate c) =>
+              !c.isSwap && c.mutation.affixId == '10113002'),
+          isTrue);
+      final WwmSlotAudit weapon = advice.auditForSlot(1)!;
+      expect(weapon.notes.join(' '), isNot(contains('Swap base affix')));
+    });
+
+    test('parses isBase and legal pool from gear JSON', () {
+      final WwmGearPiece piece = WwmGearPiece.fromJson(<String, dynamic>{
+        'slot': 1,
+        'slotName': 'Left Weapon',
+        'affixes': <dynamic>[
+          <String, dynamic>{
+            'affixId': '10113002',
+            'key': 'maxPhys',
+            'label': 'Max Physical Attack',
+            'value': 72.7,
+            'rollQuality': 0.802,
+            'known': true,
+            'isBase': true,
+          },
+        ],
+        'legalPool': <String, dynamic>{
+          'modeled': true,
+          'base': <String>['maxPhys', 'agility'],
+          'additional': <String>['crit', 'power'],
+        },
+      });
+      expect(piece.affixes.single.isBase, isTrue);
+      expect(piece.legalPool.modeled, isTrue);
+      expect(piece.legalPool.base, contains('maxPhys'));
+      expect(piece.legalPool.additional, contains('crit'));
     });
 
     test('mutation edits raw roleInfo affix data', () {

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applySchemaMigrations, getSchemaVersion, SCHEMA_VERSION, SCHEMA_MIGRATIONS } from '../database/schema/index.js';
 import { createWwmDb } from './wwmDb.js';
-import { createWwmService, createRecipeLoader, validateResult, gearStatsFromExVo } from './wwmService.js';
+import { createWwmService, createRecipeLoader, validateResult, gearStatsFromExVo, gearPoolForSlot } from './wwmService.js';
 import { setOfficialDictForTests, resetOfficialDictForTests } from './officialDict.js';
 import { registerWwmRoutes } from '../dashboard/routes/wwm.js';
 
@@ -141,6 +141,11 @@ describe('WWM store-only service', () => {
 
     const detail = await service.getBuild('u1', res.build.id);
     expect(detail).not.toHaveProperty('candidates');
+    const chestGear = detail.gear.find((g) => g.slot === 4);
+    expect(chestGear.affixes[0].isBase).toBe(true);
+    expect(chestGear.affixes[1].isBase).toBe(false);
+    expect(chestGear.legalPool.base).toContain('crit');
+    expect(detail.gear.find((g) => g.slot === 1).legalPool.base).not.toContain('crit');
     expect(detail).not.toHaveProperty('bundleSha');
     expect(res.build).not.toHaveProperty('dpsReason');
     expect(res.build).not.toHaveProperty('matchConfidence');
@@ -335,9 +340,35 @@ describe('gearStatsFromExVo', () => {
       ],
     });
     expect(baseAttrs.map((a) => [a.label, a.value])).toEqual([['Min Physical Attack', 75], ['Physical Defense', 25]]);
-    expect(affixes[0]).toMatchObject({ affixId: '10113002', label: 'Max Physical Attack', value: 72.7, known: true, kind: '' });
-    expect(affixes[1]).toMatchObject({ label: 'Affinity Rate', value: 4.14, kind: 'percent' });
-    expect(affixes[2]).toMatchObject({ affixId: '290808', kind: 'setEffect', known: false });
-    expect(affixes[3]).toMatchObject({ affixId: '99999999', known: false });
+    expect(affixes[0]).toMatchObject({ affixId: '10113002', label: 'Max Physical Attack', value: 72.7, known: true, kind: '', isBase: true });
+    expect(affixes[1]).toMatchObject({ label: 'Affinity Rate', value: 4.14, kind: 'percent', isBase: false });
+    expect(affixes[2]).toMatchObject({ affixId: '290808', kind: 'setEffect', known: false, isBase: false });
+    expect(affixes[3]).toMatchObject({ affixId: '99999999', known: false, isBase: false });
+  });
+
+  it('returns legal base and additional pools per slot', () => {
+    const weapon = gearPoolForSlot(1);
+    expect(weapon.modeled).toBe(true);
+    expect(weapon.base).toContain('maxPhys');
+    expect(weapon.base).not.toContain('crit');
+    expect(weapon.additional).toContain('crit');
+    expect(weapon.additional).not.toContain('vsBossDmg');
+    expect(weapon.additional).not.toContain('allMartialArts');
+
+    const chest = gearPoolForSlot(4);
+    expect(chest.base).toEqual(expect.arrayContaining(['maxHp', 'physicalDefense', 'precision', 'crit', 'affinity']));
+    expect(chest.additional).toContain('allMysticDmgBoost');
+    expect(chest.additional).not.toContain('vsBossDmg');
+
+    const bracer = gearPoolForSlot(8);
+    expect(bracer.additional).toEqual(expect.arrayContaining(['vsBossDmg', 'vsPlayerDmg']));
+    expect(bracer.additional).not.toContain('allMysticDmgBoost');
+
+    const disc = gearPoolForSlot(10);
+    expect(disc.additional).toContain('allMartialArts');
+    expect(disc.additional).not.toContain('vsBossDmg');
+
+    expect(gearPoolForSlot(9)).toEqual({ modeled: false, base: [], additional: [] });
+    expect(gearPoolForSlot(21)).toEqual({ modeled: false, base: [], additional: [] });
   });
 });

@@ -14,7 +14,9 @@ int _int(dynamic value, [int fallback = 0]) {
   if (value is String) {
     final String trimmed = value.trim();
     if (trimmed.isEmpty) return fallback;
-    return int.tryParse(trimmed) ?? double.tryParse(trimmed)?.toInt() ?? fallback;
+    return int.tryParse(trimmed) ??
+        double.tryParse(trimmed)?.toInt() ??
+        fallback;
   }
   return fallback;
 }
@@ -175,8 +177,7 @@ class WwmBreakdownRow {
   final double? damage;
   final double? dps;
   final double? share;
-  const WwmBreakdownRow(
-      {this.label = '', this.damage, this.dps, this.share});
+  const WwmBreakdownRow({this.label = '', this.damage, this.dps, this.share});
   factory WwmBreakdownRow.fromJson(Map<String, dynamic> json) =>
       WwmBreakdownRow(
         label: _str(json['label'] ?? json['name'] ?? json['skill']),
@@ -225,9 +226,8 @@ class WwmLink {
       roleId: _str(json['roleId'] ?? json['role_id']),
       roleName: _str(json['roleName'] ?? json['role_name']),
       level: _int(json['level']),
-      school: school != null
-          ? WwmNamedIcon.fromJson(school)
-          : const WwmNamedIcon(),
+      school:
+          school != null ? WwmNamedIcon.fromJson(school) : const WwmNamedIcon(),
       avatarUrl: _str(json['avatarUrl'] ?? json['avatar_url']),
       playTimeHours: _double(json['playTimeHours'] ?? json['play_time_hours']),
       daysInJianghu: _int(json['daysInJianghu'] ?? json['days_in_jianghu']),
@@ -262,8 +262,7 @@ class WwmMeta {
           _date(json['bundleFetchedAt'] ?? json['bundle_fetched_at']),
       buildCount: _int(json['buildCount'] ?? json['build_count']),
       engineVersion: _str(json['engineVersion'] ?? json['engine_version']),
-      recalculatedAt:
-          _date(json['recalculatedAt'] ?? json['recalculated_at']),
+      recalculatedAt: _date(json['recalculatedAt'] ?? json['recalculated_at']),
       siteVersion: _stringOrNull(json['siteVersion']),
     );
   }
@@ -406,33 +405,31 @@ class WwmBuildCard {
         _mapOrNull(json['matchedBuild'] ?? json['matched_build']);
     WwmMatchedBuild? matchedBuild =
         matched != null ? WwmMatchedBuild.fromJson(matched) : null;
-    final String? buildName = _stringOrNull(pick('buildName') ??
-        json['matchedBuildName'] ??
-        matchedBuild?.name);
+    final String? buildName = _stringOrNull(
+        pick('buildName') ?? json['matchedBuildName'] ?? matchedBuild?.name);
     final String? rotationName =
         _stringOrNull(pick('rotationName') ?? matchedBuild?.rotation);
-    final String? pathVal =
-        _stringOrNull(pick('path') ?? matchedBuild?.path);
-    matchedBuild ??= (buildName != null || pathVal != null || rotationName != null)
-        ? WwmMatchedBuild(
-            name: buildName ?? '',
-            path: pathVal,
-            pathId: pathVal ?? '',
-            rotation: rotationName)
-        : null;
+    final String? pathVal = _stringOrNull(pick('path') ?? matchedBuild?.path);
+    matchedBuild ??=
+        (buildName != null || pathVal != null || rotationName != null)
+            ? WwmMatchedBuild(
+                name: buildName ?? '',
+                path: pathVal,
+                pathId: pathVal ?? '',
+                rotation: rotationName)
+            : null;
 
-    List<WwmNamedIcon> innerIcons = _mapList(
-            pick('innerWays') ?? json['inner_ways'])
-        .map(WwmNamedIcon.fromJson)
-        .toList(growable: false);
-    List<WwmInnerWay> innerDetail = _mapList(
-            pick('innerWays') ?? json['inner_ways'])
-        .map(WwmInnerWay.fromJson)
-        .toList(growable: false);
+    List<WwmNamedIcon> innerIcons =
+        _mapList(pick('innerWays') ?? json['inner_ways'])
+            .map(WwmNamedIcon.fromJson)
+            .toList(growable: false);
+    List<WwmInnerWay> innerDetail =
+        _mapList(pick('innerWays') ?? json['inner_ways'])
+            .map(WwmInnerWay.fromJson)
+            .toList(growable: false);
     if (innerIcons.isEmpty && innerDetail.isNotEmpty) {
       innerIcons = innerDetail
-          .map((WwmInnerWay w) =>
-              WwmNamedIcon(name: w.name, tier: w.tier))
+          .map((WwmInnerWay w) => WwmNamedIcon(name: w.name, tier: w.tier))
           .toList(growable: false);
     }
     if (innerDetail.isEmpty && innerIcons.isNotEmpty) {
@@ -448,10 +445,13 @@ class WwmBuildCard {
     List<String> martialArts = <String>[];
     final dynamic ma = pick('martialArts');
     if (ma is List) {
-      martialArts = ma.map((dynamic e) {
-        if (e is Map) return _str(e['name']);
-        return e?.toString() ?? '';
-      }).where((String s) => s.trim().isNotEmpty).toList(growable: false);
+      martialArts = ma
+          .map((dynamic e) {
+            if (e is Map) return _str(e['name']);
+            return e?.toString() ?? '';
+          })
+          .where((String s) => s.trim().isNotEmpty)
+          .toList(growable: false);
     }
     if (martialArts.isEmpty) {
       martialArts = <String>[
@@ -602,6 +602,7 @@ class WwmAffix {
   final int tier;
   final bool known;
   final String kind;
+  final bool isBase;
 
   const WwmAffix({
     this.affixId = '',
@@ -612,6 +613,7 @@ class WwmAffix {
     this.tier = 0,
     this.known = true,
     this.kind = '',
+    this.isBase = false,
   });
 
   factory WwmAffix.fromJson(Map<String, dynamic> json) {
@@ -624,6 +626,27 @@ class WwmAffix {
       tier: _int(json['tier']),
       known: _bool(json['known'], true),
       kind: _str(json['kind']),
+      isBase: _bool(json['isBase'] ?? json['is_base'], false),
+    );
+  }
+}
+
+class WwmGearLegalPool {
+  final bool modeled;
+  final List<String> base;
+  final List<String> additional;
+
+  const WwmGearLegalPool({
+    this.modeled = false,
+    this.base = const <String>[],
+    this.additional = const <String>[],
+  });
+
+  factory WwmGearLegalPool.fromJson(Map<String, dynamic> json) {
+    return WwmGearLegalPool(
+      modeled: _bool(json['modeled'], false),
+      base: _stringList(json['base']),
+      additional: _stringList(json['additional']),
     );
   }
 }
@@ -637,6 +660,7 @@ class WwmGearPiece {
   final double durability;
   final List<WwmAttr> baseAttrs;
   final List<WwmAffix> affixes;
+  final WwmGearLegalPool legalPool;
 
   const WwmGearPiece({
     this.slot = 0,
@@ -647,9 +671,12 @@ class WwmGearPiece {
     this.durability = 0,
     this.baseAttrs = const <WwmAttr>[],
     this.affixes = const <WwmAffix>[],
+    this.legalPool = const WwmGearLegalPool(),
   });
 
   factory WwmGearPiece.fromJson(Map<String, dynamic> json) {
+    final Map<String, dynamic>? pool =
+        _mapOrNull(json['legalPool'] ?? json['legal_pool']);
     return WwmGearPiece(
       slot: _int(json['slot']),
       slotName: _str(json['slotName'] ?? json['slot_name']),
@@ -663,6 +690,9 @@ class WwmGearPiece {
       affixes: _mapList(json['affixes'])
           .map(WwmAffix.fromJson)
           .toList(growable: false),
+      legalPool: pool != null
+          ? WwmGearLegalPool.fromJson(pool)
+          : const WwmGearLegalPool(),
     );
   }
 }
@@ -746,8 +776,7 @@ class WwmBuildDetail extends WwmBuildCard {
 
   factory WwmBuildDetail.fromJson(Map<String, dynamic> json) {
     final WwmBuildCard base = WwmBuildCard.fromJson(json);
-    final Map<String, dynamic>? breakdownMap =
-        _mapOrNull(json['breakdown']);
+    final Map<String, dynamic>? breakdownMap = _mapOrNull(json['breakdown']);
     final Map<String, dynamic> rawStats = _map(json['stats']);
     final Map<String, num> stats = <String, num>{};
     rawStats.forEach((String key, dynamic value) {
@@ -835,11 +864,12 @@ class WwmSnapshotResult {
     final Map<String, dynamic>? build = _mapOrNull(json['build']);
     final WwmBuildCard parsedBuild =
         build != null ? WwmBuildCard.fromJson(build) : const WwmBuildCard();
-    final bool isNew = _bool(json['isNew'] ?? json['isNewBuild'] ??
-        json['is_new'] ?? json['is_new_build']);
-    final int rank = _int(json['rank']) != 0
-        ? _int(json['rank'])
-        : parsedBuild.rank;
+    final bool isNew = _bool(json['isNew'] ??
+        json['isNewBuild'] ??
+        json['is_new'] ??
+        json['is_new_build']);
+    final int rank =
+        _int(json['rank']) != 0 ? _int(json['rank']) : parsedBuild.rank;
     return WwmSnapshotResult(
       build: parsedBuild,
       isNewBuild: isNew,

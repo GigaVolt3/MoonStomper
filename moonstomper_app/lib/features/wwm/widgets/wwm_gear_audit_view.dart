@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
-import '../../../widgets/app_button.dart';
 import '../wwm_gear_advisor.dart';
 import '../wwm_gear_tester.dart';
 import 'wwm_formatters.dart';
 
-/// Gear audit + background-calculator test results shown on build detail.
+/// Compact gear audit + background-calculator test results on build detail.
 class WwmGearAuditPanel extends StatelessWidget {
   final WwmGearAdvice advice;
   final double? currentPerfection;
@@ -41,6 +40,7 @@ class WwmGearAuditPanel extends StatelessWidget {
     final Color gold = dark ? AppColors.gold : AppColors.goldOnLight;
     final Color green = dark ? AppColors.jade : AppColors.successOnLight;
     final Color orange = dark ? AppColors.orange : AppColors.warningOnLight;
+    final Color blue = dark ? AppColors.azure : AppColors.infoOnLight;
 
     return Container(
       width: double.infinity,
@@ -51,62 +51,53 @@ class WwmGearAuditPanel extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
               color: gold.withValues(alpha: 0.08),
               border: Border(bottom: BorderSide(color: border)),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: <Widget>[
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: <Widget>[
-                    Text(
-                      'UPGRADE SUGGESTIONS',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.7,
-                        color: primary,
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: orange.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(999),
-                        border:
-                            Border.all(color: orange.withValues(alpha: 0.4)),
-                      ),
-                      child: Text(
-                        'Stat audit - not DPS-tested',
-                        style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
-                            color: orange),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
                 Text(
-                  'What each piece is missing. Suggestions use roll gaps and missing DPS stats - not a predicted DPS gain.',
-                  style: TextStyle(fontSize: 12, height: 17, color: muted),
+                  'UPGRADE SUGGESTIONS',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.7,
+                    color: primary,
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: orange.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: orange.withValues(alpha: 0.4)),
+                  ),
+                  child: Text(
+                    'Stat audit - not DPS-tested',
+                    style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: orange),
+                  ),
                 ),
               ],
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(10),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 if (currentPerfection != null) ...<Widget>[
@@ -115,7 +106,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                       Expanded(
                         child: Text.rich(
                           TextSpan(
-                            style: TextStyle(fontSize: 12.5, color: secondary),
+                            style: TextStyle(fontSize: 12, color: secondary),
                             children: <InlineSpan>[
                               TextSpan(
                                 text:
@@ -124,9 +115,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                                     fontWeight: FontWeight.w800,
                                     color: primary),
                               ),
-                              const TextSpan(
-                                  text:
-                                      ' perfect - current calculator value only'),
+                              const TextSpan(text: ' perfect'),
                             ],
                           ),
                         ),
@@ -135,43 +124,36 @@ class WwmGearAuditPanel extends StatelessWidget {
                         Text(
                           'Best tested: ${formatWwmDps(report!.best.first.dps)} DPS',
                           style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 11,
                               fontWeight: FontWeight.w700,
                               color: green),
                         ),
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 5),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(4),
                     child: LinearProgressIndicator(
                       value:
                           (currentPerfection! / 100).clamp(0.0, 1.0).toDouble(),
-                      minHeight: 6,
+                      minHeight: 4,
                       backgroundColor: border,
                       color: gold,
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                 ],
                 Wrap(
                   spacing: 8,
-                  runSpacing: 8,
+                  runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: <Widget>[
                     if (advice.hasCandidates)
-                      AppButton(
-                        label:
-                            report == null ? 'Test best changes' : 'Test again',
-                        icon: Icons.science_outlined,
-                        variant: AppButtonVariant.secondary,
-                        isLoading: testing,
-                        onPressed: testing ? null : onTest,
-                      ),
-                    if (!advice.hasCandidates)
+                      _testButton(dark, primary)
+                    else
                       Text(
                         'No gear changes found for this build.',
-                        style: TextStyle(fontSize: 12, color: muted),
+                        style: TextStyle(fontSize: 11.5, color: muted),
                       ),
                     if (!testing &&
                         advice.hasCandidates &&
@@ -179,20 +161,20 @@ class WwmGearAuditPanel extends StatelessWidget {
                         onTest != null)
                       Text(
                         '${advice.candidates.length} changes ready to test',
-                        style: TextStyle(fontSize: 11.5, color: muted),
+                        style: TextStyle(fontSize: 11, color: muted),
                       ),
                     if (!testing &&
                         advice.hasCandidates &&
                         report == null &&
                         onTest == null)
                       Text(
-                        'DPS unavailable for this build - cannot compare changes.',
-                        style: TextStyle(fontSize: 11.5, color: muted),
+                        'DPS unavailable - cannot compare changes.',
+                        style: TextStyle(fontSize: 11, color: muted),
                       ),
                   ],
                 ),
                 if (testing) ...<Widget>[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   LinearProgressIndicator(
                     value: progress != null && progress!.total > 0
                         ? (progress!.done / progress!.total)
@@ -203,34 +185,32 @@ class WwmGearAuditPanel extends StatelessWidget {
                     backgroundColor: border,
                     color: gold,
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 5),
                   Text(
                     progress != null && progress!.total > 0
                         ? 'Testing ${progress!.done + 1}/${progress!.total}: ${progress!.label}'
                         : (progress?.label ?? 'Loading saved gear...'),
-                    style: TextStyle(fontSize: 11.5, color: secondary),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Runs in a background calculator WebView. You can keep scrolling.',
-                    style: TextStyle(fontSize: 11, color: muted),
+                    style: TextStyle(fontSize: 11, color: secondary),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
                 if (error != null) ...<Widget>[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.all(9),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
                     decoration: BoxDecoration(
                       color: AppColors.crimson.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(9),
+                      borderRadius: BorderRadius.circular(8),
                       border: Border.all(
                           color: AppColors.crimson.withValues(alpha: 0.35)),
                     ),
                     child: Text(
                       error!,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 11,
                         color:
                             dark ? AppColors.crimson : AppColors.dangerOnLight,
                       ),
@@ -239,45 +219,51 @@ class WwmGearAuditPanel extends StatelessWidget {
                 ],
                 if (advice.goodKeep.isNotEmpty ||
                     advice.badReplace.isNotEmpty ||
-                    advice.raiseValue.isNotEmpty) ...<Widget>[
-                  const SizedBox(height: 10),
+                    advice.raiseValue.isNotEmpty ||
+                    advice.notCounted.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 8),
                   Container(
                     width: double.infinity,
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
                     decoration: BoxDecoration(
                       color:
                           dark ? AppColors.darkSurface : AppColors.lightCanvas,
-                      borderRadius: BorderRadius.circular(9),
+                      borderRadius: BorderRadius.circular(8),
                       border: Border.all(color: border),
                     ),
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         if (advice.goodKeep.isNotEmpty)
-                          _auditLine('Good - keep:', advice.goodKeep.join(', '),
-                              green, secondary),
+                          _auditLine('Keep:', advice.goodKeep.join(', '), green,
+                              secondary),
                         if (advice.badReplace.isNotEmpty)
-                          _auditLine('Bad - replace:',
-                              advice.badReplace.join('; '), orange, secondary),
+                          _auditLine('Replace:', advice.badReplace.join('; '),
+                              orange, secondary),
                         if (advice.raiseValue.isNotEmpty)
                           _auditLine('Raise value:',
                               advice.raiseValue.join('; '), gold, secondary),
+                        if (advice.notCounted.isNotEmpty)
+                          _auditLine('Not counted:',
+                              advice.notCounted.join('; '), blue, secondary),
                       ],
                     ),
                   ),
                 ],
                 if (report != null) ...<Widget>[
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                   _testedResults(report!, dark, primary, secondary, muted,
                       green, orange, border),
                 ],
-                const SizedBox(height: 10),
-                Text(
-                  'For every affix: Swap affix = a different stat helps more; Raise value = right stat, number is too low. '
-                  'Tested results are real calculator re-runs with the modified gear JSON. "Best" means best among tested changes.',
-                  style: TextStyle(fontSize: 11, height: 16, color: muted),
-                ),
+                if (report == null && error == null && !testing) ...<Widget>[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Suggestions use roll gaps. DPS results appear only after a real calculator re-run.',
+                    style: TextStyle(fontSize: 10.5, height: 14, color: muted),
+                  ),
+                ],
               ],
             ),
           ),
@@ -286,12 +272,44 @@ class WwmGearAuditPanel extends StatelessWidget {
     );
   }
 
+  Widget _testButton(bool dark, Color primary) {
+    return TextButton.icon(
+      onPressed: testing ? null : onTest,
+      icon: testing
+          ? SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: dark ? AppColors.gold : AppColors.goldOnLight,
+              ),
+            )
+          : Icon(Icons.science_outlined,
+              size: 16, color: dark ? AppColors.gold : AppColors.goldOnLight),
+      label: Text(report == null ? 'Test best changes' : 'Test again'),
+      style: TextButton.styleFrom(
+        foregroundColor: primary,
+        backgroundColor:
+            dark ? AppColors.darkCardHover : AppColors.lightCardHover,
+        minimumSize: const Size(0, 34),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(
+              color: dark ? AppColors.darkBorder : AppColors.lightBorder),
+        ),
+      ),
+    );
+  }
+
   Widget _auditLine(String label, String text, Color color, Color body) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.only(bottom: 3),
       child: Text.rich(
         TextSpan(
-          style: TextStyle(fontSize: 11.5, height: 17, color: body),
+          style: TextStyle(fontSize: 11, height: 15, color: body),
           children: <InlineSpan>[
             TextSpan(
                 text: '$label ',
@@ -299,6 +317,8 @@ class WwmGearAuditPanel extends StatelessWidget {
             TextSpan(text: text),
           ],
         ),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
       ),
     );
   }
@@ -319,22 +339,23 @@ class WwmGearAuditPanel extends StatelessWidget {
         : '${d.inSeconds}s';
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(11),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: green.withValues(alpha: dark ? 0.07 : 0.06),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: green.withValues(alpha: 0.38)),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Wrap(
             spacing: 8,
-            runSpacing: 6,
+            runSpacing: 5,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(
                   color: green.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(999),
@@ -343,57 +364,40 @@ class WwmGearAuditPanel extends StatelessWidget {
                 child: Text(
                   'Tested with calculator',
                   style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: green),
+                      fontSize: 10, fontWeight: FontWeight.w700, color: green),
                 ),
               ),
               Text(
-                'Best gear combinations found',
+                'Best gear combinations',
                 style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: primary),
+                    fontSize: 12, fontWeight: FontWeight.w700, color: primary),
               ),
             ],
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 4),
           Text(
-            'Compared with saved ${formatWwmDpsFull(report.baselineDps)} DPS · '
-            '${report.testedCount} tests (${report.singleCount} single) · $took',
-            style: TextStyle(fontSize: 11, color: muted),
+            'vs saved ${formatWwmDpsFull(report.baselineDps)} DPS · '
+            '${report.testedCount} tests · $took',
+            style: TextStyle(fontSize: 10.5, color: muted),
           ),
-          const SizedBox(height: 9),
+          const SizedBox(height: 7),
           if (report.best.isEmpty)
             Text(
-              'Every tested change was rejected or timed out. Nothing to recommend yet.',
-              style: TextStyle(fontSize: 12, color: secondary),
+              'Every tested change was rejected or timed out.',
+              style: TextStyle(fontSize: 11.5, color: secondary),
             ),
           for (int i = 0; i < report.best.length; i++) ...<Widget>[
-            if (i > 0) const SizedBox(height: 8),
+            if (i > 0) const SizedBox(height: 6),
             _outcomeCard(report.best[i], i, dark, primary, secondary, muted,
                 green, orange, border),
           ],
           if (report.notes.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 7),
+            const SizedBox(height: 6),
             Text(
-              report.notes.take(3).join(' · '),
-              style: TextStyle(fontSize: 10.5, height: 15, color: muted),
-            ),
-          ],
-          if (advice.goodKeep.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 7),
-            Text.rich(
-              TextSpan(
-                style: TextStyle(fontSize: 11.5, height: 17, color: secondary),
-                children: <InlineSpan>[
-                  TextSpan(
-                    text: 'Keep as-is: ',
-                    style: TextStyle(fontWeight: FontWeight.w700, color: green),
-                  ),
-                  TextSpan(text: advice.goodKeep.join(', ')),
-                ],
-              ),
+              report.notes.take(2).join(' · '),
+              style: TextStyle(fontSize: 10, height: 14, color: muted),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
           ],
         ],
@@ -422,14 +426,15 @@ class WwmGearAuditPanel extends StatelessWidget {
             '${o.perfectDelta == null ? '' : ' ($sign${o.perfectDelta!.toStringAsFixed(1)})'}';
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
         color: dark ? AppColors.darkSurface : AppColors.lightCanvas,
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(8),
         border:
             Border.all(color: best ? green.withValues(alpha: 0.45) : border),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Row(
@@ -444,7 +449,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                     Text(
                       best ? '#1 BEST' : '#${index + 1}',
                       style: TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 10,
                         fontWeight: FontWeight.w800,
                         color: best ? green : secondary,
                       ),
@@ -452,7 +457,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                     Text(
                       o.actionLabel,
                       style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 11.5,
                           fontWeight: FontWeight.w700,
                           color: primary),
                     ),
@@ -462,7 +467,7 @@ class WwmGearAuditPanel extends StatelessWidget {
               Text(
                 '${formatWwmDpsFull(o.dps)} DPS',
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w800,
                   color: primary,
                   fontFeatures: const <FontFeature>[
@@ -472,25 +477,25 @@ class WwmGearAuditPanel extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 3),
+          const SizedBox(height: 2),
           Text(
             '$sign${formatWwmDpsFull(o.dpsDelta)} DPS ($sign${pct.toStringAsFixed(1)}%)$perfect',
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
               color: o.dpsDelta >= 0 ? green : orange,
             ),
           ),
-          const SizedBox(height: 7),
+          const SizedBox(height: 5),
           for (final WwmGearMutation m in o.mutations)
             Padding(
-              padding: const EdgeInsets.only(bottom: 4),
+              padding: const EdgeInsets.only(bottom: 3),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Container(
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                     decoration: BoxDecoration(
                       color: (m.actionLabel == 'Swap affix'
                               ? orange
@@ -511,12 +516,12 @@ class WwmGearAuditPanel extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 5),
                   Expanded(
                     child: Text(
                       m.changeText,
-                      style: TextStyle(
-                          fontSize: 11.5, height: 16, color: secondary),
+                      style:
+                          TextStyle(fontSize: 11, height: 15, color: secondary),
                     ),
                   ),
                 ],
