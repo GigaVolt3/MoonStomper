@@ -2,6 +2,12 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.74] - 2026-12-20
+
+### 🐛 Bug Fixes
+- Where Winds Meet: "Test upgrades" now tries every useful legal replacement for Affinity, Precision and capped stats - including Max Physical Attack, Power, Momentum, Agility, Critical Rate and the active path's attribute attack - and lets the calculator pick the real winner instead of guessing Momentum only.
+- Where Winds Meet: tested upgrades with the exact same DPS are grouped into one result instead of appearing as repeated #1/#2/#3 entries. Equivalent pieces show as "Same result".
+
 ## [1.0.73] - 2026-12-20
 
 ### ✨ New Features
