@@ -2,6 +2,14 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.68] - 2026-12-20
+
+### 🐛 Bug Fixes
+- Where Winds Meet: gear suggestions now only offer legal swaps for each gear slot. Base affixes stay inside their base pool, and additional affixes follow the slot pool (Boss DMG and PvP only on Greaves and Bracer, All Martial Arts only on Disc and Pendant, All Mystic only on Helmet and Chestpiece).
+- Where Winds Meet: Ring and Bow stats now show as not counted instead of suggesting invalid swaps.
+- Where Winds Meet: gear cards label fixed base stats and mark the base affix so suggestions are clear.
+- Where Winds Meet: the upgrade suggestions panel is more compact and shows a clearer message when the server is still updating.
+
 ## [1.0.67] - 2026-12-20
 
 ### ✨ New Features
