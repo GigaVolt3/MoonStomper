@@ -93,9 +93,13 @@ async function fetchAndDisplayTournaments(token) {
 
 function statusMeta(status) {
   const s = String(status || '').toLowerCase();
-  if (s === 'in_progress' || s === 'open' || s === 'published') {
+  if (s === 'in_progress' || s === 'live' || s === 'active') {
     return { label: 'LIVE', badge: 'badge-success' };
   }
+  if (s === 'published' || s === 'open' || s === 'upcoming' || s === 'scheduled') {
+    return { label: 'REGISTRATION OPEN', badge: 'badge-success' };
+  }
+  if (s === 'paused') return { label: 'PAUSED', badge: 'badge-warning' };
   if (s === 'completed' || s === 'ended' || s === 'archived') {
     return { label: 'COMPLETED', badge: 'badge-gray' };
   }

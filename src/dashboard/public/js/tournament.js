@@ -231,6 +231,16 @@
 
 
 
+    function eventStatusLabel(status) {
+      const s = String(status || '').toLowerCase();
+      if (s === 'in_progress' || s === 'live' || s === 'active') return 'Live';
+      if (s === 'published' || s === 'open' || s === 'upcoming' || s === 'scheduled') return 'Registration Open';
+      if (s === 'paused') return 'Paused';
+      if (s === 'completed' || s === 'ended' || s === 'archived') return 'Completed';
+      if (s === 'cancelled') return 'Cancelled';
+      return status || 'Registration Open';
+    }
+
     function renderHeader(event) {
       const el = document.getElementById('tourney-header');
       const startDate = new Date(event.start_time);
@@ -259,7 +269,7 @@
           </div>
           <div>
             <div class="meta-label">Status</div>
-            <div class="meta-val">${esc(event.status || 'Active')}</div>
+            <div class="meta-val">${esc(eventStatusLabel(event.status))}</div>
           </div>
         </div>
       `;

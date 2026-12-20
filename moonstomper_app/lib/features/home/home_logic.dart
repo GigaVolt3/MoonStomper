@@ -75,6 +75,7 @@ int _tournamentRank(String status) {
   switch (status.toLowerCase()) {
     case 'in_progress':
     case 'live':
+    case 'active':
       return 0;
     case 'open':
     case 'published':

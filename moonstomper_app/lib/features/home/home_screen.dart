@@ -974,7 +974,18 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
     final String status = live.status.toLowerCase();
-    final bool isLive = status == 'in_progress' || status == 'live';
+    final bool isLive =
+        status == 'in_progress' || status == 'live' || status == 'active';
+    final bool isPaused = status == 'paused';
+    final bool isRegistrationOpen = status == 'published' ||
+        status == 'open' ||
+        status == 'upcoming' ||
+        status == 'scheduled';
+    final String statusLabel = isLive
+        ? 'Live'
+        : (isPaused
+            ? 'Paused'
+            : (isRegistrationOpen ? 'Registration Open' : 'Open'));
     return _cardFrame(
       'Tournament',
       live.title,
@@ -982,8 +993,12 @@ class _HomeScreenState extends State<HomeScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           AppBadge(
-            label: isLive ? 'Live' : 'Open',
-            variant: isLive ? AppBadgeVariant.crimson : AppBadgeVariant.azure,
+            label: statusLabel,
+            variant: isLive
+                ? AppBadgeVariant.crimson
+                : (isPaused
+                    ? AppBadgeVariant.gold
+                    : AppBadgeVariant.azure),
           ),
           const SizedBox(height: 8),
           Text(

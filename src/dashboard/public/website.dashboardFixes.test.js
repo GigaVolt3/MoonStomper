@@ -39,4 +39,10 @@ describe('website fixes', () => {
     expect(tournaments).toContain("return s === 'completed' || s === 'ended' || s === 'archived' || isStaleActive;");
     expect(tournaments).toContain('startMs = typeof t.start_time');
   });
+
+  it('labels published/open tournaments as Registration Open, not Live', () => {
+    expect(tournaments).toContain("label: 'REGISTRATION OPEN'");
+    expect(tournaments).toContain("s === 'published' || s === 'open' || s === 'upcoming' || s === 'scheduled'");
+    expect(tournaments).toContain("s === 'in_progress' || s === 'live' || s === 'active'");
+  });
 });

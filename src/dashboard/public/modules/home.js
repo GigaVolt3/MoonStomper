@@ -458,6 +458,9 @@ function tournamentCardHtml() {
 
   const status = String(live.status || '').toLowerCase();
   const isLive = status === 'in_progress' || status === 'live' || status === 'active';
+  const isPaused = status === 'paused';
+  const chipLabel = isLive ? 'Live' : (isPaused ? 'Paused' : 'Registration Open');
+  const chipClass = isLive ? 'chip-danger' : (isPaused ? 'chip-warning' : 'chip-success');
   const format = live.tournament_format || '1v1';
   const players = Number(live.participant_count) || 0;
   const matches = Number(live.match_count) || 0;
@@ -470,7 +473,7 @@ function tournamentCardHtml() {
       <button type="button" class="btn btn-ghost btn-sm" data-home-nav="user-events?segment=tournaments">Browse tournaments</button>
     </div>
     ${state.stale ? '<p class="home-stale-note">Saved from your last visit.</p>' : ''}
-  `, `<span class="chip ${isLive ? 'chip-danger' : 'chip-info'}">${isLive ? '<span class="live-dot" aria-hidden="true"></span> Live' : 'Open'}</span>`);
+  `, `<span class="chip ${chipClass}">${isLive ? '<span class="live-dot" aria-hidden="true"></span> ' : ''}${chipLabel}</span>`);
 }
 
 function isNewCode(code) {

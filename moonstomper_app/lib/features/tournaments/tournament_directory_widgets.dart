@@ -278,18 +278,38 @@ class TournamentDirectoryView extends StatelessWidget {
   }
 
   Widget _buildTournamentDirectoryCard(BuildContext context, TournamentModel t) {
-    final bool isLive = t.status.toLowerCase() == 'in_progress' ||
-        t.status.toLowerCase() == 'open';
-    final bool isDone = t.status.toLowerCase() == 'completed' ||
-        t.status.toLowerCase() == 'ended';
+    final String status = t.status.toLowerCase();
+    final bool isLive =
+        status == 'in_progress' || status == 'live' || status == 'active';
+    final bool isRegistrationOpen = status == 'published' ||
+        status == 'open' ||
+        status == 'upcoming' ||
+        status == 'scheduled';
+    final bool isDone = status == 'completed' ||
+        status == 'ended' ||
+        status == 'archived';
+    final bool isPaused = status == 'paused';
+    final bool isCancelled = status == 'cancelled';
     final String statusLabel = isLive
         ? 'LIVE'
         : (isDone
             ? 'COMPLETED'
-            : (t.status.isNotEmpty ? t.status.toUpperCase() : 'UPCOMING'));
+            : (isPaused
+                ? 'PAUSED'
+                : (isCancelled
+                    ? 'CANCELLED'
+                    : (isRegistrationOpen
+                        ? 'REGISTRATION OPEN'
+                        : (t.status.isNotEmpty
+                            ? t.status.toUpperCase()
+                            : 'UPCOMING')))));
     final AppBadgeVariant badgeVariant = isLive
         ? AppBadgeVariant.jade
-        : (isDone ? AppBadgeVariant.muted : AppBadgeVariant.gold);
+        : (isDone
+            ? AppBadgeVariant.muted
+            : (isRegistrationOpen
+                ? AppBadgeVariant.gold
+                : AppBadgeVariant.muted));
 
     return InkWell(
       onTap: () => onSwitch(t.eventId),
