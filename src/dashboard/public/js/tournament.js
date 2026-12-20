@@ -1383,7 +1383,7 @@
                 <tr style="border-bottom:2px solid rgba(var(--rgb-white), 0.1); color:var(--text-muted, var(--color-tour-gray-2));">
                   <th style="padding:10px 8px;">Check-In</th>
                   <th style="padding:10px 8px;">Competitor</th>
-                  <th style="padding:10px 8px;">Team ${isFixedMode ? '' : '(fixed mode)'}</th>
+                  ${isFixedMode ? '<th style="padding:10px 8px;">Team name</th>' : ''}
                   <th style="padding:10px 8px;">Healer</th>
                   <th style="padding:10px 8px;">Actions</th>
                 </tr>
@@ -1397,9 +1397,10 @@
                     <td style="padding:10px 8px; font-weight:600; color:var(--text-bright, var(--color-white));">
                       ${esc(p.display || p.username)}
                     </td>
+                    ${isFixedMode ? `
                     <td style="padding:10px 8px;">
                       <input type="text" class="inp-3v3-team" data-user-id="${esc(p.user_id)}" value="${esc(p.team_id || '')}" placeholder="Team name" maxlength="30" style="background:transparent; border:1px solid rgba(var(--rgb-white), 0.15); border-radius:6px; padding:3px 8px; color:var(--text-bright, var(--color-white)); font-size:0.85rem; width:130px;" ${!canManage ? 'disabled' : ''}>
-                    </td>
+                    </td>` : ''}
                     <td style="padding:10px 8px;">
                       <input type="checkbox" class="chk-3v3-healer" data-user-id="${esc(p.user_id)}" aria-label="Healer" title="Yes - Healer" ${p.is_healer === 1 ? 'checked' : ''} ${!canManage ? 'disabled' : ''}>
                     </td>
@@ -1412,7 +1413,7 @@
                   <tr style="border-bottom:1px solid rgba(var(--rgb-white), 0.05); opacity:0.55;">
                     <td style="padding:10px 8px;">—</td>
                     <td style="padding:10px 8px; font-weight:600;">${esc(p.display || p.username)}</td>
-                    <td style="padding:10px 8px;">${esc(p.team_id || '')}</td>
+                    ${isFixedMode ? `<td style="padding:10px 8px;">${esc(p.team_id || '')}</td>` : ''}
                     <td style="padding:10px 8px;">${p.is_healer === 1 ? 'Yes' : 'No'}</td>
                     <td style="padding:10px 8px;">
                       <span style="color:var(--color-tour-red); font-weight:700;">Disqualified / Left</span>
@@ -1467,12 +1468,14 @@
             const chkIn = row.querySelector('.chk-3v3-checkin');
             const chkH = row.querySelector('.chk-3v3-healer');
             if (chkIn && chkH) {
-              updates.push({
+              const upd = {
                 user_id: chkIn.dataset.userId,
                 checked_in: chkIn.checked ? 1 : 0,
-                is_healer: chkH.checked ? 1 : 0,
-                team_id: row.querySelector('.inp-3v3-team')?.value.trim() || null
-              });
+                is_healer: chkH.checked ? 1 : 0
+              };
+              const teamInput = row.querySelector('.inp-3v3-team');
+              if (teamInput) upd.team_id = teamInput.value.trim() || null;
+              updates.push(upd);
             }
           });
 
