@@ -27,6 +27,7 @@ class _MeScreenState extends State<MeScreen> {
   bool _loading = true;
   String _ign = '';
   String _uid = '';
+  String _avatar = '';
   String _guildName = '';
   int _unread = 0;
   int _inviteCount = 0;
@@ -94,6 +95,7 @@ class _MeScreenState extends State<MeScreen> {
       setState(() {
         _ign = profile['game_username']?.toString() ?? '';
         _uid = profile['game_uid']?.toString() ?? '';
+        _avatar = profile['avatar']?.toString() ?? '';
         _guildName = guildName;
         _unread = unread;
         _inviteCount = inviteCount;
@@ -186,8 +188,7 @@ class _MeScreenState extends State<MeScreen> {
               topGear = gs;
             }
           }
-          final DateTime? updated =
-              controller.lastFetchAt ?? link?.lastFetchAt;
+          final DateTime? updated = controller.lastFetchAt ?? link?.lastFetchAt;
           final String title = linked ? name : 'Where Winds Meet DPS';
           final String subtitle;
           if (linked) {
@@ -323,16 +324,20 @@ class _MeScreenState extends State<MeScreen> {
                 CircleAvatar(
                   radius: 28,
                   backgroundColor: AppColors.goldGlow,
-                  child: Text(
-                    (_ign.isNotEmpty ? _ign : username)
-                        .characters
-                        .first
-                        .toUpperCase(),
-                    style: const TextStyle(
-                        color: AppColors.gold,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700),
-                  ),
+                  backgroundImage:
+                      _avatar.isNotEmpty ? NetworkImage(_avatar) : null,
+                  child: _avatar.isNotEmpty
+                      ? null
+                      : Text(
+                          (_ign.isNotEmpty ? _ign : username)
+                              .characters
+                              .first
+                              .toUpperCase(),
+                          style: const TextStyle(
+                              color: AppColors.gold,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700),
+                        ),
                 ),
                 const SizedBox(width: 14),
                 Expanded(

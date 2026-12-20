@@ -28,7 +28,8 @@ class InnerWaySlotModel {
     return const InnerWaySlotModel();
   }
 
-  Map<String, dynamic> toJson() => <String, dynamic>{'name': name, 'tier': tier};
+  Map<String, dynamic> toJson() =>
+      <String, dynamic>{'name': name, 'tier': tier};
 }
 
 class LeaveStatus {
@@ -45,16 +46,18 @@ class LeaveStatus {
   factory LeaveStatus.fromJson(Map<String, dynamic> json) {
     return LeaveStatus(
       isOnLeave: json['on_leave'] == true || json['onLeave'] == true,
-      returnDate: json['return_date']?.toString() ?? json['returnDate']?.toString() ?? '',
+      returnDate: json['return_date']?.toString() ??
+          json['returnDate']?.toString() ??
+          '',
       reason: json['reason']?.toString() ?? '',
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-    'on_leave': isOnLeave,
-    'return_date': returnDate,
-    'reason': reason,
-  };
+        'on_leave': isOnLeave,
+        'return_date': returnDate,
+        'reason': reason,
+      };
 }
 
 class VacationStatus {
@@ -128,6 +131,11 @@ class ProfileModel {
   final List<String> partners;
   final List<String> disciples;
   final String avatar;
+  final String avatarSource;
+  final String avatarResolvedSource;
+  final String discordAvatar;
+  final String wwmAvatar;
+  final bool wwmLinked;
   final VacationStatus vacation;
   final LeaveStatus leaveStatus;
   final Map<String, dynamic> relationships;
@@ -153,6 +161,11 @@ class ProfileModel {
     this.partners = const <String>[],
     this.disciples = const <String>[],
     this.avatar = '',
+    this.avatarSource = 'auto',
+    this.avatarResolvedSource = '',
+    this.discordAvatar = '',
+    this.wwmAvatar = '',
+    this.wwmLinked = false,
     this.vacation = const VacationStatus(),
     this.leaveStatus = const LeaveStatus(),
     this.relationships = const <String, dynamic>{},
@@ -205,12 +218,14 @@ class ProfileModel {
   LeaveStatus get leave => leaveStatus;
 
   factory ProfileModel.fromJson(Map<String, dynamic> rawJson) {
-    final Map<String, dynamic> json = (rawJson['profile'] is Map<String, dynamic>)
-        ? (rawJson['profile'] as Map<String, dynamic>)
-        : rawJson;
+    final Map<String, dynamic> json =
+        (rawJson['profile'] is Map<String, dynamic>)
+            ? (rawJson['profile'] as Map<String, dynamic>)
+            : rawJson;
 
     final dynamic rawInnerWays = json['inner_ways'] ?? json['innerWays'];
-    final Map<String, InnerWaySlotModel> parsedMap = <String, InnerWaySlotModel>{
+    final Map<String, InnerWaySlotModel> parsedMap =
+        <String, InnerWaySlotModel>{
       'slot_1': const InnerWaySlotModel(),
       'slot_2': const InnerWaySlotModel(),
       'slot_3': const InnerWaySlotModel(),
@@ -244,13 +259,16 @@ class ProfileModel {
     final VacationStatus vacationStatus;
     if (rawVacation is Map<String, dynamic>) {
       vacationStatus = VacationStatus.fromJson(rawVacation);
-    } else if (rawJson['onVacation'] == true || rawJson['on_vacation'] == true || rawJson['onLeave'] == true) {
+    } else if (rawJson['onVacation'] == true ||
+        rawJson['on_vacation'] == true ||
+        rawJson['onLeave'] == true) {
       vacationStatus = const VacationStatus(isOnVacation: true);
     } else {
       vacationStatus = const VacationStatus();
     }
 
-    final dynamic rawLeave = json['leave_status'] ?? json['leaveStatus'] ?? rawJson['leave_status'];
+    final dynamic rawLeave =
+        json['leave_status'] ?? json['leaveStatus'] ?? rawJson['leave_status'];
     final LeaveStatus leaveStatus;
     if (rawLeave is Map<String, dynamic>) {
       leaveStatus = LeaveStatus.fromJson(rawLeave);
@@ -267,9 +285,12 @@ class ProfileModel {
       primaryW = rawLoadout['primary']?.toString();
       secondaryW = rawLoadout['secondary']?.toString();
     }
-    primaryW ??= json['primary_weapon']?.toString() ?? json['primaryWeapon']?.toString() ?? rawJson['primary_weapon']?.toString();
-    secondaryW ??= json['secondary_weapon']?.toString() ?? json['secondaryWeapon']?.toString() ?? rawJson['secondary_weapon']?.toString();
-
+    primaryW ??= json['primary_weapon']?.toString() ??
+        json['primaryWeapon']?.toString() ??
+        rawJson['primary_weapon']?.toString();
+    secondaryW ??= json['secondary_weapon']?.toString() ??
+        json['secondaryWeapon']?.toString() ??
+        rawJson['secondary_weapon']?.toString();
 
     final List<String> parsedPartners = <String>[];
     final dynamic rawPartners = json['partners'] ?? rawJson['partners'];
@@ -329,7 +350,8 @@ class ProfileModel {
       gameUsername: gUser,
       gameUid: gUid,
       bio: json['bio']?.toString() ?? '',
-      sect: json['sect']?.toString() ?? rawJson['sect']?.toString() ?? 'Wanderer',
+      sect:
+          json['sect']?.toString() ?? rawJson['sect']?.toString() ?? 'Wanderer',
       primaryWeapon: primaryW?.isNotEmpty == true ? primaryW! : 'Sword',
       secondaryWeapon: secondaryW?.isNotEmpty == true ? secondaryW! : 'Spear',
       innerWaysMap: parsedMap,
@@ -337,6 +359,26 @@ class ProfileModel {
       partners: parsedPartners,
       disciples: parsedDisciples,
       avatar: json['avatar']?.toString() ?? rawJson['avatar']?.toString() ?? '',
+      avatarSource: json['avatar_source']?.toString() ??
+          rawJson['avatar_source']?.toString() ??
+          'auto',
+      avatarResolvedSource: json['avatar_resolved_source']?.toString() ??
+          rawJson['avatar_resolved_source']?.toString() ??
+          '',
+      discordAvatar: (json['avatar_options'] is Map
+              ? (json['avatar_options'] as Map)['discord']?.toString()
+              : null) ??
+          rawJson['avatar_discord']?.toString() ??
+          '',
+      wwmAvatar: (json['avatar_options'] is Map
+              ? (json['avatar_options'] as Map)['wwm']?.toString()
+              : null) ??
+          rawJson['avatar_wwm']?.toString() ??
+          '',
+      wwmLinked: (json['avatar_options'] is Map
+              ? (json['avatar_options'] as Map)['wwm_linked'] == true
+              : null) ??
+          rawJson['wwm_linked'] == true,
       vacation: vacationStatus,
       leaveStatus: leaveStatus,
       relationships: (json['relationships'] as Map<String, dynamic>?) ??
@@ -365,6 +407,7 @@ class ProfileModel {
       'partners': partners,
       'disciples': disciples,
       'avatar': avatar,
+      'avatar_source': avatarSource,
       'vacation': vacation.toJson(),
       'leave_status': leaveStatus.toJson(),
       'relationships': relationships,

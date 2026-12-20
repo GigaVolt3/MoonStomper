@@ -101,6 +101,15 @@ function basicsBody(prof, weapons) {
       <span class="me-help" id="edit-uid-help">10 digits, numbers only. Leave empty if you have not registered yet.</span>
     </div>
     <div class="me-field">
+      <label for="edit-avatar-source">Profile picture</label>
+      <select id="edit-avatar-source" class="input">
+        <option value="auto" ${(prof.avatar_source || 'auto') === 'auto' ? 'selected' : ''}>Automatic - Discord picture, else in-game</option>
+        <option value="discord" ${prof.avatar_source === 'discord' ? 'selected' : ''}>Discord picture</option>
+        <option value="wwm" ${prof.avatar_source === 'wwm' ? 'selected' : ''}>In-game picture</option>
+      </select>
+      <span class="me-help">Automatic uses your Discord picture first; if you do not have one, it uses your linked Where Winds Meet picture.</span>
+    </div>
+    <div class="me-field">
       <label for="edit-bio">Bio</label>
       <textarea id="edit-bio" class="input" rows="3" maxlength="1000">${escHtml(prof.bio || '')}</textarea>
       <span class="me-help">Shown on your guild card. Keep it short for phone lists.</span>
@@ -166,6 +175,7 @@ async function submitProfileEditForm() {
   return saveProfile({
     game_username: ign,
     game_uid: uid,
+    avatar_source: $('edit-avatar-source')?.value || 'auto',
     bio: $('edit-bio')?.value || '',
     sect: $('edit-sect')?.value || '',
     loadout: {
@@ -418,7 +428,7 @@ async function renderUserProfile() {
 
       <section class="me-card" aria-label="Nameplate">
         <div class="me-hero">
-          <span class="me-avatar" aria-hidden="true">${u?.avatar ? `<img src="${escHtml(u.avatar)}" alt="" data-error="user.profile.avatar-fallback">` : escHtml(initials(prof.game_username || u?.username))}</span>
+          <span class="me-avatar" aria-hidden="true">${(prof.avatar || u?.avatar) ? `<img src="${escHtml(prof.avatar || u.avatar)}" alt="" data-error="user.profile.avatar-fallback">` : escHtml(initials(prof.game_username || u?.username))}</span>
           <div class="me-hero-main">
             <h2>${escHtml(prof.game_username || 'In-game name not set')}</h2>
             <div class="me-muted">${u?.username ? `Discord @${escHtml(u.username)}` : 'Signed in'}${mainGuild ? ` &middot; ${escHtml(mainGuild.name || 'Guild')}` : ''}</div>

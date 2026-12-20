@@ -38,6 +38,14 @@ export async function updateNameplate(userId, username, updatesPayload) {
     updates.bio = updatesPayload.bio.trim().substring(0, 1000);
   }
 
+  if (updatesPayload.avatar_source !== undefined) {
+    const raw = String(updatesPayload.avatar_source ?? '').trim().toLowerCase();
+    if (raw !== 'auto' && raw !== 'discord' && raw !== 'wwm') {
+      return { success: false, error: 'Profile picture source must be auto, discord or wwm.' };
+    }
+    updates.avatar_source = raw;
+  }
+
   // Names the user picked are kept; only their spelling is matched to the
   // official website name when the catalogue knows it (unknown names are
   // saved as typed).

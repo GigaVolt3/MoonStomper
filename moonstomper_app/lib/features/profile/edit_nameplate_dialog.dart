@@ -35,6 +35,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
   late String _selectedSect;
   late String _selectedPrimary;
   late String _selectedSecondary;
+  late String _avatarSource;
 
   late String _slot1Name;
   late String _slot1Tier;
@@ -77,6 +78,9 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
             p.sect.trim());
     _selectedPrimary = _nameOrNone(p.primaryWeapon);
     _selectedSecondary = _nameOrNone(p.secondaryWeapon);
+    _avatarSource = p.avatarSource == 'discord' || p.avatarSource == 'wwm'
+        ? p.avatarSource
+        : 'auto';
 
     _slot1Name = _nameOrNone(p.innerWaysMap['slot_1']?.name);
     _slot1Tier = p.innerWaysMap['slot_1']?.tier ?? 'T0';
@@ -194,6 +198,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
           slot4Tier: _slot4Tier,
           partners: _partners,
           disciples: _disciples,
+          avatarSource: _avatarSource,
         ),
       );
 
@@ -221,6 +226,123 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
         });
       }
     }
+  }
+
+  Widget _avatarPicker() {
+    final ProfileModel p = widget.profile;
+    final String effective =
+        _avatarSource == 'discord' || _avatarSource == 'wwm'
+            ? _avatarSource
+            : (p.avatarResolvedSource == 'wwm' ? 'wwm' : 'discord');
+    Widget option(String value, String label, String url, String hint) {
+      final bool selected = effective == value;
+      final bool hasImage = url.trim().isNotEmpty;
+      return Expanded(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => setState(() => _avatarSource = value),
+          child: Container(
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              color: selected
+                  ? AppColors.gold.withValues(alpha: 0.12)
+                  : AppColors.darkSurface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: selected ? AppColors.gold : AppColors.darkBorder,
+              ),
+            ),
+            child: Row(
+              children: <Widget>[
+                CircleAvatar(
+                  radius: 17,
+                  backgroundColor: AppColors.darkCardHover,
+                  backgroundImage: hasImage ? NetworkImage(url) : null,
+                  child: hasImage
+                      ? null
+                      : const Icon(Icons.person,
+                          size: 17, color: AppColors.gold),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: selected
+                              ? AppColors.goldLight
+                              : AppColors.textPrimaryDark,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        hint,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          color: AppColors.textMutedDark,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (selected)
+                  const Icon(Icons.check_circle,
+                      size: 17, color: AppColors.gold),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const Text(
+          'Profile picture',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.bold,
+            color: AppColors.cyan,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: <Widget>[
+            option(
+              'discord',
+              'Discord',
+              p.discordAvatar,
+              p.discordAvatar.isNotEmpty
+                  ? 'Use Discord picture'
+                  : 'No Discord picture',
+            ),
+            const SizedBox(width: 8),
+            option(
+              'wwm',
+              'In-game',
+              p.wwmAvatar,
+              p.wwmLinked
+                  ? (p.wwmAvatar.isNotEmpty
+                      ? 'Use linked game picture'
+                      : 'No game picture')
+                  : 'Link WWM to use',
+            ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        const Text(
+          'Default uses your Discord picture first; if none, your linked in-game picture.',
+          style: TextStyle(fontSize: 11, color: AppColors.textMutedDark),
+        ),
+      ],
+    );
   }
 
   @override
@@ -291,6 +413,8 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
+                                _avatarPicker(),
+                                const SizedBox(height: 14),
                                 if (isNarrow) ...[
                                   AppTextField(
                                     label: 'In-Game Name (IGN) *',

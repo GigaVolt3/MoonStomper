@@ -30,9 +30,11 @@ Map<String, dynamic> buildNameplateUpdatePayload({
   required String slot4Tier,
   required List<String> partners,
   required List<String> disciples,
+  String avatarSource = 'auto',
 }) {
   return <String, dynamic>{
     'game_username': ign,
+    'avatar_source': avatarSource,
     'game_uid': uid,
     'bio': bio,
     'sect': sect,

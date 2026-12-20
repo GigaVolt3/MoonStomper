@@ -149,6 +149,7 @@ function isProfileDefault(profile) {
   return (!profile.game_username || profile.game_username.trim() === "") &&
     (!profile.game_uid || profile.game_uid.trim() === "") &&
     (!profile.bio || profile.bio.trim() === "") &&
+    (!profile.avatar_source || profile.avatar_source === "auto") &&
     profile.sect === "None" &&
     (!profile.partners || profile.partners.length === 0) &&
     (!profile.disciples || profile.disciples.length === 0) &&

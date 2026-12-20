@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/api/api_client.dart';
@@ -79,6 +81,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _profile = prof;
           _isLoading = false;
         });
+        unawaited(AuthController.instance.refreshUser());
 
         await _fetchMyGuilds();
 
