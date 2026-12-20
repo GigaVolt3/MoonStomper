@@ -73,6 +73,54 @@ Future<void> showEventSheet(
   );
 }
 
+bool _isHealerRoleName(String? name) {
+  if (name == null || name.isEmpty) return false;
+  return RegExp(r'\bheal(?:er|ers|ing)?\b', caseSensitive: false)
+      .hasMatch(name);
+}
+
+/// Opens the signup sheet for a tournament/event id using the member's
+/// `/api/user-events` payload (same entry point as web `/user-events?signup=`).
+Future<void> openEventRegistrationById(
+  BuildContext context,
+  String eventId, {
+  Future<void> Function()? onRegistered,
+}) async {
+  try {
+    final dynamic res = await ApiClient.instance.get(ApiEndpoints.userEvents);
+    EventModel? target;
+    if (res is List<dynamic>) {
+      for (final dynamic item in res) {
+        if (item is Map &&
+            (item['id'] ?? item['event_id'])?.toString() == eventId) {
+          target = EventModel.fromJson(Map<String, dynamic>.from(item));
+          break;
+        }
+      }
+    }
+    if (!context.mounted) return;
+    if (target == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Could not find this event for your account.')),
+      );
+      return;
+    }
+    await showEventSheet(
+      context,
+      target,
+      onRegistered: onRegistered ?? () async {},
+    );
+  } catch (e) {
+    debugPrint(e.toString());
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open registration.')),
+      );
+    }
+  }
+}
+
 Future<String> _fetchIgn() async {
   try {
     final dynamic res = await ApiClient.instance.get(ApiEndpoints.userProfile);
@@ -118,8 +166,17 @@ class _EventSheetState extends State<_EventSheet> {
       <String, TextEditingController>{};
   final Map<String, String> _selectValues = <String, String>{};
   late final TextEditingController _noteController;
+  late final TextEditingController _teamController;
+  bool _isHealer = false;
 
   EventModel get ev => widget.ev;
+
+  bool get _is3v3 =>
+      ev.eventType.toLowerCase() == 'tournament' &&
+      (ev.tournamentFormat ?? '').toLowerCase() == '3v3';
+
+  bool get _isFixedTeams =>
+      _is3v3 && (ev.teamMode ?? 'random').toLowerCase() == 'fixed';
 
   @override
   void initState() {
@@ -135,6 +192,8 @@ class _EventSheetState extends State<_EventSheet> {
         ? ev.myStatus!
         : 'accepted';
     _noteController = TextEditingController(text: ev.myNote);
+    _teamController = TextEditingController(text: ev.myTeamId ?? '');
+    _isHealer = ev.myIsHealer ?? _isHealerRoleName(_selectedRole);
     for (final EventCustomFieldModel f in ev.customFields) {
       final String initial = ev.myResponses[f.id] ?? '';
       if (f.fieldType == 'select') {
@@ -148,10 +207,18 @@ class _EventSheetState extends State<_EventSheet> {
   @override
   void dispose() {
     _noteController.dispose();
+    _teamController.dispose();
     for (final TextEditingController c in _fieldControllers.values) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  void _selectRole(String role) {
+    setState(() {
+      _selectedRole = role;
+      if (_is3v3) _isHealer = _isHealerRoleName(role);
+    });
   }
 
   bool get _canDrawGiveaway {
@@ -307,6 +374,12 @@ class _EventSheetState extends State<_EventSheet> {
           roleSelected: _selectedRole,
           formResponses: formResponses,
           note: _noteController.text.trim(),
+          teamId: _isFixedTeams
+              ? (_teamController.text.trim().isEmpty
+                  ? null
+                  : _teamController.text.trim())
+              : null,
+          isHealer: _is3v3 ? _isHealer : null,
         ),
       );
       navigator.pop();
@@ -478,25 +551,51 @@ class _EventSheetState extends State<_EventSheet> {
                 'Tank',
                 'Tank (defense and crowd control)',
                 _selectedRole == 'Tank',
-                () => setState(() => _selectedRole = 'Tank')),
+                () => _selectRole('Tank')),
             const SizedBox(height: 8),
             _buildDefaultRoleOption(
                 'Healer',
                 'Healer (support)',
                 _selectedRole == 'Healer',
-                () => setState(() => _selectedRole = 'Healer')),
+                () => _selectRole('Healer')),
             const SizedBox(height: 8),
             _buildDefaultRoleOption(
                 'DPS',
                 'DPS (offense)',
                 _selectedRole == 'DPS',
-                () => setState(() => _selectedRole = 'DPS')),
+                () => _selectRole('DPS')),
             const SizedBox(height: 8),
             _buildDefaultRoleOption(
                 'Sub',
                 'Substitute / flex reserve',
                 _selectedRole == 'Sub',
-                () => setState(() => _selectedRole = 'Sub')),
+                () => _selectRole('Sub')),
+          ],
+          if (_isFixedTeams) ...[
+            const SizedBox(height: 16),
+            AppTextField(
+              label: 'Team name',
+              hint: 'All 3 players enter the exact same name',
+              controller: _teamController,
+            ),
+          ],
+          if (_is3v3) ...[
+            const SizedBox(height: 14),
+            Row(
+              children: <Widget>[
+                Checkbox(
+                  value: _isHealer,
+                  onChanged: (bool? value) =>
+                      setState(() => _isHealer = value ?? false),
+                ),
+                const Expanded(
+                  child: Text(
+                    'I play as Healer (at most 1 healer per team)',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                ),
+              ],
+            ),
           ],
           if (ev.customFields.isNotEmpty) ...[
             const SizedBox(height: 16),
@@ -556,7 +655,7 @@ class _EventSheetState extends State<_EventSheet> {
     return Padding(
       padding: AppSpacing.bottom8,
       child: InkWell(
-        onTap: isDisabled ? null : () => setState(() => _selectedRole = r.name),
+        onTap: isDisabled ? null : () => _selectRole(r.name),
         borderRadius: BorderRadius.circular(8),
         child: Container(
           padding: AppSpacing.h14v10,

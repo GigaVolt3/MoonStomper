@@ -588,6 +588,18 @@ function renderEventsList() {
       openPublicRosterModal(targetEv);
     }
   }
+  const signupId = urlParams.get('signup');
+  if (signupId) {
+    const targetEv = cachedUserEvents.find(e => String(e.id) === String(signupId));
+    if (targetEv) {
+      if (window.history?.replaceState) {
+        const clean = new URL(window.location.href);
+        clean.searchParams.delete('signup');
+        window.history.replaceState({}, '', clean.pathname + clean.search);
+      }
+      openEventSheet(targetEv);
+    }
+  }
 }
 
 function rosterDetailsHtml(details) {

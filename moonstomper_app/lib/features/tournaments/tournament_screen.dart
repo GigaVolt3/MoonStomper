@@ -12,6 +12,7 @@ import '../events/event_editor_dialog.dart';
 import '../events/date_sort.dart';
 import '../events/events_logic.dart';
 import '../events/events_section_tabs.dart';
+import '../events/events_dialogs.dart';
 import 'organizer_tools_sheet.dart';
 import 'tournament_bracket_widgets.dart';
 import 'tournament_directory_widgets.dart';
@@ -298,7 +299,10 @@ class _TournamentScreenState extends State<TournamentScreen>
                 const SizedBox(height: 16),
 
 
-                TournamentHeroHeader(tourney: tourney),
+                TournamentHeroHeader(
+                  tourney: tourney,
+                  onRegister: () => _openRegistration(tourney),
+                ),
                 const SizedBox(height: 20),
 
 
@@ -401,6 +405,16 @@ class _TournamentScreenState extends State<TournamentScreen>
   }
 
 
+
+  Future<void> _openRegistration(TournamentModel tourney) async {
+    await openEventRegistrationById(
+      context,
+      tourney.eventId,
+      onRegistered: () async {
+        await _fetchTournamentData(specificEventId: tourney.eventId);
+      },
+    );
+  }
 
   Future<void> _openOrganizerTools(TournamentModel tourney) async {
     await showAppOverlay<void>(

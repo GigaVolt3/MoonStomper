@@ -143,6 +143,9 @@ class EventModel {
   final Map<String, String> myResponses;
   final String eventType;
   final String? tournamentFormat;
+  final String? teamMode;
+  final String? myTeamId;
+  final bool? myIsHealer;
   final String? reward;
   final String? bannerUrl;
   final String? recurrenceType;
@@ -177,6 +180,9 @@ class EventModel {
     this.myResponses = const <String, String>{},
     this.eventType = 'standard',
     this.tournamentFormat,
+    this.teamMode,
+    this.myTeamId,
+    this.myIsHealer,
     this.reward,
     this.bannerUrl,
     this.recurrenceType,
@@ -221,11 +227,18 @@ class EventModel {
     String? myRole;
     String? appStatus;
     String myNote = '';
+    String? myTeamId;
+    bool? myIsHealer;
     if (myReg is Map<String, dynamic>) {
       myStatus = myReg['status']?.toString();
       myRole = myReg['role_selected']?.toString();
       appStatus = myReg['approval_status']?.toString();
       myNote = myReg['note']?.toString() ?? '';
+      myTeamId = myReg['team_id']?.toString();
+      if (myReg.containsKey('is_healer')) {
+        final dynamic h = myReg['is_healer'];
+        myIsHealer = h == 1 || h == true || h == '1';
+      }
     } else {
       myStatus = json['my_status']?.toString();
       myRole = json['my_role']?.toString();
@@ -304,6 +317,9 @@ class EventModel {
       myResponses: myResponses,
       eventType: json['event_type']?.toString() ?? json['eventType']?.toString() ?? 'standard',
       tournamentFormat: json['tournament_format']?.toString() ?? json['tournamentFormat']?.toString(),
+      teamMode: json['team_mode']?.toString() ?? json['teamMode']?.toString(),
+      myTeamId: myTeamId,
+      myIsHealer: myIsHealer,
       reward: json['reward']?.toString(),
       bannerUrl: json['banner_url']?.toString() ?? json['bannerUrl']?.toString(),
       recurrenceType: json['recurrence_type']?.toString() ?? json['recurrenceType']?.toString(),

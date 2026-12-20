@@ -460,6 +460,8 @@ class _HomeScreenState extends State<HomeScreen> {
           roleSelected: ev.myRole,
           formResponses: ev.myResponses,
           note: ev.myNote,
+          teamId: ev.myTeamId,
+          isHealer: ev.myIsHealer,
         ),
       );
       if (mounted) {
@@ -986,19 +988,28 @@ class _HomeScreenState extends State<HomeScreen> {
         : (isPaused
             ? 'Paused'
             : (isRegistrationOpen ? 'Registration Open' : 'Open'));
+    final EventModel? tournamentEvent = _events
+        .where((EventModel ev) => ev.id == live.eventId)
+        .firstOrNull;
+    final bool hasRegistration = tournamentEvent?.myStatus != null &&
+        tournamentEvent!.myStatus != 'declined' &&
+        tournamentEvent.myStatus != 'cancelled';
     return _cardFrame(
       'Tournament',
       live.title,
       Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          AppBadge(
-            label: statusLabel,
-            variant: isLive
-                ? AppBadgeVariant.crimson
-                : (isPaused
-                    ? AppBadgeVariant.gold
-                    : AppBadgeVariant.azure),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: AppBadge(
+              label: statusLabel,
+              variant: isLive
+                  ? AppBadgeVariant.crimson
+                  : (isPaused
+                      ? AppBadgeVariant.gold
+                      : AppBadgeVariant.azure),
+            ),
           ),
           const SizedBox(height: 8),
           Text(
@@ -1011,11 +1022,34 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
           const SizedBox(height: 12),
           AppButton(
+            label: hasRegistration ? 'Edit registration' : 'Register',
+            onPressed: () {
+              if (tournamentEvent != null) {
+                _showEvent(tournamentEvent);
+              } else {
+                openEventRegistrationById(
+                  context,
+                  live.eventId,
+                  onRegistered: _loadEvents,
+                );
+              }
+            },
+          ),
+          const SizedBox(height: 8),
+          AppButton(
             label: 'View bracket',
             variant: AppButtonVariant.secondary,
             icon: Icons.emoji_events_outlined,
             onPressed: () => context.go(
                 '/events/tournaments?eventId=${Uri.encodeComponent(live.eventId)}'),
+          ),
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => context.go('/events/tournaments'),
+              child: const Text('Browse tournaments'),
+            ),
           ),
         ],
       ),

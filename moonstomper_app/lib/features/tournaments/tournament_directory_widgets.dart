@@ -5,6 +5,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../models/tournament_model.dart';
 import '../../widgets/app_badge.dart';
+import '../events/events_dialogs.dart';
 import 'tournament_logic.dart';
 import '../../core/theme/app_typography.dart';
 
@@ -527,6 +528,31 @@ class TournamentDirectoryView extends StatelessWidget {
                             ),
                           ),
                         ],
+                      ),
+                    ),
+                  ],
+
+                  if (isRegistrationOpen) ...[
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        icon: const Icon(Icons.how_to_reg_outlined, size: 16),
+                        label: const Text('Register',
+                            style: TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w700)),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.gold,
+                          foregroundColor: Colors.black,
+                          padding: AppSpacing.v10,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8)),
+                        ),
+                        onPressed: () => openEventRegistrationById(
+                          context,
+                          t.eventId,
+                          onRegistered: onRefresh,
+                        ),
                       ),
                     ),
                   ],

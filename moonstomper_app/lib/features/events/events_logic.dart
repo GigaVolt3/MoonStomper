@@ -31,12 +31,16 @@ Map<String, dynamic> registrationBodyFor({
   required String? roleSelected,
   required Map<String, String> formResponses,
   required String note,
+  String? teamId,
+  bool? isHealer,
 }) {
   return <String, dynamic>{
     'status': status,
     'role_selected': roleSelected,
     'form_responses': formResponses,
     'note': note,
+    if (teamId != null) 'team_id': teamId,
+    if (isHealer != null) 'is_healer': isHealer,
   };
 }
 

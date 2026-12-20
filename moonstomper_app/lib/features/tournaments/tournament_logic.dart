@@ -2,6 +2,36 @@ import '../../models/tournament_model.dart';
 import '../events/date_sort.dart';
 
 
+String tournamentStatusLabel(String status) {
+  final String s = status.toLowerCase();
+  if (s == 'in_progress' || s == 'live' || s == 'active') return 'Live';
+  if (s == 'published' ||
+      s == 'open' ||
+      s == 'upcoming' ||
+      s == 'scheduled') {
+    return 'Registration Open';
+  }
+  if (s == 'paused') return 'Paused';
+  if (s == 'completed' || s == 'ended' || s == 'archived') {
+    return 'Completed';
+  }
+  if (s == 'cancelled') return 'Cancelled';
+  return status.isEmpty ? 'Registration Open' : status;
+}
+
+bool isTournamentRegistrationOpen(String status) {
+  final String s = status.toLowerCase();
+  return s == 'published' ||
+      s == 'open' ||
+      s == 'upcoming' ||
+      s == 'scheduled';
+}
+
+bool isTournamentLive(String status) {
+  final String s = status.toLowerCase();
+  return s == 'in_progress' || s == 'live' || s == 'active';
+}
+
 String formatTournamentDate(DateTime? dt) {
   if (dt == null) return 'Date TBA';
   final DateTime local = dt.toLocal();

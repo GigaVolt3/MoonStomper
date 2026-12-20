@@ -201,7 +201,8 @@ function renderTournamentCards() {
         <div style="font-size:0.86rem; font-weight:${champion ? '700' : '400'};" class="${champion ? '' : 'text-muted'}">
           ${champion ? `Champion: ${escHtml(champion)}` : escHtml(t.description || 'Bracket published when check-in closes.')}
         </div>
-        <div class="event-card-actions" style="display:flex; gap:8px; border-top:1px solid var(--border); padding-top:12px; margin-top:auto;">
+        <div class="event-card-actions" style="display:flex; gap:8px; flex-wrap:wrap; border-top:1px solid var(--border); padding-top:12px; margin-top:auto;">
+          <a class="btn btn-primary" style="flex:1 1 100%; text-align:center;" href="/user-events?signup=${encodeURIComponent(t.id)}" aria-label="Register for ${escHtml(t.title || 'tournament')}">Register</a>
           <a class="btn btn-secondary" style="flex:1; text-align:center;" href="/tournament/${encodeURIComponent(t.id)}" aria-label="View bracket for ${escHtml(t.title || 'tournament')}">View bracket</a>
           <button type="button" class="btn btn-ghost btn-copy-link" data-id="${escHtml(t.id)}" data-title="${escHtml(t.title || 'tournament')}" aria-label="Copy link for ${escHtml(t.title || 'tournament')}">
             <i data-lucide="copy" aria-hidden="true"></i> Copy link

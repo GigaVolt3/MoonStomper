@@ -272,6 +272,11 @@
             <div class="meta-val">${esc(eventStatusLabel(event.status))}</div>
           </div>
         </div>
+        ${['published', 'open', 'upcoming', 'scheduled'].includes(String(event.status || '').toLowerCase()) ? `
+          <div style="margin-top:16px;">
+            <a href="/user-events?signup=${encodeURIComponent(event.id)}" class="btn-restart" style="display:inline-flex; align-items:center; text-decoration:none;">Register / Edit registration</a>
+          </div>
+        ` : ''}
       `;
     }
 
@@ -1380,7 +1385,7 @@
                   <th style="padding:10px 8px;">Competitor</th>
                   <th style="padding:10px 8px;">Team ${isFixedMode ? '' : '(fixed mode)'}</th>
                   <th style="padding:10px 8px;">Healer</th>
-                  <th style="padding:10px 8px;">Role Status</th>
+                  <th style="padding:10px 8px;">Actions</th>
                 </tr>
               </thead>
               <tbody id="tbody-3v3-roles">
@@ -1399,8 +1404,7 @@
                       <input type="checkbox" class="chk-3v3-healer" data-user-id="${esc(p.user_id)}" aria-label="Healer" title="Yes - Healer" ${p.is_healer === 1 ? 'checked' : ''} ${!canManage ? 'disabled' : ''}>
                     </td>
                     <td style="padding:10px 8px;">
-                      ${p.role_confirmed ? '<span style="color:var(--color-tour-green); font-weight:600;">Confirmed</span>' : '<span style="color:var(--color-tour-amber);">Pending</span>'}
-                      ${canManage ? `<button type="button" class="btn btn-secondary btn-3v3-dq" data-user-id="${esc(p.user_id)}" style="margin-left:8px; padding:2px 10px; font-size:0.75rem;">Disqualify</button>` : ''}
+                      ${canManage ? `<button type="button" class="btn btn-secondary btn-3v3-dq" data-user-id="${esc(p.user_id)}" style="padding:2px 10px; font-size:0.75rem;">Disqualify</button>` : '<span class="text-muted">—</span>'}
                     </td>
                   </tr>
                 `).join('')}

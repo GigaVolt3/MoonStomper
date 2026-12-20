@@ -465,10 +465,14 @@ function tournamentCardHtml() {
   const players = Number(live.participant_count) || 0;
   const matches = Number(live.match_count) || 0;
   const meta = `${format} · ${players} players · ${matches} matches`;
+  const mine = (homeState.events?.data?.items || []).find(e => String(e.id) === String(live.id));
+  const reg = mine?.my_registration;
+  const regLabel = reg && reg.status !== 'declined' ? 'Edit registration' : 'Register';
   return cardShell('home-tournament-title', 'Tournament', live.title || 'Tournament', `
     <p class="home-card-sub">${escHtml(meta)}</p>
     ${live.reward ? `<p class="home-card-sub">Reward: ${escHtml(live.reward)}</p>` : ''}
     <div class="home-card-actions">
+      <button type="button" class="btn btn-primary btn-sm" data-home-event="${escHtml(encodeURIComponent(live.id))}">${regLabel}</button>
       <a class="btn btn-secondary" href="/tournament/${encodeURIComponent(live.id)}">View bracket</a>
       <button type="button" class="btn btn-ghost btn-sm" data-home-nav="user-events?segment=tournaments">Browse tournaments</button>
     </div>

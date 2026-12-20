@@ -4,6 +4,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../models/tournament_model.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/markdown_viewer.dart';
+import 'tournament_logic.dart';
 
 class TournamentSwitcherBar extends StatelessWidget {
   const TournamentSwitcherBar({
@@ -93,7 +94,7 @@ class TournamentSwitcherBar extends StatelessWidget {
                       return DropdownMenuItem<String>(
                         value: t.eventId,
                         child:
-                            Text('${t.title} (${t.status.toUpperCase()})'),
+                            Text('${t.title} (${tournamentStatusLabel(t.status)})'),
                       );
                     }).toList(),
                     onChanged: (val) {
@@ -145,9 +146,11 @@ class TournamentHeroHeader extends StatelessWidget {
   const TournamentHeroHeader({
     super.key,
     required this.tourney,
+    this.onRegister,
   });
 
   final TournamentModel tourney;
+  final VoidCallback? onRegister;
 
   @override
   Widget build(BuildContext context) {
@@ -240,15 +243,42 @@ class TournamentHeroHeader extends StatelessWidget {
                     ),
 
                     AppBadge(
-                      label: tourney.status.toUpperCase(),
-                      variant: tourney.status.toLowerCase() == 'completed'
+                      label: tournamentStatusLabel(tourney.status),
+                      variant: (tourney.status.toLowerCase() == 'completed' ||
+                              tourney.status.toLowerCase() == 'ended' ||
+                              tourney.status.toLowerCase() == 'archived')
                           ? AppBadgeVariant.jade
-                          : (tourney.status.toLowerCase() == 'active'
-                              ? AppBadgeVariant.gold
-                              : AppBadgeVariant.cyan),
+                          : (isTournamentLive(tourney.status)
+                              ? AppBadgeVariant.crimson
+                              : (tourney.status.toLowerCase() == 'paused'
+                                  ? AppBadgeVariant.gold
+                                  : (tourney.status.toLowerCase() == 'cancelled'
+                                      ? AppBadgeVariant.muted
+                                      : AppBadgeVariant.azure))),
                     ),
                   ],
                 ),
+                if (isTournamentRegistrationOpen(tourney.status) &&
+                    onRegister != null) ...[
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: ElevatedButton.icon(
+                      icon: const Icon(Icons.how_to_reg_outlined, size: 16),
+                      label: const Text('Register / Edit registration',
+                          style: TextStyle(
+                              fontSize: 12.5, fontWeight: FontWeight.w700)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.gold,
+                        foregroundColor: Colors.black,
+                        padding: AppSpacing.h14v10,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8)),
+                      ),
+                      onPressed: onRegister,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 10),
 
 
@@ -278,7 +308,9 @@ class TournamentHeroHeader extends StatelessWidget {
                       final bool isCompact = width < 600;
 
                       final List<Widget> stats = [
-                        _buildMetaItem('STATUS', tourney.status.toUpperCase(),
+                        _buildMetaItem(
+                            'STATUS',
+                            tournamentStatusLabel(tourney.status),
                             AppColors.gold),
                         _buildMetaItem(
                             'FORMAT',

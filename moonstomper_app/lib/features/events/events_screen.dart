@@ -296,6 +296,8 @@ class _EventsScreenState extends State<EventsScreen> {
           roleSelected: ev.myRole,
           formResponses: ev.myResponses,
           note: ev.myNote,
+          teamId: ev.myTeamId,
+          isHealer: ev.myIsHealer,
         ),
       );
       if (mounted) {
