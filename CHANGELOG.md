@@ -2,6 +2,14 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.77] - 2026-12-20
+
+### ⚡ Performance
+- Where Winds Meet: "Test upgrades" is much faster - each calculator page is reused between checks, waiting polls run quicker, and faster Speed settings no longer use more parallel checks than the device has CPU cores.
+
+### 🐛 Bug Fixes
+- Where Winds Meet: parallel upgrade testing now keeps each calculator's saved build data separate, so every tested change gets a clean result and combined upgrades pick the real best option.
+
 ## [1.0.76] - 2026-12-20
 
 ### ⚡ Performance
