@@ -493,13 +493,38 @@ export function createWwmService(options = {}) {
     const entry = entries.find((e) => e.row.id === nid);
     if (!entry) return null;
     const d = entry.detail; const result = parseJsonObj(entry.row.result_json);
+    let gear = Array.isArray(d.gear) ? d.gear : [];
+    // Older saved details kept gear names but no parsed stats. Rebuild them
+    // from the snapshot so gear advice works on old builds without a refresh.
+    const hasStats = gear.some((g) => (Array.isArray(g.baseAttrs) && g.baseAttrs.length) || (Array.isArray(g.affixes) && g.affixes.length));
+    if (!hasStats) {
+      try {
+        const snap = await db.getLatestSnapshotForFp(uid, entry.row.build_fp);
+        const raw = parseJsonObj(snap?.raw_json);
+        if (isObj(raw.wearEquipsDetailed)) gear = gearFromRole(raw, await safeDict());
+      } catch { /* keep empty gear */ }
+    }
     return {
       ...entry.card, result: Object.keys(result).length ? result : null,
       breakdown: Array.isArray(result.breakdown) ? result.breakdown : (Array.isArray(d.breakdown) ? d.breakdown : []),
       stats: Array.isArray(result.stats) ? result.stats : (Array.isArray(d.stats) ? d.stats : []),
       martialArts: entry.card.martialArts, notices: entry.card.notices,
-      gear: Array.isArray(d.gear) ? d.gear : [], notes: Array.isArray(result.notices) ? result.notices : (Array.isArray(d.notes) ? d.notes : []),
+      gear, notes: Array.isArray(result.notices) ? result.notices : (Array.isArray(d.notes) ? d.notes : []),
     };
+  }
+
+  async function getBuildRoleInfo(userId, id) {
+    const uid = userId == null ? '' : String(userId);
+    const nid = Number(id); if (!Number.isInteger(nid)) return null;
+    const row = await db.getBuild(uid, nid);
+    if (!row) return null;
+    const snap = await db.getLatestSnapshotForFp(uid, row.build_fp);
+    if (!snap) return null;
+    const raw = parseJsonObj(snap.raw_json);
+    if (!isObj(raw.wearEquipsDetailed)) return null;
+    const copy = { ...raw };
+    delete copy.access_token; delete copy.accessToken; delete copy.token;
+    return copy;
   }
 
   async function updateBuild(userId, id, patch = {}) {
@@ -537,7 +562,7 @@ export function createWwmService(options = {}) {
       recipeVersion: recipe?.version ?? null, siteUrl: recipe?.url ?? null,
     };
   }
-  return { processSnapshot, listBuilds, getBuild, updateBuild, deleteBuild, deleteLink, getMeta, getSiteRecipe: getRecipe };
+  return { processSnapshot, listBuilds, getBuild, getBuildRoleInfo, updateBuild, deleteBuild, deleteLink, getMeta, getSiteRecipe: getRecipe };
 }
 
 const defaultService = createWwmService({ catalogue: wwmCatalogue });

@@ -150,6 +150,21 @@ describe('WWM store-only service', () => {
     expect(detail.stats).toEqual([{ label: 'Min Phys Atk', value: '1234 Eff.' }]);
     expect(detail.notices).toEqual(['notice one']);
     expect(detail.result.dps).toBe(60000);
+
+    const roleInfo = await service.getBuildRoleInfo('u1', res.build.id);
+    expect(roleInfo.wearEquipsDetailed).toBeTruthy();
+    expect(roleInfo.access_token).toBeUndefined();
+    expect(await service.getBuildRoleInfo('other', res.build.id)).toBeNull();
+  });
+
+  it('getBuild rebuilds parsed gear for older saved details', async () => {
+    const created = await service.processSnapshot('u-old', ROLE, sampleResult());
+    const row = await db.getBuild('u-old', created.build.id);
+    const stale = JSON.parse(row.detail_json);
+    stale.gear = stale.gear.map((g) => ({ ...g, baseAttrs: [], affixes: [] }));
+    raw.prepare('UPDATE wwm_build SET detail_json = ? WHERE id = ?').run(JSON.stringify(stale), created.build.id);
+    const detail = await service.getBuild('u-old', created.build.id);
+    expect(detail.gear.some((g) => g.affixes.length > 0)).toBe(true);
   });
 
   it('ranks by dps desc across distinct builds and sorts', async () => {
@@ -289,6 +304,10 @@ describe('WWM routes', () => {
     const detail = await api(`/api/wwm/builds/${id}`);
     expect(detail.json.build).not.toHaveProperty('candidates');
     expect(detail.json.build.breakdown[0].label).toBe('Skill A');
+    const savedGear = await api(`/api/wwm/builds/${id}/role-info`);
+    expect(savedGear.status).toBe(200);
+    expect(savedGear.json.roleInfo.wearEquipsDetailed).toBeTruthy();
+    expect((await api('/api/wwm/builds/999/role-info')).status).toBe(404);
 
     const patched = await api(`/api/wwm/builds/${id}`, { method: 'PATCH', body: { label: 'Renamed', pinned: true } });
     expect(patched.json.build.label).toBe('Renamed');

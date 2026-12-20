@@ -445,8 +445,10 @@ class WwmSiteRecipe {
 typedef WwmRecipeLoader = Future<Map<String, dynamic>> Function();
 
 class WwmSiteCalculator {
-  WwmSiteCalculator._();
-  static final WwmSiteCalculator instance = WwmSiteCalculator._();
+  /// Use [WwmSiteCalculator.instance] for normal fetches. A separate instance
+  /// can run gear tests in a background WebView without blocking the main one.
+  WwmSiteCalculator();
+  static final WwmSiteCalculator instance = WwmSiteCalculator();
 
   HeadlessInAppWebView? _web;
   InAppWebViewController? _controller;

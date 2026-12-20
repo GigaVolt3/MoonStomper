@@ -22,7 +22,10 @@ import '../wwm_service.dart';
 
 import 'wwm_build_card.dart';
 
+import '../wwm_gear_advisor.dart';
+import '../wwm_gear_tester.dart';
 import 'wwm_formatters.dart';
+import 'wwm_gear_audit_view.dart';
 
 
 
@@ -100,6 +103,10 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
   /// Gear slots whose stats are expanded (tap a gear tile to toggle).
 
   final Set<int> _openGear = <int>{};
+  bool _testingGear = false;
+  WwmGearTestReport? _gearTestReport;
+  WwmGearProgress? _gearTestProgress;
+  String? _gearTestError;
 
   late Future<WwmBuildDetail> _future;
 
@@ -416,6 +423,10 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
     final Color muted = dark ? AppColors.textMutedDark : AppColors.textMutedLight;
 
     final String title = d.displayName;
+    final WwmGearAdvice gearAdvice = WwmGearAdvice.fromBuild(d);
+    final String gearTestKey = _gearTestCacheKey(d);
+    final WwmGearTestReport? gearReport =
+        _gearTestReport ?? WwmGearTester.instance.cached(gearTestKey);
 
     final num? gearScore = d.gearScore;
 
@@ -821,6 +832,21 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
         const SizedBox(height: 18),
 
+        if (gearAdvice.hasGear) ...<Widget>[
+          const SizedBox(height: 18),
+          WwmGearAuditPanel(
+            advice: gearAdvice,
+            currentPerfection: d.graduationRate,
+            report: gearReport,
+            testing: _testingGear,
+            progress: _gearTestProgress,
+            error: _gearTestError,
+            onTest: d.dps == null
+                ? null
+                : () => unawaited(_runGearTest(d, gearAdvice, gearTestKey)),
+          ),
+        ],
+        const SizedBox(height: 18),
         _sectionTitle('Build', primary),
 
         const SizedBox(height: 8),
@@ -1208,7 +1234,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
           const SizedBox(height: 8),
 
-          _gearGrid(d.gear, dark, primary, secondary, muted),
+          _gearGrid(d.gear, gearAdvice, dark, primary, secondary, muted),
 
         ],
 
@@ -1654,9 +1680,128 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
 
 
+  Widget _gearActionChip(WwmAffixAdvice advice, bool dark) {
+    final Color color;
+    switch (advice.action) {
+      case WwmAffixAction.keep:
+        color = dark ? AppColors.jade : AppColors.successOnLight;
+      case WwmAffixAction.raiseValue:
+        color = dark ? AppColors.goldLight : AppColors.goldOnLight;
+      case WwmAffixAction.swapAffix:
+        color = dark ? AppColors.orange : AppColors.warningOnLight;
+      case WwmAffixAction.notCounted:
+        color = dark ? AppColors.azure : AppColors.infoOnLight;
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: color.withValues(alpha: 0.32)),
+      ),
+      child: Text(
+        advice.action.label,
+        style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: color),
+      ),
+    );
+  }
+
+  Widget _gearStatusChip(WwmSlotAudit audit, bool dark) {
+    final Color color;
+    switch (audit.status) {
+      case 'bad':
+        color = dark ? AppColors.crimson : AppColors.dangerOnLight;
+      case 'check':
+        color = dark ? AppColors.azure : AppColors.infoOnLight;
+      case 'minor':
+        color = dark ? AppColors.goldLight : AppColors.goldOnLight;
+      default:
+        color = dark ? AppColors.jade : AppColors.successOnLight;
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        audit.statusLabel,
+        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: color),
+      ),
+    );
+  }
+
+  Widget _gearFixesBox(WwmSlotAudit audit, bool dark, Color primary, Color secondary, Color muted) {
+    final Color color;
+    switch (audit.status) {
+      case 'bad':
+        color = dark ? AppColors.orange : AppColors.warningOnLight;
+      case 'check':
+        color = dark ? AppColors.azure : AppColors.infoOnLight;
+      case 'minor':
+        color = dark ? AppColors.goldLight : AppColors.goldOnLight;
+      default:
+        color = dark ? AppColors.jade : AppColors.successOnLight;
+    }
+    final String title = audit.status == 'good'
+        ? 'No urgent change'
+        : (audit.status == 'check' ? 'Check this piece' : 'To raise DPS');
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(9),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: color.withValues(alpha: 0.28)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            title.toUpperCase(),
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.5,
+              color: color,
+            ),
+          ),
+          const SizedBox(height: 5),
+          for (final String note in audit.notes)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 5, right: 5),
+                    child: Container(
+                      width: 4,
+                      height: 4,
+                      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      note,
+                      style: TextStyle(fontSize: 11.5, height: 16.5, color: secondary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _gearGrid(
 
     List<WwmGearPiece> gear,
+
+    WwmGearAdvice advice,
 
     bool dark,
 
@@ -1695,8 +1840,12 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                     width: itemWidth,
 
                     child: _gearCard(
-
-                        piece, dark, primary, secondary, muted),
+                        piece,
+                        advice.auditForSlot(piece.slot),
+                        dark,
+                        primary,
+                        secondary,
+                        muted),
 
                   ))
 
@@ -1715,6 +1864,8 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
   Widget _gearCard(
 
     WwmGearPiece g,
+
+    WwmSlotAudit? audit,
 
     bool dark,
 
@@ -1894,6 +2045,16 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
               ),
 
+              if (audit != null)
+
+                Padding(
+
+                  padding: const EdgeInsets.only(right: 6),
+
+                  child: _gearStatusChip(audit, dark),
+
+                ),
+
               if (hasStats)
 
                 Icon(
@@ -2011,37 +2172,33 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
               if (!a.known) {
 
                 final bool isSetEffect = a.kind == 'setEffect';
-
+                final WwmAffixAdvice? adv = audit?.adviceForAffix(a);
                 return Padding(
-
                   padding: const EdgeInsets.symmetric(vertical: 2),
-
-                  child: Text(
-
-                    isSetEffect
-
-                        ? (a.label.isNotEmpty
-
-                            ? a.label
-
-                            : 'Set effect #${a.affixId.isNotEmpty ? a.affixId : a.key}')
-
-                        : 'Unrecognized #${a.affixId.isNotEmpty ? a.affixId : a.key}',
-
-                    style: TextStyle(
-
-                      fontSize: 11.5,
-
-                      color: isSetEffect ? secondary : muted.withValues(alpha: 0.75),
-
-                      fontStyle: isSetEffect ? FontStyle.normal : FontStyle.italic,
-
-                    ),
-
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      if (!isSetEffect && adv != null) ...<Widget>[
+                        _gearActionChip(adv, dark),
+                        const SizedBox(width: 6),
+                      ],
+                      Expanded(
+                        child: Text(
+                          isSetEffect
+                              ? (a.label.isNotEmpty
+                                  ? a.label
+                                  : 'Set effect #${a.affixId.isNotEmpty ? a.affixId : a.key}')
+                              : 'Unrecognized #${a.affixId.isNotEmpty ? a.affixId : a.key}',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: isSetEffect ? secondary : muted.withValues(alpha: 0.75),
+                            fontStyle: isSetEffect ? FontStyle.normal : FontStyle.italic,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-
                 );
-
               }
 
               final double rawQ = a.rollQuality.isFinite ? a.rollQuality : 0;
@@ -2096,19 +2253,13 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
                         ),
 
-                        if (a.tier > 0)
+                        if (audit?.adviceForAffix(a) != null)
 
                           Padding(
 
                             padding: const EdgeInsets.only(right: 6),
 
-                            child: Text(
-
-                              'T${a.tier}',
-
-                              style: TextStyle(fontSize: 10.5, color: muted),
-
-                            ),
+                            child: _gearActionChip(audit!.adviceForAffix(a)!, dark),
 
                           ),
 
@@ -2168,6 +2319,10 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
           ],
 
+          if (open && audit != null)
+
+            _gearFixesBox(audit, dark, primary, secondary, muted),
+
         ],
 
       ),
@@ -2179,6 +2334,70 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
   }
 
 
+
+  String _gearTestCacheKey(WwmBuildDetail d) =>
+      '${d.id}:${d.dps}:${d.calculatedAt?.millisecondsSinceEpoch ?? 0}';
+
+  Future<void> _runGearTest(
+    WwmBuildDetail d,
+    WwmGearAdvice advice,
+    String cacheKey,
+  ) async {
+    if (_testingGear) return;
+    setState(() {
+      _testingGear = true;
+      _gearTestProgress = const WwmGearProgress(
+        done: 0,
+        total: 0,
+        label: 'Loading saved gear...',
+      );
+      _gearTestError = null;
+    });
+    try {
+      final Map<String, dynamic> roleInfo =
+          await WwmService.instance.getBuildRoleInfo(widget.buildId);
+      if (!mounted) return;
+      final WwmGearTestReport report = await WwmGearTester.instance.testBuild(
+        cacheKey: cacheKey,
+        roleInfo: roleInfo,
+        advice: advice,
+        baselineDps: d.dps ?? 0,
+        baselinePerfect: d.graduationRate,
+        optionsForPair: (List<String> arts) =>
+            WwmController.instance.pairOptionsFor(arts),
+        force: _gearTestReport != null ||
+            WwmGearTester.instance.cached(cacheKey) != null,
+        onProgress: (WwmGearProgress p) {
+          if (mounted) setState(() => _gearTestProgress = p);
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _gearTestReport = report;
+        _testingGear = false;
+        _gearTestProgress = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _testingGear = false;
+        _gearTestProgress = null;
+        _gearTestError = _gearTestErrorText(e);
+      });
+    }
+  }
+
+  String _gearTestErrorText(Object e) {
+    if (e is WwmException && e.statusCode == 404) {
+      return 'Saved gear snapshot not found. Refresh this build, then try again.';
+    }
+    if (e is WwmTokenExpired) {
+      return 'WWM login expired. Re-link on the Me page, then refresh this build.';
+    }
+    if (e is WwmException) return e.message;
+    if (e is ApiException) return e.message;
+    return 'Could not test gear changes right now. Try again.';
+  }
 
   Future<void> _runAction(
 

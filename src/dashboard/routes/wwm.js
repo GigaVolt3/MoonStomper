@@ -137,6 +137,22 @@ export function registerWwmRoutes(app, deps = {}) {
     }
   });
 
+  // GET /api/wwm/builds/:id/role-info  (saved gear snapshot for calculator tests)
+  app.get('/api/wwm/builds/:id/role-info', requireAuth, async (req, res) => {
+    try {
+      const userId = userIdOf(req, res);
+      if (userId === null) return;
+      const id = parseBuildId(req.params?.id);
+      if (id === null) return fail(res, 404, 'Build not found');
+      const service = await resolveService(deps);
+      const roleInfo = await service.getBuildRoleInfo(userId, id);
+      if (!roleInfo) return fail(res, 404, 'Saved gear snapshot not found');
+      return res.json({ ok: true, roleInfo });
+    } catch (err) {
+      return fail(res, errorStatus(err), err?.message || 'Failed to load saved gear');
+    }
+  });
+
   // GET /api/wwm/builds/:id
   app.get('/api/wwm/builds/:id', requireAuth, async (req, res) => {
     try {

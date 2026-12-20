@@ -162,6 +162,21 @@ class WwmService {
     return WwmBuildDetail.fromJson(res);
   }
 
+  /// Saved gear snapshot for [id], used to test gear changes in the calculator.
+  Future<Map<String, dynamic>> getBuildRoleInfo(String id) async {
+    final Map<String, dynamic> res = await _request(
+      () => ApiClient.instance.get(
+        ApiEndpoints.wwmBuildRoleInfo(id),
+        useCache: false,
+      ),
+    );
+    final dynamic roleInfo = res['roleInfo'];
+    if (roleInfo is! Map) {
+      throw const WwmException('Saved gear snapshot not found.');
+    }
+    return Map<String, dynamic>.from(roleInfo);
+  }
+
   Future<WwmBuildCard> updateBuild(
     String id, {
     String? label,
