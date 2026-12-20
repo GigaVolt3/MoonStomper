@@ -2,6 +2,11 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.73] - 2026-12-20
+
+### ✨ New Features
+- Profile picture: choose Discord picture or linked Where Winds Meet in-game picture in Edit profile (app and website). Automatic default uses your Discord picture when available, otherwise your linked in-game picture.
+
 ## [1.0.72] - 2026-12-20
 
 ### ✨ New Features
