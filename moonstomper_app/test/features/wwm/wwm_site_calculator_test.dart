@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart' show Size;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moonstomper_app/features/wwm/models/wwm_models.dart';
 import 'package:moonstomper_app/features/wwm/wwm_site_calculator.dart';
@@ -82,6 +83,11 @@ void main() {
             (WwmSiteCalculationException e) => e.step, 'step', 'read-result')),
       );
     });
+  });
+
+  test('headless viewports stay logical desktop sizes', () {
+    expect(WwmSiteCalculator.mobileViewportSize, const Size(1024, 768));
+    expect(WwmSiteCalculator.desktopViewportSize, const Size(1366, 900));
   });
 
   group('recipe merging', () {

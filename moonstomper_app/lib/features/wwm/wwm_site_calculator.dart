@@ -37,7 +37,7 @@ import 'dart:collection';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show Size, WidgetsBinding;
+import 'package:flutter/widgets.dart' show Size;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../../core/api/api_client.dart';
@@ -919,16 +919,20 @@ class WwmSiteCalculator {
     });
   }
 
-  static Size _desktopViewportSize() {
-    double ratio = 1;
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      try {
-        ratio = WidgetsBinding
-            .instance.platformDispatcher.views.first.devicePixelRatio;
-      } catch (_) {}
-      if (ratio < 1) ratio = 1;
+  /// Logical viewport sizes that keep the site's desktop layout (breakpoint
+  /// is 900 CSS px). The Android plugin scales by display density itself;
+  /// multiplying by device pixel ratio here too created multi-thousand-pixel
+  /// surfaces per headless WebView and made phones crawl.
+  static const Size mobileViewportSize = Size(1024, 768);
+  static const Size desktopViewportSize = Size(1366, 900);
+
+  static Size _viewportSize() {
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
+      return mobileViewportSize;
     }
-    return Size(1366 * ratio, 900 * ratio);
+    return desktopViewportSize;
   }
 
   Future<InAppWebViewController> _ensure(WwmSiteRecipe recipe) async {
@@ -937,10 +941,7 @@ class WwmSiteCalculator {
     }
     final Completer<void> loaded = Completer<void>();
     _web = HeadlessInAppWebView(
-      // Desktop-sized viewport so the site renders its full layout (nav tabs, panels).
-      // Android measures this in physical pixels, so scale by the device pixel
-      // ratio to keep a ~1366px-wide page (otherwise phones get the mobile layout).
-      initialSize: _desktopViewportSize(),
+      initialSize: _viewportSize(),
       initialUrlRequest: URLRequest(url: WebUri(recipe.url)),
       initialUserScripts: UnmodifiableListView<UserScript>(<UserScript>[
         UserScript(
