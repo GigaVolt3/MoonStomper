@@ -87,6 +87,10 @@ describe('EVT-2 single sign-up sheet + roster tab', () => {
     expect(src).toContain('id="reg-note"');
     expect(src).toContain('custom-field-input');
     expect(src).toContain("f.field_type === 'select'");
+    expect(src).toContain("label: 'Tank (defense and crowd control)'");
+    expect(src).toContain("label: 'Healer (support)'");
+    expect(src).toContain("label: 'DPS (offense)'");
+    expect(src).not.toContain('Substitute / flex reserve');
   });
 
   it('disables full roles with a waitlist reason unless already yours', () => {

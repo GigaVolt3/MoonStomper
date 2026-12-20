@@ -733,7 +733,23 @@ export async function openEventSheet(ev, initialTab = 'details') {
     (Array.isArray(State.user.managedGuilds) && State.user.managedGuilds.map(String).includes(String(ev.guild_id)))
   );
 
-  const defaultRole = myReg?.role_selected || roles.find(r => !r.is_full)?.name || roles[0]?.name || null;
+  const defaultRole = myReg?.role_selected || roles.find(r => !r.is_full)?.name || roles[0]?.name || 'DPS';
+  const defaultRoleOptions = [
+    { name: 'Tank', label: 'Tank (defense and crowd control)' },
+    { name: 'Healer', label: 'Healer (support)' },
+    { name: 'DPS', label: 'DPS (offense)' },
+  ];
+  const defaultRolesHtml = defaultRoleOptions.map((r) => {
+    const isSelected = defaultRole === r.name;
+    return `
+      <label class="role-option ${isSelected ? 'selected' : ''}">
+        <div class="role-option-main">
+          <input type="radio" name="event-role-radio" value="${r.name}" ${isSelected ? 'checked' : ''}>
+          <span style="font-weight:600;">${r.label}</span>
+        </div>
+      </label>
+    `;
+  }).join('');
   const rolesHtml = roles.map((r) => {
     const isSelected = defaultRole === r.name;
     const isFull = r.is_full;
@@ -822,12 +838,10 @@ export async function openEventSheet(ev, initialTab = 'details') {
             <option value="declined" ${myReg?.status === 'declined' ? 'selected' : ''}>Declined (Not Attending)</option>
           </select>
         </div>
-        ${roles.length > 0 ? `
-          <div class="form-group">
-            <span class="form-label" id="reg-role-label">Role</span>
-            <div role="radiogroup" aria-labelledby="reg-role-label">${rolesHtml}</div>
-          </div>
-        ` : ''}
+        <div class="form-group">
+          <span class="form-label" id="reg-role-label">Role</span>
+          <div role="radiogroup" aria-labelledby="reg-role-label">${roles.length > 0 ? rolesHtml : defaultRolesHtml}</div>
+        </div>
         ${fields.length > 0 ? `
           <div class="form-group" style="border-top:1px solid var(--border); padding-top:1rem;">
             <span class="form-label">Event Registration Form</span>

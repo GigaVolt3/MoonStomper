@@ -371,7 +371,7 @@ class _EventSheetState extends State<_EventSheet> {
         ApiEndpoints.eventRegister(ev.id),
         body: registrationBodyFor(
           status: _selectedStatus,
-          roleSelected: _selectedRole,
+          roleSelected: _selectedRole.isEmpty ? null : _selectedRole,
           formResponses: formResponses,
           note: _noteController.text.trim(),
           teamId: _isFixedTeams
@@ -383,7 +383,7 @@ class _EventSheetState extends State<_EventSheet> {
         ),
       );
       navigator.pop();
-      String message = 'Registered as $_selectedRole.';
+      String message = 'Registration updated';
       if (res is Map<String, dynamic>) {
         if (res['status'] == 'waitlist') {
           message = 'Event full — you have been placed on the waitlist.';
@@ -564,12 +564,6 @@ class _EventSheetState extends State<_EventSheet> {
                 'DPS (offense)',
                 _selectedRole == 'DPS',
                 () => _selectRole('DPS')),
-            const SizedBox(height: 8),
-            _buildDefaultRoleOption(
-                'Sub',
-                'Substitute / flex reserve',
-                _selectedRole == 'Sub',
-                () => _selectRole('Sub')),
           ],
           if (_isFixedTeams) ...[
             const SizedBox(height: 16),
