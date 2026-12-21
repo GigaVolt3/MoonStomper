@@ -8,6 +8,7 @@ import {
   startPresenceRefreshScheduler,
   stopPresenceRefreshSchedulerForTests,
   setPresenceDb,
+  prunePresenceMapsForTests,
   resetPresenceForTests
 } from './discordPresence.js';
 
@@ -120,18 +121,69 @@ describe('discordPresence', () => {
       expect(db.rows.get('u1').status).toBe('online');
     });
 
-    it('offline deletes the row', async () => {
+    it('offline is remembered in memory and row is deleted immediately on a single event', async () => {
       recordPresence('u1', 'online');
       await vi.waitFor(() => expect(db.rows.has('u1')).toBe(true));
       recordPresence('u1', 'offline');
+      await expect(isUserActive('u1')).resolves.toBe(false);
       await vi.waitFor(() => expect(db.rows.has('u1')).toBe(false));
     });
 
-    it('re-upsert updates status + timestamp', async () => {
-      recordPresence('u1', 'online');
-      await vi.waitFor(() => expect(db.rows.has('u1')).toBe(true));
-      recordPresence('u1', 'idle');
-      await vi.waitFor(() => expect(db.rows.get('u1').status).toBe('idle'));
+    it('online → offline bypasses 30 min throttle and persists immediately (cross-process safe)', async () => {
+      let now = 1_000_000;
+      const spy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+      try {
+        recordPresence('u1', 'online');
+        await vi.waitFor(() => expect(db.rows.has('u1')).toBe(true));
+        now += 60 * 1000;
+        recordPresence('u1', 'offline');
+        await vi.waitFor(() => expect(db.rows.has('u1')).toBe(false));
+
+        // Simulate restart / another process: clear in-memory maps and verify DB fallback sees offline
+        resetPresenceForTests();
+        await expect(isUserActive('u1', { now })).resolves.toBe(false);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('unchanged online status refreshes updated_at after >30 min but not within 30 min', async () => {
+      let now = 1_000_000;
+      const spy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+      try {
+        recordPresence('u1', 'online');
+        await vi.waitFor(() => expect(db.rows.get('u1')?.updated_at).toBe(1_000_000));
+        const initialWrites = db.run.mock.calls.filter(([sql]) => sql.includes('INSERT INTO user_presence')).length;
+
+        now += 29 * 60 * 1000;
+        recordPresence('u1', 'online');
+        await new Promise((r) => setTimeout(r, 10));
+        expect(db.rows.get('u1').updated_at).toBe(1_000_000);
+        const midWrites = db.run.mock.calls.filter(([sql]) => sql.includes('INSERT INTO user_presence')).length;
+        expect(midWrites).toBe(initialWrites);
+
+        now += 2 * 60 * 1000;
+        recordPresence('u1', 'online');
+        await vi.waitFor(() => expect(db.rows.get('u1').updated_at).toBe(now));
+        const afterWrites = db.run.mock.calls.filter(([sql]) => sql.includes('INSERT INTO user_presence')).length;
+        expect(afterWrites).toBe(initialWrites + 1);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('re-upsert updates status + timestamp after the 30 min persist window', async () => {
+      let now = Date.now();
+      const spy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+      try {
+        recordPresence('u1', 'online');
+        await vi.waitFor(() => expect(db.rows.has('u1')).toBe(true));
+        now += 31 * 60 * 1000;
+        recordPresence('u1', 'idle');
+        await vi.waitFor(() => expect(db.rows.get('u1').status).toBe('idle'));
+      } finally {
+        spy.mockRestore();
+      }
     });
   });
 
@@ -285,6 +337,79 @@ describe('discordPresence', () => {
       const t3 = startPresenceRefreshScheduler(client, 60000);
       expect(t3).not.toBe(t1);
       stopPresenceRefreshSchedulerForTests();
+    });
+  });
+
+  describe('regression fixes', () => {
+    it('serializes mirror() writes per user so slow INSERT cannot overwrite later DELETE', async () => {
+      const ops = [];
+      const slowDb = fakeDb();
+      const origRun = slowDb.run;
+      setPresenceDb(async (sql, params = []) => {
+        if (sql.includes('INSERT INTO user_presence')) {
+          ops.push('INSERT:start');
+          await new Promise((r) => setTimeout(r, 25));
+          ops.push('INSERT:end');
+        } else if (sql.includes('DELETE FROM user_presence')) {
+          ops.push('DELETE');
+        }
+        return origRun(sql, params);
+      }, slowDb.all);
+
+      recordPresence('u1', 'online');
+      recordPresence('u1', 'offline');
+
+      await vi.waitFor(() => expect(ops).toEqual(['INSERT:start', 'INSERT:end', 'DELETE']));
+      expect(slowDb.rows.has('u1')).toBe(false);
+    });
+
+    it('clears persistedPresence when isUserActive deletes a stale DB row', async () => {
+      let now = 1_000_000;
+      const spy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+      try {
+        recordPresence('u1', 'online');
+        await vi.waitFor(() => expect(db.rows.has('u1')).toBe(true));
+
+        now += 10 * 60 * 1000;
+        await expect(isUserActive('u1', { now, ttlMs: 5 * 60 * 1000 })).resolves.toBe(false);
+        expect(db.rows.has('u1')).toBe(false);
+
+        recordPresence('u1', 'online');
+        await vi.waitFor(() => expect(db.rows.has('u1')).toBe(true));
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('prunes offlineAt entries older than 2h and caps offlineAt at 10000 entries', async () => {
+      let now = 1_000_000;
+      const spy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+      try {
+        recordPresence('u-ttl', 'offline');
+        db.rows.set('u-ttl', { status: 'online', updated_at: now + 90 * 60 * 1000 });
+
+        prunePresenceMapsForTests(now + 90 * 60 * 1000);
+        await expect(isUserActive('u-ttl', { now: now + 90 * 60 * 1000, ttlMs: 3 * 60 * 60 * 1000 })).resolves.toBe(false);
+
+        const after2h = now + 2 * 60 * 60 * 1000 + 1;
+        db.rows.set('u-ttl', { status: 'online', updated_at: after2h });
+        prunePresenceMapsForTests(after2h);
+        await expect(isUserActive('u-ttl', { now: after2h, ttlMs: 3 * 60 * 60 * 1000 })).resolves.toBe(true);
+
+        resetPresenceForTests();
+        for (let i = 0; i < 10005; i++) {
+          recordPresence(`u${i}`, 'offline');
+        }
+        await vi.waitFor(() => expect(db.run).toHaveBeenCalled());
+        prunePresenceMapsForTests(now);
+
+        db.rows.set('u0', { status: 'online', updated_at: now });
+        db.rows.set('u10004', { status: 'online', updated_at: now });
+        await expect(isUserActive('u0', { now })).resolves.toBe(true);
+        await expect(isUserActive('u10004', { now })).resolves.toBe(false);
+      } finally {
+        spy.mockRestore();
+      }
     });
   });
 });

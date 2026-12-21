@@ -505,7 +505,7 @@ Six Render instances (priorities 1..6) plus a local node (priority 100) run the 
 ```
 INSTANCE_PRIORITY=1   # 1..6 = Render, 100 = Local
 ```
-The chain itself is baked into the code (`DEFAULT_INSTANCES`: Render 1..6 → Local), so no shared env var is needed. `INSTANCE_PRIORITY` is the single source of truth: it identifies the node (first chain entry with that priority), sets the bot election role, and sets the GitHub Database sync cadence (unified 4-hour interval — `GITHUB_DB_SYNC_INTERVAL_MS` overrides). `INSTANCES` (same value on all instances), `INSTANCE_ID`, and `BOT_ROLE` are optional overrides:
+The chain itself is baked into the code (`DEFAULT_INSTANCES`: Render 1..6 → Local), so no shared env var is needed. `INSTANCE_PRIORITY` is the single source of truth: it identifies the node (first chain entry with that priority), sets the bot election role, and sets the GitHub Database sync cadence (full 2-way sync default 24 hours — `GITHUB_DB_SYNC_INTERVAL_MS` overrides). `INSTANCES` (same value on all instances), `INSTANCE_ID`, and `BOT_ROLE` are optional overrides:
 ```
 INSTANCES=moonstomper:1:https://moonstomper.onrender.com|moonstomper2:2:https://moonstomper2.onrender.com|local:100:
 INSTANCE_ID=moonstomper
@@ -525,7 +525,7 @@ Setting `INSTANCES` to an explicit empty value opts out of the cluster (legacy l
 ### Database Durability & Cloud Persistence (Render ephemeral disk)
 
 - **Local SQLite Engine (`memory.db`):** Runs high-speed queries locally in WAL mode with sub-millisecond response times.
-- **GitHub Repository Cloud Store (`sujoykar0308-sys/MoonStomper-Database`):** Every 4 hours, during failover events, and upon graceful shutdown, all 53 SQLite tables are committed as human-readable JSON files + `schema.sql` using Git Smart HTTP.
+- **GitHub Repository Cloud Store (`sujoykar0308-sys/MoonStomper-Database`):** An adaptive flush controller commits all dirty tables in one commit. Priority tables (`PRIORITY_TABLES` = event/notification Tier 0 plus accounts/auth/tokens/rewards/economy/redeem/audit tables) trigger `GITHUB_DB_PRIORITY_DELAY_MS` (default 30000) after first dirty; other tables trigger `GITHUB_DB_NORMAL_DELAY_MS` (default 60000). Minimum gap between commits scales with commits in the last 60 minutes: 0-9 → 60s, 10-19 → 180s, 20+ → 360s; when the rolling 24h count reaches `GITHUB_DB_DAILY_SOFT_CAP` (default 300) the gap becomes 600s. Optional gap overrides: `GITHUB_DB_MIN_GAP_LOW_MS`, `GITHUB_DB_MIN_GAP_MID_MS`, `GITHUB_DB_MIN_GAP_HIGH_MS`, `GITHUB_DB_MIN_GAP_OVERCAP_MS`. Any dirty table older than `GITHUB_DB_MAX_STALENESS_MS` (default 1800000 = 30 min) forces an immediate flush ignoring gap/cap; failed pushes keep tables dirty and retry with exponential backoff capped at 5 min (`GITHUB_DB_RETRY_BASE_MS` default 15000). Tables marked dirty during an in-flight push stay dirty. Shutdown, manual `!db-sync`, and full-sync paths bypass gap/cap. A full 2-way sync also runs at startup, shutdown, and on the `GITHUB_DB_SYNC_INTERVAL_MS` cadence (default 86400000 = 24h); the pull scheduler runs every `GITHUB_DB_PULL_INTERVAL_MS` (default 300000 = 5 min). Dirty REST fallback skips tables whose local git-blob SHA equals the remote blob SHA. Status output exposes commits last hour/day and oldest dirty age.
 - **Instant Cold Start Recovery:** If a node restarts on ephemeral disk, `restoreFromGithubIfConfigured()` pulls and applies the schema and all 53 tables in ~1 second.
 
 ### 15.8 GitHub Database Persistence Engine (`turso.js`)

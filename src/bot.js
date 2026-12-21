@@ -141,7 +141,6 @@ registerGuildEvents(client);
 
 let schedulersStarted = false;
 let heartbeatInterval = null;
-let dailySyncInterval = null;
 
 async function activateBot(c) {
   if (schedulersStarted) {
@@ -265,22 +264,6 @@ client.once('clientReady', async (c) => {
       await new Promise(resolve => setTimeout(resolve, 50));
     }
   }, SYNC_INTERVAL_MS);
-
-
-
-  const PERIODIC_SYNC_INTERVAL = 4 * 60 * 60 * 1000;
-  dailySyncInterval = setInterval(async () => {
-    if (!isBotActive()) return;
-    try {
-      const { syncGithubDatabaseBidirectional, isGithubDbConfigured } = await import('./database/githubDbSync.js');
-      if (isGithubDbConfigured()) {
-        console.log('🔄 [Periodic Sync] Running 4-hour 2-way GitHub database synchronization with Git diff check...');
-        await syncGithubDatabaseBidirectional();
-      }
-    } catch (err) {
-      console.error('❌ [Periodic Sync] Automatic database sync failed:', err.message);
-    }
-  }, PERIODIC_SYNC_INTERVAL);
 });
 
 
@@ -298,7 +281,6 @@ async function handleShutdown(signal) {
 
 
   if (heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
-  if (dailySyncInterval) { clearInterval(dailySyncInterval); dailySyncInterval = null; }
   stopSyncManager();
   stopWelcomeDmCacheCleanup();
 
@@ -353,7 +335,6 @@ process.on('uncaughtException', (error) => {
   console.error('⚠️ Uncaught Exception:', error);
 
   if (heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
-  if (dailySyncInterval) { clearInterval(dailySyncInterval); dailySyncInterval = null; }
   stopSyncManager();
   stopWelcomeDmCacheCleanup();
   flushAllBeforeExit('uncaughtException', { budgetMs: 10000 }).finally(() => {

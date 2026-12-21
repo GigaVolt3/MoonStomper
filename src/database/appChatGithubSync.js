@@ -7,20 +7,30 @@ import Database from 'libsql';
 import { getGithubDbConfig } from './githubDbSync.js';
 import { githubFetchWithRetry, getGithubRateState } from '../utils/githubRateGuard.js';
 
+function parsePositiveIntEnv(name, fallback) {
+  const parsed = parseInt(process.env[name] || '', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
 export const APP_CHAT_RELEASE_TAG = process.env.APP_CHAT_RELEASE_TAG || 'app-chat-snapshot';
 export const APP_CHAT_KEEP_ASSETS = Math.min(
   5,
-  Math.max(1, parseInt(process.env.APP_CHAT_BACKUP_KEEP_ASSETS || '5', 10) || 5)
+  Math.max(1, parsePositiveIntEnv('APP_CHAT_BACKUP_KEEP_ASSETS', 3))
 );
 
-export const REGULAR_SYNC_MIN_MS = 15 * 60 * 1000;
-export const REGULAR_SYNC_MAX_MS = 25 * 60 * 1000;
+export const REGULAR_SYNC_MIN_MS = 30 * 60 * 1000;
+export const REGULAR_SYNC_MAX_MS = 45 * 60 * 1000;
 export const PRIORITY_DEBOUNCE_MIN_MS = 120 * 1000;
 export const PRIORITY_DEBOUNCE_MAX_MS = 180 * 1000;
-// Hard floor between scheduler-driven uploads: 1,000 simultaneous signups
+// Scheduler-driven cooldown between attempts: 1,000 simultaneous signups
 // coalesce into one Release upload per window, not one per user.
 export const APP_CHAT_MIN_SYNC_INTERVAL_MS =
-  parseInt(process.env.APP_CHAT_MIN_SYNC_INTERVAL_MS || '', 10) || 240 * 1000;
+  parsePositiveIntEnv('APP_CHAT_MIN_SYNC_INTERVAL_MS', 600 * 1000);
+// Hard floor between actual uploads (even forced ones). Waiters inside the
+// floor coalesce into one upload started when the floor ends.
+export const APP_CHAT_HARD_MIN_UPLOAD_MS = 60 * 1000;
+// A dirty app-chat.db is guaranteed an upload attempt within 30 minutes.
+export const APP_CHAT_MAX_DIRTY_AGE_MS = 30 * 60 * 1000;
 export const SHUTDOWN_FLUSH_TIMEOUT_MS = 18000;
 // Max time a credential write (signup/password) waits for its GitHub upload
 // before the HTTP response goes out. The upload keeps running past this.
@@ -39,16 +49,28 @@ let _cachedRawKey = null;
 let _cachedDerivedKey = null;
 
 let _isDirty = false;
+let _dirtyVersion = 0;
+const _pendingHashChecks = new Set();
+let _hashCheckGateForTests = null;
 let _priorityPending = false;
 let _isSyncing = false;
 let _inFlightSyncPromise = null;
 let _schedulerActive = false;
+let _stopped = false;
 let _schedulerTimings = {};
 let _regularTimer = null;
 let _priorityTimer = null;
+let _floorTimer = null;
+let _floorWaiters = [];
+let _staleTimer = null;
+let _staleTimerTarget = 0;
 let _lastAssetTs = 0;
 let _warnedUnconfiguredReason = null;
+let _warnedMissingBackupKey = false;
 
+let _lastUploadedHash = null;
+let _lastUploadedHashPath = null;
+let _dirtySince = 0;
 let _lastBackupTime = 0;
 let _lastUploadStartedAt = 0;
 // Set when boot restore could not recover the remote snapshot. Uploads are
@@ -83,6 +105,175 @@ function nextSnapshotAssetName(encrypted = true) {
   const now = Date.now();
   _lastAssetTs = now > _lastAssetTs ? now : _lastAssetTs + 1;
   return `app-chat-${_lastAssetTs}.db.gz${encrypted ? '.enc' : ''}`;
+}
+
+function lastHashSidecarPath(dbPath) {
+  return `${dbPath}.lastsha256`;
+}
+
+function readLastUploadedHash(dbPath) {
+  if (!dbPath) return _lastUploadedHash;
+  const resolved = path.resolve(dbPath);
+  if (_lastUploadedHash && _lastUploadedHashPath === resolved) return _lastUploadedHash;
+  try {
+    const raw = fs.readFileSync(lastHashSidecarPath(dbPath), 'utf8').trim().toLowerCase();
+    if (/^[0-9a-f]{64}$/.test(raw)) {
+      _lastUploadedHash = raw;
+      _lastUploadedHashPath = resolved;
+      return raw;
+    }
+  } catch {}
+  return _lastUploadedHash && _lastUploadedHashPath === resolved ? _lastUploadedHash : null;
+}
+
+function recordUploadedHash(dbPath, hash) {
+  _lastUploadedHash = hash;
+  _lastUploadedHashPath = dbPath ? path.resolve(dbPath) : null;
+  if (!dbPath) return;
+  try {
+    fs.writeFileSync(lastHashSidecarPath(dbPath), `${hash}\n`);
+  } catch (err) {
+    console.warn(`[AppChatSync] Could not persist last snapshot hash sidecar: ${err?.message || err}`);
+  }
+}
+
+async function resolveAppChatDbPath(explicitDbPath) {
+  if (explicitDbPath) return explicitDbPath;
+  try {
+    const appChatDb = await import('./appChatDb.js');
+    return appChatDb.getAppChatFile();
+  } catch {
+    return null;
+  }
+}
+
+export function _setAppChatHashCheckGateForTests(gate) {
+  _hashCheckGateForTests = gate || null;
+}
+
+async function trySkipUnchangedSnapshot(opts = {}) {
+  try {
+    if (_hashCheckGateForTests) await _hashCheckGateForTests;
+    const rawSnapshot = await snapshotAppChatDb(opts.dbPath || null);
+    if (!rawSnapshot) {
+      _lastBackupTime = Date.now();
+      _lastBackupStatus = 'skipped';
+      _lastBackupError = null;
+      return { success: true, skipped: true, reason: 'no_db_file' };
+    }
+    const dbFilePath = await resolveAppChatDbPath(opts.dbPath || null);
+    const snapshotHash = crypto.createHash('sha256').update(rawSnapshot).digest('hex');
+    const previousHash = readLastUploadedHash(dbFilePath);
+    if (previousHash && previousHash === snapshotHash) {
+      if (!_isDirty) {
+        _dirtySince = 0;
+        clearStaleTimer();
+      }
+      _lastBackupTime = Date.now();
+      _lastBackupStatus = 'skipped';
+      _lastBackupError = null;
+      return {
+        success: true,
+        skipped: true,
+        reason: 'unchanged',
+        hash: snapshotHash,
+        rawBytes: rawSnapshot.length,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function clearStaleTimer() {
+  if (_staleTimer) {
+    clearTimeout(_staleTimer);
+    _staleTimer = null;
+  }
+  _staleTimerTarget = 0;
+}
+
+function ensureStaleTimer({ minDelayMs = 0 } = {}) {
+  if (_stopped || !_schedulerActive || !_isDirty) {
+    clearStaleTimer();
+    return;
+  }
+  if (!_dirtySince) _dirtySince = Date.now();
+  const deadline = _dirtySince + APP_CHAT_MAX_DIRTY_AGE_MS;
+  if (_staleTimer && _staleTimerTarget <= deadline) return;
+  if (_staleTimer) clearStaleTimer();
+  const delayMs = Math.max(minDelayMs, deadline - Date.now());
+  _staleTimerTarget = Date.now() + delayMs;
+  _staleTimer = setTimeout(() => {
+    _staleTimer = null;
+    _staleTimerTarget = 0;
+    if (_stopped || !_schedulerActive || !_isDirty) return;
+    syncAppChatBackupNow({ reason: 'stale', force: true }).catch(() => null).finally(() => {
+      if (!_stopped && _schedulerActive && _isDirty) {
+        ensureStaleTimer({ minDelayMs: APP_CHAT_HARD_MIN_UPLOAD_MS });
+      }
+    });
+  }, delayMs);
+  _staleTimer.unref?.();
+}
+
+function markDirtyInternal() {
+  if (!_isDirty) _dirtySince = Date.now();
+  _isDirty = true;
+  _dirtyVersion += 1;
+  ensureStaleTimer();
+}
+
+function scheduleFloorFlush() {
+  if (_stopped || _floorTimer) return;
+  const elapsed = _lastUploadStartedAt ? Date.now() - _lastUploadStartedAt : APP_CHAT_HARD_MIN_UPLOAD_MS;
+  const delayMs = Math.max(0, APP_CHAT_HARD_MIN_UPLOAD_MS - elapsed);
+  _floorTimer = setTimeout(() => {
+    _floorTimer = null;
+    drainFloorWaiters();
+  }, delayMs);
+  _floorTimer.unref?.();
+}
+
+async function drainFloorWaiters() {
+  _floorTimer = null;
+  if (_floorWaiters.length === 0) return;
+  if (_stopped) {
+    releaseFloorWaiters({ success: false, reason: 'scheduler_stopped' });
+    return;
+  }
+  const batch = _floorWaiters.splice(0, _floorWaiters.length);
+  const baseOpts = { ...(batch[0].opts || {}) };
+  const result = await syncAppChatBackupNow({
+    ...baseOpts,
+    force: true,
+    _floorBypass: true,
+  }).catch((err) => ({ success: false, error: err?.message || String(err) }));
+  for (const waiter of batch) {
+    try { waiter.resolve(result); } catch {}
+  }
+}
+
+function enqueueFloorWaiter(opts) {
+  if (_stopped) {
+    return Promise.resolve({ success: false, reason: 'scheduler_stopped' });
+  }
+  return new Promise((resolve) => {
+    _floorWaiters.push({ resolve, opts: { ...opts } });
+    scheduleFloorFlush();
+  });
+}
+
+function releaseFloorWaiters(result) {
+  if (_floorTimer) {
+    clearTimeout(_floorTimer);
+    _floorTimer = null;
+  }
+  const waiters = _floorWaiters.splice(0, _floorWaiters.length);
+  for (const waiter of waiters) {
+    try { waiter.resolve(result); } catch {}
+  }
 }
 
 /**
@@ -729,7 +920,11 @@ export async function syncAppChatBackupNow(opts = {}) {
       }
       if (_isSyncing) return { success: false, reason: 'already_syncing' };
       if (!_isDirty) return { success: true, coalesced: true };
-      return syncAppChatBackupNow({ ...opts, _afterInFlight: true });
+      return syncAppChatBackupNow({
+        ...opts,
+        _floorBypass: opts.reason === 'shutdown',
+        _afterInFlight: true,
+      });
     }
     return { success: false, reason: 'already_syncing' };
   }
@@ -742,8 +937,8 @@ export async function syncAppChatBackupNow(opts = {}) {
 
   // While the shared GitHub rate guard is paused every upload fails at the
   // first API call, after the snapshot and gzip have already been paid for.
-  // Retrying every 60-90s that way kept the free Render instance at its CPU
-  // cap. Skip the work and retry once, right after the pause ends.
+  // Retrying in a tight loop kept the free Render instance at its CPU cap.
+  // Skip the work and retry once, right after the pause ends.
   const __pausedUntil = getGithubRateState().pausedUntil || 0;
   if (__pausedUntil > Date.now()) {
     if (opts.reason === 'priority') _priorityPending = true;
@@ -753,7 +948,7 @@ export async function syncAppChatBackupNow(opts = {}) {
 
   // Coalescing cooldown for scheduler-driven syncs: at most one upload per
   // APP_CHAT_MIN_SYNC_INTERVAL_MS window no matter how many users write.
-  // Direct/manual/shutdown calls (opts.force) bypass the cooldown only.
+  // Direct/manual/shutdown calls (opts.force) bypass the regular cooldown.
   const __now = Date.now();
   const __minInterval = opts.minIntervalMs ?? APP_CHAT_MIN_SYNC_INTERVAL_MS;
   if (
@@ -762,20 +957,63 @@ export async function syncAppChatBackupNow(opts = {}) {
     _lastUploadStartedAt &&
     __now - _lastUploadStartedAt < __minInterval
   ) {
-    _isDirty = true;
+    markDirtyInternal();
+    if (opts.reason === 'priority') _priorityPending = true;
     if (_schedulerActive) schedulePriorityDebounce(_schedulerTimings);
     return { success: false, reason: 'cooldown', retryAfterMs: __minInterval - (__now - _lastUploadStartedAt) };
   }
-  _lastUploadStartedAt = Date.now();
+
+  // Hard floor between uploads (even forced ones), except shutdown flush
+  // which must run immediately unless the snapshot hash is unchanged.
+  // Waiters inside the floor coalesce and resolve with one upload's result.
+  if (
+    !opts._floorBypass &&
+    opts.reason !== 'shutdown' &&
+    _lastUploadStartedAt &&
+    __now - _lastUploadStartedAt < APP_CHAT_HARD_MIN_UPLOAD_MS
+  ) {
+    const prevDirtySince = _dirtySince;
+    const hadFloorWaiters = _floorWaiters.length > 0;
+    if (!hadFloorWaiters) {
+      const versionBeforeCheck = _dirtyVersion;
+      const check = trySkipUnchangedSnapshot(opts);
+      _pendingHashChecks.add(check);
+      let unchanged = null;
+      try {
+        unchanged = await check;
+      } finally {
+        _pendingHashChecks.delete(check);
+      }
+      if (unchanged) {
+        // Only clear dirty if no write arrived while the snapshot was hashed.
+        if (_dirtyVersion === versionBeforeCheck) {
+          _isDirty = false;
+          _dirtySince = 0;
+          clearStaleTimer();
+        }
+        return unchanged;
+      }
+      if (!_isDirty) {
+        _isDirty = true;
+        _dirtyVersion += 1;
+        _dirtySince = prevDirtySince || Date.now();
+      } else if (prevDirtySince && (!_dirtySince || prevDirtySince < _dirtySince)) {
+        _dirtySince = prevDirtySince;
+      }
+      ensureStaleTimer();
+    }
+    return enqueueFloorWaiter(opts);
+  }
 
   if (_priorityTimer) {
     clearTimeout(_priorityTimer);
     _priorityTimer = null;
   }
 
+  const dirtySinceBeforeSync = _dirtySince;
+  const dirtyVersionBeforeSync = _dirtyVersion;
   _isSyncing = true;
   const hadPriority = _priorityPending;
-  _isDirty = false;
   _priorityPending = false;
 
   const fetchImpl = opts.fetchImpl || globalThis.fetch;
@@ -802,25 +1040,64 @@ export async function syncAppChatBackupNow(opts = {}) {
           }
         } catch {}
         if (__rowTotal === 0) {
-          _isDirty = true;
+          markDirtyInternal();
           console.error('[AppChatSync] Upload refused: local database is empty (empty_snapshot_refused). Remote snapshots untouched.');
           return { success: false, reason: 'empty_snapshot_refused' };
         }
       }
       const rawSnapshot = await snapshotAppChatDb(opts.dbPath || null);
       if (!rawSnapshot) {
+        if (_dirtyVersion === dirtyVersionBeforeSync) {
+          _isDirty = false;
+          _dirtySince = 0;
+          clearStaleTimer();
+        }
         _lastBackupTime = Date.now();
         _lastBackupStatus = 'skipped';
         _lastBackupError = null;
         return { success: true, skipped: true, reason: 'no_db_file' };
       }
 
+      let dbFilePath = opts.dbPath || null;
+      if (!dbFilePath) {
+        try {
+          const appChatDb = await import('./appChatDb.js');
+          dbFilePath = appChatDb.getAppChatFile();
+        } catch {}
+      }
+      const snapshotHash = crypto.createHash('sha256').update(rawSnapshot).digest('hex');
+      const previousHash = readLastUploadedHash(dbFilePath);
+      if (previousHash && previousHash === snapshotHash) {
+        if (_dirtyVersion === dirtyVersionBeforeSync) {
+          _isDirty = false;
+          _dirtySince = 0;
+          clearStaleTimer();
+        }
+        _lastBackupTime = Date.now();
+        _lastBackupStatus = 'skipped';
+        _lastBackupError = null;
+        return {
+          success: true,
+          skipped: true,
+          reason: 'unchanged',
+          hash: snapshotHash,
+          rawBytes: rawSnapshot.length,
+        };
+      }
+
       const encryptedPayload = compressSnapshot(rawSnapshot, config.key);
       const release = await ensureSnapshotRelease(fetchImpl, config, signal);
       const assetName = nextSnapshotAssetName(Boolean(config.key));
+      _lastUploadStartedAt = Date.now();
       const uploadedAsset = await uploadReleaseAsset(fetchImpl, config, release, assetName, encryptedPayload, signal);
+      recordUploadedHash(dbFilePath, snapshotHash);
       const deletedCount = await pruneOldSnapshotAssets(fetchImpl, config, release, uploadedAsset, keepAssets, signal);
 
+      if (_dirtyVersion === dirtyVersionBeforeSync) {
+        _isDirty = false;
+        _dirtySince = 0;
+        clearStaleTimer();
+      }
       _lastBackupTime = Date.now();
       _lastBackupStatus = 'success';
       _lastBackupError = null;
@@ -841,7 +1118,10 @@ export async function syncAppChatBackupNow(opts = {}) {
         durationMs: Date.now() - start,
       };
     } catch (err) {
+      if (!_isDirty) _dirtySince = dirtySinceBeforeSync || Date.now();
+      else if (dirtySinceBeforeSync && dirtySinceBeforeSync < _dirtySince) _dirtySince = dirtySinceBeforeSync;
       _isDirty = true;
+      _dirtyVersion += 1;
       if (hadPriority) _priorityPending = true;
       _lastBackupTime = Date.now();
       _lastBackupStatus = 'error';
@@ -851,8 +1131,11 @@ export async function syncAppChatBackupNow(opts = {}) {
     } finally {
       _isSyncing = false;
       _inFlightSyncPromise = null;
-      if (_schedulerActive && _isDirty && _priorityPending && !_priorityTimer) {
-        schedulePriorityDebounce(_schedulerTimings);
+      if (!_stopped && _schedulerActive && _isDirty) {
+        ensureStaleTimer();
+        if (_priorityPending && !_priorityTimer) {
+          schedulePriorityDebounce(_schedulerTimings);
+        }
       }
     }
   })();
@@ -862,9 +1145,9 @@ export async function syncAppChatBackupNow(opts = {}) {
 }
 
 // One retry timer for the end of a GitHub rate pause. It occupies the
-// priority slot so markAppChatDirty() cannot start a 60-90s retry loop.
+// priority slot so markAppChatDirty() cannot start a tight retry loop.
 function schedulePauseRetry(pausedUntil) {
-  if (!_schedulerActive) return;
+  if (_stopped || !_schedulerActive) return;
   if (_priorityTimer) {
     clearTimeout(_priorityTimer);
     _priorityTimer = null;
@@ -872,27 +1155,27 @@ function schedulePauseRetry(pausedUntil) {
   const delayMs = Math.max(1000, pausedUntil - Date.now()) + randomIntInclusive(5000, 30000);
   _priorityTimer = setTimeout(() => {
     _priorityTimer = null;
-    if (!_schedulerActive || !_isDirty) return;
+    if (_stopped || !_schedulerActive || !_isDirty) return;
     syncAppChatBackupNow({ reason: 'priority' }).catch(() => null);
   }, delayMs);
   _priorityTimer.unref?.();
 }
 
 function schedulePriorityDebounce(timings = {}) {
-  if (_priorityTimer || !_schedulerActive) return;
+  if (_priorityTimer || _stopped || !_schedulerActive) return;
   const minMs = timings.priorityMinMs ?? PRIORITY_DEBOUNCE_MIN_MS;
   const maxMs = timings.priorityMaxMs ?? PRIORITY_DEBOUNCE_MAX_MS;
   const delayMs = randomIntInclusive(minMs, maxMs);
   _priorityTimer = setTimeout(() => {
     _priorityTimer = null;
-    if (!_schedulerActive || !_isDirty) return;
+    if (_stopped || !_schedulerActive || !_isDirty) return;
     syncAppChatBackupNow({ reason: 'priority' }).catch(() => null);
   }, delayMs);
   _priorityTimer.unref?.();
 }
 
 function scheduleNextRegularSync(timings = {}) {
-  if (!_schedulerActive) return;
+  if (_stopped || !_schedulerActive) return;
   if (_regularTimer) {
     clearTimeout(_regularTimer);
     _regularTimer = null;
@@ -903,7 +1186,7 @@ function scheduleNextRegularSync(timings = {}) {
 
   _regularTimer = setTimeout(async () => {
     _regularTimer = null;
-    if (!_schedulerActive) return;
+    if (_stopped || !_schedulerActive) return;
     if (_isDirty) {
       await syncAppChatBackupNow({ reason: 'interval', _timings: timings }).catch(() => null);
     }
@@ -915,10 +1198,10 @@ function scheduleNextRegularSync(timings = {}) {
 /**
  * Mark app-chat.db as having unbacked-up writes.
  * When priority=true (account signup/password mutations), schedules an earlier
- * 60-90s debounced sync if the background scheduler is active.
+ * 120-180s debounced sync if the background scheduler is active.
  */
 export function markAppChatDirty({ priority = false } = {}) {
-  _isDirty = true;
+  markDirtyInternal();
   if (priority) {
     _priorityPending = true;
   }
@@ -932,7 +1215,7 @@ export function markAppChatDirty({ priority = false } = {}) {
 /**
  * Credential mutations (signup, password set/reset, profile save) must not
  * wait 2-3 minutes for the priority debounce: a Render restart/redeploy in
- * that window (or the 8s shutdown flush missing) loses the write forever
+ * that window (or the 18s shutdown flush missing) loses the write forever
  * because the local app-chat.db is ephemeral. Start a forced upload now;
  * it is coalesced by the in-flight guard, and resolves to an
  * `unconfigured`/`already_syncing` result immediately when backup is off.
@@ -962,21 +1245,33 @@ export function requestPrioritySyncNow({ waitMs = PRIORITY_SYNC_WAIT_MS } = {}) 
   return Promise.race([upload, timeout]).finally(() => clearTimeout(timer));
 }
 
+function warnMissingBackupKeyOnce() {
+  if (_warnedMissingBackupKey) return;
+  _warnedMissingBackupKey = true;
+  console.error(
+    '[AppChatSync] WARNING: APP_CHAT_BACKUP_KEY is not set. app-chat.db backups will be ' +
+    'uploaded to GitHub UNENCRYPTED (plain gzip). Set APP_CHAT_BACKUP_KEY to enable AES-256-GCM encryption.'
+  );
+}
+
 export function startAppChatBackupScheduler(timings = {}) {
   const config = getAppChatBackupConfig();
+  if (!config.key) warnMissingBackupKeyOnce();
   if (!config.configured) {
     warnDisabledOnce(config.missingReason);
     return false;
   }
   if (_schedulerActive) return true;
 
+  _stopped = false;
   _schedulerActive = true;
   _schedulerTimings = timings || {};
   console.log(
     `[AppChatSync] Started ${config.key ? 'encrypted' : 'plaintext gzip'} Release backup scheduler ` +
-    `(15-25m jitter when dirty, 60-90s priority debounce, repo=${config.repo}, tag=${config.tag}).`
+    `(30-45m jitter when dirty, 120-180s priority debounce, repo=${config.repo}, tag=${config.tag}).`
   );
   scheduleNextRegularSync(_schedulerTimings);
+  ensureStaleTimer();
   if (_isDirty && _priorityPending && !_priorityTimer && !_isSyncing) {
     schedulePriorityDebounce(_schedulerTimings);
   }
@@ -984,6 +1279,7 @@ export function startAppChatBackupScheduler(timings = {}) {
 }
 
 export function stopAppChatBackupScheduler() {
+  _stopped = true;
   _schedulerActive = false;
   _schedulerTimings = {};
   if (_regularTimer) {
@@ -994,11 +1290,13 @@ export function stopAppChatBackupScheduler() {
     clearTimeout(_priorityTimer);
     _priorityTimer = null;
   }
+  clearStaleTimer();
+  releaseFloorWaiters({ success: false, reason: 'scheduler_stopped' });
 }
 
 /**
  * Flush one final snapshot on SIGTERM/SIGINT if dirty (or await an in-flight upload),
- * strictly bounded by timeoutMs (~8 seconds) so Render shutdowns complete cleanly.
+ * strictly bounded by timeoutMs (18 seconds default) so Render shutdowns complete cleanly.
  */
 export async function flushAppChatOnShutdown({ timeoutMs = SHUTDOWN_FLUSH_TIMEOUT_MS, ...syncOpts } = {}) {
   stopAppChatBackupScheduler();
@@ -1007,7 +1305,7 @@ export async function flushAppChatOnShutdown({ timeoutMs = SHUTDOWN_FLUSH_TIMEOU
   if (!config.configured) {
     return { flushed: false, reason: 'unconfigured' };
   }
-  if (!_isDirty && !_inFlightSyncPromise) {
+  if (!_isDirty && !_inFlightSyncPromise && _pendingHashChecks.size === 0) {
     return { flushed: false, reason: 'clean' };
   }
 
@@ -1025,6 +1323,9 @@ export async function flushAppChatOnShutdown({ timeoutMs = SHUTDOWN_FLUSH_TIMEOU
   });
 
   const flushTask = (async () => {
+    if (_pendingHashChecks.size > 0) {
+      await Promise.allSettled([..._pendingHashChecks]);
+    }
     if (_inFlightSyncPromise) {
       await _inFlightSyncPromise.catch(() => null);
     }
@@ -1076,15 +1377,23 @@ export function getAppChatBackupStatus() {
 
 export function resetAppChatSyncForTests() {
   stopAppChatBackupScheduler();
+  _stopped = false;
   _bootRestoreFailed = false;
   _lastUploadStartedAt = 0;
+  _lastUploadedHash = null;
+  _lastUploadedHashPath = null;
+  _dirtySince = 0;
   _isDirty = false;
+  _dirtyVersion = 0;
+  _pendingHashChecks.clear();
+  _hashCheckGateForTests = null;
   _priorityPending = false;
   _isSyncing = false;
   _inFlightSyncPromise = null;
   _cachedRawKey = null;
   _cachedDerivedKey = null;
   _warnedUnconfiguredReason = null;
+  _warnedMissingBackupKey = false;
   _lastBackupTime = 0;
   _lastBackupStatus = 'never';
   _lastBackupError = null;

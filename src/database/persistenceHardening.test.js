@@ -275,14 +275,14 @@ describe('empty-overwrite protection', () => {
     expect(fetchMock.mock.calls.some((c) => String(c[1]?.method || 'GET') !== 'GET')).toBe(false);
   });
 
-  it('appChat refuses uploads after failed boot restore and keeps 5 assets', async () => {
+  it('appChat refuses uploads after failed boot restore and keeps 3 assets by default', async () => {
     process.env.APP_CHAT_BACKUP_KEY = 'a'.repeat(64);
     _setAppChatBootRestoreFailedForTests(true);
     const fetchImpl = vi.fn();
     const res = await syncAppChatBackupNow({ fetchImpl });
     expect(res).toMatchObject({ success: false, reason: 'boot_restore_failed' });
     expect(fetchImpl).not.toHaveBeenCalled();
-    expect(APP_CHAT_KEEP_ASSETS).toBe(5);
+    expect(APP_CHAT_KEEP_ASSETS).toBe(3);
   });
 
   it('appChat scheduler syncs coalesce under the minimum-interval cooldown', async () => {

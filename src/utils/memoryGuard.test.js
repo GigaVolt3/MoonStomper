@@ -187,6 +187,8 @@ describe('memory budget: unbounded structures', () => {
 
 
       'src/database/githubDbSync.js': '_lastExportRowCounts keyed by table name (schema-bounded)',
+
+      'src/services/codeSyncService.js': '_syncTimesByKey keyed by database handle (one entry per DB)',
     };
 
     const suspicious = [];

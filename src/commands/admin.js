@@ -433,7 +433,7 @@ export async function execute(interaction) {
         fields: [
           { name: 'GitHub Database', value: isConfigured ? `Active (\`${status.repo}\`)` : 'Not configured', inline: true },
           { name: 'Branch', value: `\`${status.branch}\``, inline: true },
-          { name: 'Sync Interval', value: 'Every 4 Hours', inline: true },
+          { name: 'Sync Interval', value: 'GITHUB_DB_SYNC_INTERVAL_MS full sync (default 24h); adaptive push: 30s priority / 60s normal, never >30 min behind', inline: true },
           { name: 'Last sync', value: status.lastSyncStatus === 'success' ? 'Success' : (status.lastSyncStatus || 'Pending'), inline: true },
           { name: 'Last Commit', value: status.lastCommitSha ? `\`${status.lastCommitSha.slice(0, 7)}\`` : 'None', inline: true },
           { name: 'Tables Synced', value: `${status.tablesCount} tables (${status.rowsCount} rows)`, inline: true }

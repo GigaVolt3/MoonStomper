@@ -2,7 +2,7 @@ import _discordPkg from 'discord.js';
 const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = _discordPkg;
 import { db as memoryDb } from '../database/memoryDb.js';
 import { markTableDirty } from '../database/githubDbSync.js';
-import { CODES_SYNC_INTERVAL_MS, isCodesEnabled } from '../services/codeSyncService.js';
+import { CODES_SYNC_INTERVAL_MS, isCodesEnabled, getSyncTimes } from '../services/codeSyncService.js';
 import { dashboardUrl } from '../utils/dashboardLinks.js';
 
 export const REQUIRED_CHANNEL_PERMS = [
@@ -189,15 +189,18 @@ export function createExchangeCodeExecutor(deps = {}) {
     if (sub === 'status') {
       const binding = db.prepare('SELECT * FROM guild_code_channels WHERE guild_id = ?').get(guildId);
       const syncState = db.prepare('SELECT last_ok_at, last_attempt_at, stale, last_error FROM code_sync_state WHERE id = 1').get();
+      const syncTimes = getSyncTimes(db);
+      const lastAttemptAt = syncTimes.lastAttemptAt ?? (syncState?.last_attempt_at != null ? Number(syncState.last_attempt_at) : null);
+      const lastSuccessAt = syncTimes.lastSuccessAt ?? (syncState?.last_ok_at != null ? Number(syncState.last_ok_at) : null);
 
-      const nextPollText = syncState?.last_attempt_at
-        ? formatDiscordRelative(Number(syncState.last_attempt_at) + syncIntervalMs)
+      const nextPollText = lastAttemptAt
+        ? formatDiscordRelative(lastAttemptAt + syncIntervalMs)
         : 'Within 5 minutes';
 
       const freshnessLine = syncState?.stale
-        ? `Stale (last ok ${formatDiscordRelative(syncState.last_ok_at)})`
-        : syncState?.last_ok_at
-          ? `Fresh (last ok ${formatDiscordRelative(syncState.last_ok_at)})`
+        ? `Stale (last ok ${formatDiscordRelative(lastSuccessAt)})`
+        : lastSuccessAt
+          ? `Fresh (last ok ${formatDiscordRelative(lastSuccessAt)})`
           : 'Not synced yet';
 
       if (!binding) {

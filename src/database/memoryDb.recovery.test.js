@@ -206,7 +206,7 @@ describe('executeWithRetry corruption escalation (integration)', () => {
     expect(exitSpy).toHaveBeenCalledWith(1);
 
 
-    expect(dbInst.prepare).toHaveBeenCalledTimes(2);
+    expect(dbInst.prepare).toHaveBeenCalledTimes(1);
     expect(fsMocks.renameSync).toHaveBeenCalledTimes(4);
   });
 });

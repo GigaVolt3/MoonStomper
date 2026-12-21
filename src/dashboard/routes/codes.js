@@ -4,7 +4,7 @@ import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import { db as memoryDb } from '../../database/memoryDb.js';
 import { markTableDirty } from '../../database/githubDbSync.js';
 import { getClientIp } from '../../utils/clientIp.js';
-import { isCodesEnabled, syncCodes, CODES_SYNC_INTERVAL_MS } from '../../services/codeSyncService.js';
+import { isCodesEnabled, syncCodes, CODES_SYNC_INTERVAL_MS, getSyncTimes } from '../../services/codeSyncService.js';
 
 const ALLOWED_SOURCES = new Set(['web', 'app', 'discord']);
 const ALLOWED_STATUS_FILTERS = new Set(['active', 'expired', 'all']);
@@ -104,8 +104,11 @@ export function registerCodeRoutes(app, ctx = {}) {
       const syncState = db.prepare(
         'SELECT last_ok_at, last_attempt_at, stale, last_error, payload_hash FROM code_sync_state WHERE id = 1'
       ).get() || null;
+      const syncTimes = getSyncTimes(db);
+      const lastAttemptAt = syncTimes.lastAttemptAt ?? (syncState?.last_attempt_at != null ? Number(syncState.last_attempt_at) : null);
+      const lastSuccessAt = syncTimes.lastSuccessAt ?? (syncState?.last_ok_at != null ? Number(syncState.last_ok_at) : null);
 
-      if (lazySync && (!syncState?.last_attempt_at || nowFn() - Number(syncState.last_attempt_at) > CODES_SYNC_INTERVAL_MS)) {
+      if (lazySync && (!lastAttemptAt || nowFn() - lastAttemptAt > CODES_SYNC_INTERVAL_MS)) {
         Promise.resolve(syncCodesFn()).catch(() => {});
       }
 
@@ -174,8 +177,8 @@ export function registerCodeRoutes(app, ctx = {}) {
         authenticated: Boolean(accountId),
         codes,
         stale: Boolean(syncState?.stale),
-        updatedAt: syncState?.last_ok_at ? new Date(Number(syncState.last_ok_at)).toISOString() : null,
-        lastAttemptAt: syncState?.last_attempt_at ? new Date(Number(syncState.last_attempt_at)).toISOString() : null,
+        updatedAt: lastSuccessAt != null ? new Date(lastSuccessAt).toISOString() : null,
+        lastAttemptAt: lastAttemptAt != null ? new Date(lastAttemptAt).toISOString() : null,
         attribution: { name: 'yar.gg', url: 'https://codes.yar.gg' }
       };
 

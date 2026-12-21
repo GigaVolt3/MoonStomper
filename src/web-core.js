@@ -66,6 +66,8 @@ async function fetchAndCacheAvatars() {
 }
 
 
+let githubSchedulersStarted = false;
+
 async function startWeb() {
   console.log('🚀 Starting MoonStomper Web Dashboard Process...');
 
@@ -146,12 +148,21 @@ async function startWeb() {
     import('./database/appChatGithubSync.js')
       .then(({ startAppChatBackupScheduler }) => startAppChatBackupScheduler())
       .catch((err) => console.warn('[AppChatSync] Scheduler start skipped:', err.message));
-    import('./database/githubDbSync.js')
-      .then((m) => {
-        m.startPriorityDbSyncScheduler(parseInt(process.env.GITHUB_DB_PRIORITY_INTERVAL_MS, 10) || 75000);
-        m.startGithubDbBackupScheduler(4 * 60 * 60 * 1000);
-      })
-      .catch((err) => console.warn('[GithubDbSync] Scheduler start skipped:', err.message));
+    if (!githubSchedulersStarted) {
+      const { isBotActive } = await import('./utils/syncManager.js');
+      const { isSelfPrimary } = await import('./utils/instanceRegistry.js');
+      if (!isBotActive() && !isSelfPrimary()) {
+        console.log('[GithubDbSync] Schedulers not started: this instance is not ACTIVE/leader.');
+      } else {
+        githubSchedulersStarted = true;
+        import('./database/githubDbSync.js')
+          .then((m) => {
+            m.startPriorityDbSyncScheduler();
+            m.startGithubDbBackupScheduler(m.getGithubDbFullSyncIntervalMs());
+          })
+          .catch((err) => { githubSchedulersStarted = false; console.warn('[GithubDbSync] Scheduler start skipped:', err.message); });
+      }
+    }
     import('./utils/groqModelCatalog.js')
       .then(({ startGroqModelCatalog }) => startGroqModelCatalog())
       .catch((err) => console.warn('[GroqCatalog] Startup skipped:', err.message));

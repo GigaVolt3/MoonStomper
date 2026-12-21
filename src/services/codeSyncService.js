@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { db as memoryDb } from '../database/memoryDb.js';
+import { db as memoryDb, isMemoryDbHandle } from '../database/memoryDb.js';
 import { markTableDirty } from '../database/githubDbSync.js';
 import { eventBus, Events } from './eventBus.js';
 
@@ -127,6 +127,69 @@ export function validateCodesPayload(payload) {
   };
 }
 
+const SYNC_TIME_PERSIST_THROTTLE_MS = 60 * 60 * 1000;
+const _syncTimesByKey = new Map();
+const _syncTimesByDbFallback = new WeakMap();
+
+function syncTimesStoreKey(db) {
+  // Any memory.db handle (including one captured before a reopen) shares one entry.
+  if (db === memoryDb || isMemoryDbHandle(db)) return 'memoryDb';
+  const name = typeof db?.name === 'string' ? db.name : '';
+  if (name) return `name:${name}`;
+  const filename = typeof db?.filename === 'string' ? db.filename : '';
+  if (filename) return `file:${filename}`;
+  return null;
+}
+
+function ensureSyncTimes(db) {
+  const key = syncTimesStoreKey(db);
+  const store = key ? _syncTimesByKey : _syncTimesByDbFallback;
+  const mapKey = key || db;
+  let entry = store.get(mapKey);
+  if (entry?.initialized) return entry;
+  const row = readSyncState(db);
+  entry = {
+    initialized: true,
+    lastAttemptAt: row?.last_attempt_at != null ? Number(row.last_attempt_at) : null,
+    lastSuccessAt: row?.last_ok_at != null ? Number(row.last_ok_at) : null
+  };
+  store.set(mapKey, entry);
+  return entry;
+}
+
+export function getSyncTimes(db = memoryDb) {
+  const entry = ensureSyncTimes(db);
+  return {
+    lastAttemptAt: entry.lastAttemptAt,
+    lastSuccessAt: entry.lastSuccessAt
+  };
+}
+
+function markSyncAttempt(db, at) {
+  const entry = ensureSyncTimes(db);
+  entry.lastAttemptAt = at;
+}
+
+function markSyncSuccess(db, at) {
+  const entry = ensureSyncTimes(db);
+  entry.lastAttemptAt = at;
+  entry.lastSuccessAt = at;
+}
+
+function persistAttemptIfDue(db, { now, prevState, markDirty }) {
+  const persistedAt = prevState?.last_attempt_at != null ? Number(prevState.last_attempt_at) : null;
+  if (persistedAt !== null && now - persistedAt < SYNC_TIME_PERSIST_THROTTLE_MS) {
+    return false;
+  }
+  db.prepare(`
+    UPDATE code_sync_state
+    SET last_attempt_at = ?, last_ok_at = ?
+    WHERE id = 1
+  `).run(now, now);
+  safeMarkDirty(markDirty, 'code_sync_state');
+  return true;
+}
+
 function readSyncState(db) {
   return db.prepare(
     'SELECT id, etag, payload_hash, last_ok_at, last_attempt_at, stale, last_error FROM code_sync_state WHERE id = 1'
@@ -145,6 +208,20 @@ function recordSyncSuccessState(db, { etag, payloadHash, now, lastError = null }
       stale = 0,
       last_error = excluded.last_error
   `).run(etag ?? null, payloadHash ?? null, now, now, lastError);
+}
+
+function optSame(a, b) {
+  return (a ?? null) === (b ?? null);
+}
+
+function needsSyncStateWrite(prevState, { etag, payloadHash, lastError }) {
+  if (!prevState) return true;
+  if (Number(prevState.stale || 0) !== 0) return true;
+  if ((prevState.last_error ?? null) !== (lastError ?? null)) return true;
+  // Match recordSyncSuccessState COALESCE semantics: a missing new value keeps the stored one.
+  if ((prevState.etag ?? null) !== (etag ?? prevState.etag ?? null)) return true;
+  if ((prevState.payload_hash ?? null) !== (payloadHash ?? prevState.payload_hash ?? null)) return true;
+  return false;
 }
 
 function recordSyncFailureState(db, { now, error }) {
@@ -212,8 +289,19 @@ async function executeSync(options = {}) {
       const response = await fetchCodesWithTimeout({ fetchImpl, url, headers, timeoutMs });
 
       if (response.status === 304) {
-        recordSyncSuccessState(db, { etag: null, payloadHash: null, now: attemptAt, lastError: null });
-        safeMarkDirty(markDirty, 'code_sync_state');
+        // 304 means payload is unchanged; only rewrite state when it actually
+        // needs repair (missing row, stale flag, or prior error).
+        markSyncSuccess(db, attemptAt);
+        if (needsSyncStateWrite(prevState, {
+          etag: prevState?.etag ?? null,
+          payloadHash: prevState?.payload_hash ?? null,
+          lastError: null
+        })) {
+          recordSyncSuccessState(db, { etag: null, payloadHash: null, now: attemptAt, lastError: null });
+          safeMarkDirty(markDirty, 'code_sync_state');
+        } else {
+          persistAttemptIfDue(db, { now: attemptAt, prevState, markDirty });
+        }
         return {
           ok: true,
           notModified: true,
@@ -244,13 +332,23 @@ async function executeSync(options = {}) {
       }
 
       if (parsed.maintenance) {
-        recordSyncSuccessState(db, {
-          etag: null,
-          payloadHash: null,
-          now: attemptAt,
-          lastError: parsed.notice ? `maintenance: ${parsed.notice}` : 'maintenance'
-        });
-        safeMarkDirty(markDirty, 'code_sync_state');
+        const maintenanceError = parsed.notice ? `maintenance: ${parsed.notice}` : 'maintenance';
+        markSyncSuccess(db, attemptAt);
+        if (needsSyncStateWrite(prevState, {
+          etag: prevState?.etag ?? null,
+          payloadHash: prevState?.payload_hash ?? null,
+          lastError: maintenanceError
+        })) {
+          recordSyncSuccessState(db, {
+            etag: null,
+            payloadHash: null,
+            now: attemptAt,
+            lastError: maintenanceError
+          });
+          safeMarkDirty(markDirty, 'code_sync_state');
+        } else {
+          persistAttemptIfDue(db, { now: attemptAt, prevState, markDirty });
+        }
         return {
           ok: true,
           notModified: false,
@@ -269,7 +367,7 @@ async function executeSync(options = {}) {
 
       const diffResult = db.transaction(() => {
         const existingRows = db.prepare(
-          'SELECT code, status, first_seen_at, expired_at FROM redeem_codes'
+          'SELECT code, status, added_at, verified_at, expires_at, expired_at, first_seen_at FROM redeem_codes'
         ).all();
         const existingMap = new Map(existingRows.map((r) => [r.code, r]));
 
@@ -295,20 +393,37 @@ async function executeSync(options = {}) {
         let added = 0;
         let expiredCount = 0;
         let removedCount = 0;
+        let codesChanged = false;
 
         for (const item of parsed.active) {
           const prev = existingMap.get(item.code);
           const firstSeenAt = prev ? Number(prev.first_seen_at) : attemptAt;
-          upsertStmt.run(
-            item.code,
-            'active',
-            item.addedAt,
-            item.verifiedAt,
-            item.expiresAt,
-            null,
-            firstSeenAt,
-            attemptAt
-          );
+          const next = {
+            status: 'active',
+            added_at: item.addedAt ?? (prev ? prev.added_at : null),
+            verified_at: item.verifiedAt ?? (prev ? prev.verified_at : null),
+            expires_at: item.expiresAt ?? null,
+            expired_at: null
+          };
+          const changed = !prev
+            || prev.status !== next.status
+            || !optSame(prev.added_at, next.added_at)
+            || !optSame(prev.verified_at, next.verified_at)
+            || !optSame(prev.expires_at, next.expires_at)
+            || !optSame(prev.expired_at, next.expired_at);
+          if (changed) {
+            upsertStmt.run(
+              item.code,
+              next.status,
+              next.added_at,
+              next.verified_at,
+              next.expires_at,
+              next.expired_at,
+              firstSeenAt,
+              attemptAt
+            );
+            codesChanged = true;
+          }
           if (!prev) {
             added++;
             newCodes.push({
@@ -325,16 +440,32 @@ async function executeSync(options = {}) {
           const prev = existingMap.get(item.code);
           const firstSeenAt = prev ? Number(prev.first_seen_at) : attemptAt;
           const expiredAt = item.expiredAt || prev?.expired_at || null;
-          upsertStmt.run(
-            item.code,
-            'expired',
-            item.addedAt,
-            item.verifiedAt,
-            item.expiresAt,
-            expiredAt,
-            firstSeenAt,
-            attemptAt
-          );
+          const next = {
+            status: 'expired',
+            added_at: item.addedAt ?? (prev ? prev.added_at : null),
+            verified_at: item.verifiedAt ?? (prev ? prev.verified_at : null),
+            expires_at: item.expiresAt ?? null,
+            expired_at: expiredAt
+          };
+          const changed = !prev
+            || prev.status !== next.status
+            || !optSame(prev.added_at, next.added_at)
+            || !optSame(prev.verified_at, next.verified_at)
+            || !optSame(prev.expires_at, next.expires_at)
+            || !optSame(prev.expired_at, next.expired_at);
+          if (changed) {
+            upsertStmt.run(
+              item.code,
+              next.status,
+              next.added_at,
+              next.verified_at,
+              next.expires_at,
+              next.expired_at,
+              firstSeenAt,
+              attemptAt
+            );
+            codesChanged = true;
+          }
           if (prev && prev.status === 'active') {
             expiredCount++;
             newlyExpired.push({ code: item.code });
@@ -346,22 +477,35 @@ async function executeSync(options = {}) {
             if (prev.status !== 'removed') {
               markRemovedStmt.run(attemptAt, prev.code);
               removedCount++;
+              codesChanged = true;
             }
           }
         }
 
-        recordSyncSuccessState(db, {
+        const stateChanged = needsSyncStateWrite(prevState, {
           etag: responseEtag,
           payloadHash,
-          now: attemptAt,
           lastError: null
         });
+        if (stateChanged) {
+          recordSyncSuccessState(db, {
+            etag: responseEtag,
+            payloadHash,
+            now: attemptAt,
+            lastError: null
+          });
+        }
 
-        return { newCodes, newlyExpired, added, expiredCount, removedCount };
+        return { newCodes, newlyExpired, added, expiredCount, removedCount, codesChanged, stateChanged };
       })();
 
-      safeMarkDirty(markDirty, 'redeem_codes');
-      safeMarkDirty(markDirty, 'code_sync_state');
+      if (!diffResult.stateChanged) {
+        persistAttemptIfDue(db, { now: attemptAt, prevState, markDirty });
+      }
+      markSyncSuccess(db, attemptAt);
+
+      if (diffResult.codesChanged) safeMarkDirty(markDirty, 'redeem_codes');
+      if (diffResult.stateChanged) safeMarkDirty(markDirty, 'code_sync_state');
 
       const updatedAt = parsed.updatedAt || new Date(attemptAt).toISOString();
       if (diffResult.newlyExpired.length > 0 && bus && typeof bus.emit === 'function') {
@@ -397,6 +541,7 @@ async function executeSync(options = {}) {
   const failedAt = nowFn();
   const errorMsg = String(lastError?.message || lastError || 'Unknown sync error');
   recordSyncFailureState(db, { now: failedAt, error: errorMsg });
+  markSyncAttempt(db, failedAt);
   safeMarkDirty(markDirty, 'code_sync_state');
 
   return {

@@ -13,6 +13,20 @@ export function getBetaChatFile() {
 export const BETA_TABLE = 'beta_discord_messages';
 
 let db = null;
+let pragmaOptimizeInterval = null;
+const PRAGMA_OPTIMIZE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+function runPragmaOptimize(handle = db) {
+  try { handle?.pragma('optimize'); } catch {}
+}
+
+function ensurePragmaOptimizeInterval() {
+  if (pragmaOptimizeInterval) return;
+  pragmaOptimizeInterval = setInterval(() => {
+    runPragmaOptimize();
+  }, PRAGMA_OPTIMIZE_INTERVAL_MS);
+  try { pragmaOptimizeInterval.unref?.(); } catch {}
+}
 
 export function ensureBetaSchema(d) {
   d.exec(`CREATE TABLE IF NOT EXISTS ${BETA_TABLE} (
@@ -45,10 +59,12 @@ export function getBetaDb() {
     try { db.pragma('temp_store = FILE'); } catch {}
     try { db.pragma('mmap_size = 0'); } catch {}
     try { db.pragma('busy_timeout = 5000'); } catch {}
-    try { db.pragma('wal_autocheckpoint = 200'); } catch {}
+    try { db.pragma('wal_autocheckpoint = 1000'); } catch {}
     try { db.pragma('journal_size_limit = 67108864'); } catch {}
     try { db.pragma('soft_heap_limit = 8388608'); } catch {}
     ensureBetaSchema(db);
+    runPragmaOptimize(db);
+    ensurePragmaOptimizeInterval();
   }
   return db;
 }

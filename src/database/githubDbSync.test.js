@@ -96,17 +96,22 @@ describe('githubDbSync — Structured GitHub Repository Database Engine', () => 
   });
 
   it('syncs a single table to GitHub JSON file via REST fallback', async () => {
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => ({ sha: 'old_sha_123' })
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => ({ commit: { sha: 'new_sha_456' } })
-      });
+    const jsonRes = (data, status = 200) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => data,
+      text: async () => JSON.stringify(data)
+    });
+    const fetchMock = vi.fn(async (url, opts = {}) => {
+      const method = opts.method || 'GET';
+      if (url.includes('/git/ref/heads/')) return jsonRes({ object: { sha: 'parent_sha_123' } });
+      if (url.includes('/git/trees/') && method === 'GET') return jsonRes({ tree: [] });
+      if (url.includes('/git/blobs') && method === 'POST') return jsonRes({ sha: 'blob_sha_1' });
+      if (url.endsWith('/git/trees') && method === 'POST') return jsonRes({ sha: 'tree_sha_1' });
+      if (url.includes('/git/commits') && method === 'POST') return jsonRes({ sha: 'new_sha_456' });
+      if (url.includes('/git/refs/heads/') && method === 'PATCH') return jsonRes({});
+      throw new Error(`unexpected fetch ${method} ${url}`);
+    });
     global.fetch = fetchMock;
 
     const mockDb = {

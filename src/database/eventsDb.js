@@ -965,26 +965,71 @@ export function clearTournamentMatchesFromRound(eventId, roundNum) {
 
 
 
-export function upsertDiscordUser(userId, username, ign = '', gameUid = '', avatarUrl = '') {
-  if (!userId) return;
-  try {
-    const stmt = db.prepare(`
-      INSERT INTO discord_users (user_id, username, ign, game_uid, avatar_url, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(user_id) DO UPDATE SET
-        username    = CASE WHEN excluded.username != '' THEN excluded.username ELSE discord_users.username END,
-        ign         = CASE WHEN excluded.ign     != '' THEN excluded.ign     ELSE discord_users.ign END,
-        game_uid    = CASE WHEN excluded.game_uid != '' THEN excluded.game_uid ELSE discord_users.game_uid END,
-        avatar_url  = CASE WHEN excluded.avatar_url != '' THEN excluded.avatar_url ELSE discord_users.avatar_url END,
-        updated_at  = excluded.updated_at
-    `);
-    stmt.run(userId, username || '', ign || '', gameUid || '', avatarUrl || '', Date.now());
-  } catch (e) {
+function mergeDiscordUser(existing, username, ign, gameUid, avatarUrl) {
+  const prev = existing || {};
+  return {
+    username: username || prev.username || '',
+    ign: ign || prev.ign || '',
+    game_uid: gameUid || prev.game_uid || '',
+    avatar_url: avatarUrl || prev.avatar_url || ''
+  };
+}
 
+function discordUserRowUnchanged(existing, next) {
+  if (!existing) return false;
+  return (existing.username || '') === next.username
+    && (existing.ign || '') === next.ign
+    && (existing.game_uid || '') === next.game_uid
+    && (existing.avatar_url || '') === next.avatar_url;
+}
+
+export function upsertDiscordUsers(entries = []) {
+  if (!Array.isArray(entries) || entries.length === 0) return 0;
+  try {
+    const now = Date.now();
+    let changed = 0;
+    db.transaction(() => {
+      const selectStmt = db.prepare(
+        `SELECT username, ign, game_uid, avatar_url FROM discord_users WHERE user_id = ?`
+      );
+      const upsertStmt = db.prepare(`
+        INSERT INTO discord_users (user_id, username, ign, game_uid, avatar_url, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+          username   = excluded.username,
+          ign        = excluded.ign,
+          game_uid   = excluded.game_uid,
+          avatar_url = excluded.avatar_url,
+          updated_at = excluded.updated_at
+      `);
+      for (const e of entries) {
+        const userId = e && (e.userId ?? e.user_id);
+        if (!userId) continue;
+        const existing = selectStmt.get(userId) || null;
+        const next = mergeDiscordUser(
+          existing,
+          e.username || '',
+          e.ign || '',
+          e.gameUid ?? e.game_uid ?? '',
+          e.avatarUrl ?? e.avatar_url ?? ''
+        );
+        if (discordUserRowUnchanged(existing, next)) continue;
+        upsertStmt.run(userId, next.username, next.ign, next.game_uid, next.avatar_url, now);
+        changed++;
+      }
+    })();
+    return changed;
+  } catch (e) {
     if (!e.message.includes('no such table')) {
       console.warn('[discord_users] upsert error:', e.message);
     }
+    return 0;
   }
+}
+
+export function upsertDiscordUser(userId, username, ign = '', gameUid = '', avatarUrl = '') {
+  if (!userId) return false;
+  return upsertDiscordUsers([{ userId, username, ign, gameUid, avatarUrl }]) > 0;
 }
 
 export function getDiscordUser(userId) {
@@ -1061,10 +1106,11 @@ export function backfillDiscordUsersFromProfiles() {
 }
 
 
-setTimeout(() => {
+const discordBackfillTimer = setTimeout(() => {
   backfillDiscordUsersFromProfiles();
   repairSeriesEventRoles().catch(err => console.warn('[eventsDb] Series role repair failed:', err.message));
 }, 15000);
+discordBackfillTimer.unref?.();
 
 
 

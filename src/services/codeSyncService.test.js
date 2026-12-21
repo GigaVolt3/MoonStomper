@@ -10,7 +10,8 @@ import {
   startCodeSyncScheduler,
   stopCodeSyncScheduler,
   syncCodes,
-  validateCodesPayload
+  validateCodesPayload,
+  getSyncTimes
 } from './codeSyncService.js';
 
 function makeTempDb() {
@@ -149,12 +150,13 @@ describe('codeSyncService', () => {
     expect(rows.get('OLD1').status).toBe('removed');
   });
 
-  it('sends If-None-Match and updates only last_ok_at on 304 without emitting', async () => {
+  it('sends If-None-Match and skips rewriting state on an unchanged 304 without emitting', async () => {
     const bus = new EventEmitter();
     const emitted = [];
     bus.on('codes:new', (evt) => emitted.push(evt));
 
     let t = 1_700_000_000_000;
+    const firstOkAt = t;
     const seenHeaders = [];
 
     await syncCodes({
@@ -194,7 +196,7 @@ describe('codeSyncService', () => {
 
     const state = db.prepare('SELECT * FROM code_sync_state WHERE id = 1').get();
     expect(state.etag).toBe('W/"abc"');
-    expect(state.last_ok_at).toBe(t);
+    expect(state.last_ok_at).toBe(firstOkAt);
     expect(state.stale).toBe(0);
     expect(db.prepare('SELECT code FROM redeem_codes').all().map((r) => r.code)).toEqual(['ALPHA']);
   });
@@ -295,6 +297,93 @@ describe('codeSyncService', () => {
     expect(recRes.ok).toBe(true);
     expect(recRes.stale).toBe(false);
     expect(db.prepare('SELECT stale, last_error FROM code_sync_state WHERE id = 1').get()).toMatchObject({ stale: 0, last_error: null });
+  });
+
+  it('keeps in-memory sync times fresh on unchanged 304/200 and persists attempt at most hourly', async () => {
+    const bus = new EventEmitter();
+    let t = 1_700_000_000_000;
+    const payload = { updatedAt: '2026-12-12T17:00:00Z', active: [{ code: 'ALPHA' }], expired: [] };
+    const dirty = [];
+    const opts = (fetchImpl) => ({
+      db,
+      bus,
+      markDirty: (table) => dirty.push(table),
+      nowFn: () => t,
+      retryDelaysMs: [],
+      fetchImpl
+    });
+
+    await syncCodes(opts(async () => makeResponse(200, payload, { ETag: 'W/"abc"' })));
+    expect(getSyncTimes(db)).toEqual({ lastAttemptAt: t, lastSuccessAt: t });
+
+    // Unchanged 304 shortly after: memory fresh, DB attempt throttled.
+    t += 300_000;
+    const firstDirty = dirty.length;
+    await syncCodes(opts(async () => makeResponse(304, '')));
+    expect(getSyncTimes(db)).toEqual({ lastAttemptAt: t, lastSuccessAt: t });
+    let state = db.prepare('SELECT * FROM code_sync_state WHERE id = 1').get();
+    expect(state.last_attempt_at).toBe(1_700_000_000_000);
+    expect(dirty.length).toBe(firstDirty);
+
+    // Unchanged 200 shortly after: memory fresh, DB attempt still throttled.
+    t += 300_000;
+    await syncCodes(opts(async () => makeResponse(200, payload, { ETag: 'W/"abc"' })));
+    expect(getSyncTimes(db)).toEqual({ lastAttemptAt: t, lastSuccessAt: t });
+    state = db.prepare('SELECT * FROM code_sync_state WHERE id = 1').get();
+    expect(state.last_attempt_at).toBe(1_700_000_000_000);
+
+    // After an hour since persisted attempt, unchanged 304 persists attempt time.
+    t += 3_600_000;
+    await syncCodes(opts(async () => makeResponse(304, '')));
+    expect(getSyncTimes(db)).toEqual({ lastAttemptAt: t, lastSuccessAt: t });
+    state = db.prepare('SELECT * FROM code_sync_state WHERE id = 1').get();
+    expect(state.last_attempt_at).toBe(t);
+    expect(state.last_ok_at).toBe(t);
+    expect(dirty).toContain('code_sync_state');
+  });
+
+  it('treats missing new ETag/hash as unchanged per COALESCE and skips DB writes', async () => {
+    const bus = new EventEmitter();
+    let t = 1_700_000_000_000;
+    const payload = { updatedAt: '2026-12-12T17:00:00Z', active: [{ code: 'ALPHA' }], expired: [] };
+    const dirty = [];
+    const opts = (headers) => ({
+      db,
+      bus,
+      markDirty: (table) => dirty.push(table),
+      nowFn: () => t,
+      retryDelaysMs: [],
+      fetchImpl: async () => makeResponse(200, payload, headers)
+    });
+
+    await syncCodes(opts({ ETag: 'W/"keep"' }));
+    const stateBefore = db.prepare('SELECT etag, payload_hash, last_ok_at FROM code_sync_state WHERE id = 1').get();
+    t += 300_000;
+    dirty.length = 0;
+    await syncCodes(opts({}));
+
+    const stateAfter = db.prepare('SELECT etag, payload_hash, last_ok_at FROM code_sync_state WHERE id = 1').get();
+    expect(stateAfter).toMatchObject({ etag: stateBefore.etag, payload_hash: stateBefore.payload_hash, last_ok_at: stateBefore.last_ok_at });
+    expect(dirty).not.toContain('code_sync_state');
+  });
+
+  it('keeps in-memory sync times across db handles sharing a stable key', async () => {
+    const bus = new EventEmitter();
+    let t = 1_700_000_000_000;
+    const payload = { updatedAt: '2026-12-12T17:00:00Z', active: [{ code: 'ALPHA' }], expired: [] };
+    db.name = 'stable-sync-times-test';
+    await syncCodes({
+      db,
+      bus,
+      markDirty: null,
+      nowFn: () => t,
+      retryDelaysMs: [],
+      fetchImpl: async () => makeResponse(200, payload, { ETag: 'W/"abc"' })
+    });
+
+    const otherHandle = Object.create(db);
+    const times = getSyncTimes(otherHandle);
+    expect(times).toEqual({ lastAttemptAt: t, lastSuccessAt: t });
   });
 
   it('validateCodesPayload rejects invalid inputs', () => {

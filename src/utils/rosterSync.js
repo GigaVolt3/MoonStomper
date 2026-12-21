@@ -1,5 +1,5 @@
 import { getProfile, saveProfile, clearVacationStatus, getProfilesForUsers } from '../database/db.js';
-import { upsertDiscordUser } from '../database/eventsDb.js';
+import { upsertDiscordUser, upsertDiscordUsers } from '../database/eventsDb.js';
 import { syncMemberRoles } from './roles.js';
 import { getOrCreateActiveMemberChannel } from './channelSetup.js';
 import { bulkDeleteMessages } from './discordUtils.js';
@@ -29,6 +29,7 @@ export function enqueueGuildTask(guildId, task) {
       let timeoutId;
       const timeoutPromise = new Promise((_, reject) => {
         timeoutId = setTimeout(() => reject(new Error('Sync task timed out after 30s')), 30000);
+        timeoutId.unref?.();
       });
       const taskPromise = Promise.resolve().then(task);
       return Promise.race([taskPromise, timeoutPromise])
@@ -70,10 +71,14 @@ async function performSyncActiveMemberThreads(guild) {
     const members = allMembers.filter(m => !m.user.bot);
 
 
+    const discordUsers = [];
     for (const [memberId, member] of members) {
       const avatarUrl = member.user?.displayAvatarURL?.({ extension: 'png', size: 128 }) || '';
-      if (avatarUrl) upsertDiscordUser(memberId, member.user.username, '', '', avatarUrl);
+      if (avatarUrl) {
+        discordUsers.push({ userId: memberId, username: member.user.username, ign: '', gameUid: '', avatarUrl });
+      }
     }
+    if (discordUsers.length > 0) upsertDiscordUsers(discordUsers);
 
     const memberIds = Array.from(members.keys());
     const dbProfiles = getProfilesForUsers(memberIds);

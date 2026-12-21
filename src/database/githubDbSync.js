@@ -173,6 +173,303 @@ function sqlIdent(name) {
   return `"${s}"`;
 }
 
+// --- Table sharding helpers ------------------------------------------------
+
+export function getGithubDbShardRows() {
+  return parsePositiveIntEnv('GITHUB_DB_SHARD_ROWS', 1000);
+}
+
+// Shard bucket for a rowid (or ordinal for WITHOUT ROWID tables):
+// fixed ranges of shardSize ids, so appending rows only touches the last shard.
+export function computeShardBucket(rowOrOrdinal, shardSize = getGithubDbShardRows()) {
+  const sizeNum = Number(shardSize);
+  const size = Number.isFinite(sizeNum) && sizeNum > 0 ? Math.floor(sizeNum) : 1000;
+  const value = Number(rowOrOrdinal);
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.floor(value / size));
+}
+
+export function shardFileName(bucket) {
+  const bNum = Number(bucket);
+  const b = Number.isFinite(bNum) && bNum > 0 ? Math.floor(bNum) : 0;
+  return `part-${String(b).padStart(4, '0')}.json`;
+}
+
+// Map a repo-relative table path (single file or shard) back to its table name.
+// Returns null for anything that is not a tables/<table>.json or
+// tables/<table>/part-NNNN.json path.
+export function parseTablePath(relPath) {
+  if (typeof relPath !== 'string') return null;
+  const p = relPath.replace(/\\/g, '/');
+  let m = /^tables\/([^/]+)\.json$/.exec(p);
+  if (m) return m[1];
+  m = /^tables\/([^/]+)\/part-\d{4,}\.json$/.exec(p);
+  if (m) return m[1];
+  return null;
+}
+
+function getTableRowCount(db, tableName) {
+  try {
+    const stmt = db.prepare(`SELECT COUNT(*) AS c FROM ${sqlIdent(tableName)}`);
+    let row = null;
+    if (stmt && typeof stmt.get === 'function') row = stmt.get();
+    else if (stmt && typeof stmt.all === 'function') {
+      const arr = stmt.all();
+      row = Array.isArray(arr) ? arr[0] : arr;
+    }
+    if (row && row.c != null && Number.isFinite(Number(row.c))) return Number(row.c);
+  } catch {}
+  return null;
+}
+
+function getShardOrderInfo(db, tableName) {
+  let withoutRowid = false;
+  let pkCols = [];
+  try {
+    const stmt = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`);
+    let row = null;
+    if (stmt && typeof stmt.get === 'function') row = stmt.get(tableName);
+    else if (stmt && typeof stmt.all === 'function') row = (stmt.all(tableName) || [])[0];
+    if (row && typeof row.sql === 'string' && /WITHOUT\s+ROWID/i.test(row.sql)) withoutRowid = true;
+  } catch {}
+  try {
+    const stmt = db.prepare(`PRAGMA table_info(${sqlIdent(tableName)})`);
+    const cols = stmt && typeof stmt.all === 'function' ? stmt.all() : [];
+    if (Array.isArray(cols)) {
+      pkCols = cols.filter(c => c && Number(c.pk) > 0)
+        .sort((a, b) => Number(a.pk) - Number(b.pk))
+        .map(c => c.name)
+        .filter(Boolean);
+    }
+  } catch {}
+  if (withoutRowid) {
+    return pkCols.length > 0 ? { mode: 'pk', pkCols } : null;
+  }
+  for (const alias of ['_rowid_', 'rowid', 'oid']) {
+    try {
+      db.prepare(`SELECT ${alias} AS __ghdb_rowid__ FROM ${sqlIdent(tableName)} LIMIT 1`);
+      return { mode: 'rowid', rowidExpr: alias };
+    } catch {}
+  }
+  return null;
+}
+
+function getTableLayoutOnDisk(tablesDir, tableName) {
+  const singlePath = path.join(tablesDir, `${tableName}.json`);
+  const shardDir = path.join(tablesDir, tableName);
+  const shardFiles = [];
+  try {
+    if (fs.existsSync(shardDir) && fs.statSync(shardDir).isDirectory()) {
+      for (const f of fs.readdirSync(shardDir)) {
+        if (/^part-\d{4,}\.json$/.test(f)) shardFiles.push(f);
+      }
+      shardFiles.sort();
+    }
+  } catch {}
+  return { singlePath, shardDir, shardFiles };
+}
+
+function getExistingLayoutBytes(tablesDir, tableName) {
+  const { singlePath, shardDir, shardFiles } = getTableLayoutOnDisk(tablesDir, tableName);
+  let total = 0;
+  try { total += fs.statSync(singlePath).size; } catch {}
+  for (const f of shardFiles) {
+    try { total += fs.statSync(path.join(shardDir, f)).size; } catch {}
+  }
+  return total;
+}
+
+function writeShardRow(fd, row, first) {
+  if (!first) fs.writeSync(fd, ',\n');
+  fs.writeSync(fd, '  ' + JSON.stringify(row));
+}
+
+// Stream a large table into fixed-bucket shard temp files inside shardDir.
+// Returns { rowCount, tempFiles: [{ bucket, name, tmpPath }] }.
+function streamTableShardsToDir(db, tableName, shardDir, shardSize, orderInfo) {
+  fs.mkdirSync(shardDir, { recursive: true });
+  const tempFiles = [];
+  let currentBucket = null;
+  let currentFd = null;
+  let currentFirst = true;
+  let rowCount = 0;
+  let ordinal = 0;
+  const closeCurrent = () => {
+    if (currentFd === null) return;
+    fs.writeSync(currentFd, '\n]');
+    fs.closeSync(currentFd);
+    currentFd = null;
+  };
+  const openBucket = (bucket) => {
+    closeCurrent();
+    const name = shardFileName(bucket);
+    const tmpPath = path.join(shardDir, name + '.tmp');
+    currentFd = fs.openSync(tmpPath, 'w');
+    fs.writeSync(currentFd, '[\n');
+    currentBucket = bucket;
+    currentFirst = true;
+    tempFiles.push({ bucket, name, tmpPath });
+  };
+  try {
+    let stmt;
+    if (orderInfo.mode === 'rowid') {
+      const alias = orderInfo.rowidExpr;
+      stmt = db.prepare(`SELECT ${alias} AS __ghdb_rowid__, * FROM ${sqlIdent(tableName)} ORDER BY ${alias} ASC`);
+      for (const row of stmt.iterate()) {
+        const rowid = row.__ghdb_rowid__;
+        delete row.__ghdb_rowid__;
+        const bucket = computeShardBucket(rowid, shardSize);
+        if (bucket !== currentBucket) openBucket(bucket);
+        writeShardRow(currentFd, row, currentFirst);
+        currentFirst = false;
+        rowCount++;
+      }
+    } else {
+      const orderBy = orderInfo.pkCols.map(c => `${sqlIdent(c)} ASC`).join(', ');
+      stmt = db.prepare(`SELECT * FROM ${sqlIdent(tableName)} ORDER BY ${orderBy}`);
+      for (const row of stmt.iterate()) {
+        const bucket = computeShardBucket(ordinal, shardSize);
+        ordinal++;
+        if (bucket !== currentBucket) openBucket(bucket);
+        writeShardRow(currentFd, row, currentFirst);
+        currentFirst = false;
+        rowCount++;
+      }
+    }
+    if (currentFd === null) {
+      // Empty result despite a large count estimate: keep a valid empty shard.
+      openBucket(0);
+    }
+    closeCurrent();
+    return { rowCount, tempFiles };
+  } catch (err) {
+    try { closeCurrent(); } catch {}
+    for (const t of tempFiles) { try { fs.unlinkSync(t.tmpPath); } catch {} }
+    throw err;
+  }
+}
+
+// Write the local snapshot for one table in whichever layout it currently
+// needs (single file or shards), deleting files from the old layout and stale
+// shards. opts.beforeCommit(info) may return a guard object to abort before any
+// existing file is replaced/removed.
+function writeTableSnapshotToLocal(activeDb, tableName, tablesDir, opts = {}) {
+  if (!fs.existsSync(tablesDir)) fs.mkdirSync(tablesDir, { recursive: true });
+  const shardRows = opts.shardRows ?? getGithubDbShardRows();
+  const { singlePath, shardDir, shardFiles } = getTableLayoutOnDisk(tablesDir, tableName);
+
+  // Heal conflicts before reading existing layout metadata.
+  try { healWorktreeFileIfConflicted(activeDb, singlePath, tableName); } catch {}
+  for (const f of shardFiles) {
+    try { healWorktreeFileIfConflicted(activeDb, path.join(shardDir, f), tableName); } catch {}
+  }
+
+  const existingBytes = getExistingLayoutBytes(tablesDir, tableName);
+  const rowCountEstimate = getTableRowCount(activeDb, tableName);
+  const orderInfo = rowCountEstimate != null && rowCountEstimate > shardRows
+    ? getShardOrderInfo(activeDb, tableName)
+    : null;
+  const useShards = Boolean(orderInfo);
+
+  if (!useShards) {
+    const tmpPath = singlePath + '.tmp';
+    let rowCount = 0;
+    try {
+      rowCount = streamTableToJson(activeDb, tableName, tmpPath);
+      let producedBytes = 0;
+      try { producedBytes = fs.statSync(tmpPath).size; } catch {}
+      const guard = opts.beforeCommit
+        ? opts.beforeCommit({ rowCount, layout: 'single', existingBytes, tmpFiles: [tmpPath], producedBytes })
+        : null;
+      if (guard) {
+        try { fs.unlinkSync(tmpPath); } catch {}
+        return { guarded: guard, rowCount, layout: 'single' };
+      }
+      let changed = true;
+      try { changed = !filesEqualStreaming(singlePath, tmpPath); } catch { changed = true; }
+      if (changed) fs.renameSync(tmpPath, singlePath);
+      else { try { fs.unlinkSync(tmpPath); } catch {} }
+
+      const targets = changed ? [`tables/${tableName}.json`] : [];
+      const removed = [];
+      for (const f of shardFiles) {
+        try { fs.unlinkSync(path.join(shardDir, f)); } catch {}
+        removed.push(`tables/${tableName}/${f}`);
+      }
+      try {
+        if (fs.existsSync(shardDir) && fs.readdirSync(shardDir).length === 0) fs.rmdirSync(shardDir);
+      } catch {}
+      return {
+        rowCount,
+        layout: 'single',
+        files: [`tables/${tableName}.json`],
+        targets,
+        removed,
+        changed: targets.length > 0 || removed.length > 0,
+      };
+    } catch (err) {
+      try { fs.unlinkSync(tmpPath); } catch {}
+      throw err;
+    }
+  }
+
+  // Sharded layout.
+  let streamed = null;
+  try {
+    streamed = streamTableShardsToDir(activeDb, tableName, shardDir, shardRows, orderInfo);
+    const tmpFiles = streamed.tempFiles.map(t => t.tmpPath);
+    let producedBytes = 0;
+    for (const p of tmpFiles) { try { producedBytes += fs.statSync(p).size; } catch {} }
+    const guard = opts.beforeCommit
+      ? opts.beforeCommit({ rowCount: streamed.rowCount, layout: 'shards', existingBytes, tmpFiles, producedBytes })
+      : null;
+    if (guard) {
+      for (const p of tmpFiles) { try { fs.unlinkSync(p); } catch {} }
+      return { guarded: guard, rowCount: streamed.rowCount, layout: 'shards' };
+    }
+    const producedNames = new Set(streamed.tempFiles.map(t => t.name));
+    const targets = [];
+    const files = [];
+    for (const t of streamed.tempFiles) {
+      const relPath = `tables/${tableName}/${t.name}`;
+      files.push(relPath);
+      const finalPath = path.join(shardDir, t.name);
+      let changed = true;
+      try { changed = !filesEqualStreaming(finalPath, t.tmpPath); } catch { changed = true; }
+      if (changed) {
+        fs.renameSync(t.tmpPath, finalPath);
+        targets.push(relPath);
+      } else {
+        try { fs.unlinkSync(t.tmpPath); } catch {}
+      }
+    }
+    const removed = [];
+    for (const f of shardFiles) {
+      if (producedNames.has(f)) continue;
+      try { fs.unlinkSync(path.join(shardDir, f)); } catch {}
+      removed.push(`tables/${tableName}/${f}`);
+    }
+    // Layout switch: remove the old single file in the same commit.
+    if (fs.existsSync(singlePath)) {
+      try { fs.unlinkSync(singlePath); } catch {}
+      removed.push(`tables/${tableName}.json`);
+    }
+    return {
+      rowCount: streamed.rowCount,
+      layout: 'shards',
+      files,
+      targets,
+      removed,
+      changed: targets.length > 0 || removed.length > 0,
+    };
+  } catch (err) {
+    if (streamed && Array.isArray(streamed.tempFiles)) {
+      for (const t of streamed.tempFiles) { try { fs.unlinkSync(t.tmpPath); } catch {} }
+    }
+    throw err;
+  }
+}
+
 function streamTableToJson(db, tableName, filePath) {
   const fd = fs.openSync(filePath, 'w');
   fs.writeSync(fd, '[\n');
@@ -264,7 +561,8 @@ export function ensureRestoreColumns(activeDb, tableName, keys, cache = new Map(
   }
 }
 
-export function streamRestoreTableFile(activeDb, tableName, filePath, opts = {}) {
+export function streamRestoreTableFiles(activeDb, tableName, filePaths, opts = {}) {
+  const paths = Array.isArray(filePaths) ? filePaths.filter(Boolean) : (filePaths ? [filePaths] : []);
   const maxRecords = opts.maxRecordsPerBatch ?? RESTORE_LIMITS.maxRecordsPerBatch;
   const maxBytes = opts.maxBatchBytes ?? RESTORE_LIMITS.maxBatchBytes;
   const isBeta = tableName === BETA_TABLE;
@@ -290,7 +588,6 @@ export function streamRestoreTableFile(activeDb, tableName, filePath, opts = {})
 
   const betaSeenIds = isBeta ? new Set() : null;
   const knownCols = new Map();
-  const fd = fs.openSync(filePath, 'r');
   let stmt = null;
   let stmtKeys = null;
   let batch = [];
@@ -400,11 +697,14 @@ export function streamRestoreTableFile(activeDb, tableName, filePath, opts = {})
     return t;
   };
   try {
-    const buf = Buffer.alloc(1024 * 1024);
-    let n = 0;
-    let tail = '';
-    let pendingRaw = null;
-    const handleLine = (rawLine) => {
+    for (const filePath of paths) {
+      const fd = fs.openSync(filePath, 'r');
+      try {
+        const buf = Buffer.alloc(1024 * 1024);
+        let n = 0;
+        let tail = '';
+        let pendingRaw = null;
+        const handleLine = (rawLine) => {
       const trimmed = rawLine.trim();
       if (!trimmed) return;
       if (pendingRaw !== null) {
@@ -456,19 +756,23 @@ export function streamRestoreTableFile(activeDb, tableName, filePath, opts = {})
       for (const line of lines) handleLine(line);
     }
     if (tail && tail.trim()) handleLine(tail);
-    if (pendingRaw !== null) {
+      if (pendingRaw !== null) {
 
-      const cand = stripOuter(pendingRaw);
-      if (cand !== null) {
-        try {
-          submit(cand);
-        } catch (e) {
-          if (e instanceof SyntaxError && submitBalanced(cand) > 0) {
+        const cand = stripOuter(pendingRaw);
+        if (cand !== null) {
+          try {
+            submit(cand);
+          } catch (e) {
+            if (e instanceof SyntaxError && submitBalanced(cand) > 0) {
 
-          } else throw e;
+            } else throw e;
+          }
         }
+        pendingRaw = null;
       }
-      pendingRaw = null;
+      } finally {
+        try { fs.closeSync(fd); } catch {}
+      }
     }
     flush();
     let reconciled = 0;
@@ -483,9 +787,12 @@ export function streamRestoreTableFile(activeDb, tableName, filePath, opts = {})
     }
     return { rows, batches, reconciled };
   } finally {
-    try { fs.closeSync(fd); } catch {}
     try { stmt = null; } catch {}
   }
+}
+
+export function streamRestoreTableFile(activeDb, tableName, filePath, opts = {}) {
+  return streamRestoreTableFiles(activeDb, tableName, [filePath], opts);
 }
 
 
@@ -661,6 +968,95 @@ function processTableDiffSmart(activeDb, tableName, filePath) {
   return r.rows;
 }
 
+// Restore a whole table from either its single JSON file or all of its shard
+// files. Deletions are reconciled once against the union of all files so a
+// single shard never deletes rows owned by another shard.
+function restoreTableFromPaths(activeDb, tableName, filePaths, opts = {}) {
+  const paths = Array.isArray(filePaths) ? filePaths.filter(Boolean) : [];
+  if (paths.length === 0) return { rows: 0, batches: 0, skipped: true };
+  const preferLocal = Boolean(opts.preferLocal);
+  const reconcile = preferLocal ? false : (opts.reconcileDeletions ?? false);
+  const anyConflict = paths.some(p => fileHasConflictMarkers(p));
+  if (!anyConflict) {
+    return streamRestoreTableFiles(activeDb, tableName, paths, {
+      preferLocal,
+      reconcileDeletions: reconcile,
+    });
+  }
+  if (preferLocal) return { rows: 0, batches: 0, skipped: true };
+  const isBeta = tableName === BETA_TABLE;
+  const allRows = [];
+  for (const p of paths) {
+    const raw = fs.readFileSync(p, 'utf8');
+    const parsed = parseTableJsonWithRecovery(raw, tableName);
+    if (Array.isArray(parsed.rows)) allRows.push(...parsed.rows);
+  }
+  if (allRows.length === 0) return { rows: 0, batches: 0 };
+  const BS = RESTORE_LIMITS.maxRecordsPerBatch;
+  let pkCols = [];
+  if (reconcile) {
+    try {
+      pkCols = activeDb.prepare(`PRAGMA table_info(${sqlIdent(tableName)})`).all()
+        .filter(c => c.pk > 0).sort((a, b) => a.pk - b.pk).map(c => c.name);
+    } catch {}
+  }
+  const seenPks = reconcile && pkCols.length > 0 ? new Set() : null;
+  const betaSeen = isBeta ? new Set() : null;
+  let batches = 0;
+  for (let i = 0; i < allRows.length; i += BS) {
+    const slice = allRows.slice(i, i + BS);
+    batches++;
+    if (isBeta) {
+      syncBetaTable(slice);
+      for (const row of slice) if (row && row.message_id) betaSeen.add(String(row.message_id));
+    } else {
+      let s = null, sk = null;
+      const colCache = new Map();
+      activeDb.transaction(() => {
+        for (const row of slice) {
+          const keys = Object.keys(row);
+          if (!s || keys.length !== sk.length || keys.some((k, j) => k !== sk[j])) {
+            sk = keys;
+            ensureRestoreColumns(activeDb, tableName, keys, colCache);
+            s = activeDb.prepare(`INSERT OR REPLACE INTO ${sqlIdent(tableName)} (${keys.map(k => sqlIdent(k)).join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`);
+          }
+          s.run(...sk.map(k => row[k]));
+        }
+      })();
+    }
+    if (seenPks) for (const row of slice) seenPks.add(pkCols.map(c => String(row[c])).join(':::'));
+  }
+  let reconciled = 0;
+  if (isBeta) reconciled = pruneBetaTable(betaSeen);
+  else if (seenPks) reconciled = deleteRowsMissingFromSnapshot(activeDb, tableName, pkCols, seenPks);
+  return { rows: allRows.length, batches, reconciled };
+}
+
+// Discover table layouts under tables/ (local worktree). Shard dirs with at
+// least one part file win over a leftover single file for the same table.
+function discoverLocalTableLayouts(tablesDir) {
+  const singles = new Map();
+  const shards = new Map();
+  let entries = [];
+  try { entries = fs.readdirSync(tablesDir, { withFileTypes: true }); } catch {}
+  for (const ent of entries) {
+    const name = ent.name;
+    if (ent.isFile() && name.endsWith('.json')) {
+      const table = name.slice(0, -'.json'.length);
+      if (table) singles.set(table, path.join(tablesDir, name));
+    } else if (ent.isDirectory()) {
+      const dir = path.join(tablesDir, name);
+      let parts = [];
+      try { parts = fs.readdirSync(dir).filter(f => /^part-\d{4,}\.json$/.test(f)).sort(); } catch {}
+      if (parts.length > 0) shards.set(name, parts.map(f => path.join(dir, f)));
+    }
+  }
+  const map = new Map();
+  for (const [table, p] of singles) map.set(table, { type: 'local', paths: [p] });
+  for (const [table, paths] of shards) map.set(table, { type: 'local', paths });
+  return map;
+}
+
 
 let backupInterval = null;
 let isFullSyncing = false;
@@ -715,7 +1111,44 @@ export const TIER0_TABLES = new Set([
   'user_push_tokens',
 ]);
 
+export const PRIORITY_TABLES = new Set([
+  ...TIER0_TABLES,
+  'discord_users',
+  'profiles',
+  'user_discord_tokens',
+  'user_push_tokens',
+  'app_link_codes',
+  'otp_verifications',
+  'wwm_link',
+  'guild_memberships',
+  'guild_approval',
+  'reward_campaigns',
+  'reward_claims',
+  'reward_items',
+  'reward_schedules',
+  'reward_schedule_items',
+  'reward_audit_log',
+  'guild_activity_weekly',
+  'guild_activity_reports',
+  'guild_activity_report_rows',
+  'redeem_codes',
+  'code_usage',
+  'code_reports',
+  'code_sync_state',
+  'guild_code_channels',
+  'posted_codes',
+  'items',
+  'event_audit_logs',
+  'event_role_audit_logs',
+  'command_history',
+  'contributed_keys',
+  'user_invitations',
+]);
+
 const dirtyTables = new Set();
+const _dirtyFirstTimes = new Map();
+const _dirtyVersions = new Map();
+const _dirtyLastMarkTimes = new Map();
 
 function dirtyFilePath() {
   return path.join(LOCAL_STORE_DIR, 'dirty.json');
@@ -742,8 +1175,16 @@ function persistDirtyDebounced() {
 try {
   const rawDirty = fs.readFileSync(dirtyFilePath(), 'utf8');
   const parsedDirty = JSON.parse(rawDirty);
+  const loadedAt = Date.now();
   if (Array.isArray(parsedDirty)) {
-    for (const t of parsedDirty) if (typeof t === 'string' && t) dirtyTables.add(t);
+    for (const t of parsedDirty) {
+      if (typeof t === 'string' && t) {
+        dirtyTables.add(t);
+        _dirtyFirstTimes.set(t, loadedAt);
+        _dirtyLastMarkTimes.set(t, loadedAt);
+        _dirtyVersions.set(t, 0);
+      }
+    }
   }
 } catch {}
 loadExportManifest();
@@ -799,11 +1240,234 @@ export function shouldReconcileTable(tableName) {
   return !RECONCILE_SKIP_TABLES.has(tableName) && !EXCLUDED_TABLES.has(tableName);
 }
 
-let prioritySyncInterval = null;
+let _adaptiveFlushTimer = null;
+let _adaptiveFlushStarted = false;
 let prioritySyncInProgress = false;
 // Set when a flush is requested while a sync is running: exactly one extra
 // coalesced pass runs immediately after the in-flight pass (never dropped).
 let pendingResync = false;
+
+const _commitTimestamps = [];
+let _adaptiveConsecutiveFailures = 0;
+let _adaptiveNextRetryAt = 0;
+
+export const ADAPTIVE_FLUSH_DEFAULTS = Object.freeze({
+  priorityDelayMs: 30000,
+  normalDelayMs: 60000,
+  maxStalenessMs: 1800000,
+  dailySoftCap: 300,
+  hourWindowMs: 60 * 60 * 1000,
+  dayWindowMs: 24 * 60 * 60 * 1000,
+  gapLowMs: 60000,
+  gapMidMs: 180000,
+  gapHighMs: 360000,
+  gapOverCapMs: 600000,
+  retryBaseMs: 15000,
+  retryMaxMs: 300000,
+});
+
+function parsePositiveIntEnv(name, fallback) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+export function getGithubDbFullSyncIntervalMs() {
+  return parsePositiveIntEnv('GITHUB_DB_SYNC_INTERVAL_MS', 24 * 60 * 60 * 1000);
+}
+
+function getAdaptiveEnvOptions() {
+  const D = ADAPTIVE_FLUSH_DEFAULTS;
+  return {
+    priorityDelayMs: parsePositiveIntEnv('GITHUB_DB_PRIORITY_DELAY_MS', D.priorityDelayMs),
+    normalDelayMs: parsePositiveIntEnv('GITHUB_DB_NORMAL_DELAY_MS', D.normalDelayMs),
+    maxStalenessMs: parsePositiveIntEnv('GITHUB_DB_MAX_STALENESS_MS', D.maxStalenessMs),
+    dailySoftCap: parsePositiveIntEnv('GITHUB_DB_DAILY_SOFT_CAP', D.dailySoftCap),
+    gapLowMs: parsePositiveIntEnv('GITHUB_DB_MIN_GAP_LOW_MS', D.gapLowMs),
+    gapMidMs: parsePositiveIntEnv('GITHUB_DB_MIN_GAP_MID_MS', D.gapMidMs),
+    gapHighMs: parsePositiveIntEnv('GITHUB_DB_MIN_GAP_HIGH_MS', D.gapHighMs),
+    gapOverCapMs: parsePositiveIntEnv('GITHUB_DB_MIN_GAP_OVERCAP_MS', D.gapOverCapMs),
+  };
+}
+
+function computeCommitGap({
+  now,
+  commitTimes,
+  dailySoftCap,
+  hourWindowMs,
+  dayWindowMs,
+  gapLowMs,
+  gapMidMs,
+  gapHighMs,
+  gapOverCapMs,
+}) {
+  const hourAgo = now - hourWindowMs;
+  const dayAgo = now - dayWindowMs;
+  let commitsLastHour = 0;
+  let commitsLastDay = 0;
+  let lastCommitAt = 0;
+  for (const t of commitTimes) {
+    if (!Number.isFinite(t) || t > now) continue;
+    if (t > hourAgo) commitsLastHour++;
+    if (t > dayAgo) commitsLastDay++;
+    if (t > lastCommitAt) lastCommitAt = t;
+  }
+  const overSoftCap = dailySoftCap > 0 && commitsLastDay >= dailySoftCap;
+  const minGapMs = overSoftCap
+    ? gapOverCapMs
+    : commitsLastHour >= 20
+      ? gapHighMs
+      : commitsLastHour >= 10
+        ? gapMidMs
+        : gapLowMs;
+  return { commitsLastHour, commitsLastDay, minGapMs, overSoftCap, lastCommitAt };
+}
+
+// Pure decision logic for the adaptive flush controller. Returns ms until the
+// next allowed flush (0 = flush now, Infinity = nothing dirty).
+export function computeNextFlushDelay(options = {}) {
+  const D = ADAPTIVE_FLUSH_DEFAULTS;
+  const now = Number.isFinite(options.now) ? options.now : Date.now();
+  const priorityDelayMs = options.priorityDelayMs ?? D.priorityDelayMs;
+  const normalDelayMs = options.normalDelayMs ?? D.normalDelayMs;
+  const maxStalenessMs = options.maxStalenessMs ?? D.maxStalenessMs;
+  const dailySoftCap = options.dailySoftCap ?? D.dailySoftCap;
+  const hourWindowMs = options.hourWindowMs ?? D.hourWindowMs;
+  const dayWindowMs = options.dayWindowMs ?? D.dayWindowMs;
+  const gapLowMs = options.gapLowMs ?? options.gaps?.low ?? D.gapLowMs;
+  const gapMidMs = options.gapMidMs ?? options.gaps?.mid ?? D.gapMidMs;
+  const gapHighMs = options.gapHighMs ?? options.gaps?.high ?? D.gapHighMs;
+  const gapOverCapMs = options.gapOverCapMs ?? options.gaps?.overCap ?? D.gapOverCapMs;
+  const priorityTables = options.priorityTables instanceof Set
+    ? options.priorityTables
+    : new Set(options.priorityTables || PRIORITY_TABLES);
+
+  const rawDirty = options.dirtyTables ?? options.dirtyFirstTimes ?? options.dirty ?? [];
+  let entries = [];
+  if (rawDirty instanceof Map) {
+    entries = [...rawDirty.entries()].map(([table, firstDirtyAt]) => ({ table, firstDirtyAt }));
+  } else if (Array.isArray(rawDirty)) {
+    entries = rawDirty.map((item) => {
+      if (typeof item === 'string') return { table: item, firstDirtyAt: now };
+      if (item && typeof item === 'object') {
+        return {
+          table: item.table ?? item.name,
+          firstDirtyAt: item.firstDirtyAt ?? item.firstDirtyTime ?? item.at ?? now,
+        };
+      }
+      return null;
+    }).filter(Boolean);
+  } else if (rawDirty && typeof rawDirty === 'object') {
+    entries = Object.entries(rawDirty).map(([table, firstDirtyAt]) => ({
+      table,
+      firstDirtyAt: Number.isFinite(Number(firstDirtyAt)) ? Number(firstDirtyAt) : now,
+    }));
+  }
+  if (entries.length === 0) return Infinity;
+
+  const commitTimes = Array.isArray(options.commitTimes)
+    ? options.commitTimes.filter((t) => Number.isFinite(t) && t <= now)
+    : [];
+  const gap = computeCommitGap({
+    now,
+    commitTimes,
+    dailySoftCap,
+    hourWindowMs,
+    dayWindowMs,
+    gapLowMs,
+    gapMidMs,
+    gapHighMs,
+    gapOverCapMs,
+  });
+
+  let oldestFirstDirtyAt = Infinity;
+  let earliestTriggerAt = Infinity;
+  for (const entry of entries) {
+    const firstDirtyAt = Number.isFinite(entry.firstDirtyAt) ? entry.firstDirtyAt : now;
+    if (firstDirtyAt < oldestFirstDirtyAt) oldestFirstDirtyAt = firstDirtyAt;
+    const delay = priorityTables.has(entry.table) ? priorityDelayMs : normalDelayMs;
+    const triggerAt = firstDirtyAt + delay;
+    if (triggerAt < earliestTriggerAt) earliestTriggerAt = triggerAt;
+  }
+  if (maxStalenessMs > 0 && now - oldestFirstDirtyAt >= maxStalenessMs) return 0;
+
+  const explicitLastCommitAt = Number.isFinite(options.lastCommitAt) ? options.lastCommitAt : 0;
+  const lastCommitAt = explicitLastCommitAt > 0 ? explicitLastCommitAt : gap.lastCommitAt;
+  const gapWaitMs = lastCommitAt > 0 ? Math.max(0, lastCommitAt + gap.minGapMs - now) : 0;
+  const triggerWaitMs = Math.max(0, earliestTriggerAt - now);
+  const dueWaitMs = Math.max(triggerWaitMs, gapWaitMs);
+  if (maxStalenessMs > 0) {
+    const stalenessWaitMs = Math.max(0, oldestFirstDirtyAt + maxStalenessMs - now);
+    return Math.max(0, Math.min(dueWaitMs, stalenessWaitMs));
+  }
+  return Math.max(0, dueWaitMs);
+}
+
+function pruneCommitTimestamps(now = Date.now()) {
+  const cutoff = now - ADAPTIVE_FLUSH_DEFAULTS.dayWindowMs;
+  while (_commitTimestamps.length > 0 && _commitTimestamps[0] < cutoff) {
+    _commitTimestamps.shift();
+  }
+}
+
+function recordCommitTimestamp(ts = Date.now()) {
+  _commitTimestamps.push(ts);
+  pruneCommitTimestamps(ts);
+}
+
+function getDirtyEntriesWithTimes(now = Date.now()) {
+  const out = [];
+  for (const table of dirtyTables) {
+    out.push({ table, firstDirtyAt: _dirtyFirstTimes.get(table) ?? now });
+  }
+  return out;
+}
+
+export function getAdaptiveSyncStats(now = Date.now()) {
+  pruneCommitTimestamps(now);
+  const env = getAdaptiveEnvOptions();
+  const gap = computeCommitGap({
+    now,
+    commitTimes: _commitTimestamps,
+    dailySoftCap: env.dailySoftCap,
+    hourWindowMs: ADAPTIVE_FLUSH_DEFAULTS.hourWindowMs,
+    dayWindowMs: ADAPTIVE_FLUSH_DEFAULTS.dayWindowMs,
+    gapLowMs: env.gapLowMs,
+    gapMidMs: env.gapMidMs,
+    gapHighMs: env.gapHighMs,
+    gapOverCapMs: env.gapOverCapMs,
+  });
+  let oldestDirtyAt = null;
+  for (const table of dirtyTables) {
+    const t = _dirtyFirstTimes.get(table);
+    if (Number.isFinite(t) && (oldestDirtyAt === null || t < oldestDirtyAt)) oldestDirtyAt = t;
+  }
+  return {
+    schedulerRunning: _adaptiveFlushStarted,
+    dirtyTablesCount: dirtyTables.size,
+    oldestDirtyAgeMs: oldestDirtyAt === null ? 0 : Math.max(0, now - oldestDirtyAt),
+    commitsLastHour: gap.commitsLastHour,
+    commitsLastDay: gap.commitsLastDay,
+    dailySoftCap: env.dailySoftCap,
+    overDailySoftCap: gap.overSoftCap,
+    currentMinGapMs: gap.minGapMs,
+    lastCommitAt: gap.lastCommitAt || null,
+    consecutiveFailures: _adaptiveConsecutiveFailures,
+    nextRetryAt: _adaptiveNextRetryAt || null,
+  };
+}
+
+export function _resetAdaptiveSyncStateForTests() {
+  _commitTimestamps.length = 0;
+  _adaptiveConsecutiveFailures = 0;
+  _adaptiveNextRetryAt = 0;
+  if (_adaptiveFlushTimer) {
+    clearTimeout(_adaptiveFlushTimer);
+    _adaptiveFlushTimer = null;
+  }
+  _adaptiveFlushStarted = false;
+}
 
 export function _setSyncFlagsForTests(partial = {}) {
   if ('isFullSyncing' in partial) isFullSyncing = Boolean(partial.isFullSyncing);
@@ -847,6 +1511,7 @@ export function isGithubDbConfigured() {
 
 export function getGithubDbSyncStatus() {
   const config = getGithubDbConfig();
+  const adaptiveSync = getAdaptiveSyncStats();
   return {
     configured: config.configured,
     repo: config.repo,
@@ -860,6 +1525,11 @@ export function getGithubDbSyncStatus() {
     durationMs: _lastSyncDurationMs,
     staleSecs: _lastGithubSyncTime ? Math.floor((Date.now() - _lastGithubSyncTime) / 1000) : null,
     priorityDirtyTables: [...dirtyTables],
+    oldestDirtyAgeMs: adaptiveSync.oldestDirtyAgeMs,
+    commitsLastHour: adaptiveSync.commitsLastHour,
+    commitsLastDay: adaptiveSync.commitsLastDay,
+    fullSyncIntervalMs: getGithubDbFullSyncIntervalMs(),
+    adaptiveSync,
     lastPrioritySyncTime: _lastPrioritySyncTime,
     lastPrioritySyncStatus: _lastPrioritySyncStatus,
     lastPullTime: _lastPullTime,
@@ -967,6 +1637,31 @@ async function githubApiRequest(endpoint, method = 'GET', body = null) {
 
 
 
+async function fetchRemoteBlobShaMap(config = getGithubDbConfig()) {
+  const map = new Map();
+  try {
+    const refRes = await githubApiRequest(`git/ref/heads/${config.branch}`, 'GET');
+    if (!refRes.ok) {
+      console.warn(`[GithubDbSync] Failed to fetch current tree: ref lookup returned ${refRes.status}`);
+      return null;
+    }
+    const refData = await refRes.json();
+    const treeRes = await githubApiRequest(`git/trees/${refData.object.sha}?recursive=1`, 'GET');
+    if (!treeRes.ok) {
+      console.warn(`[GithubDbSync] Failed to fetch current tree: tree lookup returned ${treeRes.status}`);
+      return null;
+    }
+    const treeData = await treeRes.json();
+    for (const item of treeData.tree || []) {
+      if (item && item.type === 'blob') map.set(item.path, item.sha);
+    }
+  } catch (e) {
+    console.warn('[GithubDbSync] Failed to fetch current tree for diffing:', e.message);
+    return null;
+  }
+  return map;
+}
+
 export async function uploadGithubBlob(contentStr) {
   const blobRes = await githubApiRequest('git/blobs', 'POST', {
     content: Buffer.from(contentStr).toString('base64'),
@@ -1038,6 +1733,16 @@ export async function commitGithubTree(files, commitMessage) {
 
     if (attempt === 1) {
       for (const file of files) {
+        if (file.delete || file.sha === null) {
+          // Git tree deletion entry (used to remove stale shard/old layout files).
+          treeItems.push({
+            path: file.path,
+            mode: '100644',
+            type: 'blob',
+            sha: null
+          });
+          continue;
+        }
         if (file.sha) {
           treeItems.push({
             path: file.path,
@@ -1230,17 +1935,7 @@ export async function syncTableToGithub(tableName, dbInstance = null, deps = {})
 
 
   const tablesDir = path.join(LOCAL_STORE_DIR, 'tables');
-  const targetPath = path.join(tablesDir, `${tableName}.json`);
-  const streamTable = () => {
-    if (!fs.existsSync(tablesDir)) fs.mkdirSync(tablesDir, { recursive: true });
-    const rowCount = streamTableToJson(activeDb, tableName, targetPath + '.tmp');
-    if (filesEqualStreaming(targetPath, targetPath + '.tmp')) {
-      try { fs.unlinkSync(targetPath + '.tmp'); } catch {}
-    } else {
-      fs.renameSync(targetPath + '.tmp', targetPath);
-    }
-    return rowCount;
-  };
+  const snapshot = () => writeTableSnapshotToLocal(activeDb, tableName, tablesDir);
   try {
 
     try {
@@ -1256,16 +1951,19 @@ export async function syncTableToGithub(tableName, dbInstance = null, deps = {})
 
 
 
-      const rowCount = streamTable();
+      const snap = snapshot();
+      const stagePaths = [...snap.targets, ...snap.removed];
 
-      await git.add(`tables/${tableName}.json`);
-      const status = await git.status();
-      if (status.files.length > 0) {
-        const commitMsg = `update(db): sync ${tableName} (${rowCount} rows) [${new Date().toISOString()}]`;
-        await git.commit(commitMsg);
-        await git.push('origin', config.branch);
+      if (stagePaths.length > 0) {
+        await git.add(stagePaths);
+        const status = await git.status();
+        if (status.files.length > 0) {
+          const commitMsg = `update(db): sync ${tableName} (${snap.rowCount} rows) [${new Date().toISOString()}]`;
+          await git.commit(commitMsg);
+          await git.push('origin', config.branch);
+        }
       }
-      return { success: true, table: tableName, rows: rowCount };
+      return { success: true, table: tableName, rows: snap.rowCount };
     } catch (gitErr) {
       if (isRestBackedOff()) {
         return { success: false, table: tableName, reason: 'rest_backoff' };
@@ -1273,15 +1971,28 @@ export async function syncTableToGithub(tableName, dbInstance = null, deps = {})
 
 
 
-      let rowCount = 0;
-      try { rowCount = streamTable(); } catch {}
-      let jsonStr = null;
-      try { jsonStr = fs.readFileSync(targetPath, 'utf8'); } catch {}
-      if (jsonStr == null) return { success: false, table: tableName, error: gitErr.message };
-      const commitMsg = `update(db): sync ${tableName} (${rowCount} rows) [${new Date().toISOString()}]`;
-      await commitGithubFile(`tables/${tableName}.json`, jsonStr, commitMsg);
-      jsonStr = null;
-      return { success: true, table: tableName, rows: rowCount };
+
+      let snap;
+      try { snap = snapshot(); } catch { return { success: false, table: tableName, error: gitErr.message }; }
+      const commitMsg = `update(db): sync ${tableName} (${snap.rowCount} rows) [${new Date().toISOString()}]`;
+      const remoteTree = await fetchRemoteBlobShaMap(config);
+      if (!remoteTree) throw new Error('Failed to fetch remote tree for REST fallback');
+      const produced = new Set(snap.files);
+      const files = [];
+      for (const rel of snap.files) {
+        const abs = path.join(LOCAL_STORE_DIR, rel);
+        let localSha = null;
+        try { localSha = await gitBlobShaOfFile(abs); } catch {}
+        if (localSha && remoteTree.get(rel) === localSha) continue;
+        const sha = await uploadGithubBlobFile(abs);
+        files.push({ path: rel, sha });
+      }
+      for (const remotePath of remoteTree.keys()) {
+        if (parseTablePath(remotePath) !== tableName) continue;
+        if (!produced.has(remotePath)) files.push({ path: remotePath, sha: null, delete: true });
+      }
+      if (files.length > 0) await commitGithubTree(files, commitMsg);
+      return { success: true, table: tableName, rows: snap.rowCount };
     }
   } catch (err) {
     console.warn(`[GithubDbSync] Failed to sync table ${tableName} to GitHub:`, err.message);
@@ -1296,10 +2007,16 @@ export async function syncTableToGithub(tableName, dbInstance = null, deps = {})
 
 export function markTableDirty(tableName) {
   if (!isGithubDbConfigured()) return;
+  const now = Date.now();
+  _dirtyVersions.set(tableName, (_dirtyVersions.get(tableName) || 0) + 1);
+  _dirtyLastMarkTimes.set(tableName, now);
   if (!dirtyTables.has(tableName)) {
     dirtyTables.add(tableName);
+    _dirtyFirstTimes.set(tableName, now);
     persistDirtyDebounced();
   }
+  if (prioritySyncInProgress) pendingResync = true;
+  scheduleAdaptiveFlush();
 }
 
 export function getDirtyTables() {
@@ -1368,58 +2085,47 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
 
     let totalRows = 0;
     const results = [];
-    const targets = [];
+    let stagePaths = new Set();
+    const changedTables = new Set();
     const __streamAllTables = () => {
     for (const tableName of tableNames) {
       try {
-        const tableFilePath = path.join(tablesDir, `${tableName}.json`);
-
-
-
-        healWorktreeFileIfConflicted(activeDb, tableFilePath, tableName);
-        const rowCount = streamTableToJson(activeDb, tableName, tableFilePath + '.tmp');
-
-
-        let remoteBytes = 0;
-        try { remoteBytes = fs.statSync(tableFilePath).size; } catch {}
-        const guard = tableName === BETA_TABLE
-          ? evaluateBetaExportGuard(rowCount, remoteBytes, { allowEmpty: true })
-          : evaluateExportGuard(tableName, rowCount, remoteBytes);
-        if (guard) {
-          try { fs.unlinkSync(tableFilePath + '.tmp'); } catch {}
-          console.error(`[GithubDbSync] PRIORITY EXPORT SKIPPED (${guard.code}): ${guard.reason}`);
-          results.push({ table: tableName, success: false, guarded: true, code: guard.code, error: guard.reason });
+        const snap = writeTableSnapshotToLocal(activeDb, tableName, tablesDir, {
+          beforeCommit: ({ rowCount, existingBytes }) => {
+            const guard = tableName === BETA_TABLE
+              ? evaluateBetaExportGuard(rowCount, existingBytes, { allowEmpty: true })
+              : evaluateExportGuard(tableName, rowCount, existingBytes);
+            if (guard) console.error(`[GithubDbSync] PRIORITY EXPORT SKIPPED (${guard.code}): ${guard.reason}`);
+            return guard;
+          }
+        });
+        if (snap.guarded) {
+          results.push({ table: tableName, success: false, guarded: true, code: snap.guarded.code, error: snap.guarded.reason });
           continue;
         }
-
-        let changed = true;
-        try {
-          changed = !filesEqualStreaming(tableFilePath, tableFilePath + '.tmp');
-        } catch { changed = true; }
-        if (changed) {
-          fs.renameSync(tableFilePath + '.tmp', tableFilePath);
-          targets.push(`tables/${tableName}.json`);
-        } else {
-          fs.unlinkSync(tableFilePath + '.tmp');
+        const rowCount = snap.rowCount;
+        const changedPaths = [...snap.targets, ...snap.removed];
+        if (changedPaths.length > 0) {
+          changedTables.add(tableName);
+          for (const p of changedPaths) stagePaths.add(p);
         }
         totalRows += rowCount;
         _lastExportRowCounts.set(tableName, rowCount);
         results.push({ table: tableName, success: true, rows: rowCount });
       } catch (tableErr) {
-        try { fs.unlinkSync(path.join(tablesDir, `${tableName}.json.tmp`)); } catch {}
         results.push({ table: tableName, success: false, error: tableErr.message });
       }
     }
     };
     withReadSnapshot(activeDb, __streamAllTables);
 
-    if (targets.length > 0) {
-      const commitMsg = `update(db): sync ${targets.length} table(s) (${totalRows} rows) [${new Date().toISOString()}]`;
+    if (stagePaths.size > 0) {
+      const commitMsg = `update(db): sync ${changedTables.size || tableNames.length} table(s) (${totalRows} rows) [${new Date().toISOString()}]`;
       let pushed = false;
       let lastPushErr = null;
       for (let attempt = 1; attempt <= 3 && !pushed; attempt++) {
         try {
-          await git.add(targets);
+          await git.add([...stagePaths]);
           const status = await git.status();
           if (status.files.length > 0) {
             await git.commit(commitMsg);
@@ -1432,13 +2138,12 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
           console.warn(`[GithubDbSync] Push rejected (attempt ${attempt}/3): ${pushErr.message}; refetching origin tip and re-streaming targets.`);
           await git.fetch('origin', config.branch, { '--depth': '2' }).catch(() => null);
           await git.reset(['hard', `origin/${config.branch}`]).catch(() => null);
+          stagePaths = new Set();
           withReadSnapshot(activeDb, () => {
-            for (const relPath of targets) {
-              const tName = path.basename(relPath, '.json');
+            for (const tName of changedTables) {
               try {
-                const fp = path.join(tablesDir, `${tName}.json`);
-                healWorktreeFileIfConflicted(activeDb, fp, tName);
-                streamTableToJson(activeDb, tName, fp);
+                const snap = writeTableSnapshotToLocal(activeDb, tName, tablesDir);
+                for (const p of [...snap.targets, ...snap.removed]) stagePaths.add(p);
               } catch (reErr) {
                 console.warn(`[GithubDbSync] Re-stream ${tName} failed:`, reErr.message);
               }
@@ -1449,13 +2154,21 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
       if (!pushed) throw lastPushErr || new Error('git push failed after 3 attempts');
       persistExportManifest();
     }
-    return { success: true, results };
+    return { success: true, results, committed: stagePaths.size > 0 };
   } catch (gitErr) {
     if (isRestBackedOff()) {
       return { success: false, error: 'REST API in backoff; skipping fallback', results: tableNames.map(t => ({ table: t, success: false, error: gitErr.message })) };
     }
     try {
 
+      const remoteTree = await fetchRemoteBlobShaMap(config);
+      if (!remoteTree) throw new Error('Failed to fetch remote tree for REST fallback');
+      const remoteTables = new Set();
+      for (const remotePath of remoteTree.keys()) {
+        const name = parseTablePath(remotePath);
+        if (name) remoteTables.add(name);
+      }
+      let restCommitted = false;
       let batch = [];
       const flushBatch = async () => {
         if (!batch.length) return;
@@ -1463,6 +2176,7 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
         batch = [];
         const commitMsg = `update(db): sync ${files.length} table(s) [${new Date().toISOString()}]`;
         await commitGithubTree(files, commitMsg);
+        restCommitted = true;
       };
       const restResults = [];
       for (const tableName of tableNames) {
@@ -1470,38 +2184,67 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
           restResults.push({ table: tableName, success: false, guarded: true, code: 'rest_backoff', error: 'REST API in backoff' });
           continue;
         }
-        const tableFilePath = path.join(LOCAL_STORE_DIR, 'tables', `${tableName}.json`);
-
-
-
-
-        const exists = fs.existsSync(tableFilePath);
-        if (exists && !fs.statSync(tableFilePath).size) {
-          restResults.push({ table: tableName, success: false, guarded: true, code: 'empty_file', error: `${tableName}.json is empty` });
-          continue;
-        }
-        if (exists && fs.statSync(tableFilePath).size > REST_MAX_FILE_MB * 1048576) {
-          console.warn(`[GithubDbSync] REST skip: ${tableName}.json exceeds ${REST_MAX_FILE_MB}MB — remote keeps previous snapshot.`);
-          restResults.push({ table: tableName, success: false, guarded: true, code: 'too_large', error: `${tableName}.json exceeds ${REST_MAX_FILE_MB}MB REST cap` });
-          continue;
-        }
+        const tablesDir = path.join(LOCAL_STORE_DIR, 'tables');
         try {
-          if (!exists) streamTableToJson(activeDb, tableName, tableFilePath);
-          if (fs.statSync(tableFilePath).size > REST_MAX_FILE_MB * 1048576) {
-            restResults.push({ table: tableName, success: false, guarded: true, code: 'too_large', error: `${tableName}.json exceeds ${REST_MAX_FILE_MB}MB REST cap` });
+          const remoteHasTable = remoteTables.has(tableName);
+          const snap = writeTableSnapshotToLocal(activeDb, tableName, tablesDir, {
+            beforeCommit: ({ rowCount, existingBytes }) => {
+              const remoteBytes = remoteHasTable
+                ? Math.max(existingBytes || 0, EXPORT_GUARD.emptyJsonBytes + 1)
+                : existingBytes;
+              const guard = tableName === BETA_TABLE
+                ? evaluateBetaExportGuard(rowCount, remoteBytes, { allowEmpty: true })
+                : evaluateExportGuard(tableName, rowCount, remoteBytes);
+              if (guard) console.warn(`[GithubDbSync] REST skip (${guard.code}): ${guard.reason}`);
+              return guard;
+            }
+          });
+          if (snap.guarded) {
+            restResults.push({ table: tableName, success: false, guarded: true, code: snap.guarded.code, error: snap.guarded.reason });
             continue;
           }
-          const sha = await uploadGithubBlobFile(tableFilePath);
-          batch.push({ path: `tables/${tableName}.json`, sha });
-          restResults.push({ table: tableName, success: true });
-          if (batch.length >= REST_COMMIT_BATCH) await flushBatch();
+          let badGuard = null;
+          for (const rel of snap.files) {
+            const abs = path.join(LOCAL_STORE_DIR, rel);
+            let st = null;
+            try { st = fs.statSync(abs); } catch {}
+            if (!st || !st.size) { badGuard = { code: 'empty_file', error: `${rel} is empty` }; break; }
+            if (st.size > REST_MAX_FILE_MB * 1048576) { badGuard = { code: 'too_large', error: `${rel} exceeds ${REST_MAX_FILE_MB}MB REST cap` }; break; }
+          }
+          if (badGuard) {
+            console.warn(`[GithubDbSync] REST skip: ${badGuard.error} — remote keeps previous snapshot.`);
+            restResults.push({ table: tableName, success: false, guarded: true, code: badGuard.code, error: badGuard.error });
+            continue;
+          }
+          const produced = new Set(snap.files);
+          let tableChanged = false;
+          for (const rel of snap.files) {
+            const abs = path.join(LOCAL_STORE_DIR, rel);
+            let localSha = null;
+            try { localSha = await gitBlobShaOfFile(abs); } catch {}
+            const remoteSha = remoteTree.get(rel);
+            if (localSha && remoteSha && localSha === remoteSha) continue;
+            const sha = await uploadGithubBlobFile(abs);
+            batch.push({ path: rel, sha });
+            tableChanged = true;
+            if (batch.length >= REST_COMMIT_BATCH) await flushBatch();
+          }
+          for (const remotePath of remoteTree.keys()) {
+            if (parseTablePath(remotePath) !== tableName) continue;
+            if (produced.has(remotePath)) continue;
+            batch.push({ path: remotePath, sha: null, delete: true });
+            tableChanged = true;
+            if (batch.length >= REST_COMMIT_BATCH) await flushBatch();
+          }
+          if (tableChanged) restResults.push({ table: tableName, success: true });
+          else restResults.push({ table: tableName, success: true, skipped: true, reason: 'unchanged' });
         } catch (tableRestErr) {
           restResults.push({ table: tableName, success: false, error: tableRestErr.message });
         }
       }
       await flushBatch();
       persistExportManifest();
-      return { success: restResults.every(r => r.success || isParkedGuardResult(r)), results: restResults };
+      return { success: restResults.every(r => r.success || isParkedGuardResult(r)), results: restResults, committed: restCommitted };
     } catch (restErr) {
       setRestBackoff();
       console.warn('[GithubDbSync] REST fallback failed, entering 2min backoff:', restErr.message);
@@ -1540,42 +2283,92 @@ export async function flushDirtyTables(deps = {}) {
     do {
       pendingResync = false;
       pass++;
-      const tables = [...dirtyTables];
-      dirtyTables.clear();
+      const snapshotTables = [...dirtyTables];
+      const snapshotMeta = new Map();
+      for (const table of snapshotTables) {
+        snapshotMeta.set(table, {
+          version: _dirtyVersions.get(table) || 0,
+          firstDirtyAt: _dirtyFirstTimes.get(table) ?? start,
+        });
+      }
       results = [];
-      if (tables.length === 0) break;
-      const betaTables = tables.filter(t => t === BETA_TABLE);
-      const mainTables = tables.filter(t => t !== BETA_TABLE);
+      if (snapshotTables.length === 0) break;
+      const betaTables = snapshotTables.filter(t => t === BETA_TABLE);
+      const mainTables = snapshotTables.filter(t => t !== BETA_TABLE);
       const pushAll = async () => {
         const out = [];
+        let ok = true;
+        let committed = false;
+        let committedReported = false;
+        const absorb = (r) => {
+          out.push(...((r && r.results) || []));
+          if (r && typeof r.committed === 'boolean') {
+            committedReported = true;
+            if (r.committed) committed = true;
+          }
+          if (!r || !r.success) ok = false;
+        };
         if (mainTables.length) {
-          const r = await pushTables(mainTables);
-          out.push(...(r.results || []));
-          if (!r.success) return { out, ok: false };
+          absorb(await pushTables(mainTables));
         }
         if (betaTables.length) {
           let betaDb = null;
           try { betaDb = getBetaDb(); } catch {}
-          if (!betaDb) return { out: [...out, ...betaTables.map(t => ({ table: t, success: false, error: 'no_beta_db' }))], ok: false };
-          const r = await pushTables(betaTables, betaDb);
-          out.push(...(r.results || []));
-          if (!r.success) return { out, ok: false };
+          if (!betaDb) {
+            out.push(...betaTables.map(t => ({ table: t, success: false, error: 'no_beta_db' })));
+            ok = false;
+          } else {
+            absorb(await pushTables(betaTables, betaDb));
+          }
         }
-        return { out, ok: true };
+        return { out, ok, committed: committedReported ? committed : null };
       };
       try {
         const r = await pushAll();
         results = r.out || [];
+        const resultByTable = new Map();
+        for (const res of results) {
+          if (res && typeof res.table === 'string') resultByTable.set(res.table, res);
+        }
+        for (const table of snapshotTables) {
+          const meta = snapshotMeta.get(table);
+          const res = resultByTable.get(table);
+          const cleared = Boolean(res && (res.success || isParkedGuardResult(res)));
+          if (!cleared) continue;
+          const currentVersion = _dirtyVersions.get(table) || 0;
+          if (currentVersion !== meta.version) {
+            // Marked dirty again while the push was in flight: stay dirty and
+            // restart its trigger delay from the latest mark.
+            _dirtyFirstTimes.set(table, _dirtyLastMarkTimes.get(table) || Date.now());
+            continue;
+          }
+          dirtyTables.delete(table);
+          _dirtyFirstTimes.delete(table);
+          _dirtyVersions.delete(table);
+          _dirtyLastMarkTimes.delete(table);
+        }
         if (!r.ok) {
-          for (const t of tables) dirtyTables.add(t);
-        } else {
-          for (const res of results) {
-            if (!res.success && !isParkedGuardResult(res)) dirtyTables.add(res.table);
+          for (const table of snapshotTables) {
+            const res = resultByTable.get(table);
+            if (res && (res.success || isParkedGuardResult(res))) continue;
+            if (dirtyTables.has(table)) continue;
+            dirtyTables.add(table);
+            if (!_dirtyFirstTimes.has(table)) {
+              _dirtyFirstTimes.set(table, snapshotMeta.get(table)?.firstDirtyAt ?? start);
+            }
           }
         }
+        if (r.committed === true || (r.committed === null && results.some(x => x.success && !x.skipped))) {
+          recordCommitTimestamp();
+        }
       } catch (err) {
-        results = tables.map(t => ({ table: t, success: false, error: err.message }));
-        for (const t of tables) dirtyTables.add(t);
+        results = snapshotTables.map(t => ({ table: t, success: false, error: err.message }));
+        for (const t of snapshotTables) {
+          if (!dirtyTables.has(t)) dirtyTables.add(t);
+          if (!_dirtyFirstTimes.has(t)) {
+            _dirtyFirstTimes.set(t, snapshotMeta.get(t)?.firstDirtyAt ?? start);
+          }
+        }
       }
       // One coalesced extra pass if flushes were requested mid-flight (or new
       // writes landed during the push). Bounded: loop only while flagged.
@@ -1590,23 +2383,103 @@ export async function flushDirtyTables(deps = {}) {
   return results;
 }
 
+function computeCurrentFlushDelay(now = Date.now()) {
+  pruneCommitTimestamps(now);
+  const env = getAdaptiveEnvOptions();
+  return computeNextFlushDelay({
+    now,
+    dirtyTables: getDirtyEntriesWithTimes(now),
+    priorityTables: PRIORITY_TABLES,
+    commitTimes: _commitTimestamps,
+    ...env,
+  });
+}
 
+function scheduleAdaptiveFlush(delayOverrideMs = null) {
+  if (!_adaptiveFlushStarted) return;
+  if (_adaptiveFlushTimer) {
+    clearTimeout(_adaptiveFlushTimer);
+    _adaptiveFlushTimer = null;
+  }
+  if (dirtyTables.size === 0) return;
+  const now = Date.now();
+  let delayMs;
+  if (delayOverrideMs !== null && Number.isFinite(delayOverrideMs)) {
+    delayMs = Math.max(0, delayOverrideMs);
+  } else {
+    delayMs = computeCurrentFlushDelay(now);
+    if (!Number.isFinite(delayMs)) delayMs = ADAPTIVE_FLUSH_DEFAULTS.normalDelayMs;
+    if (_adaptiveConsecutiveFailures > 0 && _adaptiveNextRetryAt > now) {
+      delayMs = Math.max(delayMs, _adaptiveNextRetryAt - now);
+    }
+  }
+  _adaptiveFlushTimer = setTimeout(() => {
+    _adaptiveFlushTimer = null;
+    runAdaptiveFlushTick().catch((err) => {
+      console.warn('[GithubDbSync] Adaptive flush tick failed:', err?.message || err);
+      if (_adaptiveFlushStarted && dirtyTables.size > 0) {
+        scheduleAdaptiveFlush(ADAPTIVE_FLUSH_DEFAULTS.retryMaxMs);
+      }
+    });
+  }, Math.max(0, delayMs));
+  _adaptiveFlushTimer.unref?.();
+}
 
+async function runAdaptiveFlushTick() {
+  if (!_adaptiveFlushStarted) return;
+  if (dirtyTables.size === 0) return;
+  if (prioritySyncInProgress || isFullSyncing || pullSyncInProgress) {
+    scheduleAdaptiveFlush(5000);
+    return;
+  }
+  const now = Date.now();
+  const delayMs = computeCurrentFlushDelay(now);
+  if (_adaptiveConsecutiveFailures > 0 && _adaptiveNextRetryAt > now) {
+    scheduleAdaptiveFlush(Math.max(delayMs, _adaptiveNextRetryAt - now));
+    return;
+  }
+  if (delayMs > 0) {
+    scheduleAdaptiveFlush(delayMs);
+    return;
+  }
+  const res = await flushDirtyTables();
+  if (res && !Array.isArray(res) && (res.reason === 'already_syncing' || res.reason === 'unconfigured')) {
+    if (res.reason === 'already_syncing') scheduleAdaptiveFlush(2000);
+    return;
+  }
+  const resultArray = Array.isArray(res) ? res : null;
+  const allOk = Boolean(resultArray && resultArray.length > 0 && resultArray.every(r => r.success || isParkedGuardResult(r)));
+  if (allOk || (resultArray && dirtyTables.size === 0)) {
+    _adaptiveConsecutiveFailures = 0;
+    _adaptiveNextRetryAt = 0;
+  } else if (resultArray || (res && res.reason === 'boot_restore_failed')) {
+    _adaptiveConsecutiveFailures++;
+    const base = parsePositiveIntEnv('GITHUB_DB_RETRY_BASE_MS', ADAPTIVE_FLUSH_DEFAULTS.retryBaseMs);
+    const backoff = Math.min(
+      ADAPTIVE_FLUSH_DEFAULTS.retryMaxMs,
+      base * (2 ** Math.min(20, _adaptiveConsecutiveFailures - 1))
+    );
+    _adaptiveNextRetryAt = Date.now() + backoff;
+    console.warn(`[GithubDbSync] Adaptive flush failed; keeping ${dirtyTables.size} table(s) dirty, retry in ${Math.round(backoff / 1000)}s (attempt ${_adaptiveConsecutiveFailures}).`);
+  }
+  scheduleAdaptiveFlush();
+}
 
 export function startPriorityDbSyncScheduler(intervalMs = 75000) {
-  if (prioritySyncInterval) return;
+  void intervalMs;
+  if (_adaptiveFlushStarted) return;
   if (!isGithubDbConfigured()) return;
-  console.log(`[GithubDbSync] Started priority (Tier 0) database sync scheduler (every ${Math.round(intervalMs / 1000)}s).`);
-  prioritySyncInterval = setInterval(() => {
-    if (dirtyTables.size > 0) flushDirtyTables().catch(() => null);
-  }, intervalMs);
-  prioritySyncInterval.unref?.();
+  _adaptiveFlushStarted = true;
+  const env = getAdaptiveEnvOptions();
+  console.log(`[GithubDbSync] Started adaptive database flush controller (priority ${Math.round(env.priorityDelayMs / 1000)}s, normal ${Math.round(env.normalDelayMs / 1000)}s, gaps ${Math.round(env.gapLowMs / 1000)}s/${Math.round(env.gapMidMs / 1000)}s/${Math.round(env.gapHighMs / 1000)}s, cap gap ${Math.round(env.gapOverCapMs / 1000)}s, staleness ${Math.round(env.maxStalenessMs / 60000)}min).`);
+  scheduleAdaptiveFlush();
 }
 
 export function stopPriorityDbSyncScheduler() {
-  if (prioritySyncInterval) {
-    clearInterval(prioritySyncInterval);
-    prioritySyncInterval = null;
+  _adaptiveFlushStarted = false;
+  if (_adaptiveFlushTimer) {
+    clearTimeout(_adaptiveFlushTimer);
+    _adaptiveFlushTimer = null;
   }
 }
 
@@ -1713,11 +2586,16 @@ export async function applyIncrementalGitDiff(git, previousSha, remoteHeadSha, a
 
   try {
     const diffSummary = await git.diffSummary([`${previousSha}..${remoteHeadSha}`]);
-    const changedJsonFiles = (diffSummary.files || [])
-      .filter(f => f.file.startsWith('tables/') && f.file.endsWith('.json'))
-      .map(f => f.file);
+    const changedTables = [];
+    const seenTables = new Set();
+    for (const f of (diffSummary.files || [])) {
+      const tableName = parseTablePath(f && f.file);
+      if (!tableName || seenTables.has(tableName)) continue;
+      seenTables.add(tableName);
+      changedTables.push(tableName);
+    }
 
-    if (changedJsonFiles.length === 0) {
+    if (changedTables.length === 0) {
       console.log(`[GithubDbSync] ⚡ 0 data tables modified between ${previousSha.substring(0, 7)}..${remoteHeadSha.substring(0, 7)}.`);
       return { success: true, tablesRestored: 0, totalRows: 0, diffUsed: true };
     }
@@ -1731,16 +2609,22 @@ export async function applyIncrementalGitDiff(git, previousSha, remoteHeadSha, a
     const restoreWrite = openRestoreWriteHandle(activeDb);
     const writeDb = restoreWrite.db;
     try {
-      for (const relPath of changedJsonFiles) {
-        const tableName = path.basename(relPath, '.json');
-        const fullPath = path.join(storeDir, relPath);
+      for (const tableName of changedTables) {
+        const layout = getTableLayoutOnDisk(tablesDir, tableName);
+        let filePaths = [];
+        if (layout.shardFiles.length > 0) {
+          filePaths = layout.shardFiles.map(f => path.join(layout.shardDir, f));
+        } else if (fs.existsSync(layout.singlePath)) {
+          filePaths = [layout.singlePath];
+        }
+        const hasFiles = filePaths.length > 0;
         if (skipTables.includes(tableName)) {
           // Locally modified: merge remote-only rows instead of skipping the
           // table, so the next push does not overwrite the other node's
           // newer rows with this node's stale copy.
-          if (tableName !== BETA_TABLE && fs.existsSync(fullPath)) {
+          if (tableName !== BETA_TABLE && hasFiles) {
             try {
-              const merged = streamRestoreTableFile(writeDb, tableName, fullPath, { preferLocal: true });
+              const merged = restoreTableFromPaths(writeDb, tableName, filePaths, { preferLocal: true });
               console.log(`[GithubDbSync] ⚡ Merged remote rows into locally modified table ${tableName} (local wins on conflicts${merged.skipped ? '; no primary key, skipped' : ''}).`);
             } catch (mergeErr) {
               console.warn(`[GithubDbSync] Merge into locally modified table ${tableName} failed: ${mergeErr.message}`);
@@ -1751,76 +2635,20 @@ export async function applyIncrementalGitDiff(git, previousSha, remoteHeadSha, a
           continue;
         }
 
-        if (!fs.existsSync(fullPath)) {
-
-
-
-          if (PROTECTED_SYNC_TABLES.has(tableName)) {
-            console.warn(`[GithubDbSync] Remote JSON missing for protected table ${tableName} — keeping local rows (refusing DROP).`);
-            updatedTablesCount++;
-            continue;
-          }
-
-
-
-          try {
-            const cnt = tableName === BETA_TABLE
-              ? getBetaDb().prepare(`SELECT COUNT(*) AS c FROM ${sqlIdent(tableName)}`).get()
-              : writeDb.prepare(`SELECT COUNT(*) AS c FROM ${sqlIdent(tableName)}`).get();
-            const rowsN = Number(cnt?.c ?? 0);
-            if (rowsN > 0) {
-              console.warn(`[GithubDbSync] Remote JSON missing for populated table ${tableName} (${rowsN} rows) — keeping local rows (refusing DROP).`);
-              updatedTablesCount++;
-              continue;
-            }
-          } catch {}
-          if (tableName === BETA_TABLE) {
-            try { getBetaDb().prepare(`DROP TABLE IF EXISTS ${sqlIdent(tableName)}`).run(); } catch {}
-          } else {
-            writeDb.prepare(`DROP TABLE IF EXISTS ${sqlIdent(tableName)}`).run();
-          }
-          updatedTablesCount++;
+        if (!hasFiles) {
+          // Remote files for this table are gone/unreadable: never wipe the
+          // local table, keep current rows and log it.
+          console.warn(`[GithubDbSync] Remote files missing for table ${tableName} — keeping local rows (refusing to wipe).`);
           continue;
         }
 
-
-
         try {
-          if (fileHasConflictMarkers(fullPath)) {
-            const rawJson = fs.readFileSync(fullPath, 'utf8');
-            const parsed = parseTableJsonWithRecovery(rawJson, tableName);
-            const rows = parsed.rows;
-            if (tableName === BETA_TABLE) {
-              if (Array.isArray(rows)) {
-
-
-
-                const BS = RESTORE_LIMITS.maxRecordsPerBatch;
-                const seen = new Set();
-                for (let i = 0; i < rows.length; i += BS) {
-                  const slice = rows.slice(i, i + BS);
-                  syncBetaTable(slice);
-                  for (const r of slice) if (r && r.message_id) seen.add(String(r.message_id));
-                }
-                pruneBetaTable(seen);
-                updatedTablesCount++;
-                totalUpdatedRows += rows.length;
-              }
-              continue;
-            }
-            if (Array.isArray(rows)) {
-              syncTableDiffSmart(writeDb, tableName, rows, shouldReconcileTable(tableName));
-              updatedTablesCount++;
-              totalUpdatedRows += rows.length;
-            }
-            continue;
-          }
-          const r = streamRestoreTableFile(writeDb, tableName, fullPath, {
+          const r = restoreTableFromPaths(writeDb, tableName, filePaths, {
             reconcileDeletions: shouldReconcileTable(tableName)
           });
           if (r.rows > 0) { updatedTablesCount++; totalUpdatedRows += r.rows; }
         } catch (e) {
-          console.warn('[GithubDbSync] Error syncing table file:', e.message);
+          console.warn(`[GithubDbSync] Error syncing table ${tableName}:`, e.message);
         }
       }
     } finally {
@@ -1933,11 +2761,12 @@ export async function pullFromGithubIfStale(minIntervalMs = 60000) {
   return await pullFromGithub();
 }
 
-export function startGithubDbPullScheduler(intervalMs = 300000) {
+export function startGithubDbPullScheduler(intervalMs = parsePositiveIntEnv('GITHUB_DB_PULL_INTERVAL_MS', 300000)) {
   if (pullSyncInterval) return;
   if (!isGithubDbConfigured()) return;
   console.log(`[GithubDbSync] Started GitHub -> local pull scheduler (every ${Math.round(intervalMs / 60000)}min).`);
-  setTimeout(() => pullFromGithub().catch(() => null), 15000).unref?.();
+  const initialPullTimer = setTimeout(() => pullFromGithub().catch(() => null), 15000);
+  initialPullTimer.unref?.();
   pullSyncInterval = setInterval(() => {
     pullFromGithub().catch(() => null);
   }, intervalMs);
@@ -2057,6 +2886,7 @@ export async function saveAllGithubTables(dbInstance = null) {
 
 
       const writtenPaths = new Set(['schema.sql']);
+      const changedTables = new Set();
       const __exportAllTables = () => {
       for (const table of tables) {
         if (isRestBackedOff()) {
@@ -2064,49 +2894,36 @@ export async function saveAllGithubTables(dbInstance = null) {
           break;
         }
         try {
-          const tableFilePath = path.join(tablesDir, `${table}.json`);
-          const tmpFilePath = tableFilePath + '.tmp';
-
-
-
-          healWorktreeFileIfConflicted(activeDb, tableFilePath, table);
-          const rowCount = streamTableToJson(activeDb, table, tmpFilePath);
-
-          let remoteBytes = 0;
-          try { remoteBytes = fs.statSync(tableFilePath).size; } catch {}
-          const guard = evaluateExportGuard(table, rowCount, remoteBytes);
-          if (guard) {
-            try { fs.unlinkSync(tmpFilePath); } catch {}
-            guardedTables.push({ table, code: guard.code, reason: guard.reason });
+          const snap = writeTableSnapshotToLocal(activeDb, table, tablesDir, {
+            beforeCommit: ({ rowCount, existingBytes, tmpFiles }) => {
+              const guard = evaluateExportGuard(table, rowCount, existingBytes);
+              if (guard) {
+                console.error(`[GithubDbSync] EXPORT SKIPPED (${guard.code}): ${guard.reason}`);
+                return guard;
+              }
+              // GitHub hard-rejects files >100MB; guard at 90MB so one huge
+              // file cannot fail the whole batch push.
+              let maxTmpBytes = 0;
+              for (const p of tmpFiles) {
+                try { maxTmpBytes = Math.max(maxTmpBytes, fs.statSync(p).size); } catch {}
+              }
+              if (maxTmpBytes > 90 * 1048576) {
+                const reason = `${table}: exported JSON ${(maxTmpBytes / 1048576).toFixed(1)}MB exceeds 90MB GitHub safety cap`;
+                console.error(`[GithubDbSync] EXPORT SKIPPED (too_large): ${table} is ${(maxTmpBytes / 1048576).toFixed(1)}MB.`);
+                return { code: 'too_large', reason };
+              }
+              return null;
+            }
+          });
+          if (snap.guarded) {
+            guardedTables.push({ table, code: snap.guarded.code, reason: snap.guarded.reason });
             guardedSet.add(table);
-            console.error(`[GithubDbSync] EXPORT SKIPPED (${guard.code}): ${guard.reason}`);
             continue;
           }
-          // GitHub hard-rejects files >100MB; guard at 90MB so one huge table
-          // cannot fail the whole batch push.
-          let __tmpBytes = 0;
-          try { __tmpBytes = fs.statSync(tmpFilePath).size; } catch {}
-          if (__tmpBytes > 90 * 1048576) {
-            try { fs.unlinkSync(tmpFilePath); } catch {}
-            guardedTables.push({ table, code: 'too_large', reason: `${table}: exported JSON ${( __tmpBytes / 1048576).toFixed(1)}MB exceeds 90MB GitHub safety cap` });
-            guardedSet.add(table);
-            console.error(`[GithubDbSync] EXPORT SKIPPED (too_large): ${table} is ${( __tmpBytes / 1048576).toFixed(1)}MB.`);
-            continue;
-          }
-          writtenPaths.add(`tables/${table}.json`);
-
-
-
-          let changed = true;
-          try {
-            changed = !filesEqualStreaming(tableFilePath, tmpFilePath);
-          } catch { changed = true; }
-
-          if (changed) {
-            fs.renameSync(tmpFilePath, tableFilePath);
-          } else {
-            fs.unlinkSync(tmpFilePath);
-          }
+          const rowCount = snap.rowCount;
+          for (const p of snap.files) writtenPaths.add(p);
+          for (const p of snap.removed) writtenPaths.add(p);
+          if (snap.targets.length > 0 || snap.removed.length > 0) changedTables.add(table);
 
           totalSyncedRows += rowCount;
           _lastExportRowCounts.set(table, rowCount);
@@ -2123,28 +2940,16 @@ export async function saveAllGithubTables(dbInstance = null) {
       if (guardedTables.length === 0) {
         try {
           const betaDb = getBetaDb();
-          const betaFilePath = path.join(tablesDir, `${BETA_TABLE}.json`);
-          const betaTmpPath = betaFilePath + '.tmp';
-          healWorktreeFileIfConflicted(betaDb, betaFilePath, BETA_TABLE);
-          const betaRows = streamTableToJson(betaDb, BETA_TABLE, betaTmpPath);
-          let betaRemoteBytes = 0;
-          try { betaRemoteBytes = fs.statSync(betaFilePath).size; } catch {}
-          const betaGuard = evaluateBetaExportGuard(betaRows, betaRemoteBytes);
-          if (betaGuard) {
-            try { fs.unlinkSync(betaTmpPath); } catch {}
-            guardedTables.push({ table: BETA_TABLE, code: betaGuard.code, reason: betaGuard.reason });
-            throw new Error(`EXPORT SKIPPED (${betaGuard.code}): ${betaGuard.reason}`);
+          const snap = writeTableSnapshotToLocal(betaDb, BETA_TABLE, tablesDir, {
+            beforeCommit: ({ rowCount, existingBytes }) => evaluateBetaExportGuard(rowCount, existingBytes)
+          });
+          if (snap.guarded) {
+            guardedTables.push({ table: BETA_TABLE, code: snap.guarded.code, reason: snap.guarded.reason });
+            throw new Error(`EXPORT SKIPPED (${snap.guarded.code}): ${snap.guarded.reason}`);
           }
-          writtenPaths.add(`tables/${BETA_TABLE}.json`);
-          let betaChanged = true;
-          try {
-            betaChanged = !filesEqualStreaming(betaFilePath, betaTmpPath);
-          } catch { betaChanged = true; }
-          if (betaChanged) {
-            fs.renameSync(betaTmpPath, betaFilePath);
-          } else {
-            fs.unlinkSync(betaTmpPath);
-          }
+          for (const p of snap.files) writtenPaths.add(p);
+          for (const p of snap.removed) writtenPaths.add(p);
+          if (snap.targets.length > 0 || snap.removed.length > 0) changedTables.add(BETA_TABLE);
         } catch (betaErr) {
           console.warn(`[GithubDbSync] Error writing table ${BETA_TABLE}:`, betaErr.message);
         }
@@ -2180,21 +2985,28 @@ export async function saveAllGithubTables(dbInstance = null) {
             await git.reset(['hard', `origin/${config.branch}`]).catch(() => null);
 
 
+            const retryPaths = new Set(['schema.sql']);
             for (const table of tables) {
               if (guardedSet.has(table)) continue;
               try {
-                const fp = path.join(tablesDir, `${table}.json`);
-                healWorktreeFileIfConflicted(activeDb, fp, table);
-                streamTableToJson(activeDb, table, fp);
+                const snap = writeTableSnapshotToLocal(activeDb, table, tablesDir);
+                for (const p of snap.files) retryPaths.add(p);
+                for (const p of snap.removed) retryPaths.add(p);
               } catch (reErr) {
                 console.warn(`[GithubDbSync] Error re-streaming table ${table}:`, reErr.message);
               }
             }
-            const retryPaths = ['schema.sql', ...tables
-              .filter(table => !guardedSet.has(table))
-              .map((table) => `tables/${table}.json`)
-              .filter((rel) => fs.existsSync(path.join(LOCAL_STORE_DIR, rel)))];
-            await git.add(retryPaths);
+            if (!guardedSet.has(BETA_TABLE) && !tables.includes(BETA_TABLE)) {
+              try {
+                const betaDb = getBetaDb();
+                const snap = writeTableSnapshotToLocal(betaDb, BETA_TABLE, tablesDir);
+                for (const p of snap.files) retryPaths.add(p);
+                for (const p of snap.removed) retryPaths.add(p);
+              } catch (reErr) {
+                console.warn(`[GithubDbSync] Error re-streaming table ${BETA_TABLE}:`, reErr.message);
+              }
+            }
+            await git.add([...retryPaths]);
             const retryStatus = await git.status();
             if (retryStatus.staged && retryStatus.staged.length > 0) {
               await git.commit(`chore(db): structured sync retry ${tablesCount} tables [${new Date().toISOString()}]`);
@@ -2218,6 +3030,10 @@ export async function saveAllGithubTables(dbInstance = null) {
       const schemaSql = schemaRows.map(r => r.sql + ';').join('\n\n');
       const tableRows = activeDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all();
       const tables = tableRows.map(t => t.name).filter(name => !EXCLUDED_TABLES.has(name));
+      if (tables.length === 0) {
+        console.warn('[GithubDbSync] REST export refused: local database has no tables (empty replica). Remote copy kept.');
+        return { success: false, reason: 'empty_db' };
+      }
       tablesCount = tables.length;
 
 
@@ -2227,22 +3043,8 @@ export async function saveAllGithubTables(dbInstance = null) {
       let batch = [];
 
 
-      const existingTree = new Map();
-      try {
-        const refRes = await githubApiRequest(`git/ref/heads/${config.branch}`, 'GET');
-        if (refRes.ok) {
-          const refData = await refRes.json();
-          const treeRes = await githubApiRequest(`git/trees/${refData.object.sha}?recursive=1`, 'GET');
-          if (treeRes.ok) {
-            const treeData = await treeRes.json();
-            for (const item of treeData.tree) {
-              if (item.type === 'blob') existingTree.set(item.path, item.sha);
-            }
-          }
-        }
-      } catch (e) {
-        console.warn('[GithubDbSync] Failed to fetch current tree for diffing:', e.message);
-      }
+      const existingTree = await fetchRemoteBlobShaMap(config);
+      if (!existingTree) throw new Error('Failed to fetch remote tree for REST fallback');
 
       const crypto = await import('crypto');
       const computeGitSha = (str) => {
@@ -2262,6 +3064,12 @@ export async function saveAllGithubTables(dbInstance = null) {
         console.warn('[GithubDbSync] Schema blob upload failed', e.message);
       }
 
+      const existingRemoteTables = new Set();
+      for (const remotePath of existingTree.keys()) {
+        const name = parseTablePath(remotePath);
+        if (name) existingRemoteTables.add(name);
+      }
+
       let batchRows = 0;
       const flushBatch = async () => {
         if (!batch.length) return;
@@ -2272,6 +3080,7 @@ export async function saveAllGithubTables(dbInstance = null) {
         const commitMsg = `chore(db): structured sync ${files.length} table(s) (${rowsInBatch} rows) [${new Date().toISOString()}]`;
         restResult = await commitGithubTree(files, commitMsg);
       };
+      const tablesDirRest = path.join(LOCAL_STORE_DIR, 'tables');
       for (const table of tables) {
         if (isRestBackedOff()) {
           console.warn('[GithubDbSync] REST API entered backoff mid-sync. Aborting remaining tables.');
@@ -2280,35 +3089,59 @@ export async function saveAllGithubTables(dbInstance = null) {
 
         if (guardedSet.has(table)) continue;
         try {
-          const tableFilePath = path.join(LOCAL_STORE_DIR, 'tables', `${table}.json`);
-
-
-
-          const exists = fs.existsSync(tableFilePath);
-          if (exists && fs.statSync(tableFilePath).size > REST_MAX_FILE_MB * 1048576) {
-            console.warn(`[GithubDbSync] REST skip: ${table}.json exceeds ${REST_MAX_FILE_MB}MB — remote keeps previous snapshot.`);
+          const remoteHasTable = existingRemoteTables.has(table);
+          const snap = writeTableSnapshotToLocal(activeDb, table, tablesDirRest, {
+            beforeCommit: ({ rowCount, existingBytes }) => {
+              const remoteBytes = remoteHasTable
+                ? Math.max(existingBytes || 0, EXPORT_GUARD.emptyJsonBytes + 1)
+                : existingBytes;
+              const guard = evaluateExportGuard(table, rowCount, remoteBytes);
+              if (guard) {
+                console.error(`[GithubDbSync] REST EXPORT SKIPPED (${guard.code}): ${guard.reason}`);
+                return guard;
+              }
+              return null;
+            }
+          });
+          if (snap.guarded) {
+            guardedTables.push({ table, code: snap.guarded.code, reason: snap.guarded.reason });
+            guardedSet.add(table);
+            continue;
+          }
+          let tooLargeRel = null;
+          for (const rel of snap.files) {
+            const abs = path.join(LOCAL_STORE_DIR, rel);
+            let st = null;
+            try { st = fs.statSync(abs); } catch {}
+            if (st && st.size > REST_MAX_FILE_MB * 1048576) { tooLargeRel = rel; break; }
+          }
+          if (tooLargeRel) {
+            console.warn(`[GithubDbSync] REST skip: ${tooLargeRel} exceeds ${REST_MAX_FILE_MB}MB — remote keeps previous snapshot.`);
             guardedTables.push({ table, code: 'too_large', reason: `${table}: exported JSON exceeds ${REST_MAX_FILE_MB}MB REST cap` });
             guardedSet.add(table);
             continue;
           }
-          let rowCount = 0;
-          if (exists) {
-            try {
-              rowCount = activeDb.prepare(`SELECT COUNT(*) as c FROM "${table}"`).get().c;
-            } catch(e) {
-              rowCount = 0;
+          const rowCount = snap.rowCount;
+          const produced = new Set(snap.files);
+          let uploaded = false;
+          for (const rel of snap.files) {
+            const abs = path.join(LOCAL_STORE_DIR, rel);
+            const localSha = await gitBlobShaOfFile(abs);
+            if (existingTree.get(rel) !== localSha) {
+              const sha = await uploadGithubBlobFile(abs);
+              batch.push({ path: rel, sha });
+              uploaded = true;
+              if (batch.length >= REST_COMMIT_BATCH) await flushBatch();
             }
-          } else {
-            rowCount = streamTableToJson(activeDb, table, tableFilePath);
           }
-          const localSha = await gitBlobShaOfFile(tableFilePath);
-          if (existingTree.get(`tables/${table}.json`) !== localSha) {
-            const sha = await uploadGithubBlobFile(tableFilePath);
-            batch.push({ path: `tables/${table}.json`, sha });
-            batchRows += rowCount;
+          for (const remotePath of existingTree.keys()) {
+            if (parseTablePath(remotePath) !== table) continue;
+            if (produced.has(remotePath)) continue;
+            batch.push({ path: remotePath, sha: null, delete: true });
+            if (batch.length >= REST_COMMIT_BATCH) await flushBatch();
           }
+          if (uploaded) batchRows += rowCount;
           totalSyncedRows += rowCount;
-          if (batch.length >= REST_COMMIT_BATCH) await flushBatch();
         } catch (tableErr) {
           console.warn(`[GithubDbSync] Error reading table ${table}:`, tableErr.message);
         }
@@ -2316,19 +3149,40 @@ export async function saveAllGithubTables(dbInstance = null) {
       if (guardedSet.size === 0) {
         try {
           const betaDb = getBetaDb();
-          const betaFilePath = path.join(LOCAL_STORE_DIR, 'tables', `${BETA_TABLE}.json`);
-          const betaRowsCount = streamTableToJson(betaDb, BETA_TABLE, betaFilePath);
-          const betaSha = await gitBlobShaOfFile(betaFilePath);
-          const betaRemoteSha = existingTree.get(`tables/${BETA_TABLE}.json`);
-          // REST path cannot see the remote size; an empty local table never
-          // replaces an existing remote file (skipping an empty-to-empty
-          // update loses nothing).
-          if (betaRowsCount === 0 && betaRemoteSha) {
-            console.warn(`[GithubDbSync] EXPORT SKIPPED (emptied): ${BETA_TABLE} local table is empty; keeping remote copy.`);
-          } else if (betaRemoteSha !== betaSha) {
-            const sha = await uploadGithubBlobFile(betaFilePath);
-            batch.push({ path: `tables/${BETA_TABLE}.json`, sha });
-            batchRows += betaRowsCount;
+          const remoteBetaPaths = [...existingTree.keys()].filter(p => parseTablePath(p) === BETA_TABLE);
+          const betaSnap = writeTableSnapshotToLocal(betaDb, BETA_TABLE, tablesDirRest, {
+            beforeCommit: ({ rowCount, existingBytes }) => {
+              const remoteBytes = remoteBetaPaths.length > 0
+                ? Math.max(existingBytes || 0, EXPORT_GUARD.emptyJsonBytes + 1)
+                : existingBytes;
+              return evaluateBetaExportGuard(rowCount, remoteBytes);
+            }
+          });
+          // REST path cannot see the remote size; a table present in the remote
+          // tree counts as previously non-empty, so an empty local table never
+          // replaces an existing remote copy.
+          if (betaSnap.guarded) {
+            console.warn(`[GithubDbSync] REST EXPORT SKIPPED (${betaSnap.guarded.code}): ${betaSnap.guarded.reason}`);
+            guardedTables.push({ table: BETA_TABLE, code: betaSnap.guarded.code, reason: betaSnap.guarded.reason });
+            guardedSet.add(BETA_TABLE);
+          } else {
+            const produced = new Set(betaSnap.files);
+            let uploaded = false;
+            for (const rel of betaSnap.files) {
+              const abs = path.join(LOCAL_STORE_DIR, rel);
+              const localSha = await gitBlobShaOfFile(abs);
+              if (existingTree.get(rel) !== localSha) {
+                const sha = await uploadGithubBlobFile(abs);
+                batch.push({ path: rel, sha });
+                uploaded = true;
+              }
+            }
+            for (const remotePath of remoteBetaPaths) {
+              if (produced.has(remotePath)) continue;
+              batch.push({ path: remotePath, sha: null, delete: true });
+            }
+            if (uploaded) batchRows += betaSnap.rowCount;
+            if (batch.length >= REST_COMMIT_BATCH) await flushBatch();
           }
         } catch (betaRestErr) {
           console.warn(`[GithubDbSync] Error reading table ${BETA_TABLE} via REST:`, betaRestErr.message);
@@ -2496,6 +3350,7 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
 
     let schemaSql = null;
     let tableFilesMap = new Map();
+    const discoveryFailures = [];
 
 
     try {
@@ -2507,12 +3362,7 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
 
       const tablesDir = path.join(LOCAL_STORE_DIR, 'tables');
       if (fs.existsSync(tablesDir)) {
-        const files = fs.readdirSync(tablesDir);
-        for (const file of files) {
-          if (file.endsWith('.json')) {
-            tableFilesMap.set(file.replace(/\.json$/, ''), { type: 'local', path: path.join(tablesDir, file) });
-          }
-        }
+        tableFilesMap = discoverLocalTableLayouts(tablesDir);
       }
     } catch (gitErr) {
       console.warn('[GithubDbSync] Local git cache read failed, falling back to REST API:', gitErr.message);
@@ -2532,12 +3382,43 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
       if (tablesRes && tablesRes.ok) {
         const tableFiles = await tablesRes.json();
         if (Array.isArray(tableFiles)) {
+          const restSingles = new Map();
+          const restShards = new Map();
           for (const fileInfo of tableFiles) {
+            if (!fileInfo || typeof fileInfo.name !== 'string') continue;
             if (fileInfo.name.endsWith('.json')) {
               const tableName = fileInfo.name.replace(/\.json$/, '');
-              tableFilesMap.set(tableName, { type: 'rest', path: `tables/${fileInfo.name}` });
+              if (tableName) restSingles.set(tableName, { type: 'rest', paths: [`tables/${fileInfo.name}`] });
+            } else if (fileInfo.type === 'dir') {
+              try {
+                const dirRes = await githubApiRequest(`contents/tables/${fileInfo.name}?ref=${config.branch}`, 'GET');
+                if (!dirRes || !dirRes.ok) {
+                  discoveryFailures.push(`${fileInfo.name}: shard listing failed`);
+                  console.warn(`[GithubDbSync] Shard listing failed for table ${fileInfo.name} (HTTP ${dirRes?.status ?? 'no response'}) — keeping local rows.`);
+                  continue;
+                }
+                const dirFiles = await dirRes.json();
+                if (Array.isArray(dirFiles)) {
+                  const parts = dirFiles
+                    .filter(f => f && typeof f.name === 'string' && /^part-\d{4,}\.json$/.test(f.name))
+                    .map(f => f.name)
+                    .sort();
+                  if (parts.length > 0) {
+                    restShards.set(fileInfo.name, {
+                      type: 'rest',
+                      paths: parts.map(f => `tables/${fileInfo.name}/${f}`)
+                    });
+                  }
+                }
+              } catch (dirErr) {
+                discoveryFailures.push(`${fileInfo.name}: shard listing failed`);
+                console.warn(`[GithubDbSync] Shard listing failed for table ${fileInfo.name}: ${dirErr.message} — keeping local rows.`);
+              }
             }
           }
+          for (const [tableName, meta] of restSingles) tableFilesMap.set(tableName, meta);
+          // Shard dir wins over a leftover single file for the same table.
+          for (const [tableName, meta] of restShards) tableFilesMap.set(tableName, meta);
         }
       }
     }
@@ -2571,7 +3452,7 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
 
     let restoredTablesCount = 0;
     let totalRestoredRows = 0;
-    const failedTables = [];
+    const failedTables = [...discoveryFailures];
 
     const restoreWrite = openRestoreWriteHandle(activeDb);
     const writeDb = restoreWrite.db;
@@ -2594,7 +3475,7 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
       }
       try { (await import('../utils/memoryPressure.js')).beginExclusive('github.restore'); } catch {}
       for (const [tableName, fileMeta] of sortedEntries) {
-        let tmpRestPath = null;
+        let tempPaths = [];
         try {
           // Locally modified tables are merged (remote-only rows added, local
           // rows kept) rather than skipped; see streamRestoreTableFile.
@@ -2604,26 +3485,41 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
             continue;
           }
 
-          let localPath = null;
+          const metaPaths = Array.isArray(fileMeta.paths)
+            ? fileMeta.paths
+            : (fileMeta.path ? [fileMeta.path] : []);
+          let localPaths = [];
           let inputBytes = 0;
+          let downloadFailed = false;
           if (fileMeta.type === 'local') {
-            localPath = fileMeta.path;
-            try { inputBytes = fs.statSync(localPath).size; } catch {}
-          } else {
-            const content = await fetchGithubFile(fileMeta.path);
-            if (!content) {
-              // Listed but not downloadable: record it so the export guard
-              // protects this table instead of treating it as restored.
-              failedTables.push(`${tableName}: download failed`);
+            localPaths = metaPaths.filter(p => fs.existsSync(p));
+            if (localPaths.length === 0) {
+              console.warn(`[GithubDbSync] Local snapshot files missing for table ${tableName} — keeping local rows.`);
               continue;
             }
-            tmpRestPath = `${fileMeta.path.replace(/[^a-zA-Z0-9_-]/g, '_')}.${Date.now()}.restore.tmp`;
-            const tmpFull = path.join(LOCAL_STORE_DIR, tmpRestPath);
-            try { fs.mkdirSync(LOCAL_STORE_DIR, { recursive: true }); } catch {}
-            fs.writeFileSync(tmpFull, content, 'utf8');
-            inputBytes = Buffer.byteLength(content, 'utf8');
-            localPath = tmpFull;
+            for (const p of localPaths) { try { inputBytes += fs.statSync(p).size; } catch {} }
+          } else {
+            for (let i = 0; i < metaPaths.length; i++) {
+              const relPath = metaPaths[i];
+              const content = await fetchGithubFile(relPath);
+              if (!content) {
+                // Listed but not downloadable: record it so the export guard
+                // protects this table instead of treating it as restored.
+                failedTables.push(`${tableName}: download failed`);
+                downloadFailed = true;
+                break;
+              }
+              const tmpRel = `${relPath.replace(/[^a-zA-Z0-9_-]/g, '_')}.${Date.now()}.${i}.restore.tmp`;
+              const tmpFull = path.join(LOCAL_STORE_DIR, tmpRel);
+              try { fs.mkdirSync(LOCAL_STORE_DIR, { recursive: true }); } catch {}
+              fs.writeFileSync(tmpFull, content, 'utf8');
+              tempPaths.push(tmpFull);
+              inputBytes += Buffer.byteLength(content, 'utf8');
+            }
+            if (downloadFailed) continue;
+            localPaths = tempPaths;
           }
+          if (localPaths.length === 0) continue;
           if (inputBytes > 5 * 1024 * 1024) {
             console.log(`[GithubDbSync] Restoring large table ${tableName} (${(inputBytes / 1048576).toFixed(1)}MB JSON, streaming)…`);
           }
@@ -2639,71 +3535,21 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
 
           let streamed = null;
           try {
-            if (preferLocal && fileHasConflictMarkers(localPath)) {
-              streamed = { rows: 0, batches: 0, skipped: true };
-            } else if (fileHasConflictMarkers(localPath)) {
-              const raw = fs.readFileSync(localPath, 'utf8');
-              const parsed = parseTableJsonWithRecovery(raw, tableName);
-              const rowsArr = parsed.rows;
-              if (Array.isArray(rowsArr) && rowsArr.length > 0) {
-
-                const BS = RESTORE_LIMITS.maxRecordsPerBatch;
-                const reconcile = shouldReconcileTable(tableName);
-                let pkCols = [];
-                if (reconcile) {
-                  try {
-                    pkCols = writeDb.prepare(`PRAGMA table_info(${sqlIdent(tableName)})`).all()
-                      .filter(c => c.pk > 0).sort((a, b) => a.pk - b.pk).map(c => c.name);
-                  } catch {}
-                }
-                const seenPks = reconcile && pkCols.length > 0 ? new Set() : null;
-                const betaSeen = tableName === BETA_TABLE ? new Set() : null;
-                for (let i = 0; i < rowsArr.length; i += BS) {
-                  const slice = rowsArr.slice(i, i + BS);
-                  if (tableName === BETA_TABLE) {
-                    syncBetaTable(slice);
-                    for (const row of slice) if (row && row.message_id) betaSeen.add(String(row.message_id));
-                  } else {
-                    let s = null, sk = null;
-                    const colCache = new Map();
-                    writeDb.transaction(() => {
-                      for (const row of slice) {
-                        const keys = Object.keys(row);
-                        if (!s || keys.length !== sk.length || keys.some((k, j) => k !== sk[j])) {
-                          sk = keys;
-                          ensureRestoreColumns(writeDb, tableName, keys, colCache);
-                          s = writeDb.prepare(`INSERT OR REPLACE INTO ${sqlIdent(tableName)} (${keys.map(k => sqlIdent(k)).join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`);
-                        }
-                        s.run(...sk.map(k => row[k]));
-                      }
-                    })();
-                  }
-                  if (seenPks) {
-                    for (const row of slice) seenPks.add(pkCols.map(c => String(row[c])).join(':::'));
-                  }
-                }
-
-                if (betaSeen) pruneBetaTable(betaSeen);
-                else if (seenPks) deleteRowsMissingFromSnapshot(writeDb, tableName, pkCols, seenPks);
-                streamed = { rows: rowsArr.length, batches: Math.ceil(rowsArr.length / BS) };
-              } else { streamed = { rows: 0, batches: 0 }; }
-            } else {
-              streamed = streamRestoreTableFile(writeDb, tableName, localPath, {
-                reconcileDeletions: shouldReconcileTable(tableName),
-                preferLocal,
-              });
-            }
+            streamed = restoreTableFromPaths(writeDb, tableName, localPaths, {
+              reconcileDeletions: shouldReconcileTable(tableName),
+              preferLocal,
+            });
           } catch (rowErr) {
             failedTables.push(`${tableName}: ${rowErr.message}`);
             console.warn(`[GithubDbSync] Error populating table ${tableName}:`, rowErr.message);
             continue;
           } finally {
-            if (tmpRestPath) { try { fs.unlinkSync(localPath); } catch {} }
+            for (const p of tempPaths) { try { fs.unlinkSync(p); } catch {} }
           }
           if (streamed && streamed.rows > 0) {
             restoredTablesCount++;
             totalRestoredRows += streamed.rows;
-          } else if (inputBytes > 16 && !streamed?.skipped && !preferLocal) {
+          } else if (inputBytes > 16 * Math.max(1, localPaths.length) && !streamed?.skipped && !preferLocal) {
             // The file had content (an empty table is "[]") but nothing was
             // restored: truncated or unparsable. Guard it like a failure.
             failedTables.push(`${tableName}: ${inputBytes} bytes but 0 rows restored`);
@@ -2717,6 +3563,8 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
         } catch (rowErr) {
           failedTables.push(`${tableName}: ${rowErr.message}`);
           console.warn(`[GithubDbSync] Error populating table ${tableName}:`, rowErr.message);
+        } finally {
+          for (const p of tempPaths) { try { fs.unlinkSync(p); } catch {} }
         }
       }
       try { (await import('../utils/memoryPressure.js')).endExclusive('github.restore'); } catch {}
@@ -2877,20 +3725,20 @@ export async function syncGithubDatabaseBidirectional() {
   };
 }
 
-const DEFAULT_SYNC_INTERVAL_MS = parseInt(process.env.GITHUB_DB_SYNC_INTERVAL_MS, 10) || (4 * 60 * 60 * 1000);
+const DEFAULT_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
-
-
-
-export function startGithubDbBackupScheduler(intervalMs = DEFAULT_SYNC_INTERVAL_MS) {
+export function startGithubDbBackupScheduler(intervalMs = getGithubDbFullSyncIntervalMs()) {
   if (backupInterval) return;
   const config = getGithubDbConfig();
   if (!config.configured) return;
 
-  console.log(`[GithubDbSync] Started 2-way bidirectional GitHub database sync scheduler (every ${Math.round(intervalMs / (60 * 60 * 1000))}h to ${config.repo}).`);
+  const effectiveMs = Number.isFinite(Number(intervalMs)) && Number(intervalMs) > 0
+    ? Number(intervalMs)
+    : DEFAULT_SYNC_INTERVAL_MS;
+  console.log(`[GithubDbSync] Started 2-way bidirectional GitHub database sync scheduler (every ${Math.round(effectiveMs / 60000)}min to ${config.repo}).`);
   backupInterval = setInterval(async () => {
     await syncGithubDatabaseBidirectional().catch(() => null);
-  }, intervalMs);
+  }, effectiveMs);
   backupInterval.unref?.();
 }
 

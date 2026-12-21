@@ -701,7 +701,10 @@ export function startDashboardServer(clientInstanceParam) {
 
 
   if (clientInstance && clientInstance.isDummy) {
-    const pullIntervalMs = parseInt(process.env.GITHUB_DB_PULL_INTERVAL_MS, 10) || 5 * 60 * 1000;
+    const parsedPullInterval = Number.parseInt(process.env.GITHUB_DB_PULL_INTERVAL_MS, 10);
+    const pullIntervalMs = Number.isFinite(parsedPullInterval) && parsedPullInterval > 0
+      ? parsedPullInterval
+      : 5 * 60 * 1000;
     import('../database/githubDbSync.js').then(m => m.startGithubDbPullScheduler(pullIntervalMs)).catch(() => null);
   }
 

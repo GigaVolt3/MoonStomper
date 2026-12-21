@@ -6,6 +6,17 @@ const ACTIVE_STATUSES = new Set(['online', 'idle', 'dnd']);
 const DEFAULT_TTL_MS = 60 * 60 * 1000;
 
 let presence = new Map();
+// In-memory tombstones for recent offline/inactive transitions so isUserActive
+// never falls back to a stale DB row after recordPresence(offline).
+let offlineAt = new Map();
+// Last status persisted to user_presence per user + timestamp of that write.
+// Decision: the in-memory map is the live source of truth (isUserActive checks
+// it first). user_presence is only read by isUserActive's cross-process/restart
+// fallback, so status changes (especially offline) are persisted immediately,
+// while unchanged status refreshes updated_at at most once per 30 min per user.
+let persistedPresence = new Map();
+const PRESENCE_PERSIST_MIN_INTERVAL_MS = 30 * 60 * 1000;
+let mirrorQueues = new Map();
 let runOverride = null;
 let allOverride = null;
 let schemaReady = false;
@@ -15,8 +26,10 @@ let schemaReady = false;
 
 const PRESENCE_MAX = 5000;
 const PRESENCE_TTL_MS = 60 * 60 * 1000;
-setInterval(() => {
-  const now = Date.now();
+const OFFLINE_AT_MAX = 10000;
+const OFFLINE_AT_TTL_MS = 2 * 60 * 60 * 1000;
+
+function prunePresenceMaps(now = Date.now()) {
   for (const [k, v] of presence) {
     if (now - v.at > PRESENCE_TTL_MS) presence.delete(k);
   }
@@ -24,7 +37,23 @@ setInterval(() => {
     const oldest = presence.keys().next().value;
     presence.delete(oldest);
   }
-}, 30 * 60 * 1000).unref?.();
+  for (const [k, at] of offlineAt) {
+    if (now - at > OFFLINE_AT_TTL_MS) offlineAt.delete(k);
+  }
+  while (offlineAt.size > OFFLINE_AT_MAX) {
+    const oldest = offlineAt.keys().next().value;
+    offlineAt.delete(oldest);
+  }
+  for (const [k, v] of persistedPresence) {
+    if (now - v.at > 24 * 60 * 60 * 1000) persistedPresence.delete(k);
+  }
+  while (persistedPresence.size > PRESENCE_MAX) {
+    const oldest = persistedPresence.keys().next().value;
+    persistedPresence.delete(oldest);
+  }
+}
+
+setInterval(() => prunePresenceMaps(), 30 * 60 * 1000).unref?.();
 
 
 export function setPresenceDb(run, all) {
@@ -53,19 +82,38 @@ function isActiveStatus(status) {
   return ACTIVE_STATUSES.has(String(status || '').toLowerCase());
 }
 
-async function mirror(uid, status) {
-  try {
-    await ensureSchema();
-    if (isActiveStatus(status)) {
-      await dbRun(
-        `INSERT INTO user_presence (user_id, status, updated_at) VALUES (?, ?, ?)
-         ON CONFLICT(user_id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at`,
-        [uid, String(status).toLowerCase(), Date.now()]
-      );
-    } else {
-      await dbRun('DELETE FROM user_presence WHERE user_id = ?', [uid]);
-    }
-  } catch {}
+function mirror(uid, status) {
+  const prev = mirrorQueues.get(uid) || Promise.resolve();
+  const next = prev
+    .catch(() => {})
+    .then(async () => {
+      try {
+        const now = Date.now();
+        const desired = isActiveStatus(status) ? String(status).toLowerCase() : null;
+        const last = persistedPresence.get(uid);
+        if (last && last.status === desired && now - last.at < PRESENCE_PERSIST_MIN_INTERVAL_MS) {
+          return;
+        }
+        await ensureSchema();
+        if (desired) {
+          await dbRun(
+            `INSERT INTO user_presence (user_id, status, updated_at) VALUES (?, ?, ?)
+             ON CONFLICT(user_id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at`,
+            [uid, desired, now]
+          );
+        } else {
+          await dbRun('DELETE FROM user_presence WHERE user_id = ?', [uid]);
+        }
+        persistedPresence.set(uid, { status: desired, at: now });
+      } catch {}
+    })
+    .finally(() => {
+      if (mirrorQueues.get(uid) === next) {
+        mirrorQueues.delete(uid);
+      }
+    });
+  mirrorQueues.set(uid, next);
+  return next;
 }
 
 
@@ -77,8 +125,11 @@ export function recordPresence(userId, status) {
   if (!uid) return;
   if (isActiveStatus(status)) {
     presence.set(uid, { status: String(status).toLowerCase(), at: Date.now() });
+    offlineAt.delete(uid);
   } else {
     presence.delete(uid);
+    offlineAt.delete(uid);
+    offlineAt.set(uid, Date.now());
   }
   mirror(uid, status).catch(() => {});
 }
@@ -93,6 +144,7 @@ export function recordMessageActivity(userId) {
   const uid = String(userId || '');
   if (!uid) return;
   presence.set(uid, { status: 'online', at: Date.now(), ttlMs: MESSAGE_ACTIVITY_TTL_MS });
+  offlineAt.delete(uid);
 }
 
 
@@ -114,6 +166,11 @@ export async function isUserActive(userId, opts = {}) {
     if (now - hit.at <= entryTtl) return isActiveStatus(hit.status);
     presence.delete(uid);
   }
+  const offAt = offlineAt.get(uid);
+  if (offAt !== undefined) {
+    if (now - offAt <= defaultTtl) return false;
+    offlineAt.delete(uid);
+  }
 
   try {
     await ensureSchema();
@@ -122,7 +179,10 @@ export async function isUserActive(userId, opts = {}) {
     if (!row) return false;
     const at = Number(row.updated_at) || 0;
     if (now - at > defaultTtl) {
-      try { await dbRun('DELETE FROM user_presence WHERE user_id = ?', [uid]); } catch {}
+      try {
+        await dbRun('DELETE FROM user_presence WHERE user_id = ?', [uid]);
+        persistedPresence.delete(uid);
+      } catch {}
       return false;
     }
     const active = isActiveStatus(row.status);
@@ -246,7 +306,15 @@ export function stopPresenceRefreshSchedulerForTests() {
 }
 
 
+export function prunePresenceMapsForTests(now) {
+  prunePresenceMaps(now);
+}
+
+
 export function resetPresenceForTests() {
   presence = new Map();
+  offlineAt = new Map();
+  persistedPresence = new Map();
+  mirrorQueues = new Map();
   schemaReady = false;
 }

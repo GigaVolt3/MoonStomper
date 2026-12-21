@@ -247,6 +247,8 @@ console.log('[SQLite] Initializing local-only memory database.');
 let rawDb;
 let tursoSyncInterval = null;
 let flushChatInterval = null;
+let pragmaOptimizeInterval = null;
+const PRAGMA_OPTIMIZE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 try {
   rawDb = new Database(DB_PATH, dbOptions);
 } catch (e) {
@@ -371,7 +373,7 @@ export async function initMemoryDb() {
 
 
 
-          try { rawDb.close(); } catch {}
+          try { clearStmtCache(rawDb); rawDb.close(); } catch {}
           const peer = await restoreFromClusterPeerIfOffline(DB_PATH);
           restored = peer?.success || false;
           peerRestoreAttempted = true;
@@ -476,7 +478,7 @@ try { rawDb.pragma('foreign_keys = ON'); } catch {}
 
 
 
-try { rawDb.pragma('wal_autocheckpoint = 200'); } catch {}
+try { rawDb.pragma('wal_autocheckpoint = 1000'); } catch {}
 try { rawDb.pragma('journal_size_limit = 67108864'); } catch {}
 
 
@@ -585,7 +587,7 @@ function handleRuntimeDbError(e) {
     console.error(`CRITICAL DB CORRUPTION DETECTED DURING RUNTIME (${msg}). MOVING LOCAL MEMORY DB...`);
   }
 
-  try { rawDb.close(); } catch {}
+  try { clearStmtCache(rawDb); rawDb.close(); } catch {}
   function safeMove(src, dest) {
     if (!fs.existsSync(src)) return;
     try { fs.renameSync(src, dest); return; } catch {}
@@ -606,6 +608,64 @@ function handleRuntimeDbError(e) {
 
 function getCurrentRaw() {
   return (typeof rawDb !== 'undefined' && rawDb) ? rawDb : db;
+}
+
+const STMT_CACHE_MAX = 200;
+const stmtCachesByConnection = new WeakMap();
+
+function clearStmtCache(conn) {
+  try {
+    if (conn && (typeof conn === 'object' || typeof conn === 'function')) {
+      stmtCachesByConnection.delete(conn);
+    }
+  } catch {}
+}
+
+function invalidateCachedStatement(conn, sql) {
+  try {
+    const cache = conn && stmtCachesByConnection.get(conn);
+    if (cache) cache.delete(sql);
+  } catch {}
+}
+
+function getCachedStatement(conn, sql) {
+  let cache = stmtCachesByConnection.get(conn);
+  if (!cache) {
+    cache = new Map();
+    stmtCachesByConnection.set(conn, cache);
+  }
+  if (cache.has(sql)) {
+    const cached = cache.get(sql);
+    cache.delete(sql);
+    cache.set(sql, cached);
+    return cached;
+  }
+  const stmt = conn.prepare(sql);
+  cache.set(sql, stmt);
+  if (cache.size > STMT_CACHE_MAX) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) cache.delete(oldestKey);
+  }
+  return stmt;
+}
+
+function runPragmaOptimize() {
+  try { db.pragma('optimize'); } catch {}
+}
+
+function stopPragmaOptimizeInterval() {
+  if (pragmaOptimizeInterval) {
+    clearInterval(pragmaOptimizeInterval);
+    pragmaOptimizeInterval = null;
+  }
+}
+
+function ensurePragmaOptimizeInterval() {
+  if (pragmaOptimizeInterval) return;
+  pragmaOptimizeInterval = setInterval(() => {
+    runPragmaOptimize();
+  }, PRAGMA_OPTIMIZE_INTERVAL_MS);
+  try { pragmaOptimizeInterval.unref?.(); } catch {}
 }
 
 // Complete-database dirty tracking: every mutation through the db proxy
@@ -648,10 +708,28 @@ function createDbProxy(targetDb) {
       if (typeof origMethod === 'function') {
         if (prop === 'prepare') {
           return function (...args) {
+            const sql = String(args[0]);
             return executeWithRetry(function () {
-              const fresh = getCurrentRaw().prepare(String(args[0]));
-              return createStmtProxy(fresh, String(args[0]));
+              const conn = getCurrentRaw();
+              try {
+                const cached = getCachedStatement(conn, sql);
+                return createStmtProxy(cached, sql);
+              } catch (e) {
+                invalidateCachedStatement(conn, sql);
+                throw e;
+              }
             }, null, args);
+          };
+        }
+        if (prop === 'close') {
+          return function (...args) {
+            const conn = getCurrentRaw();
+            try {
+              return conn.close(...args);
+            } finally {
+              clearStmtCache(conn);
+              clearStmtCache(target);
+            }
           };
         }
         if (prop === 'exec' || prop === 'pragma' || prop === 'sync') {
@@ -680,21 +758,97 @@ function createDbProxy(targetDb) {
       return Reflect.get(target, prop, receiver);
     }
   };
-  return new Proxy(targetDb, handler);
+  const proxy = new Proxy(targetDb, handler);
+  _memoryDbHandles.add(proxy);
+  _memoryDbHandles.add(targetDb);
+  return proxy;
 }
 
-function createStmtProxy(stmt, sql) {
+// Every handle ever exported as `db` (proxies and raw connections). Callers that
+// captured an older handle before a reopen can still be recognised as memory.db.
+const _memoryDbHandles = new WeakSet();
+export function isMemoryDbHandle(handle) {
+  return !!handle && typeof handle === 'object' && _memoryDbHandles.has(handle);
+}
+
+const STMT_MODE_METHODS = new Set(['raw', 'pluck', 'safeIntegers', 'expand']);
+
+function unwrapPluckRow(out) {
+  if (!out || typeof out !== 'object') return out;
+  // libsql's get()/iterate() ignore pluck mode and return a row object.
+  // Never treat blobs/binaries as row objects (their keys are byte indices).
+  if (Buffer.isBuffer(out) || ArrayBuffer.isView(out) || out instanceof ArrayBuffer || Array.isArray(out)) {
+    return out;
+  }
+  for (const key of Object.keys(out)) {
+    if (key === '_metadata') continue;
+    return out[key];
+  }
+  return out;
+}
+
+function createStmtProxy(stmt, sql, modeOps = []) {
+  const hasModes = modeOps.length > 0;
   const handler = {
     get(target, prop, receiver) {
+      if (STMT_MODE_METHODS.has(prop)) {
+        return function (...args) {
+          // Return a new independent proxy; never mutate the parent or cached statement.
+          return createStmtProxy(target, sql, [...modeOps, { method: prop, args }]);
+        };
+      }
       const origMethod = target[prop];
-      if (typeof origMethod === 'function' && (prop === 'get' || prop === 'all' || prop === 'run' || prop === 'iterate' || prop === 'raw' || prop === 'pluck')) {
+      if (typeof origMethod === 'function' && (prop === 'get' || prop === 'all' || prop === 'run' || prop === 'iterate')) {
         return function (...args) {
           const result = executeWithRetry(function () {
-
-
-            const fresh = getCurrentRaw().prepare(sql);
-            const m = fresh[prop];
-            return typeof m === 'function' ? m.apply(fresh, args) : fresh;
+            const conn = getCurrentRaw();
+            let active;
+            let pluckMode = false;
+            if (hasModes) {
+              try {
+                active = conn.prepare(sql);
+                for (const op of modeOps) {
+                  const m = active[op.method];
+                  if (typeof m === 'function') m.apply(active, op.args);
+                  if (op.method === 'pluck') {
+                    pluckMode = op.args.length ? Boolean(op.args[0]) : true;
+                  }
+                }
+              } catch (e) {
+                invalidateCachedStatement(conn, sql);
+                throw e;
+              }
+            } else if (prop === 'iterate') {
+              try {
+                active = conn.prepare(sql);
+              } catch (e) {
+                invalidateCachedStatement(conn, sql);
+                throw e;
+              }
+            } else {
+              try {
+                active = getCachedStatement(conn, sql);
+              } catch (e) {
+                invalidateCachedStatement(conn, sql);
+                throw e;
+              }
+            }
+            const m = active[prop];
+            if (typeof m !== 'function') return active;
+            try {
+              const out = m.apply(active, args);
+              if (pluckMode && prop === 'get') return unwrapPluckRow(out);
+              if (pluckMode && prop === 'all' && Array.isArray(out)) return out.map(unwrapPluckRow);
+              if (pluckMode && prop === 'iterate') {
+                return (function* () {
+                  for (const row of out) yield unwrapPluckRow(row);
+                })();
+              }
+              return out;
+            } catch (e) {
+              if (!hasModes) invalidateCachedStatement(conn, sql);
+              throw e;
+            }
           }, null, args);
           if (prop === 'run') {
             try {
@@ -831,6 +985,7 @@ export function triggerAsyncTursoSync() {
     _asyncSyncTimer = null;
     syncMemoryDb().catch(() => null);
   }, 5000);
+  try { _asyncSyncTimer.unref?.(); } catch {}
 }
 
 
@@ -943,6 +1098,7 @@ if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' &&
 
 
   }, getSyncIntervalMs());
+  try { tursoSyncInterval.unref?.(); } catch {}
 }
 
 
@@ -1045,6 +1201,7 @@ function flushChatHistory() {
 
 
 flushChatInterval = setInterval(flushChatHistory, 60 * 1000);
+try { flushChatInterval.unref?.(); } catch {}
 
 
 
@@ -1081,7 +1238,11 @@ function ensureDbReady() {
   try { fs.unlinkSync(DB_PATH + '-shm'); } catch {}
   try { fs.unlinkSync(DB_PATH + '-info'); } catch {}
   try {
+    const oldRaw = rawDb;
     rawDb = new Database(DB_PATH, dbOptions);
+    clearStmtCache(oldRaw);
+    clearStmtCache(rawDb);
+    _memoryDbHandles.add(rawDb);
     db = rawDb;
     const writes = getMonthlyWriteCount();
     if (writes < 9999000) {
@@ -1122,6 +1283,8 @@ export function initializeMemorySchemas() {
   }
 
   MIGRATION_STATUS.finishedAt = Date.now();
+  try { runPragmaOptimize(); } catch {}
+  try { ensurePragmaOptimizeInterval(); } catch {}
   return result;
 }
 
@@ -1800,6 +1963,8 @@ export function markGuildKeyPromptSent(guildId, timestamp = Date.now()) {
 
 
 
+const ACTIVE_KEYS_CACHE_MAX_ENTRIES = 50;
+const ACTIVE_KEYS_CACHE_TTL_MS = 15 * 60 * 1000;
 const activeKeysCache = new Map();
 
 export function clearKeysCache() {
@@ -1828,8 +1993,12 @@ export function addContributedKey(ownerId, ownerUsername, apiKey, provider = 'gr
 }
 
 export function getActiveKeys(provider = 'groq') {
-  if (activeKeysCache.has(provider)) {
-    return activeKeysCache.get(provider);
+  const cached = activeKeysCache.get(provider);
+  if (cached) {
+    if (Date.now() < cached.expiresAt) {
+      return cached.value;
+    }
+    activeKeysCache.delete(provider);
   }
 
   if (!isEncryptionConfigured()) {
@@ -1858,7 +2027,16 @@ export function getActiveKeys(provider = 'groq') {
     }
   }
 
-  activeKeysCache.set(provider, decryptedRows);
+  activeKeysCache.delete(provider);
+  while (activeKeysCache.size >= ACTIVE_KEYS_CACHE_MAX_ENTRIES) {
+    const oldestKey = activeKeysCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    activeKeysCache.delete(oldestKey);
+  }
+  activeKeysCache.set(provider, {
+    value: decryptedRows,
+    expiresAt: Date.now() + ACTIVE_KEYS_CACHE_TTL_MS
+  });
   return decryptedRows;
 }
 
@@ -2142,6 +2320,7 @@ export async function closeDb() {
 
   if (tursoSyncInterval) { clearInterval(tursoSyncInterval); tursoSyncInterval = null; }
   if (flushChatInterval) { clearInterval(flushChatInterval); flushChatInterval = null; }
+  stopPragmaOptimizeInterval();
   try {
     flushChatHistory();
   } catch (e) {
@@ -2159,11 +2338,14 @@ export async function closeDb() {
     console.error("❌ [Database] Error on final Turso sync during close:", e.message);
   }
 
+  try { runPragmaOptimize(); } catch {}
   try {
     db.close();
     console.log("📁 [Database] memory.db connection closed successfully.");
   } catch (err) {
     console.error("❌ [Database] Error closing memory.db:", err.message);
+  } finally {
+    clearStmtCache(rawDb);
   }
 }
 
@@ -2186,12 +2368,14 @@ export function reopenMemoryDb() {
       reopenedDb.pragma('cache_size = -2048');
       reopenedDb.pragma('temp_store = FILE');
       reopenedDb.pragma('mmap_size = 0');
-      reopenedDb.pragma('wal_autocheckpoint = 200');
+      reopenedDb.pragma('wal_autocheckpoint = 1000');
       reopenedDb.pragma('journal_size_limit = 67108864');
       reopenedDb.pragma('threads = 0');
       reopenedDb.pragma('soft_heap_limit = 8388608');
     }
     reopenedDb.pragma('busy_timeout = 5000');
+    clearStmtCache(previousRaw);
+    clearStmtCache(reopenedDb);
     rawDb = reopenedDb;
     db = createDbProxy(rawDb);
     registerMemoryDb(db);
@@ -2219,6 +2403,7 @@ export function reopenMemoryDb() {
 
 
     if (reopenedDb && reopenedDb !== previousRaw) {
+      clearStmtCache(reopenedDb);
       try { reopenedDb.close(); } catch {}
     }
   }

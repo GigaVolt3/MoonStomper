@@ -1182,15 +1182,38 @@ export function createNotificationEngine({
 
 
 
-  const NOTIF_MAX_AGE_MS = (parseInt(process.env.NOTIF_MAX_AGE_DAYS || '14', 10) || 14) * 24 * 60 * 60 * 1000;
-  const NOTIF_KEEP_PER_USER = parseInt(process.env.NOTIF_KEEP_PER_USER || '100', 10) || 100;
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  function positiveIntEnv(name, fallback) {
+    const raw = parseInt(process.env[name] ?? '', 10);
+    return Number.isFinite(raw) && raw > 0 ? raw : fallback;
+  }
   const NOTIF_RETENTION_OFF = process.env.NOTIF_RETENTION_OFF === '1';
-  async function pruneNotifications(maxAgeMs = NOTIF_MAX_AGE_MS, keepPerUser = NOTIF_KEEP_PER_USER) {
+  async function pruneNotifications(maxAgeMs, keepPerUser) {
     if (NOTIF_RETENTION_OFF) return { pruned: 0, disabled: true };
     await ensureSchema();
+    const readRetentionDays = positiveIntEnv('NOTIFICATION_READ_RETENTION_DAYS', 7);
+    const retentionDays = positiveIntEnv('NOTIFICATION_RETENTION_DAYS', 30);
+    const maxPerUser = positiveIntEnv('NOTIFICATION_MAX_PER_USER', 200);
+    const effectiveMaxAgeMs = Number.isFinite(maxAgeMs) && maxAgeMs > 0
+      ? maxAgeMs
+      : retentionDays * DAY_MS;
+    const effectiveKeepPerUser = Number.isFinite(keepPerUser) && keepPerUser > 0
+      ? keepPerUser
+      : maxPerUser;
+    const nowTs = Date.now();
     let pruned = 0;
     try {
-      const r = await memoryRun('DELETE FROM user_notifications WHERE created_at < ?', [Date.now() - maxAgeMs]);
+      const r = await memoryRun(
+        'DELETE FROM user_notifications WHERE is_read = 1 AND created_at < ?',
+        [nowTs - readRetentionDays * DAY_MS]
+      );
+      pruned += Number(r?.changes ?? r?.rowsAffected ?? 0);
+    } catch {}
+    try {
+      const r = await memoryRun(
+        'DELETE FROM user_notifications WHERE created_at < ?',
+        [nowTs - effectiveMaxAgeMs]
+      );
       pruned += Number(r?.changes ?? r?.rowsAffected ?? 0);
     } catch {}
     try {
@@ -1200,7 +1223,7 @@ export function createNotificationEngine({
           `DELETE FROM user_notifications WHERE id IN (
              SELECT id FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT -1 OFFSET ?
            )`,
-          [u.user_id, keepPerUser]
+          [u.user_id, effectiveKeepPerUser]
         );
         pruned += Number(r?.changes ?? r?.rowsAffected ?? 0);
       }
@@ -1209,7 +1232,12 @@ export function createNotificationEngine({
     return { pruned };
   }
 
-  const pruneTimer = setInterval(() => { pruneNotifications().catch(() => {}); }, 60 * 60 * 1000);
+  // Run retention at startup and at most every 6h.
+  const startupPruneTimer = setTimeout(() => {
+    pruneNotifications().catch(() => {});
+  }, 0);
+  startupPruneTimer.unref?.();
+  const pruneTimer = setInterval(() => { pruneNotifications().catch(() => {}); }, 6 * 60 * 60 * 1000);
   pruneTimer.unref?.();
 
   return {

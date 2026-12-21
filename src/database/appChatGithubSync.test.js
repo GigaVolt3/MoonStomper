@@ -313,6 +313,10 @@ describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () 
     expect(mock.getRelease().assets).toHaveLength(1);
     expect(getGithubRateState().paused).toBe(false);
 
+    await appChatDb.appRun(
+      `UPDATE app_users SET display_name = 'Low Quota 2' WHERE discord_user_id = 'u-lowquota'`
+    );
+    syncMod._setAppChatLastUploadForTests(0);
     const second = await syncMod.syncAppChatBackupNow({ fetchImpl, force: true });
     expect(second.success).toBe(true);
     expect(mock.getRelease().assets).toHaveLength(2);
@@ -326,7 +330,11 @@ describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () 
     );
 
     const r1 = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, keepAssets: 2 });
+    await appChatDb.appRun(`UPDATE app_users SET display_name = 'One v2' WHERE discord_user_id = 'u1'`);
+    syncMod._setAppChatLastUploadForTests(0);
     const r2 = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, keepAssets: 2 });
+    await appChatDb.appRun(`UPDATE app_users SET display_name = 'One v3' WHERE discord_user_id = 'u1'`);
+    syncMod._setAppChatLastUploadForTests(0);
     const r3 = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, keepAssets: 2 });
 
     expect(r1.success && r2.success && r3.success).toBe(true);
@@ -353,6 +361,7 @@ describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () 
       `UPDATE app_users SET display_name = 'Updated' WHERE discord_user_id = 'u1'`
     );
     expect(syncMod.getAppChatBackupStatus().isDirty).toBe(true);
+    syncMod._setAppChatLastUploadForTests(0);
 
     const failMock = createMockGithubReleasesServer({
       releaseExists: true,
@@ -737,6 +746,238 @@ describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () 
       else process.env.JWT_SECRET = prevJwt;
       if (prevOtp === undefined) delete process.env.OTP_SECRET;
       else process.env.OTP_SECRET = prevOtp;
+    }
+  });
+
+  it('skips unchanged snapshots (including forced) using in-memory and sidecar sha256', async () => {
+    const mock = createMockGithubReleasesServer({ releaseExists: false });
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-hash', 'hashuser', 'Hash User', 'hash', 1, 1)`
+    );
+    const snap = await syncMod.snapshotAppChatDb();
+    const expectedHash = crypto.createHash('sha256').update(snap).digest('hex');
+
+    const first = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, force: true });
+    expect(first.success).toBe(true);
+    expect(mock.getRelease().assets).toHaveLength(1);
+
+    const dbPath = process.env.MOONSTOMPER_APP_DB;
+    const sidecar = fs.readFileSync(`${dbPath}.lastsha256`, 'utf8').trim();
+    expect(sidecar).toBe(expectedHash);
+
+    // Forced upload with unchanged DB is skipped and clears dirty.
+    syncMod.markAppChatDirty({ priority: true });
+    const second = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, force: true });
+    expect(second).toMatchObject({ success: true, skipped: true, reason: 'unchanged' });
+    expect(syncMod.getAppChatBackupStatus().isDirty).toBe(false);
+    expect(mock.getRelease().assets).toHaveLength(1);
+
+    // Memory reset (simulated process restart) still skips via the sidecar.
+    syncMod.resetAppChatSyncForTests();
+    syncMod.markAppChatDirty({ priority: true });
+    const third = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, force: true });
+    expect(third).toMatchObject({ success: true, skipped: true, reason: 'unchanged' });
+    expect(mock.getRelease().assets).toHaveLength(1);
+  });
+
+  it('coalesces forced uploads inside the 60s hard floor into one upload resolving all waiters', async () => {
+    const mock = createMockGithubReleasesServer({ releaseExists: true });
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-floor', 'flooruser', 'Floor User', 'hash', 1, 1)`
+    );
+    syncMod._setAppChatLastUploadForTests(Date.now() - (syncMod.APP_CHAT_HARD_MIN_UPLOAD_MS - 120));
+
+    const [a, b] = await Promise.all([
+      syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, force: true }),
+      syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, force: true }),
+    ]);
+
+    expect(a.success).toBe(true);
+    expect(b.success).toBe(true);
+    expect(a.assetName).toBe(b.assetName);
+    const uploads = mock.calls.filter((c) => c.method === 'POST' && c.url.includes('uploads.github.com'));
+    expect(uploads).toHaveLength(1);
+    expect(mock.getRelease().assets).toHaveLength(1);
+  });
+
+  it('shutdown flush during an in-progress floor hash check awaits it and uploads instead of reporting clean', async () => {
+    const mock = createMockGithubReleasesServer({ releaseExists: true });
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-gate-shut', 'gateshut', 'Gate Shut User', 'hash', 1, 1)`
+    );
+    const first = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, force: true });
+    expect(first.success).toBe(true);
+    await appChatDb.appRun(
+      `UPDATE app_users SET display_name = 'Gate Shut Updated' WHERE discord_user_id = 'u-gate-shut'`
+    );
+    syncMod._setAppChatLastUploadForTests(Date.now());
+
+    let releaseGate;
+    const gate = new Promise((resolve) => { releaseGate = resolve; });
+    syncMod._setAppChatHashCheckGateForTests(gate);
+
+    const floorSync = syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, force: true });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const flushPromise = syncMod.flushAppChatOnShutdown({ timeoutMs: 8000, fetchImpl: mock.fetchImpl });
+    await new Promise((resolve) => setImmediate(resolve));
+    releaseGate();
+
+    const flushed = await flushPromise;
+    expect(flushed.reason).not.toBe('clean');
+    expect(flushed).toMatchObject({ flushed: true });
+    expect(mock.getRelease().assets).toHaveLength(2);
+
+    syncMod.resetAppChatSyncForTests();
+    await floorSync.catch(() => null);
+  });
+
+  it('shutdown flush awaits ALL concurrent in-flight floor hash checks', async () => {
+    const mock = createMockGithubReleasesServer({ releaseExists: true });
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-two-gates', 'twogates', 'Two Gates User', 'hash', 1, 1)`
+    );
+    const first = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, force: true });
+    expect(first.success).toBe(true);
+    await appChatDb.appRun(
+      `UPDATE app_users SET display_name = 'Two Gates Updated' WHERE discord_user_id = 'u-two-gates'`
+    );
+    syncMod._setAppChatLastUploadForTests(Date.now());
+
+    let releaseGate1;
+    let releaseGate2;
+    const gate1 = new Promise((resolve) => { releaseGate1 = resolve; });
+    const gate2 = new Promise((resolve) => { releaseGate2 = resolve; });
+
+    syncMod._setAppChatHashCheckGateForTests(gate1);
+    const floorSync1 = syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, force: true });
+    syncMod._setAppChatHashCheckGateForTests(gate2);
+    const floorSync2 = syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, force: true });
+    syncMod._setAppChatHashCheckGateForTests(null);
+
+    let flushSettled = false;
+    const flushPromise = syncMod
+      .flushAppChatOnShutdown({ timeoutMs: 8000, fetchImpl: mock.fetchImpl })
+      .then((res) => {
+        flushSettled = true;
+        return res;
+      });
+
+    // Resolve the second check first (which previously overwrote _pendingHashCheck);
+    // shutdown flush must remain pending until the first check also finishes.
+    releaseGate2();
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(flushSettled).toBe(false);
+
+    releaseGate1();
+    const flushed = await flushPromise;
+    expect(flushed).toMatchObject({ flushed: true });
+    expect(mock.getRelease().assets).toHaveLength(2);
+
+    const [res1, res2] = await Promise.all([floorSync1, floorSync2]);
+    expect(res1).toMatchObject({ success: false, reason: 'scheduler_stopped' });
+    expect(res2).toMatchObject({ success: false, reason: 'scheduler_stopped' });
+  });
+
+  it('does not arm _floorTimer or stale timer when the floor path is triggered after stopAppChatBackupScheduler', async () => {
+    const mock = createMockGithubReleasesServer({ releaseExists: true });
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-stop-floor', 'stopfloor', 'Stop Floor User', 'hash', 1, 1)`
+    );
+    const first = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, force: true });
+    expect(first.success).toBe(true);
+
+    await appChatDb.appRun(
+      `UPDATE app_users SET display_name = 'Stop Floor Updated' WHERE discord_user_id = 'u-stop-floor'`
+    );
+    syncMod._setAppChatLastUploadForTests(Date.now());
+
+    syncMod.startAppChatBackupScheduler();
+    syncMod.stopAppChatBackupScheduler();
+
+    vi.useFakeTimers();
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+    try {
+      expect(vi.getTimerCount()).toBe(0);
+      setTimeoutSpy.mockClear();
+
+      const res = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, force: true });
+      expect(res).toMatchObject({ success: false, reason: 'scheduler_stopped' });
+      expect(setTimeoutSpy).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(mock.getRelease().assets).toHaveLength(1);
+    } finally {
+      setTimeoutSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('markAppChatDirty during the floor snapshot await keeps the state dirty', async () => {
+    const mock = createMockGithubReleasesServer({ releaseExists: true });
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-gate-dirty', 'gatedirty', 'Gate Dirty User', 'hash', 1, 1)`
+    );
+    const first = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, force: true });
+    expect(first.success).toBe(true);
+    syncMod._setAppChatLastUploadForTests(Date.now());
+    syncMod.markAppChatDirty({ priority: true });
+
+    let releaseGate;
+    const gate = new Promise((resolve) => { releaseGate = resolve; });
+    syncMod._setAppChatHashCheckGateForTests(gate);
+
+    const floorSync = syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, force: true });
+    await new Promise((resolve) => setImmediate(resolve));
+    syncMod.markAppChatDirty({ priority: true });
+    releaseGate();
+
+    const res = await floorSync;
+    expect(res).toMatchObject({ success: true, skipped: true, reason: 'unchanged' });
+    expect(syncMod.getAppChatBackupStatus().isDirty).toBe(true);
+  });
+
+  it('schedules a staleness timer no later than 30 minutes for dirty data and uses lean defaults', () => {
+    expect(syncMod.APP_CHAT_KEEP_ASSETS).toBe(3);
+    expect(syncMod.APP_CHAT_MIN_SYNC_INTERVAL_MS).toBe(600000);
+    expect(syncMod.REGULAR_SYNC_MIN_MS).toBe(30 * 60 * 1000);
+    expect(syncMod.REGULAR_SYNC_MAX_MS).toBe(45 * 60 * 1000);
+
+    vi.useFakeTimers();
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+    try {
+      syncMod.startAppChatBackupScheduler();
+      setTimeoutSpy.mockClear();
+      syncMod.markAppChatDirty();
+      const staleCall = setTimeoutSpy.mock.calls.find(
+        (c) => c[1] > syncMod.PRIORITY_DEBOUNCE_MAX_MS && c[1] <= syncMod.APP_CHAT_MAX_DIRTY_AGE_MS
+      );
+      expect(staleCall).toBeTruthy();
+    } finally {
+      setTimeoutSpy.mockRestore();
+      syncMod.stopAppChatBackupScheduler();
+      vi.useRealTimers();
+    }
+  });
+
+  it('logs a loud one-time console.error at scheduler startup when APP_CHAT_BACKUP_KEY is missing', () => {
+    delete process.env.APP_CHAT_BACKUP_KEY;
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      syncMod.startAppChatBackupScheduler();
+      syncMod.stopAppChatBackupScheduler();
+      syncMod.startAppChatBackupScheduler();
+      const keyWarnings = errSpy.mock.calls.filter((c) => String(c[0]).includes('APP_CHAT_BACKUP_KEY'));
+      expect(keyWarnings).toHaveLength(1);
+      expect(String(keyWarnings[0][0])).toMatch(/unencrypted/i);
+    } finally {
+      errSpy.mockRestore();
     }
   });
 });

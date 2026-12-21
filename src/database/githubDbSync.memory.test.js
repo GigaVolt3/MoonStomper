@@ -113,9 +113,22 @@ describe('githubDbSync — bounded-memory file compare (2026-09-28 OOM)', () => 
         all: vi.fn(() => { throw new Error('.all() must not be called on the streaming path'); }),
       }),
     };
-    global.fetch = vi.fn()
-      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ sha: 'old' }) })
-      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ commit: { sha: 'new' } }) });
+    const jsonRes = (data, status = 200) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => data,
+      text: async () => JSON.stringify(data)
+    });
+    global.fetch = vi.fn(async (url, opts = {}) => {
+      const method = opts.method || 'GET';
+      if (url.includes('/git/ref/heads/')) return jsonRes({ object: { sha: 'parent' } });
+      if (url.includes('/git/trees/') && method === 'GET') return jsonRes({ tree: [] });
+      if (url.includes('/git/blobs') && method === 'POST') return jsonRes({ sha: 'blob_sha' });
+      if (url.endsWith('/git/trees') && method === 'POST') return jsonRes({ sha: 'tree_sha' });
+      if (url.includes('/git/commits') && method === 'POST') return jsonRes({ sha: 'new_commit' });
+      if (url.includes('/git/refs/heads/') && method === 'PATCH') return jsonRes({});
+      throw new Error(`unexpected fetch ${method} ${url}`);
+    });
 
     const res = await syncTableToGithub('t2', mockDb, { ensureRepo: async () => { throw new Error('no git'); } });
     expect(res.success).toBe(true);

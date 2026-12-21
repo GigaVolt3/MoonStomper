@@ -464,8 +464,8 @@ async function startDbSyncSchedulers() {
   dbSyncStarted = true;
   try {
     const m = await import('../database/githubDbSync.js');
-    m.startPriorityDbSyncScheduler(parseInt(process.env.GITHUB_DB_PRIORITY_INTERVAL_MS, 10) || 75000);
-    m.startGithubDbBackupScheduler(4 * 60 * 60 * 1000);
+    m.startPriorityDbSyncScheduler();
+    m.startGithubDbBackupScheduler(m.getGithubDbFullSyncIntervalMs());
   } catch (err) {
     dbSyncStarted = false;
     console.error('[SyncManager] Failed to start DB sync schedulers:', err.message);
@@ -805,7 +805,9 @@ export async function handleSyncCommand(message) {
       const { getGithubDbSyncStatus } = await import('../database/githubDbSync.js');
       const gh = getGithubDbSyncStatus();
       if (gh.configured) {
-        ghInfo = `\`${gh.repo}\` (${gh.branch})\n- **Last Sync:** ${gh.lastSyncTime ? new Date(gh.lastSyncTime).toLocaleTimeString() : 'Never'} (${gh.lastSyncStatus})\n- **Last Commit SHA:** \`${gh.lastCommitSha ? gh.lastCommitSha.substring(0, 7) : 'None'}\`\n- **Tables Synced:** ${gh.tablesCount} (${gh.rowsCount} total rows)\n- **Full Dump Cadence:** Every 4 Hours\n- **Priority (Tier 0):** Every 30s — ${(gh.priorityDirtyTables || []).length} table(s) pending (last: ${gh.lastPrioritySyncStatus || 'never'})`;
+        const adaptive = gh.adaptiveSync || {};
+        const fullHours = gh.fullSyncIntervalMs ? Math.round((gh.fullSyncIntervalMs / 3600000) * 10) / 10 : 24;
+        ghInfo = `\`${gh.repo}\` (${gh.branch})\n- **Last Sync:** ${gh.lastSyncTime ? new Date(gh.lastSyncTime).toLocaleTimeString() : 'Never'} (${gh.lastSyncStatus})\n- **Last Commit SHA:** \`${gh.lastCommitSha ? gh.lastCommitSha.substring(0, 7) : 'None'}\`\n- **Tables Synced:** ${gh.tablesCount} (${gh.rowsCount} total rows)\n- **Full Dump Cadence:** Every ${fullHours}h\n- **Adaptive Flush:** commits last hr ${adaptive.commitsLastHour ?? 0}, last 24h ${adaptive.commitsLastDay ?? 0}, oldest dirty ${Math.round((adaptive.oldestDirtyAgeMs ?? 0) / 1000)}s, min gap ${Math.round((adaptive.currentMinGapMs ?? 0) / 1000)}s — ${(gh.priorityDirtyTables || []).length} table(s) pending (last: ${gh.lastPrioritySyncStatus || 'never'})`;
       }
     } catch {}
 
