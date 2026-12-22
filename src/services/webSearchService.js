@@ -25,6 +25,18 @@ function cleanSnippet(html) {
 
 
 
+// Only questions about the game get its name added. Every other question used to
+// be searched as "Where Winds Meet <question>" and found nothing useful.
+const GAME_WORDS = /\b(?:game|wwm|patch|update|build|boss|weapon|sect|guild|quest|inner ways?|mystic|gear|dps|healer|tank|codes?|redeem|banner|season|server|skill|combat|wuxia|jianghu|kaifeng|qinghe|umbrella|spear|dual blades|mo blade|rope dart|fan)\b/i;
+
+function safeDecode(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 async function searchDuckDuckGoApi(query, limit = 4) {
   const url = `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`;
   const response = await fetch(url, {
@@ -110,7 +122,7 @@ async function searchDuckDuckGo(query, limit = 4) {
   while ((tMatch = titleRegex.exec(html)) !== null && titles.length < limit * 2) {
     let link = tMatch[1];
     const uddgMatch = link.match(/uddg=([^&]+)/);
-    if (uddgMatch) link = decodeURIComponent(uddgMatch[1]);
+    if (uddgMatch) link = safeDecode(uddgMatch[1]);
     titles.push({
       title: cleanSnippet(tMatch[2]),
       link: link
@@ -173,11 +185,12 @@ export async function performWebSearch(userQuery, limit = 3) {
 
 
   let searchTerms = userQuery.trim();
-  if (!searchTerms.toLowerCase().includes('where winds meet') && !searchTerms.toLowerCase().includes('yanyun')) {
+  const namesGame = /where winds meet|yanyun/i.test(searchTerms);
+  if (!namesGame && GAME_WORDS.test(searchTerms)) {
     searchTerms = `Where Winds Meet ${searchTerms}`;
   }
 
-  const cacheKey = `search:${searchTerms.toLowerCase()}`;
+  const cacheKey = `search:${limit}:${searchTerms.toLowerCase()}`;
   const cached = searchCache.get(cacheKey);
   if (cached) {
     return cached;

@@ -50,8 +50,9 @@ let budgetCount = 0;
 function upstreamAllowed() {
   const now = Date.now();
   if (now - budgetWindowStart >= 1000) { budgetWindowStart = now; budgetCount = 0; }
+  if (budgetCount >= UPSTREAM_PER_SEC) return false;
   budgetCount++;
-  return budgetCount <= UPSTREAM_PER_SEC;
+  return true;
 }
 
 

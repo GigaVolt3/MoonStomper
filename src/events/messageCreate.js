@@ -525,7 +525,7 @@ export async function handleMessageCreate(client, message) {
           try {
             console.log(`🎙️ [Audio] Transcribing voice/audio attachment: ${audioAttachment.name}`);
             await message.channel.sendTyping().catch(() => null);
-            const transcription = await transcribeAudio(audioAttachment.url, audioAttachment.contentType || 'audio/ogg');
+            const transcription = await transcribeAudio(audioAttachment.url, audioAttachment.contentType || 'audio/ogg', message.guild?.id || null);
 
             if (transcription === null) {
               const blockedMsg = "👂 *A strange silence fills my ears... My listening arts are sealed at the moment. Enable the audio model in your Groq project settings to restore them!*";

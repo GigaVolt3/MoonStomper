@@ -91,12 +91,12 @@ export function startSilenceWatcher() {
     fs.watchFile(CONTROL_FILE, { interval: 3000 }, refreshFile);
   } catch (e) {
     console.warn('[BotSilence] watchFile failed, falling back to interval poll:', e.message);
-    setInterval(refreshFile, 5000);
+    setInterval(refreshFile, 5000).unref?.();
   }
 
   setInterval(() => {
     applySilent(readDbSilence(), 'system_stats');
-  }, 30000);
+  }, 30000).unref?.();
 }
 
 function stubMessage(channel) {
