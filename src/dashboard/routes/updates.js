@@ -217,8 +217,18 @@ export function registerUpdateRoutes(app) {
 
 
 
+  // Anyone can ask for a fresh check, so together they get one every 10 seconds
+  // per platform. Made-up platform names share one slot.
+  const lastForcedAt = {};
+  const mayForceRefresh = (platform) => {
+    const slot = ['windows', 'pc', 'android', 'mobile'].includes(platform) ? platform : 'other';
+    if (Date.now() - (lastForcedAt[slot] || 0) < 10000) return false;
+    lastForcedAt[slot] = Date.now();
+    return true;
+  };
+
   const handleUpdateCheck = async (req, res) => {
-    const platform = (req.query.platform || (process.platform === 'win32' ? 'windows' : 'android')).toLowerCase();
+    const platform = String(req.query.platform || (process.platform === 'win32' ? 'windows' : 'android')).toLowerCase();
     const arch = (req.query.arch || process.arch || 'x64').toLowerCase();
     const clientVersion = req.query.currentVersion || req.query.version || req.query.installedVersion || null;
     const installedVersion = clientVersion || getCurrentVersion(platform);
@@ -227,7 +237,7 @@ export function registerUpdateRoutes(app) {
     try {
       const release = await getLatestReleaseInfo(
         platform,
-        req.query.force === '1',
+        req.query.force === '1' && mayForceRefresh(platform),
       );
       const isNewer = compareVersions(release.latestVersion, installedVersion) > 0;
       const history = parseChangelogHistory();
@@ -553,7 +563,10 @@ function getJson(target, timeoutMs = 8000) {
     try {
       request = https.get(target, (resp) => {
         let data = '';
-        resp.on('data', (chunk) => { data += chunk; });
+        resp.on('data', (chunk) => {
+          data += chunk;
+          if (data.length > 5 * 1024 * 1024) { resp.destroy(); finish(null); }
+        });
         resp.on('end', () => {
           try {
             finish(JSON.parse(data));

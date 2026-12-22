@@ -235,6 +235,8 @@ function recordSyncFailureState(db, { now, error }) {
   `).run(now, String(error || 'Sync failed').slice(0, 500));
 }
 
+const MAX_CODES_BODY_CHARS = 2 * 1024 * 1024;
+
 async function fetchCodesWithTimeout({ fetchImpl, url, headers, timeoutMs }) {
   const controller = new AbortController();
   const timer = setTimeout(() => {
@@ -242,11 +244,15 @@ async function fetchCodesWithTimeout({ fetchImpl, url, headers, timeoutMs }) {
   }, timeoutMs);
   timer.unref?.();
   try {
-    return await fetchImpl(url, {
+    const response = await fetchImpl(url, {
       method: 'GET',
       headers,
       signal: controller.signal
     });
+    // Read here, so that the time limit also covers a slow body.
+    const body = response.status === 200 ? await response.text() : '';
+    if (body.length > MAX_CODES_BODY_CHARS) throw new Error('Codes response is too large');
+    return { response, body };
   } finally {
     clearTimeout(timer);
   }
@@ -286,7 +292,7 @@ async function executeSync(options = {}) {
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const attemptAt = nowFn();
     try {
-      const response = await fetchCodesWithTimeout({ fetchImpl, url, headers, timeoutMs });
+      const { response, body: rawText } = await fetchCodesWithTimeout({ fetchImpl, url, headers, timeoutMs });
 
       if (response.status === 304) {
         // 304 means payload is unchanged; only rewrite state when it actually
@@ -318,7 +324,6 @@ async function executeSync(options = {}) {
         throw new Error(`HTTP ${response.status}`);
       }
 
-      const rawText = await response.text();
       let payload;
       try {
         payload = JSON.parse(rawText);

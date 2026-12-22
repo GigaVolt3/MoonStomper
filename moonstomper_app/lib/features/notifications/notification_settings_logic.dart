@@ -231,6 +231,8 @@ Map<String, dynamic> buildNotificationSettingsPayload({
         'enabled': quietHoursEnabled,
         'start': _isTimeString(quietHoursStart) ? quietHoursStart : '22:00',
         'end': _isTimeString(quietHoursEnd) ? quietHoursEnd : '08:00',
+        // Quiet hours follow this person's clock; the server runs in UTC.
+        'utcOffsetMinutes': DateTime.now().timeZoneOffset.inMinutes,
       },
     },
     'categories': <String, dynamic>{

@@ -210,6 +210,8 @@ export function createNameplateEmbed(
 
 
 
+const escapeXml = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 export function renderNameplateSVG(profile, username) {
   const displayUsername = smartTruncate(username, 20);
   const rawSect = profile.sect && profile.sect !== 'None' ? profile.sect : 'Wanderer';
@@ -257,20 +259,20 @@ export function renderNameplateSVG(profile, username) {
 
       <!-- Header -->
       <text x="40" y="55" font-family="sans-serif" font-size="24" font-weight="bold" fill="#e0c0a0">🏯 WANDERER REGISTER</text>
-      <text x="560" y="55" font-family="sans-serif" font-size="14" font-weight="bold" fill="#806040" text-anchor="end">${displaySect.toUpperCase()}</text>
+      <text x="560" y="55" font-family="sans-serif" font-size="14" font-weight="bold" fill="#806040" text-anchor="end">${escapeXml(displaySect.toUpperCase())}</text>
       <line x1="40" y1="70" x2="560" y2="70" stroke="#c0a080" stroke-width="1.5"/>
 
       <!-- Profile Details -->
-      <text x="40" y="110" font-family="sans-serif" font-size="18" font-weight="bold" fill="#ffffff">👤 Player: @${displayUsername}</text>
+      <text x="40" y="110" font-family="sans-serif" font-size="18" font-weight="bold" fill="#ffffff">👤 Player: @${escapeXml(displayUsername)}</text>
 
       <!-- Bio / Personal quote -->
-      <text x="40" y="150" font-family="sans-serif" font-size="14" font-style="italic" fill="#a0a0b0">"${line1}"</text>
-      ${line2 ? `<text x="40" y="170" font-family="sans-serif" font-size="14" font-style="italic" fill="#a0a0b0">${line2}</text>` : ''}
+      <text x="40" y="150" font-family="sans-serif" font-size="14" font-style="italic" fill="#a0a0b0">"${escapeXml(line1)}"</text>
+      ${line2 ? `<text x="40" y="170" font-family="sans-serif" font-size="14" font-style="italic" fill="#a0a0b0">${escapeXml(line2)}</text>` : ''}
 
       <!-- Loadout Section -->
       <text x="40" y="215" font-family="sans-serif" font-size="14" font-weight="bold" fill="#e0c0a0">🔹 EQUIPPED LOADOUT</text>
-      <text x="50" y="240" font-family="sans-serif" font-size="14" fill="#d0d0d0">├─ Primary: ${primary}</text>
-      <text x="50" y="260" font-family="sans-serif" font-size="14" fill="#d0d0d0">└─ Secondary: ${secondary}</text>
+      <text x="50" y="240" font-family="sans-serif" font-size="14" fill="#d0d0d0">├─ Primary: ${escapeXml(primary)}</text>
+      <text x="50" y="260" font-family="sans-serif" font-size="14" fill="#d0d0d0">└─ Secondary: ${escapeXml(secondary)}</text>
     </svg>
   `;
 }

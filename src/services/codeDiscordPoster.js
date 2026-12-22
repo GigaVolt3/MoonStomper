@@ -371,7 +371,13 @@ export function registerCodeDiscordListener(client, opts = {}) {
     if (_boundExpired) _boundBus.off?.(Events.CODES_EXPIRED, _boundExpired);
   }
   _boundBus = bus;
-  _boundHandler = async (payload) => {
+  // One batch after another: two at once would both see a code as not posted yet.
+  let lastBatch = Promise.resolve();
+  _boundHandler = (payload) => {
+    lastBatch = lastBatch.then(() => postBatch(payload));
+    return lastBatch;
+  };
+  const postBatch = async (payload) => {
     try {
       await postNewCodesToGuilds({
         client,

@@ -53,12 +53,23 @@ export function buildServiceAccountJwt(sa, nowMs = Date.now()) {
   return `${unsigned}.${sig}`;
 }
 
-async function getAccessToken(sa, { fetchImpl = fetch, nowMs = Date.now() } = {}) {
+const FCM_TIMEOUT_MS = 10000;
+let tokenRequest = null;
+
+// Several pushes at once share one token request.
+async function getAccessToken(sa, options = {}) {
+  const { nowMs = Date.now() } = options;
   if (cachedToken.value && nowMs < cachedToken.expiresAt) return cachedToken.value;
+  tokenRequest ??= requestAccessToken(sa, options).finally(() => { tokenRequest = null; });
+  return tokenRequest;
+}
+
+async function requestAccessToken(sa, { fetchImpl = fetch, nowMs = Date.now() } = {}) {
   const jwt = buildServiceAccountJwt(sa, nowMs);
   const res = await fetchImpl(TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    signal: AbortSignal.timeout(FCM_TIMEOUT_MS),
     body: `grant_type=${encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer')}&assertion=${encodeURIComponent(jwt)}`
   });
   if (!res.ok) throw new Error(`FCM token exchange failed: HTTP ${res.status}`);
@@ -74,7 +85,8 @@ export function resetFcmTokenCache() {
   cachedToken = { value: null, expiresAt: 0 };
 }
 
-export function buildPushBody({ token, title, message, data = {} }) {
+/** hidden: the user turned previews off, so the lock screen shows no content. */
+export function buildPushBody({ token, title, message, hidden = false, data = {} }) {
   const stringData = {};
   for (const [k, v] of Object.entries(data)) {
     stringData[k] = typeof v === 'string' ? v : JSON.stringify(v);
@@ -101,7 +113,7 @@ export function buildPushBody({ token, title, message, data = {} }) {
     notification: {
       channel_id: 'messages',
       notification_priority: 'PRIORITY_HIGH',
-      visibility: 'PUBLIC',
+      visibility: hidden ? 'PRIVATE' : 'PUBLIC',
       sound: 'default'
     }
   };
@@ -119,7 +131,7 @@ export function buildPushBody({ token, title, message, data = {} }) {
 }
 
 
-export async function sendFcmPush({ token, title, message, data = {} }, { env = process.env, fetchImpl = fetch, nowMs = Date.now() } = {}) {
+export async function sendFcmPush({ token, title, message, hidden = false, data = {} }, { env = process.env, fetchImpl = fetch, nowMs = Date.now() } = {}) {
   const sa = loadServiceAccount(env);
   if (!sa || !sa.project_id) {
     if (!warnedUnconfigured) {
@@ -134,7 +146,8 @@ export async function sendFcmPush({ token, title, message, data = {} }, { env = 
     const res = await fetchImpl(url, {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildPushBody({ token, title, message, data }))
+      signal: AbortSignal.timeout(FCM_TIMEOUT_MS),
+      body: JSON.stringify(buildPushBody({ token, title, message, hidden, data }))
     });
     if (res.ok) return { ok: true };
     let errJson = null;

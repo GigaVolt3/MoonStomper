@@ -257,6 +257,7 @@ describe('notificationEngine', () => {
 
   describe('read state', () => {
     beforeEach(async () => {
+      guild._addChannel('c3', 'other');
       await ctx.engine.onStoredMessage({ guildId: 'g1', channelId: 'c1', messageRow: msg({ content: '@Mage one' }) });
       await ctx.engine.onStoredMessage({
         guildId: 'g1', channelId: 'c1',

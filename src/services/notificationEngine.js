@@ -12,6 +12,7 @@ import { NOTIFICATION_SCHEMA_STATEMENTS, NOTIFICATION_COLUMN_MIGRATIONS } from '
 
 const FRESH_WINDOW_MS = 10 * 60 * 1000;
 let lastNoTokenWarnedAt = 0;
+const MAX_PUSH_DEVICES = 10;
 const MAX_RECIPIENTS = 1000;
 const HISTORY_PREVIEW_LIMIT = 20;
 
@@ -46,11 +47,29 @@ export function categoryKeyFor(subType, fallback = 'mention') {
   return fallback;
 }
 
+/** Minutes since midnight where the user lives. The server itself runs in UTC. */
+function localMinutes(quietHours, now) {
+  if (quietHours.timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: String(quietHours.timeZone), hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+      }).formatToParts(now);
+      const part = (type) => Number(parts.find(p => p.type === type)?.value);
+      return part('hour') * 60 + part('minute');
+    } catch { /* unknown zone name, use the offset */ }
+  }
+  const offset = Number(quietHours.utcOffsetMinutes);
+  if (quietHours.utcOffsetMinutes != null && Number.isFinite(offset) && Math.abs(offset) <= 14 * 60) {
+    return (now.getUTCHours() * 60 + now.getUTCMinutes() + offset + 1440) % 1440;
+  }
+  return now.getHours() * 60 + now.getMinutes();
+}
+
 function quietHoursActive(smartRules, now) {
   const q = smartRules?.quietHours;
   if (!q?.enabled) return false;
   try {
-    const curMinutes = now.getHours() * 60 + now.getMinutes();
+    const curMinutes = localMinutes(q, now);
     const [sh, sm] = String(q.start || '22:00').split(':').map(Number);
     const [eh, em] = String(q.end || '08:00').split(':').map(Number);
     const startMin = sh * 60 + sm;
@@ -303,9 +322,10 @@ export function createNotificationEngine({
   }
 
   function canViewChannel(ch, member) {
-    if (!ch) return true;
+    // Unknown channel or failed check: say nothing rather than show a private message.
+    if (!ch) return false;
     try { return !!ch.permissionsFor(member)?.has(PermissionFlagsBits.ViewChannel); }
-    catch { return true; }
+    catch { return false; }
   }
 
 
@@ -339,12 +359,18 @@ export function createNotificationEngine({
     if (!guildId) return [];
     const guild = await resolveGuild(guildId);
     if (!guild) return [];
-    const channel = guild.channels?.cache?.get(channelId) || null;
+    const channel = guild.channels?.cache?.get(channelId)
+      || await Promise.resolve(guild.channels?.fetch?.(channelId)).catch(() => null)
+      || null;
     const members = guild.members?.cache;
     if (!members || !members.size) return [];
     const body = String(text || '');
-    const hasEveryone = body.includes('@everyone');
-    const hasHere = body.includes('@here');
+    // Same rule as Discord: only people allowed to ping everyone can do it.
+    const author = members.get(String(authorId || ''));
+    let mayPingEveryone = false;
+    try { mayPingEveryone = Boolean(author && channel?.permissionsFor(author)?.has(PermissionFlagsBits.MentionEveryone)); } catch {}
+    const hasEveryone = mayPingEveryone && body.includes('@everyone');
+    const hasHere = mayPingEveryone && body.includes('@here');
 
     if (replyAuthorId) add(replyAuthorId, 'reply');
 
@@ -392,7 +418,8 @@ export function createNotificationEngine({
       }
     } catch {}
 
-    return [...out.values()].slice(0, MAX_RECIPIENTS);
+    // Personal mentions come first, so that a large server cannot push them out.
+    return [...out.values()].sort((a, b) => b.priority - a.priority).slice(0, MAX_RECIPIENTS);
   }
 
   function titleFor(subType, channelName) {
@@ -1024,10 +1051,10 @@ export function createNotificationEngine({
       let tokens = [];
       try {
         const rs = await memoryAll(
-          'SELECT token, platform FROM user_push_tokens WHERE user_id = ?',
+          'SELECT token, platform FROM user_push_tokens WHERE user_id = ? ORDER BY updated_at DESC',
           [uid]
         );
-      tokens = (rs || []).filter((r) => r.platform === 'android');
+      tokens = (rs || []).filter((r) => r.platform === 'android').slice(0, MAX_PUSH_DEVICES);
     } catch { return; }
     if (!tokens.length) {
 
@@ -1055,7 +1082,14 @@ export function createNotificationEngine({
         priority: rowPriority || 'normal'
       };
       for (const t of tokens) {
-        const res = await pushSend({ token: t.token, title: row.title, message: row.message, data });
+        const hidden = userSettings?.previewEnabled === false;
+        const res = await pushSend({
+          token: t.token,
+          title: hidden ? 'MoonStomper' : row.title,
+          message: hidden ? 'New notification' : row.message,
+          hidden,
+          data
+        });
         if (res && res.invalid) {
           try { await unregisterToken({ userId: uid, token: t.token }); } catch {}
         }
@@ -1134,11 +1168,13 @@ export function createNotificationEngine({
     const nowTs = Date.now();
     const dataStr = JSON.stringify({ ...data, priority, subType: effectiveSubType, delivery });
 
-    await memoryRun(
-      `INSERT INTO user_notifications (id, user_id, category, title, message, data_json, is_read, created_at, guild_id, channel_id)
+    const saved = await memoryRun(
+      `INSERT OR IGNORE INTO user_notifications (id, user_id, category, title, message, data_json, is_read, created_at, guild_id, channel_id)
        VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
       [notifId, uid, category, title, message, dataStr, nowTs, guildId, channelId]
     );
+    // The same event was already announced.
+    if (saved && Number(saved.changes ?? saved.rowsAffected ?? 1) === 0) return { notifId, delivery, repeated: true };
     dirty('user_notifications');
 
     const notifRow = {
@@ -1189,6 +1225,7 @@ export function createNotificationEngine({
   }
   const NOTIF_RETENTION_OFF = process.env.NOTIF_RETENTION_OFF === '1';
   async function pruneNotifications(maxAgeMs, keepPerUser) {
+    await pruneTokens();
     if (NOTIF_RETENTION_OFF) return { pruned: 0, disabled: true };
     await ensureSchema();
     const readRetentionDays = positiveIntEnv('NOTIFICATION_READ_RETENTION_DAYS', 7);

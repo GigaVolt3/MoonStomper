@@ -1,3 +1,4 @@
+import { LRUCache } from 'lru-cache';
 import { deny } from './routeHelpers.js';
 
 import crypto from 'crypto';
@@ -21,6 +22,8 @@ export {
   normalizeSettingsInput,
   mergeSettings
 };
+
+const MAX_STREAMS_PER_USER = 8;
 
 export function registerNotificationRoutes(app, deps) {
   const { requireAuth, optionalAuth, requireGuildAccess, memoryGet, memoryAll, memoryRun, markTableDirty } = deps;
@@ -53,6 +56,7 @@ export function registerNotificationRoutes(app, deps) {
           const refreshToken = decryptApiKey(row.refresh_token_enc);
           const resp = await fetch('https://discord.com/api/v10/oauth2/token', {
             method: 'POST',
+            signal: AbortSignal.timeout(10000),
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             body: new URLSearchParams({
               client_id: process.env.DISCORD_CLIENT_ID,
@@ -683,11 +687,15 @@ export function registerNotificationRoutes(app, deps) {
       }
 
 
-      await memoryRun(
+      const inserted = await memoryRun(
         `INSERT INTO server_join_requests (id, guild_id, user_id, status, reason, created_at, updated_at)
-         VALUES (?, ?, ?, 'pending', ?, ?, ?)`,
-        [requestId, guildId, userId, reason, now, now]
+         SELECT ?, ?, ?, 'pending', ?, ?, ?
+         WHERE NOT EXISTS (SELECT 1 FROM server_join_requests WHERE guild_id = ? AND user_id = ? AND status = 'pending')`,
+        [requestId, guildId, userId, reason, now, now, guildId, userId]
       );
+      if (inserted && Number(inserted.changes ?? inserted.rowsAffected ?? 1) === 0) {
+        return res.status(409).json({ error: 'You already have a pending join request for this server.' });
+      }
       try { markTableDirty?.('server_join_requests'); } catch {}
 
       await notifyMembershipRequestOwners({
@@ -779,6 +787,15 @@ export function registerNotificationRoutes(app, deps) {
       const targetGuild = botClient?.guilds?.cache?.get(guildId);
       const guildName = targetGuild?.name || 'Discord Server';
 
+      // Claimed first, so that two clicks cannot add, invite and notify twice.
+      const claimed = await memoryRun(
+        "UPDATE server_join_requests SET status = 'approved', decision_by = ?, updated_at = ? WHERE id = ? AND status = 'pending'",
+        [req.user.userId, Date.now(), requestId]
+      );
+      if (claimed && Number(claimed.changes ?? claimed.rowsAffected ?? 1) === 0) {
+        return res.status(409).json({ error: 'This request was already decided.' });
+      }
+
       // Bot-add first (user consented guilds.join at login); invite fallback.
       const addAttempt = await tryBotAddMemberToGuild(targetGuild, requestRow.user_id);
       const botAdded = Boolean(addAttempt.added || addAttempt.alreadyMember);
@@ -847,13 +864,16 @@ export function registerNotificationRoutes(app, deps) {
       const guildName = targetGuild?.name || 'Discord Server';
 
       const now = Date.now();
-      const reason = req.body?.reason || 'Declined by administrator';
-      await memoryRun(
+      const reason = String(req.body?.reason || 'Declined by administrator').slice(0, 500);
+      const claimed = await memoryRun(
         `UPDATE server_join_requests
          SET status = 'rejected', decision_by = ?, decision_reason = ?, updated_at = ?
-         WHERE id = ?`,
+         WHERE id = ? AND status = 'pending'`,
         [req.user.userId, reason, now, requestId]
       );
+      if (claimed && Number(claimed.changes ?? claimed.rowsAffected ?? 1) === 0) {
+        return res.status(409).json({ error: 'This request was already decided.' });
+      }
       try { markTableDirty?.('server_join_requests'); } catch {}
 
       try {
@@ -1107,7 +1127,10 @@ export function registerNotificationRoutes(app, deps) {
 
 
       const recipientId = targetUserId ? String(targetUserId) : req.user.userId;
-      if (recipientId !== String(req.user.userId) && req.user.role !== 'owner' && req.user.role !== 'server_admin') {
+      // Only the bot owner may write to other people. Being an admin of some
+      // server says nothing about the person who would receive this.
+      const isOwner = req.user.role === 'owner';
+      if (recipientId !== String(req.user.userId) && !isOwner) {
         return deny(res, 403, 'Cannot send notifications to other users');
       }
 
@@ -1116,14 +1139,14 @@ export function registerNotificationRoutes(app, deps) {
         id: notifId,
         category,
         subType,
-        title,
-        message,
+        title: String(title).slice(0, 200),
+        message: String(message).slice(0, 2000),
         data: {
           sender: { id: req.user.userId, username: req.user.username },
-          actions,
+          actions: Array.isArray(actions) ? actions.slice(0, 5) : [],
           deepLink
         },
-        priority
+        priority: isOwner ? priority : 'normal'
       });
 
       res.json({
@@ -1154,8 +1177,14 @@ export function registerNotificationRoutes(app, deps) {
 
 
 
+  const openStreams = new LRUCache({ max: 5000 });
   app.get('/api/notifications/stream', requireAuth, async (req, res) => {
     const userId = String(req.user.userId);
+    // Each open page holds a timer and a listener. The oldest page gives way.
+    const mine = openStreams.get(userId) || [];
+    while (mine.length >= MAX_STREAMS_PER_USER) mine.shift().end();
+    mine.push(res);
+    openStreams.set(userId, mine);
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
@@ -1179,6 +1208,8 @@ export function registerNotificationRoutes(app, deps) {
       if (closed) return;
       closed = true;
       clearInterval(hb);
+      const left = (openStreams.get(userId) || []).filter((stream) => stream !== res);
+      if (left.length) openStreams.set(userId, left); else openStreams.delete(userId);
       try { unsubscribe(); } catch {}
     };
     req.on('close', cleanup);

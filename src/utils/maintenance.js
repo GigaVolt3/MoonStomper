@@ -7,13 +7,14 @@ import { GROQ_BASE_URL, fetchWithTimeout } from './modelRouter.js';
 
 
 
-async function testApiKey(apiKey) {
+export async function testApiKey(apiKey) {
   try {
     const response = await fetchWithTimeout(`${GROQ_BASE_URL}/models`, {
       method: 'GET',
       headers: { 'Authorization': `Bearer ${apiKey}` }
     }, 15000);
-    return response.ok;
+    // 429 and 5xx say nothing about the key, only a refusal does.
+    return response.status !== 401;
   } catch (err) {
 
     console.error(`⚠️ [AFK Maintenance] Network error while testing key:`, err.message);
