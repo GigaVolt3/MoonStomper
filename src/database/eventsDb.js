@@ -696,6 +696,7 @@ export function logRoleChange(eventId, userId, originalRole, finalRole, changedB
       INSERT INTO event_role_audit_logs (id, event_id, user_id, original_role, final_role, changed_by, changed_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(id, eventId, userId, String(originalRole), String(finalRole), changedBy, Date.now());
+    markTableDirty('event_role_audit_logs');
   } catch (err) {
     console.error('❌ Failed to log role change audit:', err);
   }
@@ -746,6 +747,7 @@ export function logEventAction(eventId, actor, action, detail = '') {
       String(detail || ''),
       Date.now()
     );
+    markTableDirty('event_audit_logs');
   } catch (err) {
     console.error('❌ Failed to log event action:', err.message);
   }

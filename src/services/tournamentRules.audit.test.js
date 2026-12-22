@@ -386,6 +386,27 @@ describe('eventSyncService rules', () => {
     expect(JSON.parse(evAfter.podium_json)['3rd']).toBeUndefined();
   });
 
+  it('keeps the old bracket when a new 3v3 bracket cannot be made', async () => {
+    seedEvent({ id: 't-keep', event_type: 'tournament', tournament_format: '3v3', team_mode: 'fixed' });
+    for (const u of ['p1', 'p2']) {
+      eventsDb.registerParticipantTx('t-keep', u, { username: u, discord_username: u, status: 'accepted' });
+    }
+    eventsDb.createTournamentMatch({ id: 'm1', event_id: 't-keep', match_number: 1, round: 1, player_ids: ['a|b|c', 'd|e|f'], status: 'pending' });
+    const res = await eventSyncService.generateInitialTournamentMatches({ isDummy: true }, 't-keep');
+    expect(res.success).toBe(false);
+    expect(res.error).toContain('No complete fixed teams');
+    expect(eventsDb.getTournamentMatches('t-keep').map(m => m.id)).toEqual(['m1']);
+  });
+
+  it('saves the event history with the backup', () => {
+    seedEvent({ id: 't-log' });
+    githubDbSync.markTableDirty.mockClear();
+    eventsDb.logEventAction('t-log', { id: 'u1', name: 'Host' }, 'edit', 'x');
+    eventsDb.logRoleChange('t-log', 'u1', 'a', 'b', 'host');
+    const marked = githubDbSync.markTableDirty.mock.calls.map(c => c[0]);
+    expect(marked).toEqual(expect.arrayContaining(['event_audit_logs', 'event_role_audit_logs']));
+  });
+
   it('advanceTournamentRoundCore handles odd-player rest tracking without NaN', async () => {
     seedEvent({ id: 't-rest', event_type: 'tournament', tournament_format: '1v1', max_lives: 2 });
     eventsDb.createTournamentMatch({ id: 'm1', event_id: 't-rest', match_number: 1, round: 1, player_ids: ['p1', 'p2'], winner_id: 'p1', status: 'completed' });

@@ -1861,13 +1861,15 @@ export async function generateInitialTournamentMatches(client, eventId, options 
     return `${participant.user_id}§${discordName}§${ign}`;
   }
 
-  await tdb('clearTournamentMatches', eventId);
   const shuffled = [...accepted].sort(() => 0.5 - Math.random());
   const format = event.tournament_format || '1v1';
   let matchNum = 1;
   let matchWarning = null;
 
   const BYE = 'BYE§BYE§BYE (Auto-Advance)';
+
+  // The old bracket goes only when the new one can really be made (see 3v3).
+  if (format !== '3v3') await tdb('clearTournamentMatches', eventId);
 
   if (format === '1v1') {
     for (let i = 0; i < shuffled.length; i += 2) {
@@ -1938,6 +1940,7 @@ export async function generateInitialTournamentMatches(client, eventId, options 
       }
     }
 
+    await tdb('clearTournamentMatches', eventId);
     for (let i = 0; i < teamEntities.length; i += 2) {
       const teamA = teamEntities[i];
       const teamB = teamEntities[i + 1] || null;

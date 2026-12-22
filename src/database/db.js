@@ -888,7 +888,10 @@ export function removeUserFromRelationships(leavingUserId, { leftGuildId = null,
   });
 
   transaction();
-  if (removed > 0) triggerAsyncTursoSync();
+  if (removed > 0) {
+    markTableDirty('profiles');
+    triggerAsyncTursoSync();
+  }
   return removed;
 }
 
