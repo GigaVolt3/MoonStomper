@@ -8,6 +8,7 @@ import '../../state/guild_controller.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_error_state.dart';
 import '../../widgets/empty_state.dart';
 import '../../core/theme/app_typography.dart';
 
@@ -31,6 +32,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
   List<Map<String, dynamic>> _allServers = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _filteredServers = <Map<String, dynamic>>[];
   bool _isLoading = true;
+  String? _error;
   String? _processingGuildId;
 
   @override
@@ -62,7 +64,10 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
   }
 
   Future<void> _fetchServers() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
     try {
       final dynamic res = await ApiClient.instance.get('/api/servers/discover', useCache: false);
       if (res is Map<String, dynamic> && res['servers'] is List<dynamic> && mounted) {
@@ -75,10 +80,20 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
           _isLoading = false;
         });
       } else {
-        if (mounted) setState(() => _isLoading = false);
+        if (mounted) {
+          setState(() {
+            _isLoading = false;
+            _error = 'Could not load servers. Try again.';
+          });
+        }
       }
-    } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _error = e is ApiException ? e.message : 'Could not load servers. Try again.';
+        });
+      }
     }
   }
 
@@ -277,7 +292,13 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
               Expanded(
                 child: _isLoading
                     ? const Center(child: CircularProgressIndicator())
-                    : _filteredServers.isEmpty
+                    : _error != null
+                        ? AppErrorState(
+                            title: 'Could not load servers',
+                            message: _error!,
+                            onRetry: _fetchServers,
+                          )
+                        : _filteredServers.isEmpty
                         ? const EmptyState(
                             icon: Icons.search_off,
                             title: 'No Servers Found',
@@ -361,17 +382,17 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                                               overflow: TextOverflow.ellipsis,
                                             ),
                                             if (userStatus == 'member')
-                                              const AppBadge(label: 'MEMBER', variant: AppBadgeVariant.jade)
+                                              const AppBadge(label: 'Member', variant: AppBadgeVariant.jade)
                                             else if (userStatus == 'pending')
-                                              const AppBadge(label: 'REQUEST PENDING', variant: AppBadgeVariant.gold)
+                                              const AppBadge(label: 'Request pending', variant: AppBadgeVariant.gold)
                                             else if (userStatus == 'approved')
-                                              const AppBadge(label: 'APPROVED', variant: AppBadgeVariant.jade)
+                                              const AppBadge(label: 'Approved', variant: AppBadgeVariant.jade)
                                             else if (policyType == 'allow_automatically')
-                                              const AppBadge(label: 'OPEN JOIN', variant: AppBadgeVariant.azure)
+                                              const AppBadge(label: 'Open join', variant: AppBadgeVariant.azure)
                                             else if (policyType == 'disable_joining')
-                                              const AppBadge(label: 'CLOSED', variant: AppBadgeVariant.crimson)
+                                              const AppBadge(label: 'Closed', variant: AppBadgeVariant.crimson)
                                             else
-                                              const AppBadge(label: 'REQUEST TO JOIN', variant: AppBadgeVariant.gold),
+                                              const AppBadge(label: 'Request to join', variant: AppBadgeVariant.gold),
                                           ],
                                         ),
                                         const SizedBox(height: 4),

@@ -106,10 +106,10 @@ class OwnerStorageTab extends StatelessWidget {
                         ),
                         AppBadge(
                           label: alertLevel == 'full_100'
-                              ? 'QUOTA FULL'
+                              ? 'Quota full'
                               : (alertLevel == 'normal'
-                                  ? 'HEALTHY'
-                                  : 'WARNING'),
+                                  ? 'Healthy'
+                                  : 'Warning'),
                           variant: alertLevel == 'full_100'
                               ? AppBadgeVariant.crimson
                               : (alertLevel == 'normal'

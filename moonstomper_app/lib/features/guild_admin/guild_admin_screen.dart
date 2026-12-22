@@ -8,6 +8,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../models/guild_model.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/app_error_state.dart';
 import '../../widgets/app_overlay.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../events/event_editor_dialog.dart';
@@ -84,6 +85,7 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
   bool _isSavingPolicy = false;
 
   bool _isLoading = true;
+  String? _loadError;
   List<GuildModel> _managedGuilds = <GuildModel>[];
   int _selectedTab = 0;
 
@@ -252,10 +254,16 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
             _syncConfigControllers();
           }
           _isLoading = false;
+          _loadError = null;
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadError = e is ApiException ? e.message : 'Could not load admin data.';
+        });
+      }
     }
   }
 
@@ -291,7 +299,13 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
           );
         });
       }
-    } catch (_) {
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(e is ApiException
+                ? e.message
+                : 'Could not load join requests. Try again.')));
+      }
     } finally {
       if (mounted) setState(() => _isLoadingRequests = false);
     }
@@ -701,8 +715,6 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  const Text('Manage', style: AppTypography.heading18Bold),
-                  const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: _managedGuilds.length > 1
                         ? Row(
@@ -781,7 +793,13 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
 
 
         Expanded(
-          child: _isLoading
+          child: _loadError != null && !_isLoading
+              ? AppErrorState(
+                  title: 'Could not load this server',
+                  message: _loadError!,
+                  onRetry: _loadAdminData,
+                )
+              : _isLoading
               ? const Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,

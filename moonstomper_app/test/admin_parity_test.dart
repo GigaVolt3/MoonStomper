@@ -29,7 +29,7 @@ void main() {
       }
     });
 
-    test('Admin is five sections: Status, Servers, Console, Data, Cluster', () {
+    test('Admin is five sections: Status, Servers, Console, Data, Bot', () {
       final String src = _read('lib/features/owner/owner_screen.dart');
       expect(src, contains('TabController(length: 5'));
       for (final String label in <String>[
@@ -37,7 +37,7 @@ void main() {
         'Servers',
         'Console',
         'Data',
-        'Cluster',
+        'Bot',
       ]) {
         expect(src, contains("text: '$label'"), reason: label);
       }

@@ -388,11 +388,32 @@ class GuildAdminAnalyticsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final Map<String, dynamic> data =
         analytics ?? overview ?? <String, dynamic>{};
-    final int totalCommands =
-        (data['totalCommands'] as num?)?.toInt() ?? commandLogsCount;
-    final int activeUsers = (data['activeUsers'] as num?)?.toInt() ?? 42;
-    final int eventsOrganized = (data['eventsCount'] as num?)?.toInt() ?? 8;
-    final int uptimeHours = (data['uptimeHours'] as num?)?.toInt() ?? 168;
+    int? asInt(dynamic v) => v is num ? v.toInt() : null;
+    final int? totalCommands =
+        asInt(data['totalCommands']) ?? (commandLogsCount > 0 ? commandLogsCount : null);
+    final int? activeUsers =
+        asInt(data['activeUsers']) ?? asInt(data['active_users']);
+    final int? eventsOrganized =
+        asInt(data['eventsCount']) ?? asInt(data['eventsOrganized']);
+    final int? uptimeHours = asInt(data['uptimeHours']);
+    String show(int? v, [String suffix = '']) =>
+        v == null ? 'No data yet' : '$v$suffix';
+    final List<Map<String, dynamic>> topCommands = <Map<String, dynamic>>[];
+    final dynamic rawTop =
+        data['topCommands'] ?? data['top_commands'] ?? data['commandUsage'];
+    if (rawTop is List) {
+      for (final e in rawTop.whereType<Map>()) {
+        topCommands.add(Map<String, dynamic>.from(e));
+      }
+    }
+    int topCount(Map<String, dynamic> e) {
+      final v = e['count'] ?? e['value'] ?? e['runs'] ?? e['total'];
+      return v is num ? v.toInt() : 0;
+    }
+    final int topMax = topCommands.fold<int>(0, (m, e) {
+      final c = topCount(e);
+      return c > m ? c : m;
+    });
 
     return SingleChildScrollView(
       padding: AppSpacing.all24,
@@ -407,7 +428,7 @@ class GuildAdminAnalyticsTab extends StatelessWidget {
                   Expanded(
                     child: _StatCard(
                       label: 'Command Runs (30d)',
-                      value: '$totalCommands',
+                      value: show(totalCommands),
                       icon: Icons.terminal,
                       color: AppColors.gold,
                     ),
@@ -415,8 +436,8 @@ class GuildAdminAnalyticsTab extends StatelessWidget {
                   const SizedBox(width: 12),
                   Expanded(
                     child: _StatCard(
-                      label: 'Active Wanderers',
-                      value: '$activeUsers',
+                      label: 'Active members',
+                      value: show(activeUsers),
                       icon: Icons.people,
                       color: AppColors.cyan,
                     ),
@@ -428,8 +449,8 @@ class GuildAdminAnalyticsTab extends StatelessWidget {
                 children: [
                   Expanded(
                     child: _StatCard(
-                      label: 'Events & Raids Hosted',
-                      value: '$eventsOrganized',
+                      label: 'Events organised',
+                      value: show(eventsOrganized),
                       icon: Icons.event_available,
                       color: AppColors.jade,
                     ),
@@ -437,8 +458,8 @@ class GuildAdminAnalyticsTab extends StatelessWidget {
                   const SizedBox(width: 12),
                   Expanded(
                     child: _StatCard(
-                      label: 'Cluster Availability',
-                      value: '$uptimeHours hrs',
+                      label: 'Uptime',
+                      value: show(uptimeHours, ' hrs'),
                       icon: Icons.speed,
                       color: AppColors.azure,
                     ),
@@ -450,20 +471,28 @@ class GuildAdminAnalyticsTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Top Command Utilization',
+                    const Text('Most used commands',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 12),
-                    _buildAnalyticsBar(
-                        '/profile & nameplate lookup', 0.85, AppColors.gold),
-                    const SizedBox(height: 10),
-                    _buildAnalyticsBar('/event signup & raid coordination',
-                        0.65, AppColors.jade),
-                    const SizedBox(height: 10),
-                    _buildAnalyticsBar(
-                        '/wiki knowledge queries', 0.45, AppColors.cyan),
-                    const SizedBox(height: 10),
-                    _buildAnalyticsBar(
-                        'Leave requests', 0.25, AppColors.azure),
+                    if (topMax <= 0)
+                      Text('No data yet.',
+                          style: AppTypography.bodyMediumDark)
+                    else
+                      for (var i = 0; i < topCommands.length; i++) ...<Widget>[
+                        _buildAnalyticsBar(
+                          '${topCommands[i]['name'] ?? topCommands[i]['command'] ?? 'Command'}',
+                          topMax == 0 ? 0 : topCount(topCommands[i]) / topMax,
+                          i == 0
+                              ? AppColors.gold
+                              : i == 1
+                                  ? AppColors.jade
+                                  : i == 2
+                                      ? AppColors.cyan
+                                      : AppColors.azure,
+                        ),
+                        if (i < topCommands.length - 1)
+                          const SizedBox(height: 10),
+                      ],
                   ],
                 ),
               ),

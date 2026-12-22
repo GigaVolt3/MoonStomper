@@ -6,6 +6,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_error_state.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/skeleton_loader.dart';
 
@@ -30,6 +31,7 @@ class GuildRosterScreen extends StatefulWidget {
 
 class _GuildRosterScreenState extends State<GuildRosterScreen> {
   bool _loading = true;
+  String? _error;
   bool _advanced = false;
   bool _showAll = true;
   String _period = 'weekly';
@@ -66,7 +68,10 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       _guildId ??= await _resolveGuildId();
       if (_guildId == null || _guildId!.isEmpty) {
@@ -102,8 +107,12 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
         }
       }
     } catch (e) {
-      debugPrint('$e');
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = e is ApiException ? e.message : 'Could not load the roster. Try again.';
+        });
+      }
     }
   }
 
@@ -188,6 +197,13 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
         ],
       );
     }
+    if (_error != null) {
+      return AppErrorState(
+        title: 'Could not load players',
+        message: _error!,
+        onRetry: _load,
+      );
+    }
     if (_guildId == null) {
       return const EmptyState(
         icon: Icons.groups_outlined,
@@ -204,7 +220,6 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
         padding: AppSpacing.all16,
         children: [
           Text(_guildName, style: AppTypography.bodyMediumDark),
-          Text('Guild', style: AppTypography.displayLargeDark),
           const SizedBox(height: AppSpacing.xs),
           Text(
             _isAdmin
@@ -267,7 +282,6 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
                     contentPadding: EdgeInsets.zero,
                     dense: true,
                     value: _showAll,
-                    activeColor: AppColors.gold,
                     title: const Text('Show all names'),
                     subtitle: const Text(
                         'Include unregistered / OCR names. Untick for verified-only.'),

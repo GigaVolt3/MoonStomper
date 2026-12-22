@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moonstomper_app/core/api/api_endpoints.dart';
 import 'package:moonstomper_app/features/owner/owner_parsers.dart';
+import 'package:moonstomper_app/features/owner/owner_tab_widgets.dart';
 
 void main() {
   group('Owner console parity', () {
@@ -42,6 +43,36 @@ void main() {
       expect(OwnerParsers.text(keys.single, 'status'), 'ACTIVE');
       expect(OwnerParsers.text(keys.single, 'missing'), '—');
       expect(OwnerParsers.rows(null), isEmpty);
+    });
+
+    test('metric labels split camelCase without a literal dollar pattern', () {
+      expect(ownerMetricLabel('botStatus'), 'bot Status');
+      expect(ownerMetricLabel('uptimeSec'), 'uptime Sec');
+      expect(ownerMetricLabel('version'), 'version');
+      expect(ownerMetricLabel('botStatus'), isNot(contains(r'$1')));
+    });
+
+    test('version map formats as readable text', () {
+      expect(
+        formatVersionLabel(<String, dynamic>{
+          'short': 'abc1234',
+          'hash': 'abc1234ffff',
+          'date': '2026-01-02',
+          'branch': 'main',
+        }),
+        'abc1234 · 2026-01-02 · main',
+      );
+      expect(formatVersionLabel('v2.1'), 'v2.1');
+      expect(formatVersionLabel(null), 'No data yet');
+      expect(formatVersionLabel(<String, dynamic>{}), 'No data yet');
+      expect(
+        formatVersionLabel(<String, dynamic>{
+          'hash': 'deadbeefcafe',
+          'date': null,
+          'branch': 'unavailable',
+        }),
+        'deadbee',
+      );
     });
   });
 }

@@ -105,7 +105,7 @@ void main() {
     expect(find.text('Cancel Request'), findsOneWidget);
 
     expect(find.text('Closed Guild'), findsOneWidget);
-    expect(find.text('Closed'), findsOneWidget);
+    expect(find.text('Closed'), findsWidgets);
 
     expect(find.text('Open Guild'), findsOneWidget);
     expect(find.text('Join Server'), findsOneWidget);

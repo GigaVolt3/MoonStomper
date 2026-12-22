@@ -66,7 +66,7 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                         Text('Server Joining Policy',
                             style: AppTypography.heading16Bold),
                         AppBadge(
-                            label: 'MEMBERSHIP ACCESS',
+                            label: 'Membership access',
                             variant: AppBadgeVariant.gold),
                       ],
                     ),
@@ -83,7 +83,6 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                           'Prospective members must submit a request with their IGN. Server admins review and approve each request.'),
                       value: 'request_to_join',
                       groupValue: currentPolicy,
-                      activeColor: AppColors.gold,
                       onChanged: (val) =>
                           val != null ? onUpdatePolicy(val) : null,
                     ),
@@ -93,7 +92,6 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                           'Any verified user can join the server instantly without admin approval.'),
                       value: 'allow_automatically',
                       groupValue: currentPolicy,
-                      activeColor: AppColors.gold,
                       onChanged: (val) =>
                           val != null ? onUpdatePolicy(val) : null,
                     ),
@@ -104,7 +102,6 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                           'Do not accept new members. The server is hidden or shown as closed in Discover.'),
                       value: 'disable_joining',
                       groupValue: currentPolicy,
-                      activeColor: AppColors.gold,
                       onChanged: (val) =>
                           val != null ? onUpdatePolicy(val) : null,
                     ),
@@ -181,7 +178,7 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                                     ),
                                     const SizedBox(width: 8),
                                     AppBadge(
-                                      label: status.toUpperCase(),
+                                      label: Formatters.sentence(status),
                                       variant: status == 'approved'
                                           ? AppBadgeVariant.jade
                                           : (status == 'rejected'
@@ -282,7 +279,7 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
                         Text('Server Administrative Notification Policies',
                             style: AppTypography.heading16Bold),
                         AppBadge(
-                            label: 'SERVER DISPATCH',
+                            label: 'Server dispatch',
                             variant: AppBadgeVariant.gold),
                       ],
                     ),
@@ -297,7 +294,6 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
                       subtitle: const Text(
                           'Dispatch scheduled raid and guild event announcements to members.'),
                       value: policy['eventsEnabled'] != false,
-                      activeThumbColor: AppColors.gold,
                       onChanged: (v) => onTogglePolicy('eventsEnabled', v),
                     ),
                     SwitchListTile(
@@ -305,7 +301,6 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
                       subtitle: const Text(
                           'Broadcast tournament round pairings, match progress, and results.'),
                       value: policy['tournamentsEnabled'] != false,
-                      activeThumbColor: AppColors.gold,
                       onChanged: (v) => onTogglePolicy('tournamentsEnabled', v),
                     ),
                     SwitchListTile(
@@ -313,7 +308,6 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
                       subtitle: const Text(
                           'Ping server administrators when a prospective member submits a join request.'),
                       value: policy['adminJoinRequestsEnabled'] != false,
-                      activeThumbColor: AppColors.gold,
                       onChanged: (v) =>
                           onTogglePolicy('adminJoinRequestsEnabled', v),
                     ),
@@ -322,7 +316,6 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
                       subtitle: const Text(
                           'Deliver bot gateway status updates and maintenance notices.'),
                       value: policy['systemAnnouncementsEnabled'] != false,
-                      activeThumbColor: AppColors.gold,
                       onChanged: (v) =>
                           onTogglePolicy('systemAnnouncementsEnabled', v),
                     ),
@@ -339,7 +332,6 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
                       value: 'recommended',
                       groupValue: policy['policyMode']?.toString() ??
                           'recommended',
-                      activeColor: AppColors.gold,
                       onChanged: (v) => onPolicyModeChanged(v),
                     ),
                     RadioListTile<String>(
@@ -349,7 +341,6 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
                       value: 'forced',
                       groupValue: policy['policyMode']?.toString() ??
                           'recommended',
-                      activeColor: AppColors.gold,
                       onChanged: (v) => onPolicyModeChanged(v),
                     ),
                     const SizedBox(height: 16),
@@ -413,7 +404,6 @@ class GuildAdminModulesTab extends StatelessWidget {
                   subtitle: const Text(
                       'Allow members to chat with Groq LLM in approved channels.'),
                   value: modules['ai_chat'] == true,
-                  activeThumbColor: AppColors.gold,
                   onChanged: (val) => onToggleModule('ai_chat', val),
                 ),
                 const Divider(),
@@ -422,7 +412,6 @@ class GuildAdminModulesTab extends StatelessWidget {
                   subtitle: const Text(
                       'Enable /profile commands, weapon arsenals, and Inner Ways.'),
                   value: modules['nameplates'] == true,
-                  activeThumbColor: AppColors.gold,
                   onChanged: (val) => onToggleModule('nameplates', val),
                 ),
                 const Divider(),
@@ -431,7 +420,6 @@ class GuildAdminModulesTab extends StatelessWidget {
                   subtitle: const Text(
                       'Enable scheduled raid signups, 3v3 brackets, and reminders.'),
                   value: modules['events'] == true,
-                  activeThumbColor: AppColors.gold,
                   onChanged: (val) => onToggleModule('events', val),
                 ),
                 const Divider(),
@@ -440,7 +428,6 @@ class GuildAdminModulesTab extends StatelessWidget {
                   subtitle: const Text(
                       'Deliver real-time mobile push notifications for guild tags.'),
                   value: modules['notifications'] == true,
-                  activeThumbColor: AppColors.gold,
                   onChanged: (val) => onToggleModule('notifications', val),
                 ),
                 const Divider(),

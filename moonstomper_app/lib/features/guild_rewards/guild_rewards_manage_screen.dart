@@ -13,6 +13,8 @@ import '../../state/guild_controller.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_error_state.dart';
+import '../../widgets/app_overlay.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/skeleton_loader.dart';
@@ -147,17 +149,36 @@ int _activeOf(Map<String, dynamic> counts) {
   return sum;
 }
 
-/// Mirror of isoWeekKeyOf() in guildRewards.js.
-String _isoWeekKeyOf(DateTime date) {
+/// ISO week key, matching isoWeekKeyFromYmd in src/services/rewardEngine.js:
+/// Thursday of the week gives the year, week 1 contains Jan 4.
+String isoWeekKeyOf(DateTime date) {
   final utc = date.toUtc();
-  var d = DateTime.utc(utc.year, utc.month, utc.day);
-  final dayNum = (d.weekday + 6) % 7; // Monday = 0
-  d = d.add(Duration(days: -dayNum + 3));
-  var firstThu = DateTime.utc(d.year, 0, 4);
-  final fDay = (firstThu.weekday + 6) % 7;
-  firstThu = firstThu.add(Duration(days: -fDay + 3));
-  final week = 1 + ((d.difference(firstThu).inDays) / 7).round();
-  return '${d.year}-W${week.toString().padLeft(2, '0')}';
+  final dow = (utc.weekday + 6) % 7 + 1; // Monday=1 .. Sunday=7
+  final thursday =
+      DateTime.utc(utc.year, utc.month, utc.day).add(Duration(days: 4 - dow));
+  final jan4Dow = (DateTime.utc(thursday.year, 1, 4).weekday + 6) % 7 + 1;
+  final firstThursday =
+      DateTime.utc(thursday.year, 1, 4).add(Duration(days: 4 - jan4Dow));
+  final week = 1 + (thursday.difference(firstThursday).inDays / 7).round();
+  return '${thursday.year}-W${week.toString().padLeft(2, '0')}';
+}
+
+/// Give rewards one by one; a failure for one player does not stop the rest.
+/// Returns the names that failed.
+Future<List<String>> giveClaimsToPlayers({
+  required List<Map<String, dynamic>> claims,
+  required Future<void> Function(Map<String, dynamic> claim) give,
+  required String Function(Map<String, dynamic> claim) nameOf,
+}) async {
+  final failed = <String>[];
+  for (final c in claims) {
+    try {
+      await give(c);
+    } catch (_) {
+      failed.add(nameOf(c));
+    }
+  }
+  return failed;
 }
 
 /// Reward cycle start: Tuesday 00:00 UTC. Monday belongs to the cycle that
@@ -200,6 +221,9 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
   bool _loading = true;
   bool _denied = false;
   String? _error;
+  String? _loadWarning;
+  final Set<String> _selectedGiveIds = <String>{};
+  bool _scheduleCreatedForForm = false;
   String _guildId = '';
   String _guildName = '';
 
@@ -369,6 +393,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
         return;
       }
 
+      final loadErrors = <String>[];
       final campaigns = <Map<String, dynamic>>[];
       for (final st in ['draft', 'open', 'distributing']) {
         try {
@@ -378,7 +403,19 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
             campaigns.addAll(
                 list.whereType<Map>().map((e) => Map<String, dynamic>.from(e)));
           }
-        } catch (_) {}
+        } catch (e) {
+          loadErrors.add(e is ApiException
+              ? e.message
+              : 'Could not load rewards. Try again.');
+        }
+      }
+      if (campaigns.isEmpty && loadErrors.isNotEmpty) {
+        if (!mounted) return;
+        setState(() {
+          _loading = false;
+          _error = loadErrors.first;
+        });
+        return;
       }
 
       final weekKeys = campaigns
@@ -393,7 +430,10 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
         Map<String, dynamic> detail;
         try {
           detail = await _svc.getCampaign(_guildId, '${c['id']}');
-        } catch (_) {
+        } catch (e) {
+          loadErrors.add(e is ApiException
+              ? e.message
+              : 'Could not load a reward. Try again.');
           continue;
         }
         final items = detail['items'];
@@ -445,6 +485,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
       setState(() {
         _loading = false;
         _error = null;
+        _loadWarning = loadErrors.isEmpty ? null : loadErrors.first;
         _denied = false;
         _entries = entries;
         _claims = claims;
@@ -665,6 +706,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
       _descCtrl.text = '';
       _showMore = false;
       _repeatWeekly = false;
+      _scheduleCreatedForForm = false;
       _startAt = _defaultCycleStart();
       _deadline = _defaultDeadline();
       _qualifyText = '';
@@ -724,8 +766,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
               .map((e) => Map<String, dynamic>.from(e))
               .toList()
           : <Map<String, dynamic>>[];
-      final List<Map<String, dynamic>> sortedSchedules =
-          sortMapRowsByDateAsc(
+      final List<Map<String, dynamic>> sortedSchedules = sortMapRowsByDateAsc(
         schedules,
         keys: const <String>[
           'next_run_at',
@@ -881,8 +922,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
               selected: _tab == t.$1,
               selectedColor: AppColors.gold.withValues(alpha: 0.25),
               labelStyle: TextStyle(
-                color:
-                    _tab == t.$1 ? AppColors.gold : AppColors.textSecondary,
+                color: _tab == t.$1 ? AppColors.gold : AppColors.textSecondary,
                 fontWeight: FontWeight.w600,
               ),
               onSelected: (_) => _setTab(t.$1),
@@ -962,6 +1002,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
       if (mounted) setState(() => _busyKey = null);
     }
     if (!mounted) return;
+    _selectedGiveIds.clear();
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -969,13 +1010,12 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
           final summary = history['summary'] is Map
               ? Map<String, dynamic>.from(history['summary'] as Map)
               : <String, dynamic>{};
-          final List<Map<String, dynamic>> weeks =
-              history['weeks'] is List
-                  ? (history['weeks'] as List)
-                      .whereType<Map>()
-                      .map((e) => Map<String, dynamic>.from(e))
-                      .toList()
-                  : <Map<String, dynamic>>[];
+          final List<Map<String, dynamic>> weeks = history['weeks'] is List
+              ? (history['weeks'] as List)
+                  .whereType<Map>()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .toList()
+              : <Map<String, dynamic>>[];
           weeks.sort((a, b) =>
               '${b['week_key'] ?? ''}'.compareTo('${a['week_key'] ?? ''}'));
           final reports = detail['reports'] is List
@@ -1087,14 +1127,31 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                         style: AppTypography.titleMediumDark),
                     const SizedBox(height: AppSpacing.sm),
                     if (mine.isEmpty)
-                      Text('None yet.',
-                          style: AppTypography.bodyMediumDark)
+                      Text('None yet.', style: AppTypography.bodyMediumDark)
                     else
                       for (final c in mine)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           child: Row(
                             children: <Widget>[
+                              if (_givableClaims.contains('${c['status']}'))
+                                SizedBox(
+                                  height: 48,
+                                  width: 48,
+                                  child: Checkbox(
+                                    semanticLabel:
+                                        'Give ${_rewardName(c['reward_item_id'])}',
+                                    value:
+                                        _selectedGiveIds.contains('${c['id']}'),
+                                    onChanged: (v) => setLocal(() {
+                                      if (v == true) {
+                                        _selectedGiveIds.add('${c['id']}');
+                                      } else {
+                                        _selectedGiveIds.remove('${c['id']}');
+                                      }
+                                    }),
+                                  ),
+                                ),
                               Expanded(
                                 child: Text(
                                   '${_rewardName(c['reward_item_id'])} · ${_claimLabel('${c['status'] ?? ''}')}',
@@ -1110,27 +1167,56 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                                     await _toggleGivenClaim(c);
                                   },
                                 )
-                               else if (_givenClaims.contains('${c['status']}'))
-                                 AppButton(
-                                   label: 'Not rewarded',
-                                   variant: AppButtonVariant.ghost,
-                                   onPressed: () async {
-                                     Navigator.of(ctx).pop();
-                                     await _toggleGivenClaim(c);
-                                   },
-                                 ),
-                               const SizedBox(width: 4),
-                               AppButton(
-                                 label: 'Release',
-                                 variant: AppButtonVariant.ghost,
-                                 onPressed: () async {
-                                   Navigator.of(ctx).pop();
-                                   await _confirmRelease(c);
-                                 },
-                               ),
+                              else if (_givenClaims.contains('${c['status']}'))
+                                AppButton(
+                                  label: 'Not rewarded',
+                                  variant: AppButtonVariant.ghost,
+                                  onPressed: () async {
+                                    Navigator.of(ctx).pop();
+                                    await _toggleGivenClaim(c);
+                                  },
+                                ),
+                              const SizedBox(width: 4),
+                              AppButton(
+                                label: 'Release',
+                                variant: AppButtonVariant.ghost,
+                                onPressed: () async {
+                                  Navigator.of(ctx).pop();
+                                  await _confirmRelease(c);
+                                },
+                              ),
                             ],
                           ),
                         ),
+                    if (mine
+                        .where((c) =>
+                            _selectedGiveIds.contains('${c['id']}') &&
+                            _givableClaims.contains('${c['status']}'))
+                        .isNotEmpty) ...<Widget>[
+                      const SizedBox(height: AppSpacing.md),
+                      AppButton(
+                        label: mine
+                                    .where((c) =>
+                                        _selectedGiveIds
+                                            .contains('${c['id']}') &&
+                                        _givableClaims
+                                            .contains('${c['status']}'))
+                                    .length ==
+                                1
+                            ? 'Give 1 reward'
+                            : 'Give ${mine.where((c) => _selectedGiveIds.contains('${c['id']}') && _givableClaims.contains('${c['status']}')).length} rewards',
+                        variant: AppButtonVariant.primary,
+                        onPressed: () async {
+                          final chosen = mine
+                              .where((c) =>
+                                  _selectedGiveIds.contains('${c['id']}') &&
+                                  _givableClaims.contains('${c['status']}'))
+                              .toList();
+                          Navigator.of(ctx).pop();
+                          await _giveBulk(chosen, singlePlayer: true);
+                        },
+                      ),
+                    ],
                     const SizedBox(height: AppSpacing.md),
                     Wrap(
                       spacing: 8,
@@ -1223,7 +1309,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  _header('Players'),
+                  _header(),
                   const SizedBox(height: AppSpacing.md),
                   _tabs(),
                   const SizedBox(height: AppSpacing.md),
@@ -1407,8 +1493,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                                     Text('points',
                                         style: TextStyle(
                                             fontSize: 12,
-                                            color:
-                                                AppColors.textSecondary)),
+                                            color: AppColors.textSecondary)),
                                   ],
                                 ),
                               ],
@@ -1455,7 +1540,8 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                                   variant: AppButtonVariant.ghost,
                                   isLoading: _busyKey ==
                                       'player-${filtered[i]['user_id']}',
-                                  onPressed: () => _openPlayerDetail(filtered[i]),
+                                  onPressed: () =>
+                                      _openPlayerDetail(filtered[i]),
                                 ),
                               ],
                             ),
@@ -1560,8 +1646,8 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
           if (_descCtrl.text.trim().isNotEmpty)
             'description': _descCtrl.text.trim(),
         };
-        var repeatCreated = false;
-        if (_repeatWeekly) {
+        var repeatCreated = _scheduleCreatedForForm;
+        if (_repeatWeekly && !_scheduleCreatedForForm) {
           final now = DateTime.now().toUtc();
           var first = DateTime.utc(now.year, now.month, now.day);
           final jsDay = now.weekday % 7; // Sunday=0, Monday=1, Tuesday=2
@@ -1590,6 +1676,9 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
             'submission_deadline_timezone': 'UTC',
             'items': <Map<String, dynamic>>[item],
           });
+          // Remember it: if a later step fails and the user retries, do
+          // not create the same schedule again.
+          _scheduleCreatedForForm = true;
           repeatCreated = true;
         }
         // The reward is also added for this week right away; the repeat
@@ -1597,10 +1686,10 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
         // Lock this week's screenshots first, then reward the week they
         // describe (same order as the website). Falls back to last week.
         var target =
-            _isoWeekKeyOf(DateTime.now().subtract(const Duration(days: 7)));
+            isoWeekKeyOf(DateTime.now().subtract(const Duration(days: 7)));
         try {
           final built = await _svc.buildLock(_guildId,
-              weekKey: _isoWeekKeyOf(DateTime.now()));
+              weekKey: isoWeekKeyOf(DateTime.now()));
           final weeks = (built['targets'] is List
                   ? built['targets'] as List
                   : const <dynamic>[])
@@ -1684,13 +1773,12 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
     }
   }
 
-  Widget _header(String title) {
+  Widget _header() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(_guildName.isEmpty ? 'Leader' : '$_guildName · Leader',
             style: AppTypography.bodyMediumDark),
-        Text(title, style: AppTypography.displayLargeDark),
       ],
     );
   }
@@ -1709,7 +1797,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _header(editing ? 'Edit reward' : 'Add reward'),
+                _header(),
                 const SizedBox(height: AppSpacing.lg),
                 TextField(
                   controller: _nameCtrl,
@@ -1743,8 +1831,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                   )
                 else if (_qualifyText.isNotEmpty)
                   Text(_qualifyText,
-                      style:
-                          TextStyle(color: AppColors.jade, fontSize: 14)),
+                      style: TextStyle(color: AppColors.jade, fontSize: 14)),
                 const SizedBox(height: AppSpacing.md),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -1786,7 +1873,6 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                       subtitle: const Text(
                           "This week's reward is added now, then a new round opens every week with the same reward and rules."),
                       value: _repeatWeekly,
-                      activeThumbColor: AppColors.gold,
                       onChanged: (v) => setState(() => _repeatWeekly = v),
                     ),
                   ],
@@ -1864,6 +1950,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
           !_goneClaims.contains('${c['status'] ?? ''}')),
       keys: _claimDateKeys,
     );
+    _selectedGiveIds.clear();
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -1951,6 +2038,27 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                                               ],
                                             ),
                                           ),
+                                          if (_givableClaims
+                                              .contains('${c['status']}'))
+                                            SizedBox(
+                                              height: 48,
+                                              width: 48,
+                                              child: Checkbox(
+                                                semanticLabel:
+                                                    'Give to ${c['ign_registered'] ?? _pointsFor(week, c['user_id'])?['ign_registered'] ?? c['user_id'] ?? 'player'}',
+                                                value: _selectedGiveIds
+                                                    .contains('${c['id']}'),
+                                                onChanged: (v) => setLocal(() {
+                                                  if (v == true) {
+                                                    _selectedGiveIds
+                                                        .add('${c['id']}');
+                                                  } else {
+                                                    _selectedGiveIds
+                                                        .remove('${c['id']}');
+                                                  }
+                                                }),
+                                              ),
+                                            ),
                                           AppBadge(
                                             label: _claimLabel(
                                                 '${c['status'] ?? ''}'),
@@ -1973,7 +2081,8 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                                               '${c['status']}')) ...<Widget>[
                                             AppButton(
                                               label: 'Mark as given',
-                                              variant: AppButtonVariant.primary,
+                                              variant:
+                                                  AppButtonVariant.secondary,
                                               onPressed: () async {
                                                 Navigator.of(ctx).pop();
                                                 await _toggleGivenClaim(c);
@@ -2005,6 +2114,33 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                             ],
                           ),
                   ),
+                  if (mine
+                      .where((c) =>
+                          _selectedGiveIds.contains('${c['id']}') &&
+                          _givableClaims.contains('${c['status']}'))
+                      .isNotEmpty) ...<Widget>[
+                    const SizedBox(height: AppSpacing.md),
+                    AppButton(
+                      label: mine
+                                  .where((c) =>
+                                      _selectedGiveIds.contains('${c['id']}') &&
+                                      _givableClaims.contains('${c['status']}'))
+                                  .length ==
+                              1
+                          ? 'Give to 1 player'
+                          : 'Give to ${mine.where((c) => _selectedGiveIds.contains('${c['id']}') && _givableClaims.contains('${c['status']}')).length} players',
+                      variant: AppButtonVariant.primary,
+                      onPressed: () async {
+                        final chosen = mine
+                            .where((c) =>
+                                _selectedGiveIds.contains('${c['id']}') &&
+                                _givableClaims.contains('${c['status']}'))
+                            .toList();
+                        Navigator.of(ctx).pop();
+                        await _giveBulk(chosen);
+                      },
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -2049,9 +2185,56 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
   }
 
   Future<void> _closeWeek() async {
+    final ok = await showDestructiveConfirm(
+      context,
+      title: 'Close this week?',
+      message:
+          'Scores for this week are locked. Players can then reserve their rewards.',
+      confirmLabel: 'Close week',
+    );
+    if (!ok || !mounted) return;
     await _busy('close-week', () async {
-      await _svc.buildLock(_guildId, weekKey: _isoWeekKeyOf(DateTime.now()));
+      await _svc.buildLock(_guildId, weekKey: isoWeekKeyOf(DateTime.now()));
     }, 'Week closed. Players can reserve now.');
+  }
+
+  Future<void> _giveBulk(List<Map<String, dynamic>> claims,
+      {bool singlePlayer = false}) async {
+    if (claims.isEmpty) return;
+    _selectedGiveIds.clear();
+    await _busy('give-bulk', () async {
+      final failed = await giveClaimsToPlayers(
+        claims: claims,
+        give: (c) => _svc.distribute(_guildId, '${c['id']}'),
+        nameOf: (c) => singlePlayer
+            ? _rewardName(c['reward_item_id'])
+            : '${c['ign_registered'] ?? c['user_id'] ?? 'A player'}',
+      );
+      if (!mounted) return;
+      final succeeded = claims.length - failed.length;
+      if (failed.isNotEmpty) {
+        final head = singlePlayer
+            ? 'Could not give: ${failed.join(', ')}.'
+            : 'Could not give to: ${failed.join(', ')}.';
+        showAppSnackBar(
+          context,
+          succeeded > 0 ? '$head Others were given.' : head,
+          isError: true,
+        );
+      } else if (singlePlayer) {
+        showAppSnackBar(
+            context,
+            claims.length == 1
+                ? 'Given 1 reward.'
+                : 'Given ${claims.length} rewards.');
+      } else {
+        showAppSnackBar(
+            context,
+            claims.length == 1
+                ? 'Given to 1 player.'
+                : 'Given to ${claims.length} players.');
+      }
+    }, '');
   }
 
   Widget _list() {
@@ -2066,7 +2249,25 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _header('Rewards this week'),
+                  _header(),
+                  if (_loadWarning != null) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    AppCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(_loadWarning!,
+                              style: AppTypography.bodyMediumDark),
+                          const SizedBox(height: AppSpacing.sm),
+                          AppButton(
+                            label: 'Retry',
+                            variant: AppButtonVariant.secondary,
+                            onPressed: _load,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: AppSpacing.xxs),
                   Text(
                     'Tap Show registered on a reward to see who registered and mark who received it. Older weeks are in History.',
@@ -2414,7 +2615,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  _header('Schedules'),
+                  _header(),
                   const SizedBox(height: AppSpacing.md),
                   _tabs(),
                   const SizedBox(height: AppSpacing.md),
@@ -2579,112 +2780,136 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
     final rewardCtrl = TextEditingController();
     final qtyCtrl = TextEditingController(text: '5');
     final pointsCtrl = TextEditingController(text: '5000');
-    final result = await showDialog<bool>(
+    String errorText = '';
+    bool saving = false;
+    await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Create schedule'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'Schedule name'),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              TextField(
-                controller: rewardCtrl,
-                decoration: const InputDecoration(labelText: 'Reward name'),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              TextField(
-                controller: qtyCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'How many'),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              TextField(
-                controller: pointsCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Minimum points'),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                'Runs every Tuesday 00:00 UTC and closes Monday 15:00 UTC. The schedule creates the campaign; announce it from This week.',
-                style: AppTypography.bodyMediumDark,
-              ),
-            ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Create schedule'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(labelText: 'Schedule name'),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                TextField(
+                  controller: rewardCtrl,
+                  decoration: const InputDecoration(labelText: 'Reward name'),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                TextField(
+                  controller: qtyCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'How many'),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                TextField(
+                  controller: pointsCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration:
+                      const InputDecoration(labelText: 'Minimum points'),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  'Runs every Tuesday 00:00 UTC and closes Monday 15:00 UTC. The schedule creates the campaign; announce it from This week.',
+                  style: AppTypography.bodyMediumDark,
+                ),
+                if (errorText.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(errorText, style: AppTypography.bodyMediumDark),
+                ],
+              ],
+            ),
           ),
+          actions: <Widget>[
+            TextButton(
+                onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel')),
+            TextButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final name = nameCtrl.text.trim();
+                        final rewardName = rewardCtrl.text.trim();
+                        final qty = int.tryParse(qtyCtrl.text.trim());
+                        final points = int.tryParse(pointsCtrl.text.trim());
+                        if (name.isEmpty ||
+                            rewardName.isEmpty ||
+                            qty == null ||
+                            qty < 1 ||
+                            points == null ||
+                            points < 0) {
+                          setLocal(() => errorText =
+                              'Fill the schedule name, reward name, quantity (at least 1) and points (0 or more).');
+                          return;
+                        }
+                        setLocal(() {
+                          saving = true;
+                          errorText = '';
+                        });
+                        final item = <String, dynamic>{
+                          'name': rewardName,
+                          'quantity': qty,
+                          'criteria': <String, dynamic>{
+                            'logic': 'AND',
+                            'conditions': <Map<String, dynamic>>[
+                              <String, dynamic>{
+                                'field': 'last_week_activity',
+                                'op': '>=',
+                                'value': points
+                              },
+                            ],
+                          },
+                        };
+                        try {
+                          await _svc.createSchedule(_guildId, <String, dynamic>{
+                            'name': name,
+                            'recurrence_type': 'weekly',
+                            'recurrence_interval': 1,
+                            'timezone': 'UTC',
+                            'start_at': _defaultCycleStart()
+                                .add(const Duration(days: 7))
+                                .toIso8601String(),
+                            'run_time': '00:00',
+                            'duration_hours': 159.0,
+                            'auto_open': true,
+                            'allow_multiple_rewards': true,
+                            'dataset_week_offset_weeks': -1,
+                            'submission_deadline_weekday': 1,
+                            'submission_deadline_time': '15:00',
+                            'submission_deadline_timezone': 'UTC',
+                            'items': <Map<String, dynamic>>[item],
+                          });
+                        } catch (e) {
+                          if (!ctx.mounted) return;
+                          setLocal(() {
+                            saving = false;
+                            errorText = e is ApiException
+                                ? e.message
+                                : 'Could not create the schedule. Try again.';
+                          });
+                          return;
+                        }
+                        if (!ctx.mounted) return;
+                        Navigator.of(ctx).pop();
+                        if (mounted) {
+                          showAppSnackBar(context, 'Schedule created.');
+                          await _loadSchedules();
+                        }
+                      },
+                child: const Text('Create schedule')),
+          ],
         ),
-        actions: <Widget>[
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel')),
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Create schedule')),
-        ],
       ),
     );
-    if (result != true || !mounted) {
-      nameCtrl.dispose();
-      rewardCtrl.dispose();
-      qtyCtrl.dispose();
-      pointsCtrl.dispose();
-      return;
-    }
-    final name = nameCtrl.text.trim();
-    final rewardName = rewardCtrl.text.trim();
-    final qty = int.tryParse(qtyCtrl.text.trim());
-    final points = int.tryParse(pointsCtrl.text.trim());
     nameCtrl.dispose();
     rewardCtrl.dispose();
     qtyCtrl.dispose();
     pointsCtrl.dispose();
-    if (name.isEmpty ||
-        rewardName.isEmpty ||
-        qty == null ||
-        qty < 1 ||
-        points == null ||
-        points < 0) {
-      showAppSnackBar(
-          context, 'Fill the schedule name, reward name, quantity and points.',
-          isError: true);
-      return;
-    }
-    final item = <String, dynamic>{
-      'name': rewardName,
-      'quantity': qty,
-      'criteria': <String, dynamic>{
-        'logic': 'AND',
-        'conditions': <Map<String, dynamic>>[
-          <String, dynamic>{
-            'field': 'last_week_activity',
-            'op': '>=',
-            'value': points
-          },
-        ],
-      },
-    };
-    await _busy('sched-create', () async {
-      await _svc.createSchedule(_guildId, <String, dynamic>{
-        'name': name,
-        'recurrence_type': 'weekly',
-        'recurrence_interval': 1,
-        'timezone': 'UTC',
-        'start_at':
-            _defaultCycleStart().add(const Duration(days: 7)).toIso8601String(),
-        'run_time': '00:00',
-        'duration_hours': 159.0,
-        'auto_open': true,
-        'allow_multiple_rewards': true,
-        'dataset_week_offset_weeks': -1,
-        'submission_deadline_weekday': 1,
-        'submission_deadline_time': '15:00',
-        'submission_deadline_timezone': 'UTC',
-        'items': <Map<String, dynamic>>[item],
-      });
-    }, 'Schedule created.');
   }
 
   Widget _historyView() {
@@ -2699,7 +2924,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  _header('History'),
+                  _header(),
                   const SizedBox(height: AppSpacing.md),
                   _tabs(),
                   const SizedBox(height: AppSpacing.md),
@@ -2872,12 +3097,12 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
       );
     }
     if (_error != null && _entries.isEmpty) {
-      return EmptyState(
-        icon: Icons.card_giftcard,
-        title: 'Rewards',
+      return AppErrorState(
+        title: _error!.contains('No guild')
+            ? 'No guild selected'
+            : 'Could not load rewards',
         message: _error!,
-        actionLabel: _error!.contains('No guild') ? null : 'Retry',
-        onAction: _error!.contains('No guild') ? null : _load,
+        onRetry: _error!.contains('No guild') ? null : _load,
       );
     }
     if (_showForm) return _form();

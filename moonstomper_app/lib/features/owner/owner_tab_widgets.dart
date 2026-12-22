@@ -4,10 +4,37 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/app_overlay.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/empty_state.dart';
 import 'owner_parsers.dart';
 import '../../core/theme/app_typography.dart';
+
+/// 'botStatus' -> 'bot Status' style label without a literal '$1 $2'.
+String ownerMetricLabel(String key) =>
+    key.replaceAllMapped(
+        RegExp(r'([a-z])([A-Z])'), (m) => '${m[1]} ${m[2]}');
+
+/// Version may be a string or a map like {short, hash, date, branch}.
+String formatVersionLabel(Object? value) {
+  if (value is Map) {
+    final parts = <String>[];
+    final short = '${value['short'] ?? ''}'.trim();
+    final hash = '${value['hash'] ?? ''}'.trim();
+    final date = '${value['date'] ?? ''}'.trim();
+    if (short.isNotEmpty) {
+      parts.add(short);
+    } else if (hash.isNotEmpty) {
+      parts.add(hash.length > 7 ? hash.substring(0, 7) : hash);
+    }
+    if (date.isNotEmpty) parts.add(date);
+    final branch = '${value['branch'] ?? ''}'.trim();
+    if (branch.isNotEmpty && branch != 'unavailable') parts.add(branch);
+    return parts.isEmpty ? 'No data yet' : parts.join(' · ');
+  }
+  final s = '${value ?? ''}'.trim();
+  return s.isEmpty || s == 'null' ? 'No data yet' : s;
+}
 
 class OwnerMetric extends StatelessWidget {
   final String title;
@@ -48,7 +75,7 @@ class OwnerClusterTab extends StatelessWidget {
     final String priority = instance is Map ? (instance['priority']?.toString() ?? '1') : '1';
     final String role = instance is Map
         ? (instance['primary'] == true ? 'PRIMARY' : 'STANDBY')
-        : 'PRIMARY';
+        : 'Primary';
     final int uptimeSecs = (health?['uptime'] as num?)?.toInt() ?? 0;
 
     return SingleChildScrollView(
@@ -310,7 +337,7 @@ class OwnerControlsTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Cluster Process Controls',
+                    const Text('Bot controls',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 14),
                     Row(
@@ -322,10 +349,10 @@ class OwnerControlsTab extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
-                              const Text('Refresh cluster status'),
+                              const Text('Refresh status'),
                               const SizedBox(height: 2),
                               const Text(
-                                  'Reloads which node is primary. Leadership is decided automatically; there is no manual election.'),
+                                  'Reloads the current bot status.'),
                               const SizedBox(height: 8),
                               AppButton(
                                 label: 'Refresh',
@@ -347,15 +374,24 @@ class OwnerControlsTab extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
-                              const Text('Trigger Clean Restart'),
+                              const Text('Restart the bot'),
                               const SizedBox(height: 2),
                               const Text(
-                                  'Gracefully backup dirty DB tables and exit process for Render restart.'),
+                                  'Saves data, then restarts the bot.'),
                               const SizedBox(height: 8),
                               AppButton(
-                                label: 'Restart Bot',
+                                label: 'Restart bot',
                                 variant: AppButtonVariant.danger,
-                                onPressed: () => onBotControl('restart'),
+                                onPressed: () async {
+                                  final ok = await showDestructiveConfirm(
+                                    context,
+                                    title: 'Restart bot?',
+                                    message:
+                                        'The bot will restart. Members may not get replies for a short time.',
+                                    confirmLabel: 'Restart bot',
+                                  );
+                                  if (ok) onBotControl('restart');
+                                },
                               ),
                             ],
                           ),
@@ -431,7 +467,7 @@ class OwnerInsightsTab extends StatelessWidget {
         .take(8)
         .map(
           (MapEntry<String, dynamic> e) => <String, String>{
-            'label': e.key.replaceAll(RegExp(r'([a-z])([A-Z])'), r'$1 $2'),
+            'label': ownerMetricLabel(e.key),
             'value': e.value.toString(),
           },
         )
@@ -478,20 +514,20 @@ class OwnerInsightsTab extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        const Text('Sync & Analytics',
+                        const Text('Status and usage',
                             style: AppTypography.heading16Bold),
                         const SizedBox(height: 8),
                         Text(
-                          'Sync state: ${OwnerParsers.text(syncStatus, 'status', 'unknown')}',
+                          'State: ${OwnerParsers.text(syncStatus, 'status', 'unknown')}',
                         ),
                         Text(
-                          'Last sync: ${OwnerParsers.text(syncStatus, 'lastSync', '—')}',
+                          'Last updated: ${OwnerParsers.text(syncStatus, 'lastSync', '—')}',
                         ),
                         Text(
                           'Failures (7d): ${OwnerParsers.text(botAnalytics, 'failures7d', '0')}',
                         ),
                         Text(
-                          'Version: ${OwnerParsers.text(systemStats, 'version', '—')}',
+                          'Version: ${formatVersionLabel(systemStats['version'])}',
                         ),
                         const SizedBox(height: 12),
                         AppButton(
