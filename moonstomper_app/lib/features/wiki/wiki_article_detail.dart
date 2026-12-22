@@ -14,6 +14,9 @@ import 'wiki_discovery.dart';
 import 'wiki_history_dialog.dart';
 import '../../core/theme/app_typography.dart';
 
+String wikiLikeLabel(int likes) =>
+    likes == 1 ? '1 like' : '$likes likes';
+
 String _sentenceLabel(String value) {
   final String t = value.replaceAll('-', ' ').trim();
   if (t.isEmpty) return t;
@@ -106,11 +109,18 @@ class WikiArticleDetail extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (showBackButton) ...[
-                IconButton(
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: onBack,
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: IconButton(
+                    icon: const Icon(Icons.arrow_back),
+                    padding: EdgeInsets.zero,
+                    constraints:
+                        const BoxConstraints(minWidth: 48, minHeight: 48),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: onBack,
+                  ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 2),
               ],
               Wrap(
                 spacing: 6,
@@ -177,13 +187,14 @@ class WikiArticleDetail extends StatelessWidget {
                   return Wrap(
                     spacing: 8,
                     runSpacing: 8,
+                    alignment: WrapAlignment.start,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       TextButton.icon(
                         style: TextButton.styleFrom(
                             minimumSize: const Size(0, 48)),
                         icon: Icon(Icons.favorite, size: 16, color: likeColor),
-                        label: Text('${page.likes} Likes',
+                        label: Text(wikiLikeLabel(page.likes),
                             style: AppTypography.caption12Crimson
                                 .copyWith(color: likeColor)),
                         onPressed: isOffline ? null : () => onToggleLike(page),
@@ -286,17 +297,23 @@ class WikiArticleDetail extends StatelessWidget {
                               child: const Text('Delete'),
                             ),
                         ],
-                        child: Container(
+                        child: ConstrainedBox(
                           constraints: const BoxConstraints(minHeight: 48),
-                          alignment: Alignment.center,
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Icon(Icons.more_horiz),
-                              SizedBox(width: 4),
-                              Text('More'),
-                            ],
+                          child: Padding(
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 8),
+                            child: Center(
+                              widthFactor: 1,
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: <Widget>[
+                                  Icon(Icons.more_horiz),
+                                  SizedBox(width: 4),
+                                  Text('More'),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                       ),

@@ -130,8 +130,8 @@ void main() {
     await tester.pump();
 
     // Stats remain visible above the grid.
-    expect(find.text('Total Members'), findsOneWidget);
-    expect(find.text('Bot connection'), findsOneWidget);
+    expect(find.text('Members'), findsWidgets);
+
     expect(find.text('Online'), findsOneWidget);
     expect(find.text('Guild Configuration Status'), findsNothing);
 

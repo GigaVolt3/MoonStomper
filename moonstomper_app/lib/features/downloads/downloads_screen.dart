@@ -108,11 +108,11 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                       SizedBox(
                         width: cardWidth,
                         child: _buildCard(
-                          title: 'PC Client',
+                          title: 'Windows app',
                           icon: Icons.desktop_windows,
                           build: _info!.pc,
                           description:
-                              'High-performance Windows client with events, brackets, low-latency media and voice.',
+                              'Windows app with events, brackets, chat and voice.',
                           actionLabel: 'Download Windows Installer (.exe)',
                           url: _info!.pcUrl,
                           steps: const <String>[
@@ -126,12 +126,12 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                       SizedBox(
                         width: cardWidth,
                         child: _buildCard(
-                          title: 'Mobile App',
+                          title: 'Android app',
                           icon: Icons.smartphone,
                           build: _info!.mobile,
                           description:
-                              'Android client with community chat, notifications, guild events and voice channels.',
-                          actionLabel: 'Download Android APK (.apk)',
+                              'Android app with chat, notifications, events and voice.',
+                          actionLabel: 'Download for Android',
                           url: _info!.mobileUrl,
                           steps: const <String>[
                             'Open MoonStomper.apk on your Android phone.',
@@ -231,18 +231,9 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
             children: <Widget>[
               if (build.versionLabel.isNotEmpty)
                 _chip(build.versionLabel, AppColors.azure),
-              _chip(
-                build.bytes > 0
-                    ? Formatters.formatBytes(build.bytes)
-                    : 'Size unavailable',
-                AppColors.cyan,
-              ),
-              _chip(
-                build.isWebpageBased ? 'Webpage Shell' : 'Native App',
-                badgeColor,
-              ),
-              if (build.missing || build.file.isEmpty)
-                _chip('Not available yet', AppColors.crimson),
+              if (build.bytes > 0)
+                _chip(Formatters.formatBytes(build.bytes), AppColors.cyan),
+              if (build.isWebpageBased) _chip('Webpage Shell', badgeColor),
             ],
           ),
           const SizedBox(height: 12),

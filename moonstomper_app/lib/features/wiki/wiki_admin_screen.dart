@@ -351,9 +351,10 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
         )).toList();
     return GridView.builder(
       padding: AppSpacing.all16,
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 220,
-        mainAxisExtent: 110,
+        // Two label lines plus the number, at any text size.
+        mainAxisExtent: 40 + MediaQuery.textScalerOf(context).scale(80),
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
       ),

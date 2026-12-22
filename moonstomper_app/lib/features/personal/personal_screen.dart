@@ -217,8 +217,8 @@ class _PersonalScreenState extends State<PersonalScreen> {
             const TabBar(
               isScrollable: true,
               tabs: <Widget>[
-                Tab(text: 'API Keys', icon: Icon(Icons.key_outlined, size: 18)),
-                Tab(text: 'AI Memories', icon: Icon(Icons.psychology_outlined, size: 18)),
+                Tab(text: 'API keys', icon: Icon(Icons.key_outlined, size: 18)),
+                Tab(text: 'AI memories', icon: Icon(Icons.psychology_outlined, size: 18)),
                 Tab(text: 'Activity', icon: Icon(Icons.history, size: 18)),
               ],
             ),
@@ -248,10 +248,11 @@ class _PersonalScreenState extends State<PersonalScreen> {
       builder: (BuildContext context, BoxConstraints constraints) {
         final Widget contribute = AppCard(
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Text(
-                'Contribute a Groq API Key',
+                'Contribute a Groq API key',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
@@ -261,7 +262,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
               const SizedBox(height: 16),
               AppTextField(
                 controller: _newKeyController,
-                label: 'Groq API Key',
+                label: 'Groq API key',
                 hint: 'gsk_...',
                 obscureText: true,
               ),
@@ -269,7 +270,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: AppButton(
-                  label: 'Contribute Key',
+                  label: 'Contribute key',
                   icon: Icons.add,
                   isLoading: _submitting,
                   onPressed: _submitting ? null : _submitKey,
@@ -283,7 +284,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Text(
-                'My Contributed Keys (${_keys.length})',
+                'My contributed keys (${_keys.length})',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 12),
@@ -293,7 +294,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
                     children: <Widget>[
                       Icon(Icons.key_off, size: 48, color: AppColors.textMuted),
                       SizedBox(height: 8),
-                      Text('No API Keys Contributed'),
+                      Text('No API keys contributed'),
                       SizedBox(height: 4),
                       Text('Add a key to unlock custom model selection.',
                           textAlign: TextAlign.center),
@@ -364,7 +365,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
                   ),
                 ),
                 _chip(
-                  key.isActive ? 'ACTIVE' : 'DISABLED',
+                  key.isActive ? 'Active' : 'Disabled',
                   key.isActive ? AppColors.jade : AppColors.crimson,
                 ),
               ],
@@ -378,11 +379,11 @@ class _PersonalScreenState extends State<PersonalScreen> {
             Row(
               children: <Widget>[
                 Expanded(
-                  child: _stat('Requests Helped',
+                  child: _stat('Requests helped',
                       key.isSystemManaged ? 'System default pool' : '${key.requestsHelped}'),
                 ),
                 Expanded(
-                  child: _stat('Tokens Contributed',
+                  child: _stat('Tokens contributed',
                       key.isSystemManaged ? 'N/A' : '${key.tokensContributed}'),
                 ),
               ],

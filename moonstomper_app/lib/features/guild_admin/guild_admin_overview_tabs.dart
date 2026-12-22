@@ -147,7 +147,7 @@ class GuildAdminOverviewTab extends StatelessWidget {
                     children: [
                       Expanded(
                         child: _StatCard(
-                          label: 'Total Members',
+                          label: 'Members',
                           value: '$memberCount',
                           icon: Icons.people,
                           color: AppColors.azure,
@@ -156,19 +156,10 @@ class GuildAdminOverviewTab extends StatelessWidget {
                       const SizedBox(width: 14),
                       Expanded(
                         child: _StatCard(
-                          label: 'Away on Leave',
+                          label: 'Away',
                           value: '$awayMembersCount',
                           icon: Icons.beach_access,
                           color: AppColors.crimson,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: _StatCard(
-                          label: 'Bot connection',
-                          value: 'Online',
-                          icon: Icons.check_circle,
-                          color: AppColors.jade,
                         ),
                       ),
                     ],

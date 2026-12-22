@@ -70,16 +70,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Get the app'), findsNothing);
-    expect(find.text('Not available yet'), findsWidgets);
-    expect(find.text('Download Android APK (.apk)'), findsNothing);
-    expect(find.text('PC Client'), findsOneWidget);
-    expect(find.text('Mobile App'), findsOneWidget);
+    expect(find.text('Not available yet'), findsOneWidget);
+    expect(find.text('Download for Android'), findsNothing);
+    expect(find.text('Windows app'), findsOneWidget);
+    expect(find.text('Android app'), findsOneWidget);
     expect(find.text('Use the web app'), findsOneWidget);
     expect(find.text('Updates'), findsOneWidget);
     expect(find.text('Check for updates'), findsOneWidget);
     expect(find.text('v1.0.23'), findsWidgets);
     expect(find.text('110.0 MB'), findsOneWidget);
-    expect(find.text('Native App'), findsOneWidget);
+    expect(find.text('Native App'), findsNothing);
     expect(find.text('Webpage Shell'), findsOneWidget);
     expect(
       find.text('Download Windows Installer (.exe)'),

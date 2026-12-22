@@ -91,15 +91,17 @@ class CodesHeaderCard extends StatelessWidget {
                             fontWeight: FontWeight.w700,
                           ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      updatedAt != null
-                          ? 'Source updated ${formatSyncTimestamp(updatedAt)}'
-                          : 'Waiting for source sync',
-                      style: AppTypography.secondaryText.copyWith(
-                        color: mutedColor,
+                    if (!isStale) ...<Widget>[
+                      const SizedBox(height: 4),
+                      Text(
+                        updatedAt != null
+                            ? 'Source updated ${formatSyncTimestamp(updatedAt)}'
+                            : 'Waiting for source sync',
+                        style: AppTypography.secondaryText.copyWith(
+                          color: mutedColor,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -335,10 +337,7 @@ class CodesQuickCopyCarousel extends StatelessWidget {
                   variant: AppBadgeVariant.cyan,
                 )
               else
-                const AppBadge(
-                  label: 'Uncopied',
-                  variant: AppBadgeVariant.violet,
-                ),
+                const SizedBox.shrink(),
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
@@ -424,13 +423,16 @@ class CodesQuickCopyCarousel extends StatelessWidget {
                 icon: const Icon(Icons.chevron_left),
               ),
               const SizedBox(width: AppSpacing.xs),
-              Expanded(
-                child: AppButton(
-                  label: reportLabel,
-                  variant: AppButtonVariant.outline,
-                  onPressed: canReportLast ? onReportLast : null,
+              if (lastCopiedEntry == null)
+                const Expanded(child: SizedBox.shrink())
+              else
+                Expanded(
+                  child: AppButton(
+                    label: reportLabel,
+                    variant: AppButtonVariant.outline,
+                    onPressed: canReportLast ? onReportLast : null,
+                  ),
                 ),
-              ),
               const SizedBox(width: AppSpacing.xs),
               IconButton(
                 tooltip: 'Next uncopied code',
@@ -513,38 +515,54 @@ class CodesFilterBar extends StatelessWidget {
             ),
           ),
         );
-        final Widget sortRow = Wrap(
-          spacing: AppSpacing.xs,
-          runSpacing: AppSpacing.xs,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: <Widget>[
-            Text(
-              'Sort',
-              style: AppTypography.label13SemiBold.copyWith(
+        final String sortLabel = switch (activeSort) {
+          CodeSort.newest => 'Newest',
+          CodeSort.expiring => 'Expiring',
+          CodeSort.az => 'A-Z',
+        };
+        final Widget sortButton = PopupMenuButton<CodeSort>(
+          tooltip: 'Sort codes',
+          onSelected: onSortChanged,
+          itemBuilder: (BuildContext menuContext) => <PopupMenuEntry<CodeSort>>[
+            const PopupMenuItem<CodeSort>(
+                value: CodeSort.newest, child: Text('Newest')),
+            const PopupMenuItem<CodeSort>(
+                value: CodeSort.expiring, child: Text('Expiring')),
+            const PopupMenuItem<CodeSort>(
+                value: CodeSort.az, child: Text('A-Z')),
+          ],
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
                 color: Theme.of(context).brightness == Brightness.dark
-                    ? AppColors.textSecondaryDark
-                    : AppColors.textSecondaryLight,
+                    ? AppColors.darkBorder
+                    : AppColors.lightBorder,
               ),
             ),
-            _sortChip('Newest', CodeSort.newest),
-            _sortChip('Expiring', CodeSort.expiring),
-            _sortChip('A-Z', CodeSort.az),
-          ],
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const Icon(Icons.sort, size: 18),
+                const SizedBox(width: 6),
+                Text('Sort: $sortLabel'),
+                const Icon(Icons.arrow_drop_down, size: 18),
+              ],
+            ),
+          ),
         );
 
         if (wide) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          return Row(
             children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Expanded(child: tabs),
-                  const SizedBox(width: AppSpacing.md),
-                  SizedBox(width: 260, child: searchField),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              sortRow,
+              Expanded(child: tabs),
+              const SizedBox(width: AppSpacing.md),
+              SizedBox(width: 260, child: searchField),
+              const SizedBox(width: AppSpacing.sm),
+              sortButton,
             ],
           );
         }
@@ -553,9 +571,13 @@ class CodesFilterBar extends StatelessWidget {
           children: <Widget>[
             tabs,
             const SizedBox(height: AppSpacing.sm),
-            searchField,
-            const SizedBox(height: AppSpacing.sm),
-            sortRow,
+            Row(
+              children: <Widget>[
+                Expanded(child: searchField),
+                const SizedBox(width: AppSpacing.sm),
+                sortButton,
+              ],
+            ),
           ],
         );
       },
@@ -568,14 +590,6 @@ class CodesFilterBar extends StatelessWidget {
       label: Text(label),
       selected: selected,
       onSelected: (_) => onTabChanged(tab),
-    );
-  }
-
-  Widget _sortChip(String label, CodeSort sort) {
-    return ChoiceChip(
-      label: Text(label),
-      selected: activeSort == sort,
-      onSelected: (_) => onSortChanged(sort),
     );
   }
 }

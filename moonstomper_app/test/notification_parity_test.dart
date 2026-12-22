@@ -1,8 +1,28 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moonstomper_app/core/api/api_endpoints.dart';
 import 'package:moonstomper_app/features/notifications/notification_parsers.dart';
+import 'package:moonstomper_app/features/notifications/notifications_tab_widgets.dart';
 
 void main() {
+  test('image URLs in notification body show as Sent an image', () {
+    expect(
+      notificationMessageText(
+          'Sapphire: https://cdn.discordapp.com/attachments/1/2/pic.webp?ex=abc&is=def'),
+      'Sapphire: Sent an image',
+    );
+    for (final String ext in <String>['png', 'jpg', 'jpeg', 'gif', 'webp']) {
+      expect(
+        notificationMessageText(
+            'https://cdn.discordapp.com/a/b.$ext?x=1'),
+        'Sent an image',
+      );
+    }
+    expect(
+      notificationMessageText('Sapphire: hello'),
+      'Sapphire: hello',
+    );
+  });
+
   group('Advanced notification payload parsing', () {
     test('live stream and history endpoints match web contracts', () {
       expect(

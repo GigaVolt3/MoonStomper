@@ -65,6 +65,96 @@ void main() {
     AuthController.instance.setUserForTesting(null);
   });
 
+  testWidgets('More menu is content-sized on the actions line at 360dp',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(_wrap(
+      WikiArticleDetail(
+        page: _page(),
+        showBackButton: true,
+        bookmarkedSlugs: const <String>{},
+        comments: const <WikiCommentModel>[],
+        isLoadingComments: false,
+        commentController: TextEditingController(),
+        pages: <WikiPageModel>[_page()],
+        onBack: () {},
+        onToggleLike: (_) {},
+        onToggleBookmark: (_) {},
+        onSuggestEdit: (_) {},
+        onVerify: (_) {},
+        onTogglePin: (_) {},
+        onToggleLock: (_) {},
+        onTogglePublish: (_) {},
+        onDeleteGuide: (_) {},
+        onEdit: (_) {},
+        onOpenPage: (_) {},
+        onPostComment: () {},
+        onDeleteComment: (_) {},
+        onRefreshWiki: () async {},
+      ),
+      width: 360,
+    ));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final Finder moreButton = find.ancestor(
+      of: find.text('More'),
+      matching: find.byWidgetPredicate(
+          (Widget w) => w is PopupMenuButton<String>),
+    );
+    expect(moreButton, findsOneWidget);
+    expect(tester.getSize(moreButton).width, lessThan(150));
+    // Same line as the Like button: no wrap onto its own line.
+    expect(
+      tester.getCenter(moreButton).dy,
+      closeTo(tester.getCenter(find.text('0 likes')).dy, 1),
+    );
+  });
+
+  testWidgets('All chip starts at the left edge at 360dp',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final TextEditingController search = TextEditingController();
+    addTearDown(search.dispose);
+
+    await tester.pumpWidget(_wrap(
+      WikiArticleList(
+        pages: <WikiPageModel>[_page()],
+        categories: const <WikiCategoryModel>[
+          WikiCategoryModel(id: 'c1', name: 'Guides'),
+        ],
+        selectedCategory: null,
+        selectedPageSlug: null,
+        searchController: search,
+        isRemoteSearching: false,
+        onSearchChanged: (_) {},
+        onClearSearch: () {},
+        onCategorySelected: (_) {},
+        onAddCategory: () {},
+        onOpenPage: (_) {},
+        onAuthor: () {},
+      ),
+      width: 360,
+    ));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final Finder allChip = find.widgetWithText(ChoiceChip, 'All');
+    expect(allChip, findsOneWidget);
+    expect(tester.getTopLeft(allChip).dx, lessThanOrEqualTo(20));
+  });
+
+  test('like count wording is singular only for one like', () {
+    expect(wikiLikeLabel(0), '0 likes');
+    expect(wikiLikeLabel(1), '1 like');
+    expect(wikiLikeLabel(2), '2 likes');
+  });
+
   testWidgets('WikiBlockRenderer uses readable light-theme text colors',
       (WidgetTester tester) async {
     await tester.pumpWidget(_wrap(

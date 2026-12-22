@@ -288,8 +288,13 @@ void main() {
       expect(find.text('Uncopied 1 of 2'), findsOneWidget);
       expect(find.text('You used 0 of 2'), findsOneWidget);
       // Cards are built as they come near the screen, so scroll to one.
-      await tester.scrollUntilVisible(find.text('Mark used').first, 200,
-          scrollable: find.byType(Scrollable).first);
+      int drags = 0;
+      while (find.text('Mark used').evaluate().isEmpty && drags < 20) {
+        await tester.drag(
+            find.byType(Scrollable).first, const Offset(0, -200));
+        await tester.pumpAndSettle();
+        drags++;
+      }
       expect(tester.takeException(), isNull);
       expect(find.text('Mark used'), findsAtLeastNWidgets(1));
     }

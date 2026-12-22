@@ -11,7 +11,6 @@ import '../../core/notifications/notification_hub.dart';
 import '../../core/notifications/notification_settings_cache.dart';
 import '../../core/notifications/push_notification_service.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_spacing.dart';
 import '../../models/notification_model.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_badge.dart';
@@ -668,14 +667,19 @@ class _NotificationsScreenState extends State<NotificationsScreen>
 
   @override
   Widget build(BuildContext context) {
+    final double sidePadding =
+        MediaQuery.sizeOf(context).width < 600 ? 16 : 24;
     return Column(
       children: [
         Container(
-          color: AppColors.surface,
-          padding: AppSpacing.pageHeader,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+          color: Theme.of(context).scaffoldBackgroundColor,
+          padding: EdgeInsets.fromLTRB(sidePadding, 16, sidePadding, 0),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 820),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
               Wrap(
                 spacing: 12,
                 runSpacing: 12,
@@ -702,19 +706,15 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                 labelColor: AppColors.gold,
                 unselectedLabelColor: AppColors.textMuted,
                 tabs: const [
-                  Tab(
-                      icon: Icon(Icons.notifications_active, size: 18),
-                      text: 'Inbox'),
-                  Tab(
-                      icon: Icon(Icons.tune, size: 18),
-                      text: 'Settings'),
-                  Tab(
-                      icon: Icon(Icons.settings_input_component, size: 18),
-                      text: 'Advanced'),
-                ],
-              ),
-            ],
+                  Tab(text: 'Inbox'),
+                  Tab(text: 'Settings'),
+                  Tab(text: 'Advanced'),
+                  ],
+                ),
+              ],
+            ),
           ),
+        ),
         ),
 
 

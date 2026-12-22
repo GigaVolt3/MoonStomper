@@ -15,6 +15,14 @@ import 'date_sort.dart';
 import 'notification_settings_logic.dart';
 import '../../core/theme/app_typography.dart';
 
+final RegExp _notificationImageUrl = RegExp(
+  r'https?://cdn\.discordapp\.com/\S+?\.(?:webp|png|jpg|jpeg|gif)(?:\?\S*)?',
+  caseSensitive: false,
+);
+
+String notificationMessageText(String message) =>
+    message.replaceAll(_notificationImageUrl, 'Sent an image');
+
 class NotificationsInboxTab extends StatefulWidget {
   const NotificationsInboxTab({
     super.key,
@@ -73,6 +81,8 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
 
   @override
   Widget build(BuildContext context) {
+    final double sidePadding =
+        MediaQuery.sizeOf(context).width < 600 ? 16 : 24;
     final List<NotificationModel> filtered = sortByDateDesc<NotificationModel>(
       widget.notifications.where(_matches),
       date: (NotificationModel n) => n.createdAt,
@@ -94,36 +104,41 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+            padding: EdgeInsets.fromLTRB(sidePadding, 24, sidePadding, 0),
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 820),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    for (final List<String> option in const <List<String>>[
-                      <String>['all', 'All'],
-                      <String>['mentions', 'Mentions'],
-                      <String>['voice', 'Voice'],
-                      <String>['system', 'System'],
-                    ])
-                      ChoiceChip(
-                        label: Text(option[1]),
-                        selected: _filter == option[0],
-                        selectedColor: AppColors.gold.withValues(alpha: 0.15),
-                        labelStyle: TextStyle(
-                          color: _filter == option[0]
-                              ? AppColors.gold
-                              : AppColors.textSecondary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        onSelected: (_) =>
-                            setState(() => _filter = option[0]),
-                      ),
-                    ],
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        for (final List<String> option in const <List<String>>[
+                          <String>['all', 'All'],
+                          <String>['mentions', 'Mentions'],
+                          <String>['voice', 'Voice'],
+                          <String>['system', 'System'],
+                        ]) ...<Widget>[
+                          ChoiceChip(
+                            label: Text(option[1]),
+                            selected: _filter == option[0],
+                            selectedColor:
+                                AppColors.gold.withValues(alpha: 0.15),
+                            labelStyle: TextStyle(
+                              color: _filter == option[0]
+                                  ? AppColors.gold
+                                  : AppColors.textSecondary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            onSelected: (_) =>
+                                setState(() => _filter = option[0]),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -133,7 +148,8 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
           Expanded(
             child: filtered.isEmpty
                 ? ListView(
-                    padding: AppSpacing.all24,
+                    padding:
+                        EdgeInsets.fromLTRB(sidePadding, 24, sidePadding, 24),
                     children: <Widget>[
                       Center(
                         child: ConstrainedBox(
@@ -152,29 +168,28 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                     ],
                   )
                 : ListView.builder(
-                    padding: AppSpacing.all24,
+                    padding:
+                        EdgeInsets.fromLTRB(sidePadding, 24, sidePadding, 24),
                     itemCount: filtered.length,
                     itemBuilder: (context, idx) {
                       final NotificationModel notif = filtered[idx];
-                      return Padding(
+                      return Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 820),
+                          child: Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: InkWell(
                         onTap: () => widget.onNotificationTap(notif),
                         borderRadius: BorderRadius.circular(8),
                         child: AppCard(
-                          borderColor: notif.isRead ? null : AppColors.gold,
-                          backgroundColor: notif.isRead
-                              ? null
-                              : AppColors.gold.withValues(alpha: 0.08),
+                          borderColor: AppColors.border,
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
                               Container(
                                 padding: AppSpacing.all8,
                                 decoration: BoxDecoration(
-                                  color: notif.isRead
-                                      ? AppColors.cardHover
-                                      : AppColors.gold.withValues(alpha: 0.15),
+                                  color: AppColors.cardHover,
                                   shape: BoxShape.circle,
                                 ),
                                 child: Icon(
@@ -184,9 +199,7 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                                           ? Icons.calendar_today
                                           : Icons.notifications),
                                   size: 18,
-                                  color: notif.isRead
-                                      ? AppColors.textMuted
-                                      : AppColors.gold,
+                                  color: AppColors.textMuted,
                                 ),
                               ),
                               const SizedBox(width: 14),
@@ -196,6 +209,20 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                                   children: <Widget>[
                                     Row(
                                       children: <Widget>[
+                                        if (!notif.isRead) ...<Widget>[
+                                          Semantics(
+                                            label: 'Unread',
+                                            child: Container(
+                                              width: 8,
+                                              height: 8,
+                                              decoration: BoxDecoration(
+                                                color: AppColors.gold,
+                                                shape: BoxShape.circle,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                        ],
                                         Expanded(
                                           child: Text(
                                             notif.title,
@@ -215,7 +242,7 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
-                                      notif.message,
+                                      notificationMessageText(notif.message),
                                       style: TextStyle(
                                           fontSize: 14,
                                           color: AppColors.textSecondary,
@@ -228,7 +255,7 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                                           Icon(Icons.arrow_forward,
                                               size: 12, color: AppColors.gold),
                                           SizedBox(width: 4),
-                                          Text('Tap to jump to conversation',
+                                          Text('Open conversation',
                                               style: TextStyle(
                                                   fontSize: 12,
                                                   color: AppColors.gold)),
@@ -249,7 +276,7 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                             ],
                           ),
                         ),
-                        ));
+                        ))));
                     },
                   ),
           ),

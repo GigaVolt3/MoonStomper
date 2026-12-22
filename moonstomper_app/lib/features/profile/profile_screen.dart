@@ -649,7 +649,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: Icon(Icons.groups_outlined, color: AppColors.gold),
-            title: const Text('My guild and rewards'),
+            title: const Text('My guild'),
             subtitle: Text(
               guildName.isNotEmpty
                   ? guildName

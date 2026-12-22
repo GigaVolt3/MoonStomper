@@ -60,6 +60,7 @@ class WikiArticleList extends StatelessWidget {
     final Color chipSelectedBg = isDark ? AppColors.gold : AppColors.goldOnLight;
     final Color chipSelectedFg = isDark ? Colors.black : Colors.white;
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
 
         if (canAuthor)
@@ -68,7 +69,7 @@ class WikiArticleList extends StatelessWidget {
             child: Wrap(
               spacing: 8,
               runSpacing: 8,
-              alignment: WrapAlignment.end,
+              alignment: WrapAlignment.start,
               children: [
                 AppButton(
                   label: 'Media',
@@ -86,6 +87,17 @@ class WikiArticleList extends StatelessWidget {
                   variant: AppButtonVariant.primary,
                   onPressed: isOffline ? null : onAuthor,
                 ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: accent,
+                    side: BorderSide(color: borderLight),
+                    minimumSize: const Size(0, 48),
+                  ),
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('New category',
+                      style: TextStyle(fontSize: 14)),
+                  onPressed: onAddCategory,
+                ),
               ],
             ),
           ),
@@ -94,11 +106,12 @@ class WikiArticleList extends StatelessWidget {
         Padding(
           padding: AppSpacing.all16,
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               TextField(
                 controller: searchController,
                 decoration: InputDecoration(
-                  hintText: 'Search wiki articles or tags...',
+                  hintText: 'Search guides',
                   prefixIcon: const Icon(Icons.search, size: 20),
                   isDense: true,
                   contentPadding:
@@ -123,6 +136,7 @@ class WikiArticleList extends StatelessWidget {
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
+                alignment: WrapAlignment.start,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   ChoiceChip(
@@ -149,18 +163,6 @@ class WikiArticleList extends StatelessWidget {
                           onCategorySelected(isSelected ? null : c.name),
                     );
                   }),
-                  if (canAuthor)
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: accent,
-                        side: BorderSide(color: borderLight),
-                        minimumSize: const Size(0, 48),
-                      ),
-                      icon: const Icon(Icons.add, size: 16),
-                      label: const Text('New category',
-                          style: TextStyle(fontSize: 14)),
-                      onPressed: onAddCategory,
-                    ),
                 ],
               ),
             ],
