@@ -62,6 +62,12 @@ export function validateEnv() {
 
 
 
+/** True for the bot owner, who may use every option. Never throws. */
+export function isBotOwner(userId) {
+  const ownerId = process.env.BOT_OWNER_ID?.trim();
+  return Boolean(ownerId) && String(userId) === ownerId;
+}
+
 export function getBotOwnerId() {
   const ownerId = process.env.BOT_OWNER_ID;
   if (!ownerId || !ownerId.trim()) {

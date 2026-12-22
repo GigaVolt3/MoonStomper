@@ -2,14 +2,14 @@ import _discordPkg from 'discord.js';
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, EmbedBuilder, StringSelectMenuBuilder, MessageFlags } = _discordPkg;
 import {
   getEvent, updateEvent, upsertParticipant, getParticipants, saveTemplate,
-  getCustomFields, saveFormResponse, getFormResponsesForUser, promoteFromWaitlist,
+  getCustomFields, saveFormResponse, getFormResponsesForUser,
+  registerParticipantTx,
   addTournamentJudge, isTournamentJudge,
-  getTournamentMatches, updateMatchWinner
+  getTournamentMatches
 } from '../database/eventsDb.js';
+import { isBotOwner } from '../utils/constants.js';
 import { getProfile } from '../database/db.js';
 import { getEventRoles } from '../database/eventRolesDb.js';
-import { participantsInState } from '../utils/turnout.js';
-import { isHealerRoleName } from '../utils/healerRole.js';
 import {
   buildEventEmbed, buildEventComponents, syncEventDiscordEmbed,
   handleAutoRoleAssignment, handleAutoChannelCreation,
@@ -32,12 +32,27 @@ function formatUtcTime(timestamp) {
   return `${year}-${month}-${day} ${hours}:${minutes} UTC`;
 }
 
+// The event ID comes from the button, so an event of another server is refused.
+function eventInThisServer(interaction, eventId) {
+  const event = getEvent(eventId);
+  if (!event) return null;
+  return !event.guild_id || event.guild_id === interaction.guildId ? event : null;
+}
+
+function isEventStaff(interaction) {
+  const permissions = interaction.member?.permissions;
+  return isBotOwner(interaction.user.id)
+    || Boolean(permissions?.has?.('ManageGuild') || permissions?.has?.('Administrator'));
+}
+
+const isStaged = (event) => event.status === 'cancelled' && !event.message_id;
+
 export async function handleEventWizardSelect(interaction) {
   const eventId = interaction.customId.slice('event_wizard_'.length);
   const selected = interaction.values[0];
 
-  const event = getEvent(eventId);
-  if (!event || event.leader_id !== interaction.user.id) {
+  const event = eventInThisServer(interaction, eventId);
+  if (!event || (event.leader_id !== interaction.user.id && !isEventStaff(interaction))) {
     return interaction.reply({ content: 'You cannot edit this event.', flags: MessageFlags.Ephemeral });
   }
 
@@ -139,17 +154,20 @@ export async function handleEventIgnModal(interaction) {
     if (!interaction.deferred && !interaction.replied) {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => null);
     }
-    const event = getEvent(eventId);
+    const event = eventInThisServer(interaction, eventId);
     if (!event) return interaction.editReply({ content: 'Event not found.' }).catch(() => null);
 
-    upsertParticipant({
-      event_id: eventId,
-      user_id: interaction.user.id,
+    const result = registerParticipantTx(eventId, interaction.user.id, {
       username: ign,
+      discord_username: interaction.user.username,
+      ign,
       status: 'accepted',
-      approval_status: 'approved',
+      role_selected: getParticipants(eventId).find(p => String(p.user_id) === String(interaction.user.id))?.role_selected || null,
       check_in_time: Date.now()
     });
+    if (!result.ok || result.status !== 'accepted') {
+      return interaction.editReply({ content: result.error || 'The event is full. You are on the waitlist.' }).catch(() => null);
+    }
 
     await syncEventDiscordEmbed(interaction.client, eventId);
     return interaction.editReply({
@@ -175,13 +193,13 @@ export async function handleEventModal(interaction) {
     return handleCustomFormSubmission(interaction, eventId);
   }
 
-  const event = getEvent(eventId);
+  const event = eventInThisServer(interaction, eventId);
   if (!event) {
     return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
   }
 
   const isLeader = event.leader_id === interaction.user.id;
-  const isStaff = Boolean(interaction.member?.permissions?.has?.('ManageGuild') || interaction.member?.permissions?.has?.('Administrator'));
+  const isStaff = isEventStaff(interaction);
   const isJudge = isTournamentJudge(eventId, interaction.user.id);
 
   if (type === 'assignjudge') {
@@ -194,7 +212,7 @@ export async function handleEventModal(interaction) {
       return interaction.reply({ content: 'That member was not found. Check the ID or @mention and try again.', flags: MessageFlags.Ephemeral });
     }
     addTournamentJudge(eventId, userId, interaction.user.id);
-    await syncEventDiscordEmbed(interaction.client, eventId);
+    syncEventDiscordEmbed(interaction.client, eventId).catch(() => null);
     return interaction.reply({ content: `<@${userId}> is now a judge for this tournament.`, flags: MessageFlags.Ephemeral });
   }
 
@@ -211,6 +229,7 @@ export async function handleEventModal(interaction) {
     if (p2) podium['2nd'] = p2;
     if (p3) podium['3rd'] = p3;
 
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     updateEvent(eventId, { podium_json: podium, status: 'completed' });
     await syncEventDiscordEmbed(interaction.client, eventId);
 
@@ -220,9 +239,9 @@ export async function handleEventModal(interaction) {
     if (p2) podMsg += `🥈 **2nd Place:** **${p2}**\n`;
     if (p3) podMsg += `🥉 **3rd Place:** **${p3}**\n`;
 
-    await interaction.channel.send({ content: podMsg }).catch(() => null);
+    await interaction.channel.send({ content: podMsg, allowedMentions: { parse: [] } }).catch(() => null);
 
-    return interaction.reply({ content: 'Podium standings saved.', flags: MessageFlags.Ephemeral });
+    return interaction.editReply({ content: 'Podium standings saved.' });
   }
 
   if (type === 'teamname') {
@@ -262,6 +281,11 @@ export async function handleEventModal(interaction) {
     return interaction.reply({ content: 'You cannot edit this event.', flags: MessageFlags.Ephemeral });
   }
 
+  if (!isStaged(event) && ['completed', 'cancelled', 'deleted'].includes(event.status)) {
+    return interaction.reply({ content: 'This event has ended and can no longer be edited.', flags: MessageFlags.Ephemeral });
+  }
+
+  const refuse = (content) => interaction.reply({ content, flags: MessageFlags.Ephemeral });
   const updates = {};
   if (type === 'title') {
     updates.title = interaction.fields.getTextInputValue('title_input');
@@ -275,8 +299,12 @@ export async function handleEventModal(interaction) {
     }
     const parsed = new Date(timeStr);
     if (!isNaN(parsed.getTime())) {
+      const oldStart = event.start_time || event.timestamp;
       updates.timestamp = parsed.getTime();
       updates.start_time = parsed.getTime();
+      if (event.end_time > oldStart) updates.end_time = parsed.getTime() + (event.end_time - oldStart);
+    } else {
+      return refuse('That date was not understood. Use YYYY-MM-DD HH:MM in UTC, for example 2026-07-25 18:00.');
     }
   } else if (type === 'duration') {
     const durStr = interaction.fields.getTextInputValue('duration_input').trim();
@@ -287,6 +315,8 @@ export async function handleEventModal(interaction) {
     const startMs = event.start_time || event.timestamp || Date.now();
     if (durationMs > 0) {
       updates.end_time = startMs + durationMs;
+    } else {
+      return refuse('That duration was not understood. Use HH:MM, for example 02:00 for two hours.');
     }
   } else if (type === 'recurrence') {
     let freq = interaction.fields.getTextInputValue('recurrence_freq_input').trim().toLowerCase();
@@ -297,10 +327,15 @@ export async function handleEventModal(interaction) {
       freq = 'weekly';
     }
 
+    if (freq && !['none', 'weekly', 'biweekly', 'monthly'].includes(freq)) {
+      return refuse('Repeat must be none, weekly, biweekly or monthly.');
+    }
     if (freq) updates.recurrence_type = freq;
     if (daysArr.length > 0) updates.recurrence_days = daysArr;
   } else if (type === 'banner') {
-    updates.banner_url = interaction.fields.getTextInputValue('banner_input');
+    const banner = interaction.fields.getTextInputValue('banner_input').trim();
+    if (banner && !/^https?:\/\/\S+$/i.test(banner)) return refuse('The banner must be a full image link starting with https://.');
+    updates.banner_url = banner;
   } else if (type === 'capacity') {
     const cap = parseInt(interaction.fields.getTextInputValue('capacity_input'), 10);
     updates.max_participants = isNaN(cap) ? 0 : Math.max(0, cap);
@@ -329,7 +364,7 @@ export async function handleEventModal(interaction) {
 }
 
 async function refreshWizardAfterModal(interaction, eventId) {
-  const event = getEvent(eventId);
+  const event = eventInThisServer(interaction, eventId);
   if (!event) return;
 
   const startSec = Math.floor((event.start_time || event.timestamp) / 1000);
@@ -404,7 +439,7 @@ export async function handleEventButton(interaction) {
 
   if (customId.startsWith('event_teamname_')) {
     const eventId = customId.slice('event_teamname_'.length);
-    const event = getEvent(eventId);
+    const event = eventInThisServer(interaction, eventId);
     if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
     if ((event.tournament_format || '') !== '3v3' || (event.team_mode || 'random') !== 'fixed') {
       return interaction.reply({ content: 'Team names only apply to fixed-team 3v3 tournaments.', flags: MessageFlags.Ephemeral });
@@ -426,22 +461,32 @@ export async function handleEventButton(interaction) {
     const isHealer = parseInt(parts[2], 10);
     const eventId = parts.slice(3).join('_');
 
-    const event = getEvent(eventId);
+    const event = eventInThisServer(interaction, eventId);
     if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
     const existingHealerP = getParticipants(eventId).find(p => String(p.user_id) === String(interaction.user.id));
-    upsertParticipant({
-      event_id: eventId,
-      user_id: interaction.user.id,
+    const bracketStarted = getTournamentMatches(eventId).some(m =>
+      !(m.player_ids || []).every(p => String(p).toUpperCase().includes('BYE'))
+    );
+    if (existingHealerP?.role_confirmed || bracketStarted) {
+      return interaction.update({
+        content: 'Your role can no longer be changed after the host confirms roles or the bracket starts.',
+        components: []
+      }).catch(() => null);
+    }
+
+    const regRes = registerParticipantTx(eventId, interaction.user.id, {
       username: existingHealerP?.username || interaction.user.displayName || interaction.user.username,
-      status: 'accepted',
+      discord_username: interaction.user.username,
+      status: existingHealerP?.status || 'accepted',
       role_selected: existingHealerP?.role_selected || null,
-      approval_status: existingHealerP?.approval_status || 'approved',
       team_id: existingHealerP?.team_id || null,
       is_healer: isHealer,
-      role_confirmed: 1,
-      checked_in: 1
+      checked_in: existingHealerP?.checked_in ?? 1
     });
+    if (!regRes.ok) {
+      return interaction.update({ content: regRes.error, components: [] }).catch(() => null);
+    }
 
     await syncEventDiscordEmbed(interaction.client, eventId);
     const roleTitle = isHealer ? '**Healer**' : '**Non-healer (DPS/tank)**';
@@ -451,66 +496,88 @@ export async function handleEventButton(interaction) {
     }).catch(() => null);
   } else if (customId.startsWith('event_publish_')) {
     const eventId = customId.slice('event_publish_'.length);
-    const event = getEvent(eventId);
+    const event = eventInThisServer(interaction, eventId);
     if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
+    if (event.leader_id !== interaction.user.id && !isEventStaff(interaction)) {
+      return interaction.reply({ content: 'Only the event creator or server admins can publish this event.', flags: MessageFlags.Ephemeral });
+    }
+    if (!isStaged(event)) {
+      return interaction.reply({ content: 'This event was already published or has ended.', flags: MessageFlags.Ephemeral });
+    }
+
+    await interaction.deferUpdate();
     updateEvent(eventId, { status: 'published', channel_id: interaction.channelId });
 
-    const embed = await buildEventEmbed(eventId, interaction.guild);
-    const components = await buildEventComponents(eventId, interaction.guild);
-
-    const msgPayload = { embeds: [embed], components: components };
-    if (event.ping_everyone) {
-      msgPayload.content = '@everyone';
+    let sentMsg;
+    try {
+      const embed = await buildEventEmbed(eventId, interaction.guild);
+      const components = await buildEventComponents(eventId, interaction.guild);
+      sentMsg = await interaction.channel.send({
+        embeds: [embed],
+        components,
+        ...(event.ping_everyone ? { content: '@everyone' } : {})
+      });
+    } catch (err) {
+      console.warn(`[Events] Publishing ${eventId} failed: ${err.message}`);
+      updateEvent(eventId, { status: 'cancelled' });
+      return interaction.followUp({ content: 'The event could not be posted here. Check that I can send messages and embeds in this channel, then press Publish again.', flags: MessageFlags.Ephemeral });
     }
+    updateEvent(eventId, { message_id: sentMsg.id });
 
-    const sentMsg = await interaction.channel.send(msgPayload);
-    if (sentMsg) {
-      updateEvent(eventId, { message_id: sentMsg.id });
-    }
-
-    await handleAutoChannelCreation(interaction.client, { ...event, message_id: sentMsg?.id });
+    await handleAutoChannelCreation(interaction.client, { ...event, channel_id: interaction.channelId, message_id: sentMsg.id });
 
     await interaction.editReply({ content: 'Event posted to this channel.', embeds: [], components: [] });
   } else if (customId.startsWith('event_cancel_')) {
     const eventId = customId.slice('event_cancel_'.length);
-    updateEvent(eventId, { status: 'cancelled' });
+    const event = eventInThisServer(interaction, eventId);
+    if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
+    if (event.leader_id !== interaction.user.id && !isEventStaff(interaction)) {
+      return interaction.reply({ content: 'Only the event creator or server admins can cancel this event.', flags: MessageFlags.Ephemeral });
+    }
+    // This button belongs to the creation wizard and must not cancel a live event.
+    if (!isStaged(event)) {
+      return interaction.reply({ content: 'This event is already published. Use /event manage to cancel it.', flags: MessageFlags.Ephemeral });
+    }
     await interaction.update({ content: 'Event creation cancelled.', embeds: [], components: [] });
   } else if (customId.startsWith('event_form_')) {
     const eventId = customId.slice('event_form_'.length);
     await openCustomFormModal(interaction, eventId);
   } else if (customId.startsWith('event_giveaway_draw_')) {
     const eventId = customId.slice('event_giveaway_draw_'.length);
-    const event = getEvent(eventId);
+    const event = eventInThisServer(interaction, eventId);
     if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
-    if (event.leader_id !== interaction.user.id && !interaction.member.permissions.has('ManageGuild')) {
+    if (event.leader_id !== interaction.user.id && !isEventStaff(interaction)) {
       return interaction.reply({ content: 'Only the giveaway creator or server admins can draw winners.', flags: MessageFlags.Ephemeral });
     }
 
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const drawn = await drawGiveawayWinners(interaction.client, eventId);
     if (!drawn.success) {
-      return interaction.reply({ content: drawn.error || 'No entries to draw from.', flags: MessageFlags.Ephemeral });
+      return interaction.editReply({ content: drawn.error || 'No entries to draw from.' });
     }
     const winners = drawn.winners;
 
     const winnerListStr = winners.map(w => `**${w.username}** (<@${w.user_id}>)`).join('\n');
     await interaction.channel.send({
-      content: `**Giveaway winners**\n\nEvent: **${event.title}**\nReward: **${event.reward || 'Prize'}**\n\n${winnerListStr}`
+      content: `**Giveaway winners**\n\nEvent: **${event.title}**\nReward: **${event.reward || 'Prize'}**\n\n${winnerListStr}`.slice(0, 2000),
+      allowedMentions: { parse: ['users'] }
     }).catch(() => null);
 
     return interaction.editReply({ content: `Drew ${winners.length} winner(s).` });
   } else if (customId.startsWith('event_tournament_matchmake_') || customId.startsWith('event_tournament_genmatches_')) {
     const prefix = customId.startsWith('event_tournament_matchmake_') ? 'event_tournament_matchmake_' : 'event_tournament_genmatches_';
     const eventId = customId.slice(prefix.length);
-    const event = getEvent(eventId);
+    const event = eventInThisServer(interaction, eventId);
     if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
     const isJudge = isTournamentJudge(eventId, interaction.user.id);
-    if (event.leader_id !== interaction.user.id && !isJudge && !interaction.member.permissions.has('ManageGuild')) {
+    if (event.leader_id !== interaction.user.id && !isJudge && !isEventStaff(interaction)) {
       return interaction.reply({ content: 'Only the tournament creator, assigned judges, or admins can generate matches.', flags: MessageFlags.Ephemeral });
     }
 
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const res = await generateInitialTournamentMatches(interaction.client, eventId);
     if (res && res.error) {
       return interaction.editReply({ content: `${res.error}` });
@@ -519,10 +586,10 @@ export async function handleEventButton(interaction) {
     return interaction.editReply({ content: `Matches generated for **${event.title}**.` });
   } else if (customId.startsWith('event_tournament_judge_')) {
     const eventId = customId.slice('event_tournament_judge_'.length);
-    const event = getEvent(eventId);
+    const event = eventInThisServer(interaction, eventId);
     if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
-    if (event.leader_id !== interaction.user.id && !interaction.member.permissions.has('ManageGuild')) {
+    if (event.leader_id !== interaction.user.id && !isEventStaff(interaction)) {
       return interaction.reply({ content: 'Only the event creator or admins can assign judges.', flags: MessageFlags.Ephemeral });
     }
 
@@ -541,11 +608,11 @@ export async function handleEventButton(interaction) {
     await interaction.showModal(modal);
   } else if (customId.startsWith('event_tournament_declare_')) {
     const eventId = customId.slice('event_tournament_declare_'.length);
-    const event = getEvent(eventId);
+    const event = eventInThisServer(interaction, eventId);
     if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
     const isJudge = isTournamentJudge(eventId, interaction.user.id);
-    if (event.leader_id !== interaction.user.id && !isJudge && !interaction.member.permissions.has('ManageGuild')) {
+    if (event.leader_id !== interaction.user.id && !isJudge && !isEventStaff(interaction)) {
       return interaction.reply({ content: 'Only judges, event creator, or admins can declare winners.', flags: MessageFlags.Ephemeral });
     }
 
@@ -573,11 +640,11 @@ export async function handleEventButton(interaction) {
     return interaction.reply({ content: 'Select a match to declare a winner:', components: [row], flags: MessageFlags.Ephemeral });
   } else if (customId.startsWith('event_tournament_podium_')) {
     const eventId = customId.slice('event_tournament_podium_'.length);
-    const event = getEvent(eventId);
+    const event = eventInThisServer(interaction, eventId);
     if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
     const isJudge = isTournamentJudge(eventId, interaction.user.id);
-    if (event.leader_id !== interaction.user.id && !isJudge && !interaction.member.permissions.has('ManageGuild')) {
+    if (event.leader_id !== interaction.user.id && !isJudge && !isEventStaff(interaction)) {
       return interaction.reply({ content: 'Only judges, event creator, or admins can set tournament podium standings.', flags: MessageFlags.Ephemeral });
     }
 
@@ -632,12 +699,12 @@ export async function handleTournamentDeclareMatchSelect(interaction) {
   const selectedVal = interaction.values[0];
   const matchId = selectedVal.slice(`match_pick_${eventId}_`.length);
 
-  const event = getEvent(eventId);
+  const event = eventInThisServer(interaction, eventId);
   if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
   const isJudge = isTournamentJudge(eventId, interaction.user.id);
   const isLeader = event.leader_id === interaction.user.id;
-  const isStaff = Boolean(interaction.member?.permissions?.has?.('ManageGuild') || interaction.member?.permissions?.has?.('Administrator'));
+  const isStaff = isEventStaff(interaction);
   if (!isLeader && !isJudge && !isStaff) {
     return interaction.reply({ content: 'Only judges, event creator, or admins can select matches to declare winners.', flags: MessageFlags.Ephemeral });
   }
@@ -670,12 +737,12 @@ export async function handleTournamentSetWinnerSelect(interaction) {
   const matchId = parts[1];
   const playerId = parts[2];
 
-  const event = getEvent(eventId);
+  const event = eventInThisServer(interaction, eventId);
   if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
   const isJudge = isTournamentJudge(eventId, interaction.user.id);
   const isLeader = event.leader_id === interaction.user.id;
-  const isStaff = Boolean(interaction.member?.permissions?.has?.('ManageGuild') || interaction.member?.permissions?.has?.('Administrator'));
+  const isStaff = isEventStaff(interaction);
   if (!isLeader && !isJudge && !isStaff) {
     return interaction.reply({ content: 'Only judges, event creator, or admins can set match winners.', flags: MessageFlags.Ephemeral });
   }
@@ -687,10 +754,18 @@ export async function handleTournamentSetWinnerSelect(interaction) {
   const winnerKey = match.player_ids.find(p => String(p).split('§')[0] === playerId);
   if (!winnerKey) return interaction.reply({ content: 'Player not found in match.', flags: MessageFlags.Ephemeral });
 
-  await setAndAdvanceMatchWinner(interaction.client, eventId, matchId, winnerKey, interaction.user.id);
+  if (match.cooldown_until && match.cooldown_until > Date.now()) {
+    return interaction.reply({ content: `This match is on cooldown until <t:${Math.floor(match.cooldown_until / 1000)}:t>.`, flags: MessageFlags.Ephemeral });
+  }
+
+  await interaction.deferUpdate();
+  const result = await setAndAdvanceMatchWinner(interaction.client, eventId, matchId, winnerKey, interaction.user.username || interaction.user.id);
+  if (result?.success === false) {
+    return interaction.editReply({ content: result.error, components: [] });
+  }
   await syncEventDiscordEmbed(interaction.client, eventId);
 
-  return interaction.update({ content: `${winnerKey.split('§')[1] || winnerKey} won match ${match.match_number}. Bracket updated.`, components: [] });
+  return interaction.editReply({ content: `${winnerKey.split('§')[1] || winnerKey} won match ${match.match_number}. Bracket updated.`, components: [] });
 }
 
 export async function handleEventSignupSelect(interaction) {
@@ -720,43 +795,6 @@ export async function handleEventRoleSelect(interaction) {
   if (selected.startsWith('register_')) {
     statusChoice = 'accepted';
     role_selected = selected.slice('register_'.length);
-
-
-    const eventRoles = getEventRoles(eventId);
-    const eventRole = eventRoles.find(r => r.name === role_selected);
-    if (eventRole && eventRole.max_slots > 0) {
-    const participants = getParticipants(eventId);
-    const taken = participants.filter(p => String(p.user_id) !== String(interaction.user.id) && p.status === 'accepted' && p.role_selected === role_selected).length;
-      if (taken >= eventRole.max_slots) {
-        const event = getEvent(eventId);
-        if (event && event.allow_waitlist) {
-          const userProfile = getProfile(interaction.user.id);
-          const effectiveIgn = userProfile?.game_username?.trim();
-          if (!effectiveIgn) {
-            return showIgnModalForEvent(interaction, eventId, 'accepted', role_selected);
-          }
-
-
-          upsertParticipant({
-            event_id: eventId,
-            user_id: interaction.user.id,
-            username: effectiveIgn,
-            status: 'waitlist',
-            role_selected: role_selected,
-            approval_status: 'approved'
-          });
-          await syncEventDiscordEmbed(interaction.client, eventId);
-          if (interaction.deferred || interaction.replied) {
-            return interaction.editReply({ content: `⏳ **${role_selected} is full!** You've been added to the waitlist for this role.` }).catch(() => null);
-          }
-          return interaction.reply({ content: `⏳ **${role_selected} is full!** You've been added to the waitlist for this role.`, flags: MessageFlags.Ephemeral }).catch(() => null);
-        }
-        if (interaction.deferred || interaction.replied) {
-          return interaction.editReply({ content: `**${role_selected} is full.** No slots left.` }).catch(() => null);
-        }
-        return interaction.reply({ content: `**${role_selected} is full.** No slots left.`, flags: MessageFlags.Ephemeral }).catch(() => null);
-      }
-    }
   }
 
   await processSignup(interaction, eventId, statusChoice, role_selected);
@@ -764,9 +802,13 @@ export async function handleEventRoleSelect(interaction) {
 
 
 async function processSignup(interaction, eventId, statusChoice, roleSelected, customIgn = null) {
+  if (!eventInThisServer(interaction, eventId)) {
+    const body = { content: 'Event not found.' };
+    return interaction.deferred ? interaction.editReply(body) : interaction.reply({ ...body, flags: MessageFlags.Ephemeral });
+  }
+
   const userProfile = getProfile(interaction.user.id);
   const effectiveIgn = customIgn || userProfile?.game_username?.trim();
-
 
   if (!effectiveIgn && statusChoice !== 'absent') {
     return showIgnModalForEvent(interaction, eventId, statusChoice, roleSelected);
@@ -776,88 +818,37 @@ async function processSignup(interaction, eventId, statusChoice, roleSelected, c
     await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => null);
   }
 
-  const event = getEvent(eventId);
-  if (!event) {
+  const replyEphemeral = async (payload) => {
+    const body = typeof payload === 'string' ? { content: payload } : payload;
     if (interaction.deferred || interaction.replied) {
-      return interaction.editReply({ content: 'Event not found.' }).catch(() => null);
+      await interaction.editReply(body).catch(async () => {
+        await interaction.followUp({ ...body, flags: MessageFlags.Ephemeral }).catch(() => null);
+      });
+    } else {
+      await interaction.reply({ ...body, flags: MessageFlags.Ephemeral }).catch(async () => {
+        await interaction.followUp({ ...body, flags: MessageFlags.Ephemeral }).catch(() => null);
+      });
     }
-    return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral }).catch(() => null);
-  }
-
-  if (event.status === 'completed' || event.status === 'cancelled' || event.status === 'deleted') {
-    const closedMsg = `🔒 **${event.title}** ${event.status === 'completed'
-      ? 'has already been completed'
-      : event.status === 'deleted' ? 'has been archived' : 'has been cancelled'}. Registration is closed.`;
-    if (interaction.deferred || interaction.replied) {
-      return interaction.editReply({ content: closedMsg }).catch(() => null);
-    }
-    return interaction.reply({ content: closedMsg, flags: MessageFlags.Ephemeral }).catch(() => null);
-  }
-
-  const participants = getParticipants(eventId);
-  const existing = participants.find(p => p.user_id === interaction.user.id);
-
-
-
-
-  let finalStatus = statusChoice;
-  let approvalStatus = existing?.approval_status === 'approved' ? 'approved' : (event.require_approval ? 'pending' : 'approved');
-
-  if (statusChoice === 'accepted') {
-
-
-
-    if (event.event_type === 'tournament' && !(existing && existing.status === 'accepted')) {
-      const existingMatches = getTournamentMatches(eventId);
-      const bracketStarted = existingMatches.some(m =>
-        !(m.player_ids || []).every(p => String(p).toUpperCase().includes('BYE'))
-      );
-      if (bracketStarted) {
-        const msg = '❌ **Tournament has already started!** The bracket is generated — new competitors can no longer join. Ask the host to **Restart** the bracket if you must be added.';
-        if (interaction.deferred || interaction.replied) {
-          return interaction.editReply({ content: msg }).catch(() => null);
-        }
-        return interaction.reply({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => null);
-      }
-    }
-
-    const acceptedCount = participantsInState(participants, 'approved').length;
-    if (event.max_participants > 0 && acceptedCount >= event.max_participants && (!existing || existing.status !== 'accepted')) {
-      if (event.allow_waitlist) {
-        finalStatus = 'waitlist';
-        approvalStatus = 'approved';
-      } else {
-        if (interaction.deferred || interaction.replied) {
-          return interaction.editReply({ content: '**Event full.** Registration is closed.' }).catch(() => null);
-        }
-        return interaction.reply({ content: '**Event full.** Registration is closed.', flags: MessageFlags.Ephemeral }).catch(() => null);
-      }
-    }
-  } else if (statusChoice === 'absent' && existing && existing.status === 'accepted') {
-
-    const promoted = promoteFromWaitlist(eventId);
-    if (promoted) {
-      handleAutoRoleAssignment(interaction.guildId, promoted.user_id, event.auto_role_id, true);
-    }
-  }
+  };
 
   const participantName = effectiveIgn || interaction.user.displayName || interaction.user.username;
-  const is3v3Event = event.event_type === 'tournament' && (event.tournament_format || '') === '3v3';
-  const derivedHealer = (is3v3Event && roleSelected)
-    ? (isHealerRoleName(roleSelected) ? 1 : 0)
-    : undefined;
-
-  upsertParticipant({
-    event_id: eventId,
-    user_id: interaction.user.id,
+  const result = registerParticipantTx(eventId, interaction.user.id, {
     username: participantName,
-    status: finalStatus,
-    role_selected: roleSelected,
-    approval_status: approvalStatus,
-    team_id: existing?.team_id || null,
-    is_healer: derivedHealer
+    discord_username: interaction.user.username,
+    ign: effectiveIgn || '',
+    status: statusChoice,
+    role_selected: roleSelected
   });
 
+  if (!result.ok) {
+    return replyEphemeral(result.error);
+  }
+
+  const { event, status: finalStatus, approval_status: approvalStatus, promoted, existing } = result;
+
+  if (promoted && event.auto_role_id && (promoted.approval_status || 'approved') === 'approved') {
+    handleAutoRoleAssignment(interaction.guildId, promoted.user_id, event.auto_role_id, true);
+  }
 
   if (event.auto_role_id) {
     if (finalStatus === 'accepted' && approvalStatus === 'approved') {
@@ -868,7 +859,6 @@ async function processSignup(interaction, eventId, statusChoice, roleSelected, c
   }
 
   await syncEventDiscordEmbed(interaction.client, eventId);
-
 
   if (event.tournament_format === '3v3' && finalStatus === 'accepted') {
     const isFixedMode = (event.team_mode || 'random') === 'fixed';
@@ -893,25 +883,19 @@ async function processSignup(interaction, eventId, statusChoice, roleSelected, c
     const healerMsg = isFixedMode
       ? `Registered for ${event.title} (fixed teams).\n\nEnter your **team name** — all 3 teammates must enter the exact same name. Then mark whether you play as a **Healer** (max 1 healer per team).`
       : `Registered for ${event.title}.\n\nAre you participating as a **Healer** in this tournament?`;
-    if (interaction.deferred || interaction.replied) {
-      return interaction.editReply({ content: healerMsg, components: [row] }).catch(() => null);
-    }
-    return interaction.reply({ content: healerMsg, components: [row], flags: MessageFlags.Ephemeral }).catch(() => null);
+    return replyEphemeral({ content: healerMsg, components: [row] });
   }
 
   let msg = 'Registration updated.';
-  if (finalStatus === 'waitlist') msg = '**Event capacity reached.** You have been added to the waitlist.';
-  else if (approvalStatus === 'pending') msg = '**Sign-up submitted.** Your registration is pending host approval.';
-
-  if (interaction.deferred || interaction.replied) {
-    await interaction.editReply({ content: msg }).catch(async () => {
-      await interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => null);
-    });
-  } else {
-    await interaction.reply({ content: msg, flags: MessageFlags.Ephemeral }).catch(async () => {
-      await interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => null);
-    });
+  if (finalStatus === 'waitlist') {
+    msg = roleSelected
+      ? `⏳ **${roleSelected} is full or event capacity reached!** You've been added to the waitlist.`
+      : '**Event capacity reached.** You have been added to the waitlist.';
+  } else if (approvalStatus === 'pending') {
+    msg = '**Sign-up submitted.** Your registration is pending host approval.';
   }
+
+  return replyEphemeral(msg);
 }
 
 async function openCustomFormModal(interaction, eventId) {
@@ -951,6 +935,9 @@ async function openCustomFormModal(interaction, eventId) {
 }
 
 async function handleCustomFormSubmission(interaction, eventId) {
+  if (!eventInThisServer(interaction, eventId)) {
+    return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
+  }
   const customFields = getCustomFields(eventId);
 
   for (const field of customFields) {

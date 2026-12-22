@@ -5726,6 +5726,47 @@ a:hover{background:#2ea043}
     }
   });
 
+  async function validateChannelBelongsToGuild(channelId, guildId) {
+    if (!channelId) return true;
+    const cleanId = String(channelId).trim();
+    if (!cleanId) return true;
+    const botClient = getClientInstance() || clientInstance;
+    if (!botClient || botClient.isDummy) return true;
+    const cached = botClient.channels?.cache?.get?.(cleanId);
+    if (cached) return String(cached.guildId) === String(guildId);
+    if (botClient.guilds?.cache) {
+      for (const [gId, g] of botClient.guilds.cache.entries()) {
+        if (g?.channels?.cache?.has?.(cleanId)) {
+          return String(gId) === String(guildId);
+        }
+      }
+    }
+    if (typeof botClient.channels?.fetch === 'function') {
+      const fetched = await botClient.channels.fetch(cleanId).catch(() => null);
+      if (fetched) return String(fetched.guildId) === String(guildId);
+    }
+    return true;
+  }
+
+  function extractTextChannelConfigId(channelConfig) {
+    if (!channelConfig) return null;
+    let cfg = channelConfig;
+    if (typeof cfg === 'string') {
+      try { cfg = JSON.parse(cfg); } catch { return null; }
+    }
+    const id = cfg?.text?.channelId;
+    return id ? String(id).trim() : null;
+  }
+
+  function resolveSafePublicPath(relPath) {
+    const publicRoot = path.resolve(__dirname, 'public');
+    const resolved = path.resolve(publicRoot, String(relPath || '').replace(/^\/+/, ''));
+    if (!resolved.startsWith(publicRoot + path.sep)) return null;
+    return resolved;
+  }
+
+  const ALLOWED_STICKER_REDIRECT_HOSTS = new Set(['cdn.discordapp.com', 'media.discordapp.net']);
+
   // ORG-1: authorized giveaway draw shared with the bot button. Only the
   // giveaway creator, guild admins or the bot owner may draw.
   app.post('/api/events/:eventId/giveaway/draw', requireAuth, async (req, res) => {
@@ -5806,9 +5847,13 @@ a:hover{background:#2ea043}
       if (!Array.isArray(incoming)) {
         return res.status(400).json({ error: 'reminders must be an array.' });
       }
+      if (incoming.length > 20) {
+        return res.status(400).json({ error: 'Maximum of 20 reminders allowed per event.' });
+      }
       const existingRows = typeof getEventReminders === 'function' ? ((await getEventReminders(req.params.eventId)) || []) : [];
       const sentIds = new Set(existingRows.filter(r => r && r.status === 'sent').map(r => String(r.id)));
       const pendingIds = new Set(existingRows.filter(r => r && r.status !== 'sent').map(r => String(r.id)));
+      const nowMs = Date.now();
       const { randomUUID } = await import('crypto');
       const rows = [];
       const usedIds = new Set();
@@ -5826,6 +5871,10 @@ a:hover{background:#2ea043}
           : (typeof rawAt === 'string' && rawAt.trim() !== '' ? Number(rawAt.trim()) : NaN);
         if (!Number.isFinite(remindAt) || remindAt <= 0) {
           return res.status(400).json({ error: 'Each reminder needs a valid remind_at timestamp in epoch milliseconds.' });
+        }
+        // A saved reminder that is due right now may be sent back unchanged.
+        if (remindAt <= nowMs && !pendingIds.has(String(r.id))) {
+          return res.status(400).json({ error: 'Reminder time must be in the future.' });
         }
         let targetRoleId = null;
         if (r.target_role_id !== undefined && r.target_role_id !== null && String(r.target_role_id).trim() !== '') {
@@ -5980,8 +6029,7 @@ a:hover{background:#2ea043}
     try {
       const { eventId } = req.params;
       const userId = req.user.userId;
-      const { getEvent, getParticipants, upsertParticipant, saveFormResponse } = await loadEventsDb();
-      const { getEventRoles } = await loadEventRolesDb();
+      const { registerParticipantTx, saveFormResponse } = await loadEventsDb();
       const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
 
       const { getProfile } = await import('../database/db.js');
@@ -6004,91 +6052,32 @@ a:hover{background:#2ea043}
         });
       }
 
-      const username = ign || req.user.username || req.user.tag || 'Member';
+      const discordUsername = req.user.username || req.user.tag || 'Member';
+      const displayName = ign || discordUsername;
 
       const event = await getEventWithPullRecovery(eventId);
       if (!event) return res.status(404).json({ error: 'Event not found' });
-      if (event.status === 'completed' || event.status === 'cancelled' || event.status === 'deleted') {
-        return res.status(400).json({ error: `This event is ${event.status}. Registration is closed.` });
-      }
       const scope = await resolveEventGuildScope(req.user);
       if (!eventInScope(scope, event)) {
         return res.status(403).json({ error: 'This event belongs to another server. Events are only available in the guild selected on your profile.' });
       }
 
-
-
-
-      const allParticipants = await getParticipants(eventId);
-      const existingParticipant = allParticipants.find(p => String(p.user_id) === String(userId)) || null;
-
-      let finalStatus = status;
-      let approvalStatus = existingParticipant?.approval_status === 'approved'
-        ? 'approved'
-        : (event.require_approval ? 'pending' : 'approved');
-
-      const is3v3 = event.event_type === 'tournament' && (event.tournament_format || '') === '3v3';
-      const resolvedTeamId = !is3v3
-        ? (existingParticipant?.team_id || null)
-        : (bodyTeamId !== undefined ? (String(bodyTeamId || '').trim().replace(/\s+/g, ' ').slice(0, 30) || null) : (existingParticipant?.team_id || null));
-      const roleHealer = (is3v3 && role_selected) ? (isHealerRoleName(role_selected) ? 1 : 0) : undefined;
-      const resolvedIsHealer = !is3v3
-        ? undefined
-        : (bodyIsHealer !== undefined
-          ? ((bodyIsHealer === true || bodyIsHealer === 1 || bodyIsHealer === '1') ? 1 : 0)
-          : roleHealer);
-
-      if (status === 'accepted') {
-        const participants = allParticipants;
-        const existing = existingParticipant;
-        const acceptedCount = participants.filter(p => String(p.user_id) !== String(userId) && p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
-
-
-
-        if (event.event_type === 'tournament' && !(existing && existing.status === 'accepted')) {
-          const { getTournamentMatches } = await loadEventsDb();
-          const existingMatches = await getTournamentMatches(eventId);
-          const bracketStarted = (existingMatches || []).some(m =>
-            !(m.player_ids || []).every(p => String(p).toUpperCase().includes('BYE'))
-          );
-          if (bracketStarted) {
-            return res.status(400).json({ error: 'Tournament has already started — the bracket is generated. New competitors can no longer join.' });
-          }
-        }
-
-        let isFull = event.max_participants > 0 && acceptedCount >= event.max_participants;
-
-        if (role_selected) {
-          const roles = await getEventRoles(eventId);
-          const targetRole = roles.find(r => r.name === role_selected);
-          if (targetRole && targetRole.max_slots > 0) {
-            const roleCount = participants.filter(p => String(p.user_id) !== String(userId) && p.role_selected === role_selected && p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
-            if (roleCount >= targetRole.max_slots) {
-              isFull = true;
-            }
-          }
-        }
-
-        if (isFull) {
-          if (event.allow_waitlist) {
-            finalStatus = 'waitlist';
-          } else {
-            return res.status(400).json({ error: 'Event capacity reached.' });
-          }
-        }
-      }
-
-      await upsertParticipant({
-        event_id: eventId,
-        user_id: userId,
-        username: username,
-        status: finalStatus,
-        role_selected: role_selected,
-        approval_status: approvalStatus,
-        team_id: resolvedTeamId,
-        is_healer: resolvedIsHealer,
+      const txResult = registerParticipantTx(eventId, userId, {
+        username: displayName,
+        discord_username: discordUsername,
+        ign: ign || '',
+        status,
+        role_selected,
+        team_id: bodyTeamId,
+        is_healer: bodyIsHealer,
         note: signupNote
       });
+
+      if (!txResult.ok) {
+        return res.status(txResult.statusCode || 400).json({ error: txResult.error });
+      }
+
+      const { status: finalStatus, approval_status: approvalStatus, promoted } = txResult;
 
       if (form_responses && typeof form_responses === 'object') {
         for (const [fieldId, val] of Object.entries(form_responses)) {
@@ -6101,8 +6090,15 @@ a:hover{background:#2ea043}
         }
       }
 
-      if (event.auto_role_id && approvalStatus === 'approved' && finalStatus === 'accepted') {
-        handleAutoRoleAssignment(event.guild_id, userId, event.auto_role_id, true);
+      if (event.auto_role_id) {
+        if (approvalStatus === 'approved' && finalStatus === 'accepted') {
+          handleAutoRoleAssignment(event.guild_id, userId, event.auto_role_id, true);
+        } else if (finalStatus === 'absent' || finalStatus === 'declined') {
+          handleAutoRoleAssignment(event.guild_id, userId, event.auto_role_id, false);
+        }
+        if (promoted && (promoted.approval_status || 'approved') === 'approved') {
+          handleAutoRoleAssignment(event.guild_id, promoted.user_id, event.auto_role_id, true);
+        }
       }
 
       const botClient = getClientInstance() || clientInstance;
@@ -6117,7 +6113,7 @@ a:hover{background:#2ea043}
 
   app.post('/api/user-events/:eventId/cancel', requireAuth, async (req, res) => {
     try {
-      const { removeParticipant, promoteFromWaitlist } = await loadEventsDb();
+      const { cancelParticipantTx } = await loadEventsDb();
       const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
       const { eventId } = req.params;
       const userId = req.user.userId;
@@ -6125,15 +6121,18 @@ a:hover{background:#2ea043}
       const event = await getEventWithPullRecovery(eventId);
       if (!event) return res.status(404).json({ error: 'Event not found' });
 
-      await removeParticipant(eventId, userId);
+      const txResult = cancelParticipantTx(eventId, userId);
+      if (!txResult.ok) {
+        return res.status(txResult.statusCode || 400).json({ error: txResult.error });
+      }
+
+      const { promoted } = txResult;
 
       if (event.auto_role_id) {
         handleAutoRoleAssignment(event.guild_id, userId, event.auto_role_id, false);
-      }
-
-      const promoted = await promoteFromWaitlist(eventId);
-      if (promoted && event.auto_role_id) {
-        handleAutoRoleAssignment(event.guild_id, promoted.user_id, event.auto_role_id, true);
+        if (promoted && (promoted.approval_status || 'approved') === 'approved') {
+          handleAutoRoleAssignment(event.guild_id, promoted.user_id, event.auto_role_id, true);
+        }
       }
 
       const botClient = getClientInstance() || clientInstance;
@@ -6267,7 +6266,8 @@ a:hover{background:#2ea043}
     try {
       const { deleteGuildRole } = await loadEventRolesDb();
       // G8: do not cascade; event roles keep their guild_role_id link/name/emoji.
-      await deleteGuildRole(req.params.roleId);
+      const deleted = await deleteGuildRole(req.params.roleId, req.params.guildId);
+      if (deleted === 0) return res.status(404).json({ error: 'Role not found' });
       res.json({ success: true });
     } catch (e) { res.status(500).json({ error: 'Failed to delete guild role' }); }
   });
@@ -6484,10 +6484,35 @@ a:hover{background:#2ea043}
         return res.status(400).json({ error: 'custom_messages_json must be a JSON object or null.' });
       }
 
+      const rawMaxPart = req.body.max_participants;
+      const parsedMaxPart = (rawMaxPart === undefined || rawMaxPart === null || rawMaxPart === '') ? 0 : Number(rawMaxPart);
+      if (!Number.isInteger(parsedMaxPart) || parsedMaxPart < 0) {
+        return res.status(400).json({ error: 'max_participants must be a non-negative integer.' });
+      }
+      const rawWinnerCount = req.body.winner_count;
+      const parsedWinnerCount = (rawWinnerCount === undefined || rawWinnerCount === null || rawWinnerCount === '') ? 1 : Number(rawWinnerCount);
+      if (!Number.isInteger(parsedWinnerCount) || parsedWinnerCount < 1) {
+        return res.status(400).json({ error: 'winner_count must be an integer >= 1.' });
+      }
+      const rawMaxLives = req.body.max_lives;
+      const parsedMaxLives = (rawMaxLives === undefined || rawMaxLives === null || rawMaxLives === '') ? 1 : Number(rawMaxLives);
+      if (!Number.isInteger(parsedMaxLives) || parsedMaxLives < 1) {
+        return res.status(400).json({ error: 'max_lives must be an integer >= 1.' });
+      }
+
+      const targetChannelId = req.body.channel_id || '';
+      if (targetChannelId && !(await validateChannelBelongsToGuild(targetChannelId, req.params.guildId))) {
+        return res.status(400).json({ error: 'Announcement channel does not belong to this server.' });
+      }
+      const cfgTextChannelId = extractTextChannelConfigId(req.body.channel_config);
+      if (cfgTextChannelId && !(await validateChannelBelongsToGuild(cfgTextChannelId, req.params.guildId))) {
+        return res.status(400).json({ error: 'Configured text channel does not belong to this server.' });
+      }
+
       const eventData = {
         id: eventId,
         guild_id: req.params.guildId,
-        channel_id: req.body.channel_id || '',
+        channel_id: targetChannelId,
         title: req.body.title || 'New Event',
         description: req.body.description || '',
         timestamp: startTime,
@@ -6495,7 +6520,7 @@ a:hover{background:#2ea043}
         end_time: endTime,
         reg_open_time: regOpen,
         reg_close_time: regClose,
-        max_participants: parseInt(req.body.max_participants || 0, 10),
+        max_participants: parsedMaxPart,
         allow_waitlist: req.body.allow_waitlist !== false,
         require_approval: Boolean(req.body.require_approval),
         auto_role_id: req.body.auto_role_id || null,
@@ -6509,10 +6534,10 @@ a:hover{background:#2ea043}
         recurrence_weeks: parseInt(req.body.recurrence_weeks || 0, 10),
         event_type: req.body.event_type || 'standard',
         reward: req.body.reward || null,
-        winner_count: parseInt(req.body.winner_count || 1, 10),
+        winner_count: parsedWinnerCount,
         tournament_format: req.body.tournament_format || '1v1',
         team_mode: (req.body.tournament_format === '3v3' && req.body.team_mode === 'fixed') ? 'fixed' : 'random',
-        max_lives: parseInt(req.body.max_lives || 1, 10),
+        max_lives: parsedMaxLives,
         embed_color: normaliseHex(req.body.embed_color) || '#5865F2',
         placement_mode: req.body.placement_mode === 'none' ? 'none' : 'podium_only',
         custom_messages_json: customMessages.value === null ? null : JSON.stringify(customMessages.value),
@@ -6599,14 +6624,37 @@ a:hover{background:#2ea043}
 
       if (req.body.title !== undefined) updates.title = req.body.title;
       if (req.body.description !== undefined) updates.description = req.body.description;
-      if (req.body.channel_id !== undefined) updates.channel_id = req.body.channel_id;
+      if (req.body.channel_id !== undefined) {
+        if (req.body.channel_id && !(await validateChannelBelongsToGuild(req.body.channel_id, req.params.guildId))) {
+          return res.status(400).json({ error: 'Announcement channel does not belong to this server.' });
+        }
+        updates.channel_id = req.body.channel_id;
+      }
       if (req.body.banner_url !== undefined) updates.banner_url = req.body.banner_url;
-      if (req.body.embed_color !== undefined) updates.embed_color = req.body.embed_color;
-      if (req.body.max_participants !== undefined) updates.max_participants = parseInt(req.body.max_participants, 10);
+      if (req.body.embed_color !== undefined) {
+        if (req.body.embed_color === null || req.body.embed_color === '') {
+          updates.embed_color = '#5865F2';
+        } else {
+          const hex = normaliseHex(req.body.embed_color);
+          if (!hex) return res.status(400).json({ error: 'Invalid embed_color. Must be a hex color like #5865F2.' });
+          updates.embed_color = hex;
+        }
+      }
+      if (req.body.max_participants !== undefined) {
+        const val = Number(req.body.max_participants);
+        if (!Number.isInteger(val) || val < 0) return res.status(400).json({ error: 'max_participants must be a non-negative integer.' });
+        updates.max_participants = val;
+      }
       if (req.body.allow_waitlist !== undefined) updates.allow_waitlist = req.body.allow_waitlist ? 1 : 0;
       if (req.body.require_approval !== undefined) updates.require_approval = req.body.require_approval ? 1 : 0;
       if (req.body.ping_everyone !== undefined) updates.ping_everyone = req.body.ping_everyone ? 1 : 0;
-      if (req.body.channel_config !== undefined) updates.channel_config = req.body.channel_config;
+      if (req.body.channel_config !== undefined) {
+        const cfgTextChannelId = extractTextChannelConfigId(req.body.channel_config);
+        if (cfgTextChannelId && !(await validateChannelBelongsToGuild(cfgTextChannelId, req.params.guildId))) {
+          return res.status(400).json({ error: 'Configured text channel does not belong to this server.' });
+        }
+        updates.channel_config = req.body.channel_config;
+      }
       if (req.body.auto_role_id !== undefined) updates.auto_role_id = req.body.auto_role_id;
       if (req.body.auto_channel_type !== undefined) updates.auto_channel_type = req.body.auto_channel_type;
       if (req.body.template_id !== undefined) updates.template_id = req.body.template_id || null;
@@ -6615,11 +6663,19 @@ a:hover{background:#2ea043}
       if (req.body.recurrence_weeks !== undefined) updates.recurrence_weeks = parseInt(req.body.recurrence_weeks, 10) || 0;
       if (req.body.event_type !== undefined) updates.event_type = req.body.event_type;
       if (req.body.reward !== undefined) updates.reward = req.body.reward;
-      if (req.body.winner_count !== undefined) updates.winner_count = parseInt(req.body.winner_count, 10);
+      if (req.body.winner_count !== undefined) {
+        const val = Number(req.body.winner_count);
+        if (!Number.isInteger(val) || val < 1) return res.status(400).json({ error: 'winner_count must be an integer >= 1.' });
+        updates.winner_count = val;
+      }
       if (req.body.tournament_format !== undefined) updates.tournament_format = req.body.tournament_format;
       if (req.body.team_mode !== undefined) updates.team_mode = req.body.team_mode === 'fixed' ? 'fixed' : 'random';
       if (req.body.placement_mode !== undefined) updates.placement_mode = req.body.placement_mode;
-      if (req.body.max_lives !== undefined) updates.max_lives = parseInt(req.body.max_lives, 10) || 1;
+      if (req.body.max_lives !== undefined) {
+        const val = Number(req.body.max_lives);
+        if (!Number.isInteger(val) || val < 1) return res.status(400).json({ error: 'max_lives must be an integer >= 1.' });
+        updates.max_lives = val;
+      }
 
       if (req.body.custom_messages_json !== undefined) {
         const parsed = parseCustomMessagesInput(req.body.custom_messages_json);
@@ -6629,7 +6685,9 @@ a:hover{background:#2ea043}
 
       if (req.body.start_time !== undefined) {
         const st = parseEventTime(req.body.start_time);
-        if (st !== null) { updates.start_time = st; updates.timestamp = st; }
+        if (st === null) return res.status(400).json({ error: 'Invalid start time.' });
+        updates.start_time = st;
+        updates.timestamp = st;
       }
       if (req.body.end_time !== undefined) {
         if (req.body.end_time === null || req.body.end_time === '') {
@@ -6838,6 +6896,7 @@ a:hover{background:#2ea043}
           if (!perSessionKeys.has(k)) seriesUpdates[k] = v;
         }
         for (const sib of siblings) {
+          if (terminalStatuses.includes(sib.status)) continue;
           if (Object.keys(seriesUpdates).length > 0) {
             await updateEvent(sib.id, seriesUpdates);
           }
@@ -6890,17 +6949,24 @@ a:hover{background:#2ea043}
 
   app.get('/api/stickers', requireAuth, async (req, res) => {
     try {
-
-
-
-
-      const stickers = await memoryAll('SELECT * FROM custom_stickers ORDER BY created_at DESC LIMIT 500', [], { cacheable: false });
-
-
-
-
-
-      res.json(stickers.map(({ data, ...rest }) => (
+      const isOwner = req.user.role === 'owner' || String(req.user.userId) === String(OWNER_ID);
+      let stickers;
+      if (isOwner) {
+        stickers = await memoryAll('SELECT * FROM custom_stickers ORDER BY created_at DESC LIMIT 500', [], { cacheable: false });
+      } else {
+        const allowed = tokenGuildIdSet(req.user, 'managedGuilds', 'guilds');
+        const mainGuildId = await getSavedMainGuildId(req.user.userId);
+        if (mainGuildId) allowed.add(String(mainGuildId));
+        allowed.add('global');
+        const guildList = [...allowed];
+        const placeholders = guildList.map(() => '?').join(',');
+        stickers = await memoryAll(
+          `SELECT * FROM custom_stickers WHERE guild_id IN (${placeholders}) ORDER BY created_at DESC LIMIT 500`,
+          guildList,
+          { cacheable: false }
+        );
+      }
+      res.json((stickers || []).map(({ data, ...rest }) => (
         (rest.storage === 'embedded' || rest.storage === 'chunked')
           ? { ...rest, image_url: `/api/stickers/${rest.id}/file` }
           : rest
@@ -6922,6 +6988,7 @@ a:hover{background:#2ea043}
   app.post('/api/emoji/upload', requireAuth, (req, res) => {
     emojiUploadMiddleware(req, res, async function (err) {
       const fail = (status, message) => res.status(status).json({ error: message });
+      let diskPath = null;
       try {
         if (err instanceof multer.MulterError) {
           return fail(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400,
@@ -6932,7 +6999,7 @@ a:hover{background:#2ea043}
         if (err) return fail(400, err.message || 'Upload failed');
 
         const guildId = String(Array.isArray(req.body.guild_id) ? req.body.guild_id[0] : (req.body.guild_id || 'global')).trim();
-        if (guildId === 'global') return fail(400, 'Emoji must be uploaded to a specific Discord server.');
+        if (guildId === 'global' || !/^\d+$/.test(guildId)) return fail(400, 'Emoji must be uploaded to a specific Discord server.');
 
         const verdict = await verifyGuildAdminLive(req.user, guildId);
         if (verdict === 'unverifiable') {
@@ -6941,12 +7008,15 @@ a:hover{background:#2ea043}
         if (verdict !== 'ok') {
           return fail(403, 'Only Server Owners / Admins or Bot Owner can upload emoji.');
         }
+        if (!process.env.DISCORD_TOKEN) {
+          return fail(503, 'Discord bot token is not configured.');
+        }
 
 
 
 
 
-        let buffer, diskPath, meta, originalName;
+        let buffer, meta, originalName;
         try {
           const resolved = await resolveUploadedFile({
             file: req.file || null,
@@ -6980,7 +7050,6 @@ a:hover{background:#2ea043}
             uploadMime = 'image/webp';
           }
           if (uploadBuffer.length > EMOJI_MAX_BYTES) {
-            if (diskPath && fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
             return fail(400, 'Emoji image is still too large after conversion (max 256 KB).');
           }
         }
@@ -6996,9 +7065,6 @@ a:hover{background:#2ea043}
           .slice(0, 28);
         const emojiName = `ms_${base || 'emoji'}`;
 
-
-        if (diskPath && fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
-
         const { REST, Routes } = await import('discord.js');
         const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
 
@@ -7008,6 +7074,7 @@ a:hover{background:#2ea043}
         let created;
         const guildEmojis = await rest.get(Routes.guildEmojis(guildId));
         const existing = Array.isArray(guildEmojis) ? guildEmojis.find(e => e.name === emojiName) : null;
+        const createdByUs = !existing;
         if (existing) {
           created = existing;
         } else {
@@ -7020,7 +7087,7 @@ a:hover{background:#2ea043}
 
 
         const emojiId = crypto.randomUUID();
-        const emojiImageUrl = `https://cdn.discordapp.com/emojis/${created.id}.png`;
+        const emojiImageUrl = emojiCdnUrl(created.id, Boolean(created.animated));
 
 
 
@@ -7030,7 +7097,7 @@ a:hover{background:#2ea043}
           [guildId, String(created.id), emojiName],
           { cacheable: false }
         );
-        if (existingRow) {
+        if (existingRow || !createdByUs) {
           return res.json({
             success: true,
             reused: true,
@@ -7068,8 +7135,9 @@ a:hover{background:#2ea043}
               dbRetries--;
               await new Promise(r => setTimeout(r, 1000));
             } else {
-
-              try { await rest.delete(Routes.guildEmoji(guildId, String(created.id))); } catch {  }
+              if (createdByUs) {
+                try { await rest.delete(Routes.guildEmoji(guildId, String(created.id))); } catch {  }
+              }
               throw dbErr;
             }
           }
@@ -7105,6 +7173,10 @@ a:hover{background:#2ea043}
           return fail(400, `Discord rejected the emoji image: ${msg}`);
         }
         res.status(status || 500).json({ error: 'Failed to create emoji. Please try again in a moment.' });
+      } finally {
+        if (diskPath) {
+          try { if (fs.existsSync(diskPath)) fs.unlinkSync(diskPath); } catch {}
+        }
       }
     });
   });
@@ -7123,6 +7195,16 @@ a:hover{background:#2ea043}
       const guildId = String(req.query.guild_id || '').trim();
       if (!guildId || guildId === 'global' || !process.env.DISCORD_TOKEN) {
         return res.json({ emojis: [] });
+      }
+      if (!/^\d+$/.test(guildId)) {
+        return res.status(400).json({ error: 'Invalid guild_id' });
+      }
+      const verdict = await verifyGuildAdminLive(req.user, guildId);
+      if (verdict === 'unverifiable') {
+        return res.status(503).json({ error: 'Could not verify Discord permissions. Please try again.' });
+      }
+      if (verdict !== 'ok') {
+        return res.status(403).json({ error: 'You do not have permission to list emojis for this server.' });
       }
 
       const { REST, Routes } = await import('discord.js');
@@ -7215,9 +7297,18 @@ a:hover{background:#2ea043}
       }
 
       if (sticker.image_url && /^https?:\/\//.test(sticker.image_url)) {
-        return res.redirect(sticker.image_url);
+        try {
+          const parsed = new URL(sticker.image_url);
+          if (!ALLOWED_STICKER_REDIRECT_HOSTS.has(parsed.hostname.toLowerCase())) {
+            return res.status(400).json({ error: 'Disallowed sticker URL host.' });
+          }
+          return res.redirect(parsed.toString());
+        } catch {
+          return res.status(400).json({ error: 'Invalid sticker URL.' });
+        }
       }
-      const filePath = path.join(__dirname, 'public', sticker.image_url);
+      const filePath = resolveSafePublicPath(sticker.image_url);
+      if (!filePath) return res.status(400).json({ error: 'Invalid file path.' });
       if (fs.existsSync(filePath)) {
         const headers = safeMediaHeaders({ storedMime: sticker.mime_type, filename: sticker.name || sticker.image_url });
         return res.sendFile(filePath, { headers });
@@ -7233,11 +7324,18 @@ a:hover{background:#2ea043}
       const sticker = await memoryGet('SELECT * FROM custom_stickers WHERE id = ?', [req.params.stickerId], { cacheable: false });
       if (!sticker) return res.status(404).json({ error: 'Sticker not found' });
 
-      const isOwner = req.user.role === 'owner';
-      const isUploader = String(sticker.uploaded_by) === String(req.user.userId);
+      const isOwner = req.user.role === 'owner' || String(req.user.userId) === String(OWNER_ID);
+      let isGuildAdmin = false;
+      if (!isOwner && sticker.guild_id && sticker.guild_id !== 'global') {
+        const verdict = await verifyGuildAdminLive(req.user, String(sticker.guild_id));
+        if (verdict === 'unverifiable') {
+          return res.status(503).json({ error: 'Could not verify Discord permissions. Please try again.' });
+        }
+        isGuildAdmin = verdict === 'ok';
+      }
 
-      if (!isOwner && !isUploader) {
-        return res.status(403).json({ error: 'Permission denied: Only the uploader or the Bot Owner can delete this sticker.' });
+      if (!isOwner && !isGuildAdmin) {
+        return res.status(403).json({ error: 'Permission denied: Only a current Server Admin or the Bot Owner can delete this sticker.' });
       }
 
 
@@ -7246,8 +7344,8 @@ a:hover{background:#2ea043}
         await memoryRun('DELETE FROM media_chunks WHERE media_id = ?', [req.params.stickerId]);
       }
       if (sticker.storage === 'disk') {
-        const filePath = path.join(__dirname, 'public', sticker.image_url);
-        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+        const filePath = resolveSafePublicPath(sticker.image_url);
+        if (filePath && fs.existsSync(filePath)) fs.unlinkSync(filePath);
       }
 
 
@@ -7339,9 +7437,9 @@ a:hover{background:#2ea043}
         });
       }
 
-      if (req.body.auto_role_id) {
+      if (event.auto_role_id) {
         const add = req.body.approval_status === 'approved' || req.body.status === 'accepted';
-        handleAutoRoleAssignment(req.params.guildId, userId, req.body.auto_role_id, add);
+        handleAutoRoleAssignment(req.params.guildId, userId, event.auto_role_id, add);
       }
 
       const botClient = getClientInstance() || clientInstance;
@@ -7391,19 +7489,25 @@ a:hover{background:#2ea043}
       }
 
 
-      const headers = ['User ID', 'Username', 'Status', 'Role Selected', 'Approval Status', 'Checked In', 'Signup Time', ...customFields.map(f => f.label)];
+      const csvCell = (val) => {
+        const s = String(val ?? '');
+        const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+        return `"${safe.replace(/"/g, '""')}"`;
+      };
+
+      const headers = ['User ID', 'Username', 'Status', 'Role Selected', 'Approval Status', 'Checked In', 'Signup Time', ...customFields.map(f => csvCell(f.label))];
       const csvRows = [headers.join(',')];
 
       for (const p of participantsInState(participants, 'all')) {
         const row = [
-          `"${p.user_id}"`,
-          `"${(p.username || '').replace(/"/g, '""')}"`,
-          `"${p.status}"`,
-          `"${(p.role_selected || '').replace(/"/g, '""')}"`,
-          `"${p.approval_status || 'approved'}"`,
-          `"${p.check_in_time ? 'Yes' : 'No'}"`,
-          `"${new Date(p.timestamp).toLocaleString()}"`,
-          ...customFields.map(f => `"${(fieldMap[p.user_id]?.[f.id] || '').replace(/"/g, '""')}"`)
+          csvCell(p.user_id),
+          csvCell(p.username || ''),
+          csvCell(p.status),
+          csvCell(p.role_selected || ''),
+          csvCell(p.approval_status || 'approved'),
+          csvCell(p.check_in_time ? 'Yes' : 'No'),
+          csvCell(new Date(p.timestamp).toISOString()),
+          ...customFields.map(f => csvCell(fieldMap[p.user_id]?.[f.id] || ''))
         ];
         csvRows.push(row.join(','));
       }
@@ -7449,7 +7553,9 @@ a:hover{background:#2ea043}
     try {
       const { getTemplate, saveTemplate } = await loadEventsDb();
       const existing = await getTemplate(req.params.templateId);
-      if (!existing) return res.status(404).json({ error: 'Template not found' });
+      if (!existing || String(existing.guild_id) !== String(req.params.guildId)) {
+        return res.status(404).json({ error: 'Template not found' });
+      }
       await saveTemplate({
         id: req.params.templateId,
         guild_id: req.params.guildId,
@@ -7668,23 +7774,27 @@ a:hover{background:#2ea043}
 
       const maxMatchTs = matches.reduce((max, m) => Math.max(max, m.updated_at || m.created_at || 0), 0);
       const participants = await getParticipants(targetEventId);
+      const judges = await getTournamentJudges(targetEventId);
       const viewerId = req.user?.userId ? String(req.user.userId) : null;
       const myParticipant = viewerId
         ? participants.find(p => String(p.user_id) === viewerId) || null
         : null;
+      const rosterSig = crypto.createHash('sha1')
+        .update(participants.map(p => `${p.user_id}:${p.status}:${p.approval_status || ''}:${p.checked_in ?? 1}:${p.is_healer || 0}:${p.role_confirmed || 0}:${p.team_id || ''}:${p.final_placement || 0}`).sort().join('|'))
+        .update('#' + (judges || []).map(String).sort().join(','))
+        .digest('hex')
+        .slice(0, 12);
       // The response is personal, so the tag covers who is asking and their
       // sign-up; otherwise a 304 could keep an outdated "Sign up" button.
       const viewerTag = viewerId
         ? `${viewerId}-${myParticipant ? `${myParticipant.status || ''}-${myParticipant.approval_status || ''}` : 'none'}`
         : 'guest';
-      const etag = `W/"t-${event.id}-${event.updated_at || event.timestamp}-${matches.length}-${maxMatchTs}-${viewerTag}"`;
+      const etag = `W/"t-${event.id}-${event.updated_at || event.timestamp}-${matches.length}-${maxMatchTs}-${rosterSig}-${viewerTag}"`;
       res.setHeader('ETag', etag);
 
       if (req.headers['if-none-match'] === etag) {
         return res.status(304).end();
       }
-
-      const judges = await getTournamentJudges(targetEventId);
 
       const userId = req.user ? req.user.userId : null;
       const canManage = await checkCanManageEvent(req.user, event, judges);
@@ -7906,39 +8016,47 @@ a:hover{background:#2ea043}
       const { getTournamentJudges, getParticipants, upsertParticipant, logRoleChange, getRoleAuditLogs } = await loadEventsDb();
       const event = await getEventWithPullRecovery(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
+      if (event.event_type !== 'tournament') return res.status(400).json({ error: 'Event is not a tournament.' });
       if ((event.tournament_format || '') !== '3v3') return res.status(400).json({ error: 'Roles panel is only for 3v3 tournaments.' });
+      if (['completed', 'cancelled', 'deleted'].includes(event.status)) {
+        return res.status(409).json({ error: 'This tournament is completed or cancelled and can no longer be edited.' });
+      }
 
       const judges = await getTournamentJudges(req.params.eventId);
       if (!(await checkCanManageEvent(req.user, event, judges))) {
         return res.status(403).json({ error: 'You do not have permission to manage roles.' });
       }
 
-      const updates = req.body?.participants || [];
-      const changedBy = req.user ? (req.user.username || req.user.id) : 'Host/Admin';
+      const ALLOWED_PARTICIPANT_STATUSES = new Set(['accepted', 'waitlist', 'tentative', 'declined', 'absent', 'late']);
+      const updates = Array.isArray(req.body?.participants) ? req.body.participants : [];
+      const changedBy = req.user ? (req.user.username || req.user.userId) : 'Host/Admin';
       const existing = await getParticipants(req.params.eventId);
 
       for (const p of updates) {
-        if (!p.user_id) continue;
-        const currentP = existing.find(x => x.user_id === p.user_id);
+        if (!p || !p.user_id) continue;
+        const currentP = existing.find(x => String(x.user_id) === String(p.user_id));
         if (!currentP) continue; // never create ghost participants from role saves
-        const origHealer = currentP ? (currentP.is_healer || 0) : 0;
+        if (p.status !== undefined && !ALLOWED_PARTICIPANT_STATUSES.has(p.status)) {
+          return res.status(400).json({ error: `Invalid participant status: ${p.status}` });
+        }
+        const origHealer = effectiveHealerFlag(currentP);
         const newHealer = p.is_healer ? 1 : 0;
 
         if (origHealer !== newHealer) {
-          await logRoleChange(req.params.eventId, p.user_id, origHealer ? 'Healer' : 'Non-Healer', newHealer ? 'Healer' : 'Non-Healer', changedBy);
+          await logRoleChange(req.params.eventId, String(p.user_id), origHealer ? 'Healer' : 'Non-Healer', newHealer ? 'Healer' : 'Non-Healer', changedBy);
         }
 
         await upsertParticipant({
           event_id: req.params.eventId,
-          user_id: p.user_id,
-          username: p.username || (currentP ? currentP.username : 'User'),
-          status: p.status || (currentP ? currentP.status : 'accepted'),
-          role_selected: currentP ? (currentP.role_selected || null) : null,
-          approval_status: currentP ? (currentP.approval_status || 'approved') : 'approved',
-          team_id: p.team_id !== undefined ? (p.team_id || null) : (currentP ? (currentP.team_id || null) : null),
+          user_id: String(p.user_id),
+          username: p.username || currentP.username || 'User',
+          status: p.status !== undefined ? p.status : currentP.status,
+          role_selected: currentP.role_selected || null,
+          approval_status: currentP.approval_status || 'approved',
+          team_id: p.team_id !== undefined ? (p.team_id || null) : (currentP.team_id || null),
           is_healer: newHealer,
           role_confirmed: 1,
-          checked_in: p.checked_in !== undefined ? (p.checked_in ? 1 : 0) : 1
+          checked_in: p.checked_in !== undefined ? (p.checked_in ? 1 : 0) : (currentP.checked_in ?? 1)
         });
       }
 
@@ -7951,14 +8069,23 @@ a:hover{background:#2ea043}
 
   app.post('/api/tournament/:eventId/3v3/generate-teams', optionalAuth, async (req, res) => {
     try {
-      const { getTournamentJudges, getParticipants, clearTournamentMatches, createTournamentMatch } = await loadEventsDb();
+      const { getTournamentJudges, getParticipants, getTournamentMatches, updateParticipantStatus, updateEvent, clearTournamentMatches, createTournamentMatch } = await loadEventsDb();
       const event = await getEventWithPullRecovery(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
       if ((event.tournament_format || '') !== '3v3') return res.status(400).json({ error: 'Team generation is only for 3v3 tournaments.' });
+      if (['completed', 'cancelled', 'deleted'].includes(event.status)) {
+        return res.status(409).json({ error: 'This tournament is completed or cancelled. Use Restart to reset it first.' });
+      }
 
       const judges = await getTournamentJudges(req.params.eventId);
       if (!(await checkCanManageEvent(req.user, event, judges))) {
         return res.status(403).json({ error: 'You do not have permission to generate 3v3 teams.' });
+      }
+
+      const existingMatches = await getTournamentMatches(req.params.eventId);
+      const hasSelectedWinners = (existingMatches || []).some(m => m.status === 'completed' && !(m.player_ids || []).some(p => String(p).includes('BYE')));
+      if (hasSelectedWinners) {
+        return res.status(400).json({ error: 'Matches are already in progress with winners declared. Use "Restart" to reset the bracket first.' });
       }
 
       const { generateBalanced3v3Teams, groupFixed3v3Teams, syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
@@ -7980,7 +8107,12 @@ a:hover{background:#2ea043}
         }
       }
 
+      for (const p of (participants || []).filter(x => x.status === 'tentative')) {
+        await updateParticipantStatus(req.params.eventId, p.user_id, 'absent');
+      }
+
       await clearTournamentMatches(req.params.eventId);
+      await updateEvent(req.params.eventId, { podium_json: '{}', winners_json: '[]', status: 'published' });
       const BYE = 'BYE§BYE§BYE (Auto-Advance)';
       let matchNum = 1;
       const teamEntities = [...teamResult.teams]
@@ -8072,8 +8204,12 @@ a:hover{background:#2ea043}
       const matches = await getTournamentMatches(req.params.eventId);
       const matchObj = matches.find(m => m.id === matchId);
       if (!matchObj) return res.status(404).json({ error: 'Match not found' });
+      if (['completed', 'cancelled', 'deleted'].includes(event.status)) {
+        return res.status(409).json({ error: 'This tournament is completed or cancelled.' });
+      }
       if (!(matchObj.player_ids || []).includes(winnerId)) return res.status(400).json({ error: 'Winner is not a competitor in this match.' });
       if (matchObj.status === 'completed') return res.status(400).json({ error: 'Match already completed. Use Re-open match to change the result.' });
+      if (matchObj.status === 'cancelled') return res.status(400).json({ error: 'Cannot declare a winner on a cancelled match. Re-open it first.' });
       if (matchObj.cooldown_until && matchObj.cooldown_until > Date.now() && !skipCooldown) {
         const remMs = matchObj.cooldown_until - Date.now();
         const remMin = Math.floor(remMs / 60000);
@@ -8106,7 +8242,7 @@ a:hover{background:#2ea043}
       const { matchId } = req.body || {};
       if (!matchId) return res.status(400).json({ error: 'matchId required' });
 
-      const { getTournamentJudges, updateMatchCooldown } = await loadEventsDb();
+      const { getTournamentJudges, getTournamentMatches, updateMatchCooldown } = await loadEventsDb();
       const event = await getEventWithPullRecovery(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
@@ -8115,7 +8251,12 @@ a:hover{background:#2ea043}
         return res.status(403).json({ error: 'You do not have permission to skip cooldowns. Only the event creator, assigned judges, server admins, or the bot owner can.' });
       }
 
-      await updateMatchCooldown(matchId, 0);
+      const matches = await getTournamentMatches(req.params.eventId);
+      if (!(matches || []).some(m => m.id === matchId)) {
+        return res.status(404).json({ error: 'Match not found' });
+      }
+
+      await updateMatchCooldown(matchId, 0, req.params.eventId);
 
       const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
       const botClient = getClientInstance() || clientInstance;
@@ -8308,7 +8449,7 @@ a:hover{background:#2ea043}
   app.get('/api/system/sync-status', optionalAuth, async (req, res) => {
     try {
       const userId = req.user ? String(req.user.userId) : null;
-      const isOwner = userId && (userId === String(OWNER_ID) || req.user.role === 'owner' || req.user.isAdmin);
+      const isOwner = userId && (userId === String(OWNER_ID) || req.user.role === 'owner');
       if (!isOwner) return res.status(403).json({ error: 'You do not have permission to do that.' });
       const { getSyncStatus } = await import('../database/turso.js');
       const { getMemorySyncStats } = await import('../database/memoryDb.js');
@@ -8333,7 +8474,7 @@ a:hover{background:#2ea043}
   app.post('/api/system/bump-cache-version', optionalAuth, (req, res) => {
     try {
       const userId = req.user ? String(req.user.userId) : null;
-      const isOwner = userId && (userId === String(OWNER_ID) || req.user.role === 'owner' || req.user.isAdmin);
+      const isOwner = userId && (userId === String(OWNER_ID) || req.user.role === 'owner');
 
       if (!isOwner) {
         return res.status(403).json({ error: 'Only the bot owner can update the web cache version.' });

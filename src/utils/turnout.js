@@ -5,7 +5,7 @@ export function participantsInState(participants, state = 'approved') {
   if (state === 'accepted') return list.filter(p => p.status === 'accepted');
   if (state === 'approved') return list.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved');
   if (state === 'pending') return list.filter(p => (p.approval_status || 'approved') === 'pending');
-  if (state === 'waitlist' || state === 'tentative' || state === 'late' || state === 'absent') {
+  if (state === 'waitlist' || state === 'tentative' || state === 'late' || state === 'absent' || state === 'declined') {
     return list.filter(p => p.status === state);
   }
   throw new Error(`Unknown turnout state '${state}'`);
@@ -21,6 +21,7 @@ export function turnoutSummary(participants) {
     waitlist: participantsInState(list, 'waitlist').length,
     tentative: participantsInState(list, 'tentative').length,
     late: participantsInState(list, 'late').length,
-    absent: participantsInState(list, 'absent').length
+    absent: participantsInState(list, 'absent').length,
+    declined: participantsInState(list, 'declined').length
   };
 }

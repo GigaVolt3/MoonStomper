@@ -30,9 +30,12 @@ export function getGuildRoles(guildId) {
   return stmt.all(guildId);
 }
 
-export function deleteGuildRole(roleId) {
-  markTableDirty('event_guild_roles');
-  db.prepare(`DELETE FROM event_guild_roles WHERE id = ?`).run(roleId);
+export function deleteGuildRole(roleId, guildId = null) {
+  const res = guildId !== null && guildId !== undefined
+    ? db.prepare(`DELETE FROM event_guild_roles WHERE id = ? AND guild_id = ?`).run(roleId, guildId)
+    : db.prepare(`DELETE FROM event_guild_roles WHERE id = ?`).run(roleId);
+  if (!res || res.changes > 0) markTableDirty('event_guild_roles');
+  return res?.changes ?? 0;
 }
 
 
@@ -45,6 +48,7 @@ export function saveEventRole(eventRoleData) {
     INSERT INTO event_event_roles (id, event_id, guild_role_id, name, emoji, max_slots, sort_order)
     VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
+      guild_role_id = excluded.guild_role_id,
       name = excluded.name,
       emoji = excluded.emoji,
       max_slots = excluded.max_slots,

@@ -47,6 +47,7 @@ function makeClient({ existingMessage = null } = {}) {
   const edit = vi.fn(async () => ({}));
   const fetchMessage = vi.fn(async () => existingMessage);
   const channel = {
+    guildId: 'g1',
     isTextBased: () => true,
     send,
     messages: { fetch: fetchMessage },

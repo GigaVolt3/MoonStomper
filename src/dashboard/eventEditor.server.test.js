@@ -29,6 +29,8 @@ const h = vi.hoisted(() => ({
     createEvent: vi.fn(),
     deleteEvent: vi.fn(),
     removeParticipant: vi.fn(),
+    registerParticipantTx: vi.fn(),
+    cancelParticipantTx: vi.fn(),
     promoteFromWaitlist: vi.fn(),
     getEventReminders: vi.fn(),
     replacePendingEventReminders: vi.fn(),
@@ -117,6 +119,8 @@ vi.mock('../database/eventsDb.js', () => ({
   createEvent: h.events.createEvent,
   deleteEvent: h.events.deleteEvent,
   removeParticipant: h.events.removeParticipant,
+  registerParticipantTx: h.events.registerParticipantTx,
+  cancelParticipantTx: h.events.cancelParticipantTx,
   promoteFromWaitlist: h.events.promoteFromWaitlist,
   getEventReminders: h.events.getEventReminders,
   replacePendingEventReminders: h.events.replacePendingEventReminders,
@@ -243,6 +247,8 @@ beforeEach(() => {
   ev.createEvent.mockReset().mockResolvedValue(undefined);
   ev.deleteEvent.mockReset().mockResolvedValue(undefined);
   ev.removeParticipant.mockReset().mockResolvedValue(undefined);
+  ev.registerParticipantTx.mockReset().mockReturnValue({ ok: true, status: 'accepted', approval_status: 'approved', promoted: null });
+  ev.cancelParticipantTx.mockReset().mockReturnValue({ ok: true, removed: null, promoted: null });
   ev.promoteFromWaitlist.mockReset().mockResolvedValue(null);
   ev.getEventReminders.mockReset().mockResolvedValue([]);
   ev.replacePendingEventReminders.mockReset().mockResolvedValue(undefined);
@@ -672,7 +678,7 @@ describe('event visibility without draft status', () => {
       method: 'POST', token: memberToken(), body: { status: 'accepted' }
     });
     expect(reg.status).toBe(200);
-    expect(h.events.upsertParticipant).toHaveBeenCalledTimes(1);
+    expect(h.events.registerParticipantTx).toHaveBeenCalledTimes(1);
   });
 
   it('guild list and detail return events regardless of legacy status', async () => {
@@ -807,7 +813,7 @@ describe('G8 role library PUT and DELETE', () => {
       method: 'DELETE', token: adminToken()
     });
     expect(res.status).toBe(200);
-    expect(h.eventRoles.deleteGuildRole).toHaveBeenCalledWith('role-1');
+    expect(h.eventRoles.deleteGuildRole).toHaveBeenCalledWith('role-1', 'guild-a');
     expect(h.eventRoles.saveEventRolesBatch).not.toHaveBeenCalled();
   });
 });
@@ -910,19 +916,19 @@ describe('G10 tournament GET guild_id and register bracket guard', () => {
 
   it('register rejects a started bracket but allows BYE-only matches', async () => {
     h.events.getEvent.mockResolvedValue(baseEvent({ event_type: 'tournament' }));
-    h.events.getTournamentMatches.mockResolvedValue([{ player_ids: ['u1', 'u2'] }]);
+    // The bracket rule itself lives in registerParticipantTx (tournamentRules.audit.test.js).
+    h.events.registerParticipantTx.mockReturnValueOnce({ ok: false, statusCode: 400, error: 'Tournament has already started' });
     let res = await api('/api/user-events/evt-1/register', {
       method: 'POST', token: memberToken(), body: { status: 'accepted' }
     });
     expect(res.status).toBe(400);
-    expect(h.events.upsertParticipant).not.toHaveBeenCalled();
+    expect(res.body.error).toMatch(/already started/);
 
-    h.events.getTournamentMatches.mockResolvedValue([{ player_ids: ['BYE-1', 'BYE-2'] }]);
     res = await api('/api/user-events/evt-1/register', {
       method: 'POST', token: memberToken(), body: { status: 'accepted' }
     });
     expect(res.status).toBe(200);
-    expect(h.events.upsertParticipant).toHaveBeenCalledTimes(1);
+    expect(h.events.registerParticipantTx).toHaveBeenCalledTimes(2);
   });
 });
 
