@@ -23,7 +23,7 @@ import { pooledMap } from '../utils/bounded.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const SPAWN_LEDGER_FILE = path.join(__dirname, '.recurring_spawn_ledger.json');
+const SPAWN_LEDGER_FILE = process.env.SPAWN_LEDGER_FILE || path.join(__dirname, '.recurring_spawn_ledger.json');
 const SPAWN_LEDGER_MAX = 4000;
 
 function readSpawnLedger() {

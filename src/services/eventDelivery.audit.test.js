@@ -7,6 +7,7 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'moonstomper-event-delivery
 process.env.NODE_ENV = 'test';
 process.env.MEM_DB_PATH = path.join(tmpDir, 'memory.db');
 process.env.GITHUB_DB_LOCAL_DIR = path.join(tmpDir, 'ghdb');
+process.env.SPAWN_LEDGER_FILE = path.join(tmpDir, 'ledger.json');
 delete process.env.DISCORD_TOKEN;
 
 vi.mock('../utils/syncManager.js', () => ({ isBotActive: () => true }));
