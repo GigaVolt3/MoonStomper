@@ -47,6 +47,7 @@ async function probeNodeDetails(node) {
       const clusterSecret = getClusterSecret();
       const res = await fetch(`${node.url}/health`, {
         signal: AbortSignal.timeout(3500),
+        redirect: 'error',
         headers: {
           Accept: 'application/json',
           'User-Agent': 'MoonStomper-Telemetry/1.0',

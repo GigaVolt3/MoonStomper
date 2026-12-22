@@ -10,22 +10,17 @@ import { acquireDbLock, releaseDbLock, waitForDb } from '../utils/dbLock.js';
 import { githubFetchWithRetry, GithubRatePausedError } from '../utils/githubRateGuard.js';
 import { memCheckpoint } from '../utils/resourceManager.js';
 
-// Re-entrant wrapper around the single global db lock for nested sync phases.
-let _syncDbLockDepth = 0;
+// Takes the global database lock, waiting for whoever holds it. It is not
+// re-entrant: a second sync step must never slip into a restore that is halfway.
 async function acquireSyncDbLock() {
-  if (_syncDbLockDepth > 0) {
-    _syncDbLockDepth++;
-    return true;
+  for (let i = 0; i < 5; i++) {
+    try { await waitForDb(); } catch { return false; }
+    if (acquireDbLock()) return true;
   }
-  await waitForDb();
-  if (!acquireDbLock()) return false;
-  _syncDbLockDepth = 1;
-  return true;
+  return false;
 }
 function releaseSyncDbLock() {
-  if (_syncDbLockDepth <= 0) return;
-  _syncDbLockDepth--;
-  if (_syncDbLockDepth === 0) releaseDbLock();
+  releaseDbLock();
 }
 
 
@@ -586,21 +581,6 @@ export function deleteRowsMissingFromSnapshot(activeDb, tableName, pkCols, seenK
   return stale.length;
 }
 
-// True only when every snapshot file is an explicitly valid JSON empty array
-// ("[]"), never for a blank/truncated file.
-function isExplicitEmptySnapshot(paths) {
-  if (!Array.isArray(paths) || paths.length === 0) return false;
-  try {
-    for (const p of paths) {
-      const text = fs.readFileSync(p, 'utf8');
-      if (!/^\s*\[\s*\]\s*$/.test(text)) return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 // Stage one table's restore in a temporary table so the whole table is
 // replaced/swapped inside a single transaction. A failure in any batch/shard
 // leaves the live table untouched.
@@ -932,10 +912,9 @@ export function streamRestoreTableFiles(activeDb, tableName, filePaths, opts = {
     if (isBeta) {
       if (rows > 0 && betaSeenIds) reconciled = pruneBetaTable(betaSeenIds);
     } else if (stager) {
-      // Empty deletes are allowed only for an explicitly valid "[]" snapshot
-      // and only on tables whose deletions are reconciled.
-      const allowEmpty = reconcile && rows === 0 && isExplicitEmptySnapshot(paths);
-      reconciled = stager.finalize({ reconcile, preferLocal, allowEmpty });
+      // An empty snapshot never empties a table: hosts do not export emptied
+      // tables, so "[]" means "nothing known", not "everything was deleted".
+      reconciled = stager.finalize({ reconcile, preferLocal, allowEmpty: false });
     } else if (rows > 0 && seenPks) {
       reconciled = deleteRowsMissingFromSnapshot(activeDb, tableName, pkCols, seenPks);
     }
@@ -2379,7 +2358,6 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
       }
     }
     };
-    await waitForDb();
     if (!(await acquireSyncDbLock())) {
       return { success: false, reason: 'db_locked', results: tableNames.map(t => ({ table: t, success: false, error: 'Database is locked' })) };
     }
@@ -2408,7 +2386,6 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
           await git.fetch('origin', config.branch, { '--depth': '2' });
           await git.reset(['hard', `origin/${config.branch}`]);
           stagePaths = new Set();
-          await waitForDb();
           if (!(await acquireSyncDbLock())) return { success: false, reason: 'db_locked', results };
           try {
           withReadSnapshot(activeDb, () => {
@@ -2484,7 +2461,6 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
         const tablesDir = path.join(LOCAL_STORE_DIR, 'tables');
         try {
           const remoteHasTable = remoteTables.has(tableName);
-          await waitForDb();
           if (!(await acquireSyncDbLock())) {
             restResults.push({ table: tableName, success: false, error: 'Database is locked' });
             continue;
@@ -3081,13 +3057,9 @@ export async function pullFromGithub() {
     let res;
     if (previousSha && remoteHeadSha && previousSha !== remoteHeadSha) {
       const mod = await import('./memoryDb.js');
-      await waitForDb();
-      if (!(await acquireSyncDbLock())) return { success: false, reason: 'db_locked' };
-      try {
-        res = await applyIncrementalGitDiff(git, previousSha, remoteHeadSha, mod.db, dirtyBeforePull);
-      } finally {
-        releaseSyncDbLock();
-      }
+      // No lock here: it can fall back to a full restore, which takes the lock
+      // itself. Every table is swapped in one transaction either way.
+      res = await applyIncrementalGitDiff(git, previousSha, remoteHeadSha, mod.db, dirtyBeforePull);
     } else {
       res = await restoreFromGithubStructured(null, dirtyBeforePull);
     }
@@ -3511,7 +3483,6 @@ export async function saveAllGithubTables(dbInstance = null) {
         if (guardedSet.has(table)) continue;
         try {
           const remoteHasTable = existingRemoteTables.has(table);
-          await waitForDb();
           lockHeld = await acquireSyncDbLock();
           if (!lockHeld) throw new Error('Database lock busy');
           let snap;
@@ -3583,7 +3554,6 @@ export async function saveAllGithubTables(dbInstance = null) {
         try {
           const betaDb = getBetaDb();
           const remoteBetaPaths = [...existingTree.keys()].filter(p => parseTablePath(p) === BETA_TABLE);
-          await waitForDb();
           lockHeld = await acquireSyncDbLock();
           if (!lockHeld) throw new Error('Database lock busy');
           let betaSnap;

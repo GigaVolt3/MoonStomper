@@ -221,6 +221,7 @@ export async function prewarmWorkerTargets() {
       const start = Date.now();
       const res = await fetch(`${target.url}/health`, {
         signal: AbortSignal.timeout(6000),
+        redirect: 'error',
         headers: { 'User-Agent': 'MoonStomper-Worker-Prewarm/1.0', 'x-cluster-secret': getClusterSecret() }
       }).catch(err => ({ ok: false, status: 0, error: err.message }));
 

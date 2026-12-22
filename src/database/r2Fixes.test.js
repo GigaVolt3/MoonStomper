@@ -54,7 +54,7 @@ describe('SYNC-11 all-or-nothing table restore', () => {
     db.close();
   });
 
-  it('deletes the last row only for an explicit valid empty array snapshot', () => {
+  it('never empties a table because of an empty snapshot', () => {
     const db = new Database(':memory:');
     db.exec('CREATE TABLE empty_t (id TEXT PRIMARY KEY)');
     db.prepare("INSERT INTO empty_t VALUES ('a')").run();
@@ -67,8 +67,8 @@ describe('SYNC-11 all-or-nothing table restore', () => {
 
     const empty = writeJson('empty.json', '[\n]');
     const rEmpty = gh.streamRestoreTableFiles(db, 'empty_t', [empty], { reconcileDeletions: true });
-    expect(rEmpty.reconciled).toBe(2);
-    expect(db.prepare('SELECT COUNT(*) AS c FROM empty_t').get().c).toBe(0);
+    expect(rEmpty.reconciled).toBe(0);
+    expect(db.prepare('SELECT COUNT(*) AS c FROM empty_t').get().c).toBe(2);
     db.close();
   });
 });

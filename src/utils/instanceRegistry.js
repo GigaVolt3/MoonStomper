@@ -168,7 +168,8 @@ async function probeInstance(instance) {
   try {
     const res = await fetch(instance.url + '/health', {
       signal: controller.signal,
-      headers: { Accept: 'application/json', ...(getClusterSecret() ? { 'x-cluster-secret': getClusterSecret() } : {}) }
+      redirect: 'error',
+        headers: { Accept: 'application/json', ...(getClusterSecret() ? { 'x-cluster-secret': getClusterSecret() } : {}) }
     });
     let health = null;
     if (res.ok) {
