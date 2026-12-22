@@ -391,7 +391,7 @@ window.wikiAdminApproveProposal = async function(id) {
   if (!(await showConfirmDialog('Approve this AI discovery and publish update to wiki? A new version snapshot will be created.'))) return;
   const res = await api('/api/wiki/ai/proposals/' + id + '/approve', { method: 'POST' });
   if (res?.success) {
-    toast('AI Proposal approved and published! \u2713 (Version ' + (res.newVersion || '') + ')', 'success');
+    toast('Proposal approved. The page is marked "needs update": add the value there.', 'success');
     if (wikiAdminActive()) wikiAdminTab('ai-knowledge');
   } else {
     toast(res?.error || 'Failed to approve AI proposal', 'error');

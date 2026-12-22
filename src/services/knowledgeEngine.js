@@ -684,6 +684,8 @@ export async function searchKnowledge(query, limit = 4) {
 
 
 
+const likeContains = (text) => `%${String(text).replace(/[\\%_]/g, '\\$&')}%`;
+
 export async function processKnowledgeDiscovery({ facts, sourceMeta }) {
   if (!facts || !Array.isArray(facts) || facts.length === 0) return { actions: [] };
 
@@ -702,12 +704,12 @@ export async function processKnowledgeDiscovery({ facts, sourceMeta }) {
     try {
 
       const entity = await memoryGet(`
-        SELECT * FROM wiki_knowledge_entities WHERE canonical_name LIKE ? LIMIT 1
-      `, [`%${entityName}%`]);
+        SELECT * FROM wiki_knowledge_entities WHERE canonical_name LIKE ? ESCAPE '\\' LIMIT 1
+      `, [likeContains(entityName)]);
 
       const page = entity?.page_id
         ? await memoryGet("SELECT * FROM guide_pages WHERE id = ? AND status = 'published'", [entity.page_id])
-        : await memoryGet("SELECT * FROM guide_pages WHERE title LIKE ? AND status = 'published' LIMIT 1", [`%${entityName}%`]);
+        : await memoryGet("SELECT * FROM guide_pages WHERE title LIKE ? ESCAPE '\\' AND status = 'published' LIMIT 1", [likeContains(entityName)]);
 
       if (!page) {
 
@@ -722,12 +724,20 @@ export async function processKnowledgeDiscovery({ facts, sourceMeta }) {
       }
 
 
-      const existingObs = await memoryGet(`
+      // One row per person, and only the same value counts as confirmation.
+      const sameValue = await memoryAll(`
         SELECT * FROM wiki_knowledge_observations
-        WHERE entity_name = ? AND field_name = ? AND status = 'accumulating'
-      `, [entityName, fieldName]);
+        WHERE entity_name = ? AND field_name = ? AND observed_value = ? AND status = 'accumulating'
+      `, [entityName, fieldName, String(observedValue)]);
+      const existingObs = sameValue.find(o => o.source_user_id === userId) || null;
 
-      const occurrenceCount = (existingObs?.occurrence_count || 0) + 1;
+      const occurrenceCount = new Set([...sameValue.map(o => o.source_user_id), userId]).size;
+
+      const openProposal = await memoryGet(`
+        SELECT id FROM wiki_knowledge_proposals
+        WHERE page_id = ? AND field_target = ? AND proposed_value = ? AND status = 'PENDING' LIMIT 1
+      `, [page.id, fieldName, String(observedValue)]);
+      if (openProposal) continue;
 
 
       const isHighConfidence = confidence >= 0.88;
@@ -779,8 +789,8 @@ export async function processKnowledgeDiscovery({ facts, sourceMeta }) {
           now
         ]);
 
-        if (existingObs) {
-          await memoryRun(`UPDATE wiki_knowledge_observations SET status = 'elevated', updated_at = ? WHERE id = ?`, [now, existingObs.id]);
+        for (const obs of sameValue) {
+          await memoryRun(`UPDATE wiki_knowledge_observations SET status = 'elevated', updated_at = ? WHERE id = ?`, [now, obs.id]);
         }
 
         console.log(`🤖 [KnowledgeEngine] High-confidence AI Proposal generated: ${entityName} -> ${fieldName} = ${observedValue}`);
@@ -822,48 +832,27 @@ export async function approveProposal(proposalId, reviewer) {
   const page = await memoryGet('SELECT * FROM guide_pages WHERE id = ?', [proposal.page_id]);
   if (!page) throw new Error('Target wiki page not found');
 
-  const newVersion = (page.version || 1) + 1;
-  const snapshotBlocks = page.content_blocks || '[]';
-
-  const batchStmts = [
-
-    {
-      sql: `UPDATE wiki_knowledge_proposals SET status = 'APPROVED', reviewed_by = ?, reviewed_at = ? WHERE id = ?`,
-      args: [reviewer.username || 'Moderator', now, proposalId]
-    },
-
-    {
-      sql: `
-        INSERT INTO guide_versions (id, guide_id, version, snapshot, snapshot_blocks, changed_by, changed_by_id, approved_by, reason, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `,
-      args: [
-        globalThis.crypto.randomUUID(),
-        page.id,
-        newVersion,
-        page.content || '',
-        snapshotBlocks,
-        'MoonStomper AI (Approved)',
-        reviewer.userId || 'moderator',
-        reviewer.username || 'Moderator',
-        `AI Proposal approved: ${proposal.field_target} -> ${proposal.proposed_value}`,
-        now
-      ]
-    },
-
-    {
-      sql: `UPDATE guide_pages SET version = ?, updated_at = ? WHERE id = ?`,
-      args: [newVersion, now, page.id]
-    }
-  ];
-
-  await memoryBatch(batchStmts);
+  // A proposal is a single value without a place in the page, so it cannot be
+  // written into the text automatically. The page is flagged for an editor
+  // instead of getting a new version with the same content.
+  try {
+    await memoryBatch([
+      {
+        sql: "UPDATE wiki_knowledge_proposals SET status = 'APPROVED', reviewed_by = ?, reviewed_at = ? WHERE id = ? AND status = 'PENDING'",
+        args: [reviewer.username || 'Moderator', now, proposalId],
+        mustChange: true
+      },
+      { sql: 'UPDATE guide_pages SET needs_update = 1 WHERE id = ?', args: [page.id] }
+    ]);
+  } catch (err) {
+    if (err.code === 'NOTHING_CHANGED') throw new Error('Proposal was already reviewed');
+    throw err;
+  }
   invalidateTursoCache('guide_pages');
-  invalidateTursoCache('guide_versions');
   invalidateTursoCache('wiki_knowledge_proposals');
 
-  console.log(`✅ [KnowledgeEngine] Proposal ${proposalId} approved by ${reviewer.username}. Wiki version bumped to v${newVersion}`);
-  return { success: true, newVersion };
+  console.log(`✅ [KnowledgeEngine] Proposal ${proposalId} approved by ${reviewer.username}. Page flagged for an editor.`);
+  return { success: true, applied: false, pageId: page.id, field: proposal.field_target, value: proposal.proposed_value };
 }
 
 
@@ -874,11 +863,12 @@ export async function rejectProposal(proposalId, reviewer, notes = '') {
   const proposal = await memoryGet('SELECT * FROM wiki_knowledge_proposals WHERE id = ?', [proposalId]);
   if (!proposal) throw new Error('Proposal not found');
 
-  await memoryRun(`
+  const result = await memoryRun(`
     UPDATE wiki_knowledge_proposals
     SET status = 'REJECTED', reviewed_by = ?, reviewed_at = ?, moderator_notes = ?
-    WHERE id = ?
+    WHERE id = ? AND status = 'PENDING'
   `, [reviewer.username || 'Moderator', now, notes || 'Rejected by moderator', proposalId]);
+  if (result?.rowsAffected === 0) throw new Error('Proposal was already reviewed');
 
   invalidateTursoCache('wiki_knowledge_proposals');
   console.log(`🛑 [KnowledgeEngine] Proposal ${proposalId} rejected by ${reviewer.username}`);

@@ -4230,6 +4230,31 @@ a:hover{background:#2ea043}
 
 
 
+  // Runs the normal role check (including the live Discord check) without
+  // answering the request, for routes that show more to some people.
+  function hasWikiRole(req, minRole) {
+    return new Promise((resolve) => {
+      const quiet = { status: () => quiet, clearCookie: () => quiet, json: () => { resolve(false); return quiet; } };
+      Promise.resolve(requireWikiRole(minRole)(req, quiet, () => resolve(true))).catch(() => resolve(false));
+    });
+  }
+
+  async function wikiReader(req) {
+    const user = readSessionUser(req);
+    if (!user) return { userId: null, isModerator: false };
+    return { userId: user.userId, isModerator: await hasWikiRole(req, 'moderator') };
+  }
+
+  const canReadWikiPage = (page, reader) => page.status === 'published' || reader.isModerator
+    || Boolean(reader.userId && page.created_by === reader.userId);
+
+  // Adds the rule above to a query on guide_pages.
+  function wikiVisibility(reader) {
+    if (reader.isModerator) return { sql: '1=1', params: [] };
+    if (reader.userId) return { sql: "(status = 'published' OR created_by = ?)", params: [reader.userId] };
+    return { sql: "status = 'published'", params: [] };
+  }
+
   app.get('/api/wiki/categories', async (req, res) => {
     try {
       const rows = await memoryAll('SELECT * FROM wiki_categories ORDER BY sort_order, name');
@@ -4306,42 +4331,17 @@ a:hover{background:#2ea043}
   app.get('/api/wiki/pages', async (req, res) => {
     try {
       const { category, tag, status } = req.query;
-      let isModOrAdmin = false;
-      let currentUserId = null;
-      const sessionUser = readSessionUser(req);
-      if (sessionUser) {
-        currentUserId = sessionUser.userId;
-        if (sessionUser.role === 'owner') isModOrAdmin = true;
-        else {
-          const cr = await memoryGet('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ?', [sessionUser.userId]);
-          if (cr && (cr.wiki_role === 'moderator' || cr.wiki_role === 'admin')) isModOrAdmin = true;
-        }
-      }
+      const reader = await wikiReader(req);
 
       let sql = 'SELECT id, slug, title, category, page_type, tags, game_version, summary, version, status, is_pinned, locked, needs_update, patch_version, last_verified_at, created_by_name, created_at, updated_at, content_blocks FROM guide_pages WHERE 1=1';
       const params = [];
       if (category) { sql += ' AND category = ?'; params.push(category); }
       if (tag) { sql += ' AND tags LIKE ?'; params.push(`%${tag}%`); }
 
-      if (status) {
-        if (status === 'draft' && !isModOrAdmin) {
-          if (currentUserId) {
-            sql += " AND status = 'draft' AND created_by = ?";
-            params.push(currentUserId);
-          } else {
-            return res.json([]);
-          }
-        } else {
-          sql += ' AND status = ?'; params.push(status);
-        }
-      } else if (!isModOrAdmin) {
-        if (currentUserId) {
-          sql += " AND (status = 'published' OR (status = 'draft' AND created_by = ?))";
-          params.push(currentUserId);
-        } else {
-          sql += " AND status = 'published'";
-        }
-      }
+      if (status) { sql += ' AND status = ?'; params.push(status); }
+      const visible = wikiVisibility(reader);
+      sql += ` AND ${visible.sql}`;
+      params.push(...visible.params);
 
       sql += ' ORDER BY category, is_pinned DESC, sort_order, title';
       const rows = await memoryAll(sql, params);
@@ -4365,21 +4365,11 @@ a:hover{background:#2ea043}
 
   app.get('/api/wiki/pages/:slug', async (req, res) => {
     try {
-      let isModOrAdmin = false;
-      let currentUserId = null;
-      const sessionUser = readSessionUser(req);
-      if (sessionUser) {
-        currentUserId = sessionUser.userId;
-        if (sessionUser.role === 'owner') isModOrAdmin = true;
-        else {
-          const cr = await memoryGet('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ?', [sessionUser.userId]);
-          if (cr && (cr.wiki_role === 'moderator' || cr.wiki_role === 'admin')) isModOrAdmin = true;
-        }
-      }
+      const reader = await wikiReader(req);
 
       const page = await resolveWikiPage(req.params.slug);
       if (!page) return res.status(404).json({error: 'Not found'});
-      if (page.status === 'draft' && !isModOrAdmin && page.created_by !== currentUserId) return res.status(403).json({error: 'This page is a draft and pending approval.'});
+      if (!canReadWikiPage(page, reader)) return res.status(403).json({error: 'This page is a draft and pending approval.'});
 
 
       if (page.content_blocks && typeof page.content_blocks === 'string') {
@@ -4399,7 +4389,7 @@ a:hover{background:#2ea043}
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.post('/api/wiki/pages', requireAuth, express.json(), async (req, res) => {
+  app.post('/api/wiki/pages', requireAuth, requireWikiRole('contributor'), express.json(), async (req, res) => {
     try {
       const { title, category, tags, game_version, summary, page_type, content_blocks, content, status } = req.body;
       if (!title || !title.trim()) return res.status(400).json({error: 'Title is required'});
@@ -4415,14 +4405,9 @@ a:hover{background:#2ea043}
       const blocksJson = content_blocks ? JSON.stringify(content_blocks) : null;
       const normalizedTags = Array.isArray(tags) ? tags.join(', ') : (tags || '');
 
-      const isOwnerOrAdmin = req.user.role === 'owner' || req.user.role === 'server_admin';
-      let userRole = 'contributor';
-      if (!isOwnerOrAdmin) {
-        const cr = await memoryGet('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ? ORDER BY granted_at DESC LIMIT 1', [req.user.userId]);
-        if (cr) userRole = cr.wiki_role;
-      }
-      const canPublishDirectly = isOwnerOrAdmin || userRole === 'admin' || userRole === 'moderator';
-      const initialStatus = (canPublishDirectly && (status === 'published' || !status)) ? 'published' : (status || 'draft');
+      // Everyone else's page starts as a draft, whatever status they ask for.
+      const canPublishDirectly = await hasWikiRole(req, 'moderator');
+      const initialStatus = canPublishDirectly && status !== 'draft' ? 'published' : 'draft';
 
       const maxSortRow = await memoryGet('SELECT MAX(sort_order) as maxSort FROM guide_pages WHERE category = ?', [category || 'General']);
       const newSortOrder = (maxSortRow?.maxSort || 0) + 10;
@@ -4491,8 +4476,7 @@ a:hover{background:#2ea043}
       const now = Date.now();
       const newVersion = page.version + 1;
       const blocksJson = content_blocks ? JSON.stringify(content_blocks) : null;
-      const finalContent = content || page.content;
-      const finalBlocks = content_blocks || page.content_blocks;
+      const finalContent = content !== undefined && content !== null ? content : page.content;
 
       const updateStatements = [
         { sql: `
@@ -4503,7 +4487,7 @@ a:hover{background:#2ea043}
         { sql: `
           INSERT INTO guide_versions (id, guide_id, version, snapshot, snapshot_blocks, changed_by, changed_by_id, reason, game_version, created_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `, args: [globalThis.crypto.randomUUID(), page.id, newVersion, finalContent, finalBlocks ? JSON.stringify(finalBlocks) : null, req.user.username, req.user.userId, reason || 'Direct edit', game_version || '', now] },
+        `, args: [globalThis.crypto.randomUUID(), page.id, newVersion, finalContent, blocksJson || page.content_blocks || null, req.user.username, req.user.userId, reason || 'Direct edit', game_version || '', now] },
         { sql: `
           INSERT INTO guide_contributors (user_id, page_id, approved_changes, rejected_changes, total_edits, last_edit_time)
           VALUES (?, ?, 1, 0, 1, ?)
@@ -4575,7 +4559,7 @@ a:hover{background:#2ea043}
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.get('/api/wiki/changes', requireAuth, async (req, res) => {
+  app.get('/api/wiki/changes', requireAuth, requireWikiRole('moderator'), async (req, res) => {
     try {
       const rows = await memoryAll(`
         SELECT c.*, p.title as guide_title, p.slug as guide_slug, p.content_blocks as old_content_blocks
@@ -4592,6 +4576,7 @@ a:hover{background:#2ea043}
     try {
       const change = await memoryGet('SELECT * FROM guide_changes WHERE id = ?', [req.params.id]);
       if (!change) return res.status(404).json({error: 'Not found'});
+      if (change.status !== 'PENDING') return res.status(409).json({ error: `This change was already ${String(change.status).toLowerCase()}.` });
 
       const page = await memoryGet('SELECT * FROM guide_pages WHERE id = ?', [change.guide_id]);
       if (!page) return res.status(404).json({error: 'Not found'});
@@ -4606,30 +4591,47 @@ a:hover{background:#2ea043}
       const newVersion = page.version + 1;
       const now = Date.now();
 
-      await memoryRun('UPDATE guide_changes SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?', ['APPROVED', req.user.username, now, change.id]);
-
       const blocksJson = change.new_content_blocks || null;
+      const newContent = change.new_content || page.content;
 
-      await memoryRun(`UPDATE guide_pages SET
-        title = COALESCE(?, title), category = COALESCE(?, category), tags = COALESCE(?, tags),
-        game_version = COALESCE(?, game_version), summary = COALESCE(?, summary),
-        content = ?, content_blocks = COALESCE(?, content_blocks), version = ?, updated_at = ?
-        WHERE id = ?`, [change.new_title || null, change.new_category || null,
-          change.new_tags || null, change.new_game_version || null,
-          change.new_summary || null,
-          change.new_content || page.content, blocksJson, newVersion, now, page.id]);
-
-      await memoryRun(`
-        INSERT INTO guide_versions (id, guide_id, version, snapshot, snapshot_blocks, changed_by, changed_by_id, approved_by, reason, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `, [globalThis.crypto.randomUUID(), page.id, newVersion, change.new_content || page.content, blocksJson, change.username, change.user_id, req.user.username, change.change_reason, now]);
-
-
-      await memoryRun(`
-        INSERT INTO guide_contributors (user_id, page_id, approved_changes, rejected_changes, total_edits, last_edit_time)
-        VALUES (?, ?, 1, 0, 1, ?)
-        ON CONFLICT(user_id, page_id) DO UPDATE SET approved_changes = approved_changes + 1, total_edits = total_edits + 1, last_edit_time = ?
-      `, [change.user_id, page.id, now, now]);
+      // All or nothing, and only once: a second approval or an edit saved in
+      // the meantime makes the first two statements change no row.
+      try {
+        await memoryBatch([
+          {
+            sql: "UPDATE guide_changes SET status = 'APPROVED', reviewed_by = ?, reviewed_at = ? WHERE id = ? AND status = 'PENDING'",
+            args: [req.user.username, now, change.id],
+            mustChange: true
+          },
+          {
+            sql: `UPDATE guide_pages SET
+              title = COALESCE(?, title), category = COALESCE(?, category), tags = COALESCE(?, tags),
+              game_version = COALESCE(?, game_version), summary = COALESCE(?, summary),
+              content = ?, content_blocks = COALESCE(?, content_blocks), version = ?, updated_at = ?
+              WHERE id = ? AND version = ?`,
+            args: [change.new_title || null, change.new_category || null, change.new_tags || null,
+              change.new_game_version || null, change.new_summary || null,
+              newContent, blocksJson, newVersion, now, page.id, page.version],
+            mustChange: true
+          },
+          {
+            sql: `INSERT INTO guide_versions (id, guide_id, version, snapshot, snapshot_blocks, changed_by, changed_by_id, approved_by, reason, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            args: [globalThis.crypto.randomUUID(), page.id, newVersion, newContent, blocksJson || page.content_blocks || null,
+              change.username, change.user_id, req.user.username, change.change_reason, now]
+          },
+          {
+            sql: `INSERT INTO guide_contributors (user_id, page_id, approved_changes, rejected_changes, total_edits, last_edit_time)
+              VALUES (?, ?, 1, 0, 1, ?)
+              ON CONFLICT(user_id, page_id) DO UPDATE SET approved_changes = approved_changes + 1, total_edits = total_edits + 1, last_edit_time = ?`,
+            args: [change.user_id, page.id, now, now]
+          }
+        ]);
+      } catch (dbErr) {
+        if (dbErr.code !== 'NOTHING_CHANGED') throw dbErr;
+        return res.status(409).json({ error: 'This change or its page was updated by someone else. Reload and check again.' });
+      }
+      invalidateTursoCache('guide_pages');
 
 
       indexSingleWikiPage(page.id).catch(err => console.warn('[Wiki Sync] Error indexing approved change:', err.message));
@@ -4641,7 +4643,8 @@ a:hover{background:#2ea043}
   app.post('/api/wiki/changes/:id/reject', requireAuth, requireWikiRole('moderator'), express.json(), async (req, res) => {
     try {
       const now = Date.now();
-      await memoryRun('UPDATE guide_changes SET status = ?, reviewed_by = ?, reviewed_at = ?, moderator_notes = ? WHERE id = ?', ['REJECTED', req.user.username, now, req.body?.notes || '', req.params.id]);
+      const result = await memoryRun("UPDATE guide_changes SET status = 'REJECTED', reviewed_by = ?, reviewed_at = ?, moderator_notes = ? WHERE id = ? AND status = 'PENDING'", [req.user.username, now, req.body?.notes || '', req.params.id]);
+      if (result.rowsAffected === 0) return res.status(409).json({ error: 'This change was not found or was already reviewed.' });
       res.json({ success: true });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
@@ -4651,7 +4654,8 @@ a:hover{background:#2ea043}
   app.get('/api/wiki/pages/:id/versions', async (req, res) => {
     try {
       const page = await resolveWikiPage(req.params.id);
-      const guideId = page ? page.id : req.params.id;
+      if (!page || !canReadWikiPage(page, await wikiReader(req))) return res.status(404).json({error: 'Not found'});
+      const guideId = page.id;
       const versions = await memoryAll(`
         SELECT id, version, changed_by, approved_by, reason, game_version, created_at
         FROM guide_versions WHERE guide_id = ? ORDER BY version DESC
@@ -4663,7 +4667,8 @@ a:hover{background:#2ea043}
   app.get('/api/wiki/versions/:id', async (req, res) => {
     try {
       const version = await memoryGet('SELECT * FROM guide_versions WHERE id = ?', [req.params.id]);
-      if (!version) return res.status(404).json({error: 'Not found'});
+      const versionPage = version ? await resolveWikiPage(version.guide_id) : null;
+      if (!versionPage || !canReadWikiPage(versionPage, await wikiReader(req))) return res.status(404).json({error: 'Not found'});
       if (version.snapshot_blocks && typeof version.snapshot_blocks === 'string') {
         try { version.snapshot_blocks = JSON.parse(version.snapshot_blocks); } catch {}
       }
@@ -4682,7 +4687,12 @@ a:hover{background:#2ea043}
 
       const newVersion = page.version + 1;
       const now = Date.now();
-      const blocksJson = target.snapshot_blocks || null;
+      // Older versions stored the blocks encoded twice. Written back like that, the page would not open.
+      let blocksJson = target.snapshot_blocks || null;
+      try {
+        const once = blocksJson ? JSON.parse(blocksJson) : null;
+        if (typeof once === 'string') blocksJson = once;
+      } catch {}
 
       await memoryRun('UPDATE guide_pages SET content = ?, content_blocks = COALESCE(?, content_blocks), version = ?, updated_at = ? WHERE id = ?', [target.snapshot, blocksJson, newVersion, now, page.id]);
 
@@ -4703,6 +4713,7 @@ a:hover{background:#2ea043}
   app.get('/api/wiki/pages/:id/comments', async (req, res) => {
     try {
       const page = await resolveWikiPage(req.params.id);
+      if (page && !canReadWikiPage(page, await wikiReader(req))) return res.status(404).json({error: 'Not found'});
       const pageId = page ? page.id : req.params.id;
       const after = parseInt(req.query.after || req.query.since || '0', 10) || 0;
       const comments = after > 0
@@ -4721,7 +4732,7 @@ a:hover{background:#2ea043}
         return res.status(304).end();
       }
       res.setHeader('ETag', etag);
-      res.setHeader('Cache-Control', 'public, max-age=5, must-revalidate');
+      res.setHeader('Cache-Control', page?.status === 'published' ? 'public, max-age=5, must-revalidate' : 'private, no-store');
       res.json(comments);
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
@@ -4731,7 +4742,8 @@ a:hover{background:#2ea043}
       const { content, parent_id, type } = req.body;
       if (!content || !content.trim()) return res.status(400).json({error: 'Comment cannot be empty'});
       const page = await resolveWikiPage(req.params.id);
-      const pageId = page ? page.id : req.params.id;
+      if (!page || !canReadWikiPage(page, await wikiReader(req))) return res.status(404).json({error: 'Not found'});
+      const pageId = page.id;
 
 
       const recent = await memoryGet('SELECT COUNT(*) as count FROM wiki_comments WHERE user_id = ? AND created_at > ?', [req.user.userId, Date.now() - 10000]);
@@ -4747,7 +4759,7 @@ a:hover{background:#2ea043}
     try {
       const comment = await memoryGet('SELECT * FROM wiki_comments WHERE id = ?', [req.params.id]);
       if (!comment) return res.status(404).json({error: 'Not found'});
-      if (comment.user_id !== req.user.userId && req.user.role !== 'owner') {
+      if (comment.user_id !== req.user.userId && !(await hasWikiRole(req, 'moderator'))) {
         return res.status(403).json({error: 'Not authorized'});
       }
       await memoryRun('DELETE FROM wiki_comments WHERE id = ?', [req.params.id]);
@@ -4797,7 +4809,8 @@ a:hover{background:#2ea043}
   app.post('/api/wiki/pages/:id/lock', requireAuth, requireWikiRole('moderator'), express.json(), async (req, res) => {
     try {
       const page = await resolveWikiPage(req.params.id);
-      const pageId = page ? page.id : req.params.id;
+      if (!page) return res.status(404).json({error: 'Not found'});
+      const pageId = page.id;
       await memoryRun('UPDATE guide_pages SET locked = ? WHERE id = ?', [req.body.locked ? 1 : 0, pageId]);
       if (req.body.locked) {
         await memoryRun('INSERT OR REPLACE INTO wiki_page_locks (page_id, locked_by, locked_at, reason) VALUES (?, ?, ?, ?)', [pageId, req.user.userId, Date.now(), req.body.reason || '']);
@@ -4809,6 +4822,7 @@ a:hover{background:#2ea043}
   });
 
 
+  const wikiApprovalRequests = new LRUCache({ max: 500, ttl: 60 * 60 * 1000 });
   app.post('/api/wiki/pages/:id/request-approval', requireAuth, express.json(), async (req, res) => {
     try {
       const page = await resolveWikiPage(req.params.id);
@@ -4818,6 +4832,12 @@ a:hover{background:#2ea043}
 
       const pageAuthor = page.created_by || page.author_id;
       if (!pageAuthor || pageAuthor !== req.user.userId) return res.status(403).json({error: 'Only the author can request approval'});
+
+      const lastRequest = wikiApprovalRequests.get(page.id) || 0;
+      if (Date.now() - lastRequest < 60 * 60 * 1000) {
+        return res.status(429).json({ error: 'Approval was already requested. You can ask again in an hour.' });
+      }
+      wikiApprovalRequests.set(page.id, Date.now());
 
       if (clientInstance && !clientInstance.isDummy) {
         const ownerId = OWNER_ID;
@@ -4846,7 +4866,8 @@ a:hover{background:#2ea043}
         return res.status(400).json({error: 'Invalid status'});
       }
       const page = await resolveWikiPage(req.params.id);
-      const pageId = page ? page.id : req.params.id;
+      if (!page) return res.status(404).json({error: 'Not found'});
+      const pageId = page.id;
       await memoryRun('UPDATE guide_pages SET status = ? WHERE id = ?', [status, pageId]);
       invalidateTursoCache('guide_pages');
 
@@ -4860,7 +4881,8 @@ a:hover{background:#2ea043}
   app.post('/api/wiki/pages/:id/pin', requireAuth, requireWikiRole('moderator'), express.json(), async (req, res) => {
     try {
       const page = await resolveWikiPage(req.params.id);
-      const pageId = page ? page.id : req.params.id;
+      if (!page) return res.status(404).json({error: 'Not found'});
+      const pageId = page.id;
       await memoryRun('UPDATE guide_pages SET is_pinned = ? WHERE id = ?', [req.body.pinned ? 1 : 0, pageId]);
       invalidateTursoCache('guide_pages');
       res.json({ success: true });
@@ -4870,16 +4892,18 @@ a:hover{background:#2ea043}
   app.post('/api/wiki/pages/:id/verify', requireAuth, requireWikiRole('trusted_editor'), async (req, res) => {
     try {
       const page = await resolveWikiPage(req.params.id);
-      const pageId = page ? page.id : req.params.id;
+      if (!page) return res.status(404).json({error: 'Not found'});
+      const pageId = page.id;
       await memoryRun('UPDATE guide_pages SET last_verified_at = ?, last_verified_by = ?, needs_update = 0 WHERE id = ?', [Date.now(), req.user.username, pageId]);
       res.json({ success: true });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.post('/api/wiki/pages/:id/needs-update', requireAuth, express.json(), async (req, res) => {
+  app.post('/api/wiki/pages/:id/needs-update', requireAuth, requireWikiRole('contributor'), express.json(), async (req, res) => {
     try {
       const page = await resolveWikiPage(req.params.id);
-      const pageId = page ? page.id : req.params.id;
+      if (!page) return res.status(404).json({error: 'Not found'});
+      const pageId = page.id;
       await memoryRun('UPDATE guide_pages SET needs_update = ? WHERE id = ?', [req.body.needs_update ? 1 : 0, pageId]);
       res.json({ success: true });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
@@ -4902,11 +4926,7 @@ a:hover{background:#2ea043}
       const page = await resolveWikiPage(req.params.id);
       if (!page) return res.status(404).json({error: 'Page not found'});
 
-      const isOwner = req.user.role === 'owner';
-      const isServerAdmin = req.user.role === 'server_admin';
-      const customRole = await memoryGet('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ?', [req.user.userId]);
-      const userWikiRole = customRole?.wiki_role || 'contributor';
-      const isAdmin = isOwner || isServerAdmin || userWikiRole === 'admin';
+      const isAdmin = await hasWikiRole(req, 'admin');
 
 
 
@@ -4917,6 +4937,7 @@ a:hover{background:#2ea043}
 
       const deleteStatements = [
         { sql: 'DELETE FROM wiki_comments WHERE page_id = ?', args: [page.id] },
+        { sql: 'DELETE FROM wiki_page_reactions WHERE page_id = ?', args: [page.id] },
         { sql: 'DELETE FROM guide_versions WHERE guide_id = ?', args: [page.id] },
         { sql: 'DELETE FROM guide_contributors WHERE page_id = ?', args: [page.id] },
         { sql: 'DELETE FROM guide_changes WHERE guide_id = ?', args: [page.id] },
@@ -5052,7 +5073,7 @@ a:hover{background:#2ea043}
 
   app.get('/api/wiki/users/role', requireAuth, async (req, res) => {
     try {
-      const customRole = await memoryGet('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ?', [req.user.userId]);
+      const customRole = await memoryGet('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ? ORDER BY granted_at DESC LIMIT 1', [req.user.userId]);
       const isOwner = req.user.role === 'owner';
       const isServerAdmin = req.user.role === 'server_admin';
       const defaultRole = (isOwner || isServerAdmin) ? 'admin' : 'contributor';
@@ -5084,8 +5105,9 @@ a:hover{background:#2ea043}
   app.get('/api/wiki/search', async (req, res) => {
     try {
       const { q, category, tag, page_type, patch, contributor, pve, beginner } = req.query;
-      let sql = `SELECT id, slug, title, category, page_type, tags, game_version, summary, version, status, locked, needs_update, patch_version, created_by_name, created_at, updated_at FROM guide_pages WHERE 1=1`;
-      const params = [];
+      const visible = wikiVisibility(await wikiReader(req));
+      let sql = `SELECT id, slug, title, category, page_type, tags, game_version, summary, version, status, locked, needs_update, patch_version, created_by_name, created_at, updated_at FROM guide_pages WHERE ${visible.sql}`;
+      const params = [...visible.params];
 
       if (q) { sql += ' AND (title LIKE ? OR summary LIKE ? OR tags LIKE ?)'; params.push(`%${q}%`, `%${q}%`, `%${q}%`); }
       if (category) { sql += ' AND category = ?'; params.push(category); }
@@ -5217,19 +5239,6 @@ a:hover{background:#2ea043}
   }
 
 
-  async function deleteFileBytes(record) {
-    if (record.storage === 'chunked') {
-      await memoryRun('DELETE FROM media_chunks WHERE media_id = ?', [record.id]);
-    }
-    if (record.storage !== 'embedded') {
-      const filePath = path.join(__dirname, 'public', record.url || record.image_url);
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-    }
-  }
-
-
-
-
   const _schemaCheckedTables = new Set();
   async function ensureTableColumns(table, desired) {
     if (_schemaCheckedTables.has(table)) return;
@@ -5292,7 +5301,7 @@ a:hover{background:#2ea043}
     }
   }).single('file');
 
-  app.post('/api/wiki/media/upload', requireAuth, async (req, res) => {
+  app.post('/api/wiki/media/upload', requireAuth, requireWikiRole('contributor'), async (req, res) => {
     uploadMiddleware(req, res, async function (err) {
       if (err instanceof multer.MulterError) return res.status(400).json({ error: 'Upload failed' });
       else if (err) return res.status(400).json({ error: 'Upload failed' });
@@ -5432,7 +5441,10 @@ a:hover{background:#2ea043}
         if (rest.storage && rest.storage !== 'disk') rest.url = `/api/wiki/media/${rest.id}/file`;
         return rest;
       });
-      const total = (await memoryGet('SELECT COUNT(*) as count FROM wiki_media')).count;
+      const total = (await memoryGet(
+        `SELECT COUNT(*) as count FROM wiki_media${search ? ' WHERE filename LIKE ? OR alt_text LIKE ?' : ''}`,
+        search ? params.slice(0, 2) : []
+      )).count;
       res.json({ items, total, page, limit });
     } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
   });
@@ -5440,14 +5452,14 @@ a:hover{background:#2ea043}
 
 
 
-  app.get('/api/wiki/media/:id/file', async (req, res) => {
+  app.get('/api/wiki/media/:id/file', optionalAuth, async (req, res) => {
     try {
       const media = await memoryGet('SELECT * FROM wiki_media WHERE id = ?', [req.params.id], { cacheable: false });
       if (!media) return res.status(404).json({ error: 'Not found' });
-      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       if (media.storage === 'github' || media.storage === 'github_release') {
         return await streamMediaAsset(media.id, req, res, { memoryRun, memoryAll, memoryGet });
       }
+      const cacheForever = () => res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       if (media.storage === 'embedded' || media.storage === 'chunked') {
         const bytes = await loadFileBytes(media);
         if (!bytes) return res.status(404).json({ error: 'File missing' });
@@ -5457,10 +5469,12 @@ a:hover{background:#2ea043}
 
         const headers = safeMediaHeaders({ storedMime: media.mime_type, filename: media.filename, buffer: bytes });
         for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
+        cacheForever();
         return res.send(bytes);
       }
-      const filePath = path.join(__dirname, 'public', media.url);
-      if (fs.existsSync(filePath)) {
+      const filePath = resolveSafePublicPath(media.url);
+      if (filePath && fs.existsSync(filePath)) {
+        cacheForever();
         const headers = safeMediaHeaders({ storedMime: media.mime_type, filename: media.filename || media.url });
         return res.sendFile(filePath, { headers });
       }
@@ -5471,7 +5485,7 @@ a:hover{background:#2ea043}
   });
 
 
-  app.get('/v1/media/:id', async (req, res) => {
+  app.get('/v1/media/:id', optionalAuth, async (req, res) => {
     try {
       await streamMediaAsset(req.params.id, req, res, { memoryRun, memoryAll, memoryGet });
     } catch (e) {
@@ -5479,7 +5493,7 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.get('/api/media/:id', async (req, res) => {
+  app.get('/api/media/:id', optionalAuth, async (req, res) => {
     try {
       await streamMediaAsset(req.params.id, req, res, { memoryRun, memoryAll, memoryGet });
     } catch (e) {
@@ -5492,9 +5506,11 @@ a:hover{background:#2ea043}
     try {
       const since = parseInt(req.query.since || req.headers['if-modified-since'] || '0', 10) || 0;
       let sql = 'SELECT id, slug, title, category, page_type, tags, game_version, summary, version, status, is_pinned, locked, needs_update, patch_version, last_verified_at, created_by_name, created_at, updated_at FROM guide_pages';
-      const params = [];
+      const visible = wikiVisibility(await wikiReader(req));
+      const params = [...visible.params];
+      sql += ` WHERE ${visible.sql}`;
       if (since > 0) {
-        sql += ' WHERE updated_at > ?';
+        sql += ' AND updated_at > ?';
         params.push(since);
       }
       sql += ' ORDER BY updated_at ASC';
@@ -5518,13 +5534,15 @@ a:hover{background:#2ea043}
 
 
       const isUploader = String(media.uploaded_by || '') === String(req.user.userId);
-      const isPrivileged = req.user.role === 'owner' || req.user.role === 'server_admin';
+      const isPrivileged = req.user.role === 'owner'
+        || (req.user.role === 'server_admin' && await hasWikiRole(req, 'admin'));
       if (!isUploader && !isPrivileged) {
         return res.status(403).json({ error: 'Not allowed to delete this media' });
       }
 
       if (media.storage === 'github' || media.storage === 'github_release') {
-        await deleteMediaAsset(req.params.id, { user: req.user }, { memoryRun, memoryAll, memoryGet });
+        const removed = await deleteMediaAsset(req.params.id, { user: req.user, allowed: true }, { memoryRun, memoryAll, memoryGet });
+        if (removed.notFound) await memoryRun('DELETE FROM wiki_media WHERE id = ?', [req.params.id]);
         return res.json({ success: true });
       }
 
@@ -5533,8 +5551,8 @@ a:hover{background:#2ea043}
         await memoryRun('DELETE FROM media_chunks WHERE media_id = ?', [req.params.id]);
       }
       if (media.storage === 'disk') {
-        const filePath = path.join(__dirname, 'public', media.url);
-        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+        const filePath = resolveSafePublicPath(media.url);
+        if (filePath && fs.existsSync(filePath)) fs.unlinkSync(filePath);
       }
 
       let retries = 3;
@@ -5560,17 +5578,22 @@ a:hover{background:#2ea043}
   app.get('/api/wiki/relations/:pageId', async (req, res) => {
     try {
       const relations = await memoryAll(`
-        SELECT r.*, p1.title as from_title, p2.title as to_title
+        SELECT r.*, p1.title as from_title, p2.title as to_title,
+          p1.status as from_status, p1.created_by as from_author, p2.status as to_status, p2.created_by as to_author
         FROM wiki_page_relations r
         LEFT JOIN guide_pages p1 ON r.from_page_id = p1.id
         LEFT JOIN guide_pages p2 ON r.to_page_id = p2.id
         WHERE r.from_page_id = ? OR r.to_page_id = ?
       `, [req.params.pageId, req.params.pageId]);
-      res.json(relations);
+      const reader = await wikiReader(req);
+      res.json(relations
+        .filter(r => canReadWikiPage({ status: r.from_status, created_by: r.from_author }, reader)
+          && canReadWikiPage({ status: r.to_status, created_by: r.to_author }, reader))
+        .map(({ from_status, from_author, to_status, to_author, ...relation }) => relation));
     } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
   });
 
-  app.post('/api/wiki/relations', requireAuth, async (req, res) => {
+  app.post('/api/wiki/relations', requireAuth, requireWikiRole('contributor'), async (req, res) => {
     try {
       const { from_page_id, to_page_id, relation_type, metadata } = req.body;
       if (!from_page_id || !to_page_id || !relation_type) {
@@ -5585,10 +5608,10 @@ a:hover{background:#2ea043}
     } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
   });
 
-  app.delete('/api/wiki/relations/:id', requireAuth, async (req, res) => {
+  app.delete('/api/wiki/relations/:id', requireAuth, requireWikiRole('trusted_editor'), async (req, res) => {
     try {
       const result = await memoryRun('DELETE FROM wiki_page_relations WHERE id = ?', [req.params.id]);
-      if (result.changes === 0) return res.status(404).json({ error: 'Not found' });
+      if (result.rowsAffected === 0) return res.status(404).json({ error: 'Not found' });
       res.json({ success: true });
     } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
   });
@@ -5630,16 +5653,17 @@ a:hover{background:#2ea043}
 
 
   app.get('/api/wiki/guides', async (req, res) => {
+    const visible = wikiVisibility(await wikiReader(req));
     const rows = await memoryAll(`
       SELECT id, slug, title, category, metadata, version, updated_at
-      FROM guide_pages ORDER BY sort_order, title
-    `);
+      FROM guide_pages WHERE ${visible.sql} ORDER BY sort_order, title
+    `, visible.params);
     res.json(rows);
   });
 
   app.get('/api/wiki/guides/:slug', async (req, res) => {
     const guide = await memoryGet('SELECT * FROM guide_pages WHERE slug = ?', [req.params.slug]);
-    if (!guide) return res.status(404).json({error: 'Not found'});
+    if (!guide || !canReadWikiPage(guide, await wikiReader(req))) return res.status(404).json({error: 'Not found'});
     res.json(guide);
   });
 
@@ -7325,17 +7349,19 @@ a:hover{background:#2ea043}
       if (!sticker) return res.status(404).json({ error: 'Sticker not found' });
 
       const isOwner = req.user.role === 'owner' || String(req.user.userId) === String(OWNER_ID);
-      let isGuildAdmin = false;
-      if (!isOwner && sticker.guild_id && sticker.guild_id !== 'global') {
-        const verdict = await verifyGuildAdminLive(req.user, String(sticker.guild_id));
+      // Uploading needs admin rights, so removing one's own upload does too: a
+      // former admin must not be able to delete the server's emojis.
+      let mayDelete = isOwner;
+      if (!isOwner && String(sticker.uploaded_by) === String(req.user.userId)) {
+        const guildBound = sticker.guild_id && sticker.guild_id !== 'global';
+        const verdict = guildBound ? await verifyGuildAdminLive(req.user, String(sticker.guild_id)) : 'ok';
         if (verdict === 'unverifiable') {
           return res.status(503).json({ error: 'Could not verify Discord permissions. Please try again.' });
         }
-        isGuildAdmin = verdict === 'ok';
+        mayDelete = verdict === 'ok';
       }
-
-      if (!isOwner && !isGuildAdmin) {
-        return res.status(403).json({ error: 'Permission denied: Only a current Server Admin or the Bot Owner can delete this sticker.' });
+      if (!mayDelete) {
+        return res.status(403).json({ error: 'Permission denied: Only the uploader (while a server admin) or the Bot Owner can delete this sticker.' });
       }
 
 

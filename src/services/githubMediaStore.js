@@ -1,5 +1,4 @@
 import https from 'node:https';
-import http from 'node:http';
 import crypto from 'node:crypto';
 import { URL } from 'node:url';
 import { storageQuota } from './storageQuota.js';
@@ -8,6 +7,8 @@ import { MEDIA_ASSETS_SCHEMA_STATEMENTS } from '../database/schema/features.js';
 
 let _deps = null;
 let _cachedRelease = null;
+let _uploadedSinceCached = 0;
+const UPSTREAM_TIMEOUT_MS = 60000;
 let _activeReleaseTag = 'media-v1';
 
 export function initGithubMediaStore(deps) {
@@ -110,6 +111,7 @@ function githubApiRequest({ hostname = 'api.github.com', path, method = 'GET', h
       });
     });
 
+    req.setTimeout(UPSTREAM_TIMEOUT_MS, () => req.destroy(new Error('GitHub did not answer in time')));
     req.on('error', reject);
     if (body) {
       if (Buffer.isBuffer(body) || typeof body === 'string') {
@@ -127,7 +129,7 @@ function githubApiRequest({ hostname = 'api.github.com', path, method = 'GET', h
 
 
 export async function getActiveMediaRelease(config = getMediaConfig()) {
-  if (_cachedRelease && _cachedRelease.assets_count < 950) {
+  if (_cachedRelease && (_cachedRelease.assets?.length || 0) + _uploadedSinceCached < 950) {
     return _cachedRelease;
   }
 
@@ -185,6 +187,7 @@ export async function getActiveMediaRelease(config = getMediaConfig()) {
   }
 
   _cachedRelease = target;
+  _uploadedSinceCached = 0;
   return target;
 }
 
@@ -284,6 +287,7 @@ export async function uploadMediaAsset({
         });
       });
 
+      req.setTimeout(UPSTREAM_TIMEOUT_MS, () => req.destroy(new Error('GitHub did not answer in time')));
       req.on('error', reject);
       req.write(buffer);
       req.end();
@@ -293,6 +297,7 @@ export async function uploadMediaAsset({
       throw new Error(`GitHub asset upload failed: HTTP ${uploadRes.statusCode} - ${uploadRes.text}`);
     }
 
+    _uploadedSinceCached++;
     const assetInfo = uploadRes.json();
     const assetId = assetInfo.id;
     const nowTs = Date.now();
@@ -365,9 +370,9 @@ function streamUpstreamBinary(urlStr, headers, resClient, maxRedirects = 5) {
     if (maxRedirects <= 0) return reject(new Error('Too many upstream redirects'));
 
     const parsed = new URL(urlStr);
-    const lib = parsed.protocol === 'http:' ? http : https;
+    if (parsed.protocol !== 'https:') return reject(new Error('Upstream address is not https'));
 
-    const req = lib.request(parsed, {
+    const req = https.request(parsed, {
       method: 'GET',
       headers: {
         'User-Agent': 'MoonStomper-Media-Proxy',
@@ -376,6 +381,7 @@ function streamUpstreamBinary(urlStr, headers, resClient, maxRedirects = 5) {
     }, (res) => {
 
       if (res.statusCode === 301 || res.statusCode === 302 || res.statusCode === 307 || res.statusCode === 308) {
+        res.resume();
         const nextUrl = res.headers.location;
         if (!nextUrl) return reject(new Error('Upstream redirect without location header'));
 
@@ -388,15 +394,18 @@ function streamUpstreamBinary(urlStr, headers, resClient, maxRedirects = 5) {
 
 
       const statusCode = res.statusCode || 200;
+      if (statusCode >= 400 && statusCode !== 416) {
+        res.resume();
+        return reject(new Error(`Upstream answered ${statusCode}`));
+      }
       resClient.status(statusCode);
 
 
       const allowHeaders = [
-        'content-type',
+        // content-type and content-disposition come from safeMediaHeaders, not from the upload.
         'content-length',
         'content-range',
         'accept-ranges',
-        'content-disposition',
         'etag',
         'last-modified'
       ];
@@ -413,7 +422,9 @@ function streamUpstreamBinary(urlStr, headers, resClient, maxRedirects = 5) {
       res.on('error', reject);
     });
 
+    req.setTimeout(UPSTREAM_TIMEOUT_MS, () => req.destroy(new Error('Upstream did not answer in time')));
     req.on('error', reject);
+    resClient.on?.('close', () => { if (!resClient.writableEnded) req.destroy(); });
     req.end();
   });
 }
@@ -432,7 +443,14 @@ export async function streamMediaAsset(mediaId, req, res, deps = _deps) {
     if (!wikiRow) {
       return res.status(404).json({ error: 'Media asset not found' });
     }
+    // Files kept in the database or on disk have their own route.
+    if (!String(wikiRow.storage || '').startsWith('github')) {
+      return res.redirect(302, `/api/wiki/media/${encodeURIComponent(mediaId)}/file`);
+    }
     media = wikiRow;
+  }
+  if (!media.github_owner || !media.github_repo || !media.asset_id) {
+    return res.status(404).json({ error: 'Media asset not found' });
   }
 
   const config = getMediaConfig();
@@ -483,6 +501,7 @@ export async function streamMediaAsset(mediaId, req, res, deps = _deps) {
     await streamUpstreamBinary(upstreamUrl, upstreamHeaders, res);
   } catch (err) {
     if (!res.headersSent) {
+      res.setHeader('Cache-Control', 'no-store');
       res.status(502).json({ error: 'Failed to retrieve media from upstream storage' });
     }
   }
@@ -491,7 +510,8 @@ export async function streamMediaAsset(mediaId, req, res, deps = _deps) {
 
 
 
-export async function deleteMediaAsset(mediaId, { user = null } = {}, deps = _deps) {
+/** Set allowed when the caller already checked that the user may delete it. */
+export async function deleteMediaAsset(mediaId, { user = null, allowed = false } = {}, deps = _deps) {
   await ensureMediaSchema(deps);
   const media = await deps.memoryGet('SELECT * FROM media_assets WHERE id = ?', [mediaId]);
   if (!media) return { notFound: true };
@@ -499,7 +519,7 @@ export async function deleteMediaAsset(mediaId, { user = null } = {}, deps = _de
 
   const isOwner = user?.role === 'owner';
   const isUploader = user && String(media.uploaded_by) === String(user.userId);
-  if (!isOwner && !isUploader) {
+  if (!allowed && !isOwner && !isUploader) {
     const err = new Error('Unauthorized to delete this media asset');
     err.status = 403;
     throw err;
