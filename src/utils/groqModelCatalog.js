@@ -6,6 +6,7 @@
   selectBestKey,
   fetchWithTimeout,
   readJsonWithDeadline,
+  readTextWithDeadline,
 } from './modelRouter.js';
 import { memoryAll, memoryRun } from '../database/turso.js';
 import { incrementDailyModelUsage } from '../database/memoryDb.js';
@@ -542,7 +543,7 @@ async function fetchGroqDocs() {
     cache: 'no-store',
   }, 25000);
   if (!response.ok) throw new Error(`Groq models docs returned HTTP ${response.status}`);
-  return parseGroqDocsHtml(await response.text());
+  return parseGroqDocsHtml(await readTextWithDeadline(response));
 }
 
 async function fetchGroqModelList(apiKey) {

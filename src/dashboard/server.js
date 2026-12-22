@@ -39,7 +39,7 @@ import { registerGuildRewardRoutes } from './routes/guildRewards.js';
 import { registerCodeRoutes } from './routes/codes.js';
 import { registerWwmRoutes } from './routes/wwm.js';
 import { createAppAuthMiddleware } from './middleware/appAuth.js';
-import { initMessagingHub, getMessagingHub } from '../services/messagingHub.js';
+import { initMessagingHub, getMessagingHub, closeMessagingHub } from '../services/messagingHub.js';
 import { initGithubMediaStore, uploadMediaAsset, streamMediaAsset, deleteMediaAsset, getMediaConfig } from '../services/githubMediaStore.js';
 import { createNotificationEngine } from '../services/notificationEngine.js';
 import { isUserActive } from '../services/discordPresence.js';
@@ -3473,6 +3473,13 @@ a:hover{background:#2ea043}
     }
   });
 
+  // Spreadsheet programs run cells that start with these characters as formulas.
+  const csvCell = (val) => {
+    const s = String(val ?? '');
+    const safe = /^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s) ? `'${s}` : s;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+
   app.get('/api/database/export/:dbType/:tableName', requireOwner, async (req, res) => {
     const { dbType, tableName } = req.params;
     const format = req.query.format === 'csv' ? 'csv' : 'json';
@@ -3506,7 +3513,7 @@ a:hover{background:#2ea043}
           const val = row[col];
           if (val === null || val === undefined) return '';
           const strVal = typeof val === 'object' ? JSON.stringify(val) : String(val);
-          return `"${strVal.replace(/"/g, '""')}"`;
+          return csvCell(strVal);
         }).join(',') + '\n';
         res.write(line);
       }
@@ -7515,12 +7522,6 @@ a:hover{background:#2ea043}
       }
 
 
-      const csvCell = (val) => {
-        const s = String(val ?? '');
-        const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-        return `"${safe.replace(/"/g, '""')}"`;
-      };
-
       const headers = ['User ID', 'Username', 'Status', 'Role Selected', 'Approval Status', 'Checked In', 'Signup Time', ...customFields.map(f => csvCell(f.label))];
       const csvRows = [headers.join(',')];
 
@@ -8670,7 +8671,14 @@ a:hover{background:#2ea043}
     console.log(`[Dashboard] Received ${signal} — closing HTTP server...`);
     try { wss?.close(); } catch {}
     try { closeVoiceSignaling(); } catch {}
+    try { closeMessagingHub(); } catch {}
 
+    // No new requests from here on. Those already running get 3 seconds before
+    // the databases close; open event streams would never end by themselves.
+    const httpClosed = Promise.race([
+      new Promise((resolve) => { server.close(() => resolve()); }),
+      new Promise((resolve) => { setTimeout(resolve, 3000); })
+    ]).then(() => { server.closeAllConnections?.(); });
 
     if (!beginShutdown()) return;
     globalThis.__setExitReason?.(`dashboard-signal:${signal}`);
@@ -8697,21 +8705,13 @@ a:hover{background:#2ea043}
         closeAppDb();
       } catch {}
     };
-    finalize().finally(() => {
-      try {
-        server.close(() => {
-          if (embedded) {
-            console.log('[Dashboard] HTTP closed (embedded mode — process exit owned by host process).');
-            return;
-          }
-          cancelHardExit();
-          process.exit(0);
-        });
-      } catch {
-        if (embedded) return;
-        cancelHardExit();
-        process.exit(0);
+    httpClosed.catch(() => null).then(finalize).finally(() => {
+      if (embedded) {
+        console.log('[Dashboard] HTTP closed (embedded mode — process exit owned by host process).');
+        return;
       }
+      cancelHardExit();
+      process.exit(0);
     });
   };
   process.once('SIGTERM', () => gracefulShutdown('SIGTERM'));
