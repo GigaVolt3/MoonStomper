@@ -90,19 +90,16 @@ export async function syncMemberRoles(member, primary, secondary, externalRolesC
 
 
     if (rolesToRemove.length > 0 || rolesToAdd.length > 0) {
-      const currentRoleIds = Array.from(member.roles.cache.keys());
-      const toRemoveIds = rolesToRemove.map(r => r.id);
-      const toAddIds = rolesToAdd.map(r => r.id);
-
-      const newRoleIds = currentRoleIds
-        .filter(id => !toRemoveIds.includes(id))
-        .concat(toAddIds);
-
-      const uniqueRoleIds = Array.from(new Set(newRoleIds));
-
-      await member.roles.set(uniqueRoleIds, 'Syncing active nameplate loadout').catch(err => {
-        console.warn(`⚠️ Could not sync roles for ${member.user.tag}:`, err.message);
-      });
+      // One request per role. Sending the whole list would also remove any role
+      // that was added in Discord but has not reached this cache yet.
+      const failures = [];
+      const reason = 'Syncing active nameplate loadout';
+      for (const role of rolesToRemove) await member.roles.remove(role.id, reason).catch(err => failures.push(err.message));
+      for (const role of rolesToAdd) await member.roles.add(role.id, reason).catch(err => failures.push(err.message));
+      if (failures.length > 0) {
+        console.warn(`⚠️ Could not sync all roles for ${member.user.tag}:`, failures[0]);
+        return;
+      }
       console.log(`✅ Synchronized roles for ${member.user.tag} (Added: ${rolesToAdd.map(r => r.name).join(', ') || 'None'}, Removed: ${rolesToRemove.map(r => r.name).join(', ') || 'None'})`);
     }
 

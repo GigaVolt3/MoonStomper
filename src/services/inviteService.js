@@ -349,6 +349,9 @@ export async function extendInviteRecord({ inviteId, inviterId, deps: overrides 
     return { success: false, code: row.status, error: `This invitation is ${row.status}.` };
   }
   const now = Date.now();
+  if (Number(row.expires_at) <= now) {
+    return { success: false, code: 'expired', error: 'This invitation has expired. Send a new one.' };
+  }
   const expiresAt = now + INVITE_TTL_MS;
   await deps.memoryRun(
     'UPDATE user_invitations SET expires_at = ?, updated_at = ? WHERE id = ? AND status = ?',
@@ -420,8 +423,9 @@ export async function sendDiscipleInvite(inviterId, inviteeId, deps = {}) {
   return { success: true, dmSent: true, invitationId: created.invitation.id, message: `Invitation sent to <@${inviteeId}>.` };
 }
 
-// Legacy DM buttons carry only the two ids. Resolve the latest pending row,
-// or create one so old buttons keep working after the inbox ships.
+// DM buttons carry only the two ids. Resolve the latest pending row. Buttons sent
+// before the inbox existed have no row at all and still work; an invitation that
+// was cancelled, declined or has expired does not come back to life.
 export async function acceptInviteForParties({ type, inviterId, inviteeId, deps: overrides = {} }) {
   const deps = withDeps(overrides);
   const pending = await deps.memoryGet(
@@ -430,6 +434,12 @@ export async function acceptInviteForParties({ type, inviterId, inviteeId, deps:
   );
   let inviteId = pending?.id;
   if (!inviteId) {
+    const ended = await deps.memoryGet(
+      "SELECT status FROM user_invitations WHERE type = ? AND inviter_id = ? AND invitee_id = ? ORDER BY created_at DESC LIMIT 1",
+      [type, inviterId, inviteeId]
+    );
+    if (ended?.status === 'accepted') return { success: true, already: true, status: 'accepted' };
+    if (ended) return { success: false, code: ended.status, error: `This invitation is ${ended.status}.` };
     const created = await createInviteRecord({ type, inviterId, inviteeId, deps: overrides });
     if (!created.success) return { success: false, code: created.code, error: created.error };
     inviteId = created.invitation.id;

@@ -114,14 +114,22 @@ describe('/set voice permissions', () => {
     await setExecute(interaction);
     expect(bindVoiceChannel).toHaveBeenCalledTimes(1);
     expect(bindVoiceChannel).toHaveBeenCalledWith(interaction.guild, 'vc1');
-    expect(calls.reply[0].content).toContain('#Gaming');
+    expect(calls.editReply[0].content).toContain('#Gaming');
+  });
+
+  it('allows the bot owner without any server role', async () => {
+    vi.stubEnv('BOT_OWNER_ID', OWNER_ID);
+    const { interaction } = makeInteraction({ userId: OWNER_ID, subcommand: 'voice', channel });
+    await setExecute(interaction);
+    vi.unstubAllEnvs();
+    expect(bindVoiceChannel).toHaveBeenCalledTimes(1);
   });
 
   it('allows an Administrator', async () => {
     const { interaction, calls } = makeInteraction({ administrator: true, subcommand: 'voice', channel });
     await setExecute(interaction);
     expect(bindVoiceChannel).toHaveBeenCalledTimes(1);
-    expect(calls.reply[0].content).toContain('#Gaming');
+    expect(calls.editReply[0].content).toContain('#Gaming');
   });
 });
 

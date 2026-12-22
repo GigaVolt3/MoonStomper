@@ -1,5 +1,6 @@
 import _discordPkg from 'discord.js';
 const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, EmbedBuilder, MessageFlags } = _discordPkg;
+import { isBotOwner } from '../utils/constants.js';
 import { createEvent } from '../database/eventsDb.js';
 import { dashboardUrl } from '../utils/dashboardLinks.js';
 import crypto from 'crypto';
@@ -47,7 +48,7 @@ export async function execute(interaction) {
   }
 
   if (subcommand === 'create') {
-    const isLeaderOrAdmin = interaction.member.permissions.has('ManageGuild') || interaction.member.roles.cache.some(r => r.name.toLowerCase() === 'leader');
+    const isLeaderOrAdmin = isBotOwner(interaction.user.id) || interaction.member.permissions.has('ManageGuild') || interaction.member.roles.cache.some(r => r.name.toLowerCase() === 'leader');
     if (!isLeaderOrAdmin) {
       return interaction.reply({
         content: 'Only server leaders and administrators can create events. You can create a giveaway or a tournament instead.',

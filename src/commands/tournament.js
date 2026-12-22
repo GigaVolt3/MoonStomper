@@ -1,5 +1,6 @@
 import _discordPkg from 'discord.js';
 const { SlashCommandBuilder, MessageFlags } = _discordPkg;
+import { isBotOwner } from '../utils/constants.js';
 import { createEvent, getEvent, updateEvent, addTournamentJudge, removeTournamentJudge } from '../database/eventsDb.js';
 import { buildEventEmbed, buildEventComponents, syncEventDiscordEmbed } from '../services/eventSyncService.js';
 import crypto from 'crypto';
@@ -84,11 +85,11 @@ export async function execute(interaction) {
     const eventId = interaction.options.getString('event_id');
 
     const event = getEvent(eventId);
-    if (!event || event.event_type !== 'tournament') {
+    if (!event || event.event_type !== 'tournament' || event.guild_id !== interaction.guild?.id) {
       return interaction.reply({ content: 'Tournament event not found.', flags: MessageFlags.Ephemeral });
     }
 
-    if (event.leader_id !== interaction.user.id && !interaction.member.permissions.has('ManageGuild')) {
+    if (event.leader_id !== interaction.user.id && !interaction.member.permissions.has('ManageGuild') && !isBotOwner(interaction.user.id)) {
       return interaction.reply({ content: 'Only the event creator or server admins can assign judges.', flags: MessageFlags.Ephemeral });
     }
 

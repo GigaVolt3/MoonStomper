@@ -1,3 +1,4 @@
+import { LRUCache } from 'lru-cache';
 import { memoryRun, memoryAll } from '../database/turso.js';
 import { PRESENCE_SCHEMA_SQL } from '../database/schema/features.js';
 import { splitSqlStatements } from '../database/schema/runner.js';
@@ -119,6 +120,21 @@ function mirror(uid, status) {
 
 
 
+
+// The bot does not cache presences (memory), so it keeps only who plays the game.
+const GAME_NAME = 'where winds meet';
+const playing = new LRUCache({ max: 5000, ttl: 12 * 60 * 60 * 1000 });
+
+export function recordGameActivity(userId, activities) {
+  const uid = String(userId || '');
+  if (!uid) return;
+  if ((activities || []).some(a => a?.name?.toLowerCase() === GAME_NAME)) playing.set(uid, true);
+  else playing.delete(uid);
+}
+
+export function playingUserIds() {
+  return [...playing.keys()];
+}
 
 export function recordPresence(userId, status) {
   const uid = String(userId || '');

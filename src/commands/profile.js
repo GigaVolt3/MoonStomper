@@ -143,9 +143,10 @@ export async function execute(interaction) {
 
 
   const targetMember = interaction.guild ? await interaction.guild.members.fetch(targetUser.id).catch(() => null) : null;
-  if (targetMember && isReg && profile.loadout) {
+  // Looking at someone else's profile must not change their roles.
+  if (isSelf && targetMember && isReg && profile.loadout) {
     const { syncMemberRoles } = await import('../utils/roles.js');
-    await syncMemberRoles(targetMember, profile.loadout.primary || 'Strategic Sword', profile.loadout.secondary || 'None').catch(err => console.error("Role sync failed:", err));
+    await syncMemberRoles(targetMember, profile.loadout.primary || 'None', profile.loadout.secondary || 'None').catch(err => console.error("Role sync failed:", err));
   }
 
   const embed = createNameplateEmbed(profile, targetUser, isReg, isSelf);

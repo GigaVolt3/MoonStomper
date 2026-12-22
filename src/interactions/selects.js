@@ -1,5 +1,6 @@
 import _discordPkg from 'discord.js';
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ComponentType , MessageFlags } = _discordPkg;
+import { isLeaderOrManager } from '../utils/discordUtils.js';
 import { getProfile, saveProfile, hasProfile } from '../database/db.js';
 import { sendPartnerInvite, sendDiscipleInvite } from '../services/inviteService.js';
 import { findInnerWay } from '../utils/innerWays.js';
@@ -129,7 +130,7 @@ async function handleVacationDurationSelect(interaction) {
 async function handleAddProfileSelect(interaction) {
   const adminId = interaction.customId.split('_').pop();
 
-  if (interaction.user.id !== adminId) {
+  if (interaction.user.id !== adminId || !isLeaderOrManager(interaction)) {
     return interaction.reply({ content: 'You cannot use this menu.', flags: MessageFlags.Ephemeral });
   }
 
@@ -153,7 +154,7 @@ async function handleAddProfileSelect(interaction) {
 async function handleAddProfileManualSelect(interaction) {
   const adminId = interaction.customId.split('_').pop();
 
-  if (interaction.user.id !== adminId) {
+  if (interaction.user.id !== adminId || !isLeaderOrManager(interaction)) {
     return interaction.reply({ content: 'You cannot use this menu.', flags: MessageFlags.Ephemeral });
   }
 

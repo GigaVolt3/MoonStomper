@@ -58,7 +58,7 @@ async function handleVacationExtensionModal(interaction) {
                   { name: 'In-Game Name', value: `\`${profile?.game_username || 'None'}\``, inline: true },
                   { name: 'Guild', value: `${guild.name}`, inline: true },
                   { name: 'Extended Return', value: `${result.newDurationRaw} (approx. ${result.newEndDate.toLocaleDateString()})`, inline: true },
-                  { name: 'Private Reason', value: reason, inline: false }
+                  { name: 'Private Reason', value: reason.slice(0, 1024), inline: false }
                 ],
                 timestamp: new Date().toISOString()
               }]
@@ -86,7 +86,7 @@ async function handleVacationSubmitModal(interaction) {
 
   const isPrivate = privacy === 'private';
 
-  const duration = encodedDuration.replaceAll('-', ' ');
+  const duration = String(encodedDuration || '').replaceAll('-', ' ');
 
 
   if (interaction.user.id !== targetUserId) {
@@ -104,7 +104,7 @@ async function handleVacationSubmitModal(interaction) {
     console.error("Error updating profile message on leave submit:", err)
   );
 
-  const publicReason = isPrivate ? "Private" : (reason || "None");
+  const publicReason = (isPrivate ? "Private" : (reason || "None")).slice(0, 1024);
   await interaction.editReply({
     embeds: [{
       color: 0x9b59b6,

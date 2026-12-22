@@ -1,5 +1,6 @@
 import _discordPkg from 'discord.js';
 const { SlashCommandBuilder, ChannelType, MessageFlags, PermissionFlagsBits } = _discordPkg;
+import { isBotOwner } from '../utils/constants.js';
 import { bindVoiceChannel } from '../services/voiceBridge.js';
 
 export const data = new SlashCommandBuilder()
@@ -19,6 +20,7 @@ export const data = new SlashCommandBuilder()
   );
 
 function isLeaderOrAdmin(interaction) {
+  if (isBotOwner(interaction.user?.id)) return true;
   if (!interaction.member) return false;
   const hasAdminPerm = interaction.memberPermissions?.has(PermissionFlagsBits.Administrator);
   const hasLeaderRole = interaction.member.roles?.cache?.some(r => r.name.toLowerCase() === 'leader');
@@ -43,18 +45,19 @@ export async function execute(interaction) {
   const guild = interaction.guild;
 
   try {
+    // Joining a channel can take longer than the 3 seconds Discord waits for a reply.
+    await interaction.deferReply();
     const me = guild.members.me || await guild.members.fetchMe();
     const perms = channel.permissionsFor(me);
     if (perms && (!perms.has('Connect') || !perms.has('Speak'))) {
-      return interaction.reply({
-        content: `The bot needs **Connect** and **Speak** permission in #${channel.name}. Ask a server administrator to fix the channel permissions.`,
-        flags: MessageFlags.Ephemeral
+      return interaction.editReply({
+        content: `The bot needs **Connect** and **Speak** permission in #${channel.name}. Ask a server administrator to fix the channel permissions.`
       });
     }
 
     await bindVoiceChannel(guild, channel.id);
 
-    return interaction.reply({
+    return interaction.editReply({
       content: `Bot is now in **#${channel.name}**.\n` +
         `• Bridge stays while anyone is present.\n` +
         `• Leaves on its own after **3 minutes** with nobody inside.\n` +
@@ -62,9 +65,8 @@ export async function execute(interaction) {
     });
   } catch (err) {
     console.error('[VoiceBridge] /set voice failed:', err);
-    return interaction.reply({
-      content: 'Could not join that channel. Check the channel permissions, then try again.',
-      flags: MessageFlags.Ephemeral
-    });
+    return interaction.editReply({
+      content: 'Could not join that channel. Check the channel permissions, then try again.'
+    }).catch(() => null);
   }
 }

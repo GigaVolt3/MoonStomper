@@ -1,5 +1,6 @@
 import _discordPkg from 'discord.js';
 const { SlashCommandBuilder, PermissionFlagsBits, ActionRowBuilder, UserSelectMenuBuilder, ButtonBuilder, ButtonStyle , MessageFlags } = _discordPkg;
+import { findGuildMember } from '../utils/guildMembers.js';
 import { getVacationProfiles, saveProfile, getGuildConfig, saveGuildConfig, getProfile, clearVacationStatus } from '../database/db.js';
 import { syncActiveMemberThreads } from '../utils/activeMemberSync.js';
 import { getBotOwnerId } from '../utils/constants.js';
@@ -203,9 +204,10 @@ export async function execute(interaction) {
     for (const [userId, profile] of Object.entries(dbProfiles)) {
       if (profile.vacation?.on_vacation === true) {
 
-        const member = await interaction.guild.members.fetch(userId).catch(() => null);
-        const displayName = member?.displayName || profile.username || `<@${userId}>`;
-        vacationers.push({ userId, profile, displayName });
+        // Profiles cover every server. Leave and its reason are shown only for members of this one.
+        const { member } = await findGuildMember(interaction.guild, userId);
+        if (!member) continue;
+        vacationers.push({ userId, profile, displayName: member.displayName || profile.username || userId });
       }
     }
 
@@ -220,10 +222,12 @@ export async function execute(interaction) {
       });
     }
 
-    const fields = vacationers.map(({ userId, profile, displayName }) => {
+    // Discord allows 25 fields and 6000 characters per message.
+    const shown = vacationers.slice(0, 20);
+    const fields = shown.map(({ profile, displayName }) => {
       const v = profile.vacation;
 
-      const reason = v.reason?.trim() || 'No reason provided';
+      const reason = (v.reason?.trim() || 'No reason provided').slice(0, 100);
       const privacy = v.is_private ? '🔒 Private' : '🔓 Public';
       return {
         name: `${displayName}`,
@@ -243,7 +247,7 @@ export async function execute(interaction) {
         title: `Leave registry — ${vacationers.length} on leave`,
         fields,
         timestamp: new Date().toISOString(),
-        footer: { text: 'Private reasons are visible only in this Leader panel' }
+        footer: { text: `Private reasons are visible only in this Leader panel${vacationers.length > shown.length ? `. ${vacationers.length - shown.length} more not shown.` : ''}` }
       }]
     });
   }
@@ -350,7 +354,8 @@ export async function execute(interaction) {
       if (channel && channel.isTextBased()) {
         const publicReason = isPrivate ? "Private reason" : reason;
         await channel.send({
-          content: `**Leave recorded:** <@${targetUser.id}> is on leave. Recorded by <@${interaction.user.id}>.\n• **Expected return:** ${duration} (approx. ${endDate.toLocaleDateString()})\n• **Reason:** ${publicReason}`
+          content: `**Leave recorded:** <@${targetUser.id}> is on leave. Recorded by <@${interaction.user.id}>.\n• **Expected return:** ${duration} (approx. ${endDate.toLocaleDateString()})\n• **Reason:** ${publicReason}`,
+          allowedMentions: { parse: ['users'] }
         }).catch(err => console.error("Failed to send admin file-leave notice to LOA channel:", err));
       }
     }

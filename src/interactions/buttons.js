@@ -23,7 +23,7 @@ import { updateOriginalProfileMessage } from './selects.js';
 import { acceptInviteForParties, declineInviteForParties } from '../services/inviteService.js';
 import { getBotOwnerId } from '../utils/constants.js';
 import { splitDiscordMessage } from '../utils/discordChunk.js';
-import { MODEL_TEXT_MENTIONS } from '../utils/discordUtils.js';
+import { MODEL_TEXT_MENTIONS, isLeaderOrManager } from '../utils/discordUtils.js';
 import { findRegenerationPair } from '../utils/regeneration.js';
 import { eventBus, Events } from '../services/eventBus.js';
 
@@ -200,6 +200,9 @@ async function handleConfirmRemoveButtons(interaction) {
 
 
   if (customId.startsWith('btn_cancel_remove_')) {
+    if (interaction.user.id !== parts[parts.length - 1]) {
+      return interaction.reply({ content: 'You cannot use these buttons.', flags: MessageFlags.Ephemeral });
+    }
     return interaction.update({
       content: 'Removal cancelled. No changes were made.',
       components: []
@@ -271,7 +274,7 @@ async function handleConfirmRemoveButtons(interaction) {
 async function handleSendAddProfile(interaction) {
   const adminId = interaction.customId.split('_').pop();
 
-  if (interaction.user.id !== adminId) {
+  if (interaction.user.id !== adminId || !isLeaderOrManager(interaction)) {
     return interaction.reply({ content: 'You cannot use these buttons.', flags: MessageFlags.Ephemeral });
   }
 
@@ -353,7 +356,7 @@ async function handleSendAddProfile(interaction) {
 async function handleSendAddProfileManual(interaction) {
   const adminId = interaction.customId.split('_').pop();
 
-  if (interaction.user.id !== adminId) {
+  if (interaction.user.id !== adminId || !isLeaderOrManager(interaction)) {
     return interaction.reply({ content: 'You cannot use these buttons.', flags: MessageFlags.Ephemeral });
   }
 
@@ -434,7 +437,7 @@ async function handleSendAddProfileManual(interaction) {
 async function handlePageChange(interaction) {
   const adminId = interaction.customId.split('_').pop();
 
-  if (interaction.user.id !== adminId) {
+  if (interaction.user.id !== adminId || !isLeaderOrManager(interaction)) {
     return interaction.reply({ content: 'You cannot use these buttons.', flags: MessageFlags.Ephemeral });
   }
 
@@ -1255,20 +1258,13 @@ export async function handleButton(interaction) {
     );
 
 
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const dmSent = await interaction.user.send({ embeds: [helpEmbed] })
       .then(() => true)
       .catch(() => false);
 
-    if (dmSent) {
-
-      if (!interaction.guildId) {
-        return interaction.reply({ content: 'Help guide shown above.', flags: MessageFlags.Ephemeral }).catch(() => null);
-      }
-      return interaction.reply({ content: 'Help sent by DM.', flags: MessageFlags.Ephemeral });
-    } else {
-
-      return interaction.reply({ embeds: [helpEmbed], flags: MessageFlags.Ephemeral });
-    }
+    if (!dmSent) return interaction.editReply({ embeds: [helpEmbed] });
+    return interaction.editReply({ content: interaction.guildId ? 'Help sent by DM.' : 'Help guide shown above.' }).catch(() => null);
   }
 
 
@@ -1418,6 +1414,7 @@ export async function handleButton(interaction) {
       return interaction.reply({ content: 'You have no partners or disciples to remove.', flags: MessageFlags.Ephemeral });
     }
 
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const removeComponents = [];
 
     if (currentPartners.length > 0) {
@@ -1460,10 +1457,9 @@ export async function handleButton(interaction) {
       );
     }
 
-    await interaction.reply({
+    await interaction.editReply({
       content: '**Remove partner or disciple**\nSelect one to remove from your profile:',
-      components: removeComponents,
-      flags: MessageFlags.Ephemeral
+      components: removeComponents
     });
 
   } else if (action === 'inner_tiers' || action === 'arttiers') {

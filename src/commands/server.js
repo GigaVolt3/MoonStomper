@@ -43,7 +43,7 @@ export async function renderMainPanel(client) {
     .map((s, i) => `${i + 1}. **${s.guild_name}**`);
 
   if (pendingList.length > 0) {
-    embed.addFields({ name: 'Pending Requests', value: pendingList.join('\n') });
+    embed.addFields({ name: 'Pending Requests', value: pendingList.join('\n').slice(0, 1000) });
   } else {
     embed.addFields({ name: 'Pending Requests', value: 'None' });
   }

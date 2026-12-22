@@ -43,7 +43,7 @@ await initMemoryDb();
 import { startSyncManager, isBotActive, executeShutdownBackup, registerActivationCallback, stopSyncManager } from './utils/syncManager.js';
 import { flushAllBeforeExit } from './utils/shutdown.js';
 import { startClusterMonitor } from './utils/instanceRegistry.js';
-import { recordPresence, primeFromClient } from './services/discordPresence.js';
+import { recordPresence, recordGameActivity, primeFromClient } from './services/discordPresence.js';
 
 
 import { handleMessageCreate } from './events/messageCreate.js';
@@ -135,6 +135,7 @@ client.on('interactionCreate', async (interaction) => {
 client.on('presenceUpdate', (_old, newP) => {
   const uid = newP?.userId ?? newP?.member?.id;
   if (uid) recordPresence(uid, newP.status);
+  if (uid) recordGameActivity(uid, newP.activities);
 });
 
 registerGuildEvents(client);

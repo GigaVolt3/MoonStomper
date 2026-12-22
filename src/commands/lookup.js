@@ -1,6 +1,7 @@
 import _discordPkg from 'discord.js';
 const { SlashCommandBuilder, ActionRowBuilder, StringSelectMenuBuilder , MessageFlags } = _discordPkg;
-import { hasProfile, getProfile } from '../database/db.js';
+import { hasProfile, getProfile, getRegisteredUserIds } from '../database/db.js';
+import { fetchMembersByIds } from '../utils/guildMembers.js';
 import { createNameplateEmbed } from '../utils/nameplate.js';
 
 export const data = new SlashCommandBuilder()
@@ -47,7 +48,10 @@ export async function execute(interaction) {
   }
 
 
-  const allMembers = interaction.guild.members.cache;
+  const allMembers = new Map([
+    ...interaction.guild.members.cache,
+    ...await fetchMembersByIds(interaction.guild, getRegisteredUserIds())
+  ]);
   const matches = [];
 
   for (const [memberId, member] of allMembers) {

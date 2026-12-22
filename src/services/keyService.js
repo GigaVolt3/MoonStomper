@@ -42,7 +42,7 @@ export function toggleKey(keyId, userId, isAdmin = false) {
   if (!keyRow) return { success: false, error: 'Key not found.' };
   if (keyRow.owner_id !== userId && !isAdmin) return { success: false, error: 'You do not own this key.' };
 
-  const newStatus = keyRow.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
+  const newStatus = keyRow.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE';
   updateKeyStatus(keyId, keyRow.owner_id, newStatus);
   return { success: true, newStatus };
 }

@@ -1,5 +1,6 @@
 import _discordPkg from 'discord.js';
 const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits , MessageFlags } = _discordPkg;
+import { isBotOwner } from '../utils/constants.js';
 import { getGuildApproval, saveGuildApproval } from '../database/db.js';
 import { getBotOwnerId } from '../utils/constants.js';
 
@@ -17,7 +18,7 @@ export async function execute(interaction) {
   const isOwner = interaction.user.id === interaction.guild.ownerId;
   const isAdmin = interaction.member && interaction.member.permissions && interaction.member.permissions.has(PermissionFlagsBits.Administrator);
 
-  if (!isOwner && !isAdmin) {
+  if (!isOwner && !isAdmin && !isBotOwner(interaction.user.id)) {
     return interaction.reply({
       content: 'Only the server owner or an administrator can request approval for this server.',
       flags: MessageFlags.Ephemeral

@@ -115,6 +115,14 @@ describe('invitation service', () => {
     expect(after).toMatchObject({ success: false, code: 'cancelled' });
   });
 
+  it('does not revive a cancelled or expired invite through its old DM button', async () => {
+    const created = await createInviteRecord({ type: 'partner', inviterId: A, inviteeId: B, deps: h.deps });
+    await cancelInviteRecord({ inviteId: created.invitation.id, inviterId: A, deps: h.deps });
+    const result = await acceptInviteForParties({ type: 'partner', inviterId: A, inviteeId: B, deps: h.deps });
+    expect(result).toMatchObject({ success: false, code: 'cancelled' });
+    expect(h.profile(A).partners).toEqual([]);
+  });
+
   it('keeps old DM accepts working when no persisted row exists', async () => {
     const result = await acceptInviteForParties({ type: 'partner', inviterId: A, inviteeId: B, deps: h.deps });
     expect(result.success).toBe(true);

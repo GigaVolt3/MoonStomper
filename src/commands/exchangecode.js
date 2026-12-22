@@ -1,5 +1,6 @@
 import _discordPkg from 'discord.js';
 const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = _discordPkg;
+import { isBotOwner } from '../utils/constants.js';
 import { db as memoryDb } from '../database/memoryDb.js';
 import { markTableDirty } from '../database/githubDbSync.js';
 import { CODES_SYNC_INTERVAL_MS, isCodesEnabled, getSyncTimes } from '../services/codeSyncService.js';
@@ -79,7 +80,7 @@ export function createExchangeCodeExecutor(deps = {}) {
       });
     }
 
-    const canManage = Boolean(
+    const canManage = isBotOwner(interaction.user?.id) || Boolean(
       interaction.memberPermissions?.has?.(PermissionFlagsBits.ManageGuild)
       || interaction.memberPermissions?.has?.(PermissionFlagsBits.Administrator)
     );

@@ -1,5 +1,7 @@
 import _discordPkg from 'discord.js';
 const { SlashCommandBuilder , MessageFlags } = _discordPkg;
+import { playingUserIds } from '../services/discordPresence.js';
+import { fetchMembersByIds } from '../utils/guildMembers.js';
 
 export const data = new SlashCommandBuilder()
   .setName('invite')
@@ -19,7 +21,6 @@ export async function execute(interaction) {
   if (subcommand === 'vc') {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-    const GAME_NAME = 'where winds meet';
     const GAME_VC_NAME = 'game vc';
 
 
@@ -32,29 +33,11 @@ export async function execute(interaction) {
 
 
 
-    const members = interaction.guild.members.cache;
-    const playingMembers = [];
-
-    for (const [memberId, member] of members) {
-      if (member.user.bot) continue;
-      if (member.id === interaction.user.id) continue;
-
-
-      const presence = member.presence;
-      if (!presence || !presence.activities) continue;
-
-      const isPlaying = presence.activities.some(
-        act => act.name && act.name.toLowerCase() === GAME_NAME
-      );
-
-      if (isPlaying) {
-
-        if (member.voice.channelId && member.voice.channelId === gameVC?.id) {
-          continue;
-        }
-        playingMembers.push(member);
-      }
-    }
+    const members = await fetchMembersByIds(interaction.guild, playingUserIds());
+    const playingMembers = [...members.values()].filter(member =>
+      !member.user.bot
+      && member.id !== interaction.user.id
+      && !(gameVC && member.voice.channelId === gameVC.id));
 
     if (playingMembers.length === 0) {
       return interaction.editReply({
