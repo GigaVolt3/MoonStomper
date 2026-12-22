@@ -60,10 +60,6 @@ function setLastMaintenanceTime(time) {
 export async function runAFKMaintenance() {
   console.log('\n💤 [AFK Maintenance] Starting quiet hours maintenance...');
 
-
-  setLastMaintenanceTime(Date.now());
-
-
   console.log('🔑 [AFK Maintenance] Testing contributed keys pool...');
   const activeKeys = getActiveKeys('groq');
   let disabledCount = 0;
@@ -126,6 +122,9 @@ export async function runAFKMaintenance() {
     });
   }
   console.log('💤 [AFK Maintenance] System maintenance complete. Returning to sleep mode.\n');
+  // Stamp only on completion, so a crash mid-run retries instead of
+  // suppressing maintenance for a day.
+  setLastMaintenanceTime(Date.now());
 }
 
 let maintenanceInterval = null;
@@ -194,11 +193,12 @@ export function scheduleAFKMaintenance() {
   maintenanceInitialTimeout = setTimeout(() => {
     checkAndRun().catch(err => console.error('❌ Error in initial maintenance check:', err));
   }, 5000);
-
+  maintenanceInitialTimeout.unref?.();
 
   maintenanceInterval = setInterval(() => {
     checkAndRun().catch(err => console.error('❌ Error in hourly maintenance check:', err));
   }, 60 * 60 * 1000);
+  maintenanceInterval.unref?.();
 
   console.log('💤 [Scheduler] AFK Maintenance scheduler initialized (checks hourly, runs every 24 hours).');
 }

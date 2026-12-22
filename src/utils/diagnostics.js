@@ -65,7 +65,8 @@ export function writeDiagnosticReport(reason = 'manual', force = false) {
     }
     ensureDir();
     rotate();
-    const file = path.join(DIR, `report-${Date.now()}-${reason}.json`);
+    const safeReason = String(reason || 'manual').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || 'manual';
+    const file = path.join(DIR, `report-${Date.now()}-${safeReason}.json`);
     try { process.report?.writeReport?.(file); } catch (e) {
       return { success: false, reason: e.message };
     }

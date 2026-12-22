@@ -228,6 +228,17 @@ export function registerGuildEvents(client) {
     if (approval.status === 'unknown' || approval.status === 'removed') {
       saveGuildApproval(guild.id, guild.name, 'approved', null, { game: true, nameplate: true, ai: true });
       console.log(`📋 [Join] Initialized guild approval status as APPROVED for server: ${guild.name} (${guild.id})`);
+      try {
+        const { getBotOwnerId } = await import('../utils/constants.js');
+        const ownerId = getBotOwnerId();
+        const owner = ownerId ? await client.users.fetch(ownerId).catch(() => null) : null;
+        if (owner) {
+          await owner.send({
+            content: `MoonStomper joined a new server: **${guild.name}** (${guild.id}). It was approved automatically.`,
+            allowedMentions: { parse: [] }
+          }).catch(() => null);
+        }
+      } catch {}
     }
 
     try {
@@ -306,7 +317,7 @@ export function registerGuildEvents(client) {
           }).catch(err => console.error(`❌ Failed to send fallback notice in #${setProfileChannel.name}:`, err.message));
 
           if (welcomeNotice) {
-            setTimeout(() => welcomeNotice.delete().catch(() => null), 180000);
+            setTimeout(() => welcomeNotice.delete().catch(() => null), 180000).unref?.();
           }
         }
       }

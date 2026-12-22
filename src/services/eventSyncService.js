@@ -1,3 +1,4 @@
+import { LRUCache } from 'lru-cache';
 import _discordPkg from 'discord.js';
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ChannelType } = _discordPkg;
 import fs from 'fs';
@@ -127,9 +128,9 @@ async function findEventMessage(channel, messageId) {
 const isTemporary = (err) => !(Number(err?.code) >= 10000);
 
 /**
- * Posts a scheduled announcement once. The flag is set before sending, so a
- * restart cannot ping people twice, and is taken back when Discord was only
- * temporarily unreachable. Returns the sent message, or null.
+ * Posts a scheduled announcement once. The flag is set only after a
+ * successful send (or a permanent failure), so a restart mid-send retries
+ * instead of losing the announcement. Returns the sent message, or null.
  */
 async function announceOnce({ client, event, flag, buildPayload }) {
   const bot = client || getClientInstance();
@@ -141,24 +142,31 @@ async function announceOnce({ client, event, flag, buildPayload }) {
     if (cfg?.text?.mode === 'dedicated' && cfg.text.channelId) channelId = cfg.text.channelId;
   } catch {}
 
-  await tdb('updateEvent', event.id, { [flag]: 1 });
   if (!channelId) return null;
   try {
     const channel = await bot.channels.fetch(channelId);
-    if (!channelMatchesGuild(channel, event)) return null;
+    if (!channelMatchesGuild(channel, event)) {
+      // A channel in the wrong server will never work; do not retry it every tick.
+      await tdb('updateEvent', event.id, { [flag]: 1 });
+      return null;
+    }
     const guild = bot.guilds?.cache?.get(event.guild_id) || null;
     const embed = await buildEventEmbed(event.id, guild);
     const components = await buildEventComponents(event.id, guild);
     const sent = await channel.send({ ...buildPayload(), embeds: [embed], components });
+    if (!sent) return null;
+    // Flag only after a successful send, so a restart mid-send can retry.
+    // A permanent failure also sets it, so a broken channel is not hammered.
+    await tdb('updateEvent', event.id, { [flag]: 1 });
     // Later updates edit message_id inside channel_id, so a post in another
     // channel must not replace it.
-    if (sent && String(channelId) === String(event.channel_id)) {
+    if (String(channelId) === String(event.channel_id)) {
       await tdb('updateEvent', event.id, { message_id: sent.id });
     }
-    return sent || null;
+    return sent;
   } catch (err) {
     console.warn(`[EventAnnounce] ${flag} for "${event.title}" failed: ${err.message}`);
-    if (isTemporary(err)) await tdb('updateEvent', event.id, { [flag]: 0 });
+    if (!isTemporary(err)) await tdb('updateEvent', event.id, { [flag]: 1 });
     return null;
   }
 }
@@ -267,7 +275,7 @@ export async function buildEventEmbed(eventId, guild = null) {
       { name: 'Date & Time', value: buildEventTimeString(event), inline: false }
     );
 
-    const accepted = participantsInState(participants, 'accepted');
+    const accepted = participantsInState(participants, event.require_approval ? 'approved' : 'accepted');
     addEmbedFields(embed, {
       name: `Registered Entries (${accepted.length})`,
       value: accepted.length > 0 ? accepted.map(p => `• <@${p.user_id}>`).slice(0, 30).join('\n') + (accepted.length > 30 ? `\n*...and ${accepted.length - 30} more*` : '') : '*No entries yet. Click Enter Giveaway below!*',
@@ -318,7 +326,7 @@ export async function buildEventEmbed(eventId, guild = null) {
       });
     }
 
-    const accepted = participantsInState(participants, 'accepted');
+    const accepted = participantsInState(participants, event.require_approval ? 'approved' : 'accepted');
     addEmbedFields(embed, {
       name: `Registered Players (${accepted.length})`,
       value: accepted.length > 0 ? accepted.map(p => `<@${p.user_id}>`).slice(0, 30).join('\n') + (accepted.length > 30 ? `\n*...and ${accepted.length - 30} more*` : '') : '*No players registered yet. Click Register below!*',
@@ -368,7 +376,9 @@ export async function buildEventEmbed(eventId, guild = null) {
           matchText += `*...and ${activeMatches.length - 5} more matches in Round ${activeRound}.*\n`;
         }
         const dashboardUrl = getCachedPrimaryUrl();
-        matchText += `\n**[View the full bracket on the dashboard](${dashboardUrl}/tournament/${eventId})**`;
+        if (isImageUrl(dashboardUrl)) {
+          matchText += `\n**[View the full bracket on the dashboard](${dashboardUrl}/tournament/${eventId})**`;
+        }
       }
 
       if (placementMatches.length > 0) {
@@ -571,12 +581,15 @@ export async function buildEventComponents(eventId, guild) {
   if (event.event_type === 'tournament') {
     const dashboardUrl = getCachedPrimaryUrl();
     const tournamentPageUrl = `${dashboardUrl}/tournament/${eventId}`;
-
-    const row1 = new ActionRowBuilder().addComponents(
+    const tournamentButtons = [
       new ButtonBuilder().setCustomId(`event_signup_accepted_${eventId}`).setLabel('Register Tournament').setStyle(ButtonStyle.Success).setDisabled(isClosed),
       new ButtonBuilder().setCustomId(`event_signup_absent_${eventId}`).setLabel('Leave Tournament').setStyle(ButtonStyle.Danger).setDisabled(isClosed),
-      new ButtonBuilder().setLabel('Match History / Bracket').setStyle(ButtonStyle.Link).setURL(tournamentPageUrl)
-    );
+    ];
+    // setURL throws on an empty/non-http base URL when no web target is alive.
+    if (isImageUrl(tournamentPageUrl)) {
+      tournamentButtons.push(new ButtonBuilder().setLabel('Match History / Bracket').setStyle(ButtonStyle.Link).setURL(tournamentPageUrl));
+    }
+    const row1 = new ActionRowBuilder().addComponents(...tournamentButtons);
     // Organizer actions (generate matches, judges, declare winner, podium)
     // stay in the dashboard/Organizer tools, never on the public Discord embed.
     return [row1];
@@ -676,13 +689,14 @@ export async function buildEventComponents(eventId, guild) {
 
 
 
-  row2Components.push(
-    new ButtonBuilder()
-      .setLabel(isClosed ? 'View Roster' : 'Check Roster')
-      .setStyle(ButtonStyle.Link)
-      .setURL(rosterUrl)
-      
-  );
+  if (isImageUrl(rosterUrl)) {
+    row2Components.push(
+      new ButtonBuilder()
+        .setLabel(isClosed ? 'View Roster' : 'Check Roster')
+        .setStyle(ButtonStyle.Link)
+        .setURL(rosterUrl)
+    );
+  }
 
   if (row2Components.length > 0) {
     if (row2Components.length <= 5) {
@@ -708,6 +722,25 @@ function channelMatchesGuild(channel, event) {
   }
   return true;
 }
+
+// REST has no cached channel object, so ask Discord which server the
+// channel belongs to before posting into it.
+async function restChannelMatchesGuild(rest, event) {
+  if (!event?.guild_id) return true;
+  try {
+    const channel = await rest.get(`/channels/${event.channel_id}`);
+    if (!channel || String(channel.guild_id || '') !== String(event.guild_id)) {
+      console.warn(`[EventSync] Refusing REST post to channel ${event.channel_id} for event ${event.id}: guild mismatch`);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const everyoneMentions = { parse: ['everyone'] };
+const restEveryoneMentions = { parse: ['everyone'] };
 
 export async function syncEventDiscordEmbed(client, eventId) {
   const clientInstance = client || getClientInstance();
@@ -748,7 +781,8 @@ export async function syncEventDiscordEmbed(client, eventId) {
         try {
           const { REST, Routes } = await import('discord.js');
           const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
-          const payload = { embeds: [embed.toJSON()], components: components.map(c => c.toJSON()) };
+          if (!(await restChannelMatchesGuild(rest, event))) return;
+          const payload = { embeds: [embed.toJSON()], components: components.map(c => c.toJSON()), allowed_mentions: { parse: [] } };
           await rest.patch(Routes.channelMessage(event.channel_id, event.message_id), { body: payload }).catch(() => null);
         } catch {}
       }
@@ -775,9 +809,10 @@ export async function syncEventDiscordEmbed(client, eventId) {
             return;
           }
         }
-        const msgPayload = { embeds: [embed], components };
+        const msgPayload = { embeds: [embed], components, allowedMentions: { parse: [] } };
         if (event.ping_everyone) {
           msgPayload.content = '@everyone';
+          msgPayload.allowedMentions = everyoneMentions;
         }
         const sentMsg = await channel.send(msgPayload);
         if (sentMsg) {
@@ -796,9 +831,11 @@ export async function syncEventDiscordEmbed(client, eventId) {
     try {
       const { REST, Routes } = await import('discord.js');
       const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
-      const payload = { embeds: [embed.toJSON()], components: components.map(c => c.toJSON()) };
+      if (!(await restChannelMatchesGuild(rest, event))) return;
+      const payload = { embeds: [embed.toJSON()], components: components.map(c => c.toJSON()), allowed_mentions: { parse: [] } };
       if (event.ping_everyone && !event.message_id) {
         payload.content = '@everyone';
+        payload.allowed_mentions = restEveryoneMentions;
       }
 
       if (event.message_id) {
@@ -856,8 +893,11 @@ export async function announceEventDiscord(client, eventId) {
         return { ok: false, error: 'Announcement channel does not belong to this server.' };
       }
       if (channel) {
-        const payload = { embeds: [embed], components };
-        if (event.ping_everyone) payload.content = '@everyone';
+        const payload = { embeds: [embed], components, allowedMentions: { parse: [] } };
+        if (event.ping_everyone) {
+          payload.content = '@everyone';
+          payload.allowedMentions = everyoneMentions;
+        }
         const sent = await channel.send(payload);
         if (sent && sent.id) {
           await tdb('updateEvent', eventId, { message_id: sent.id });
@@ -873,11 +913,18 @@ export async function announceEventDiscord(client, eventId) {
     try {
       const { REST, Routes } = await import('discord.js');
       const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
+      if (!(await restChannelMatchesGuild(rest, event))) {
+        return { ok: false, error: 'Announcement channel does not belong to this server.' };
+      }
       const body = {
         embeds: [embed.toJSON()],
         components: components.map((c) => c.toJSON()),
+        allowed_mentions: { parse: [] },
       };
-      if (event.ping_everyone) body.content = '@everyone';
+      if (event.ping_everyone) {
+        body.content = '@everyone';
+        body.allowed_mentions = restEveryoneMentions;
+      }
       const created = await rest.post(Routes.channelMessages(event.channel_id), { body });
       if (created && created.id) {
         await tdb('updateEvent', eventId, { message_id: created.id });
@@ -953,6 +1000,7 @@ export async function handleAutoChannelCreation(client, event) {
         }).catch(e => console.warn('[EventSync] Could not create thread:', e.message));
       }
     } else if (event.auto_channel_type === 'channel' && channel.guild) {
+      // Not saved as a temporary channel: what people wrote there stays after the event.
       await channel.guild.channels.create({
         name: `event-${event.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
         type: ChannelType.GuildText,
@@ -1015,10 +1063,11 @@ export async function sendRecurringEventNotifications(client, event) {
         const components = await buildEventComponents(event.id, guild);
         const content = `${event.ping_everyone ? '@everyone ' : ''}**New session scheduled: ${event.title}**\nThis session is active again. Sign up below or at: ${rosterUrl}`;
 
+        const notifyMentions = event.ping_everyone ? everyoneMentions : { parse: [] };
         if (existingMessageId && channel.messages?.fetch) {
           const existing = await channel.messages.fetch(existingMessageId).catch(() => null);
           if (existing) {
-            await existing.edit({ content, embeds: [embed], components }).catch(() => null);
+            await existing.edit({ content, embeds: [embed], components, allowedMentions: notifyMentions }).catch(() => null);
             alreadyAnnounced = true;
           }
         }
@@ -1027,7 +1076,8 @@ export async function sendRecurringEventNotifications(client, event) {
           const sentMsg = await channel.send({
             content,
             embeds: [embed],
-            components
+            components,
+            allowedMentions: notifyMentions
           }).catch(err => console.warn('[RecurringEvent] Could not send channel embed:', err.message));
 
           if (sentMsg) {
@@ -1137,20 +1187,35 @@ export function normalizeRecurrenceDays(days, fallbackWeekday) {
 
 
 export function computeNextSessionStart(headStartMs, afterMs, weekdayIndexes, recurrenceType, recurrenceWeeks) {
-  let cycleDays = 7;
-  if (recurrenceType === 'biweekly') cycleDays = 14;
-  else if (recurrenceType === 'monthly') cycleDays = 30;
-
-  const headWeekday = new Date(headStartMs).getDay();
+  const head = new Date(headStartMs);
   let best = null;
-  for (const wd of weekdayIndexes) {
-    const delta = (wd - headWeekday + 7) % 7;
-    let t = headStartMs + delta * DAY_MS;
-    if (t <= afterMs) {
-      const k = Math.floor((afterMs - t) / (cycleDays * DAY_MS)) + 1;
-      t += k * cycleDays * DAY_MS;
+
+  if (recurrenceType === 'monthly') {
+    // Monthly means the same calendar day each month in UTC: the 31st falls
+    // back to the last day of a shorter month, then returns to the 31st.
+    const anchorDay = head.getUTCDate();
+    const timeOfDayMs = ((headStartMs % DAY_MS) + DAY_MS) % DAY_MS;
+    let year = head.getUTCFullYear();
+    let month = head.getUTCMonth();
+    for (let i = 0; i < 600; i++) {
+      const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+      const t = Date.UTC(year, month, Math.min(anchorDay, daysInMonth)) + timeOfDayMs;
+      if (t > afterMs) { best = t; break; }
+      month += 1;
+      if (month > 11) { month = 0; year += 1; }
     }
-    if (!best || t < best) best = t;
+  } else {
+    const cycleDays = recurrenceType === 'biweekly' ? 14 : 7;
+    const headWeekday = head.getUTCDay();
+    for (const wd of weekdayIndexes) {
+      const delta = (wd - headWeekday + 7) % 7;
+      let t = headStartMs + delta * DAY_MS;
+      if (t <= afterMs) {
+        const k = Math.floor((afterMs - t) / (cycleDays * DAY_MS)) + 1;
+        t += k * cycleDays * DAY_MS;
+      }
+      if (!best || t < best) best = t;
+    }
   }
 
 
@@ -1354,6 +1419,8 @@ export async function processRecurringEvents(client) {
 
 
       for (const missed of findMissedSessions(members, now)) {
+        // A paused session was put on hold on purpose; it is not auto-completed.
+        if (missed.status === 'paused') continue;
         updateEvent(missed.id, {
           status: 'completed',
           updated_at: Date.now()
@@ -1370,6 +1437,15 @@ export async function processRecurringEvents(client) {
         }
       }
 
+      // A spawned session whose announcement crashed after creation still has
+      // no message; post it again instead of leaving it silent forever.
+      for (const m of members) {
+        const mStart = m.start_time || m.timestamp;
+        if (m.status === 'published' && m.series_id && !m.message_id && m.channel_id && mStart && mStart > now - DAY_MS) {
+          await syncEventDiscordEmbed(client, m.id);
+        }
+      }
+
       const lastSession = members[members.length - 1];
       if (lastSession.status === 'paused') continue;
       const lastStart = lastSession.start_time || lastSession.timestamp;
@@ -1377,7 +1453,7 @@ export async function processRecurringEvents(client) {
       const lastEnd = lastSession.end_time && lastSession.end_time > lastStart ? lastSession.end_time : lastStart + 7200000;
       const type = lastSession.recurrence_type;
       const weeks = lastSession.recurrence_weeks || 0;
-      const days = normalizeRecurrenceDays(lastSession.recurrence_days, new Date(headStart).getDay());
+      const days = normalizeRecurrenceDays(lastSession.recurrence_days, new Date(headStart).getUTCDay());
 
 
 
@@ -1393,7 +1469,10 @@ export async function processRecurringEvents(client) {
 
 
       if (now >= lastEnd) {
-        updateEvent(lastSession.id, {
+        // The scheduler tick may already have completed this session in the
+        // same run; do not update or post twice.
+        const alreadyCompleted = lastSession.status === 'completed';
+        if (!alreadyCompleted) updateEvent(lastSession.id, {
           status: 'completed',
           updated_at: Date.now()
         });
@@ -1401,7 +1480,7 @@ export async function processRecurringEvents(client) {
 
 
 
-        await syncEventDiscordEmbed(client, lastSession.id);
+        if (!alreadyCompleted && lastSession.message_id) await syncEventDiscordEmbed(client, lastSession.id);
 
 
 
@@ -1422,6 +1501,8 @@ export async function processRecurringEvents(client) {
 
 
 
+
+const preEventDmsSent = new LRUCache({ max: 5000, ttl: 60 * 60 * 1000 });
 
 async function sendPreEventDMs(client) {
   try {
@@ -1450,9 +1531,12 @@ async function sendPreEventDMs(client) {
 
         const bot = client || getClientInstance();
         if (!bot || bot.isDummy) continue;
-        updateEvent(ev.id, { dm_15min_sent: 1 });
 
         for (const p of accepted) {
+          // After an interrupted sweep the next one continues with the others.
+          const sentKey = `${ev.id}:${startTime}:${p.user_id}`;
+          if (preEventDmsSent.has(sentKey)) continue;
+          preEventDmsSent.set(sentKey, true);
           try {
             const clientInstance = client || getClientInstance();
             const discordUser = await clientInstance.users.fetch(p.user_id).catch(() => null);
@@ -1468,6 +1552,9 @@ async function sendPreEventDMs(client) {
             }
           } catch {}
         }
+        // Mark sent only after the sweep, so a crash mid-sweep retries
+        // instead of silently dropping everyone's reminder.
+        updateEvent(ev.id, { dm_15min_sent: 1 });
       }
     }
   } catch (err) {
@@ -1500,7 +1587,9 @@ async function sendEventDayAnnouncements(client) {
           client,
           event: ev,
           flag: 'announcement_9hr_sent',
-          buildPayload: () => (ev.ping_everyone ? { content: '@everyone' } : {})
+          buildPayload: () => (ev.ping_everyone
+            ? { content: '@everyone', allowedMentions: { parse: ['everyone'] } }
+            : { allowedMentions: { parse: [] } })
         });
         if (sent) console.log(`📢 [EventDayAnnounce] 9-hour announcement posted for "${ev.title}"`);
       }
@@ -1588,6 +1677,8 @@ async function createEventChannels(client) {
             reason: `Auto-created for event: ${ev.title}`
           });
           channelUpdates.temp_text_channel_id = textCh.id;
+          // Persist now, so a crash before the voice channel exists cannot leak this one.
+          updateEvent(ev.id, { temp_text_channel_id: textCh.id });
           console.log(`✅ [EventChannels] Created temp text channel #${textCh.name} for "${ev.title}"`);
         } catch (e) { console.warn('[EventChannels] Temp text create error:', e.message); }
       }
@@ -1601,6 +1692,7 @@ async function createEventChannels(client) {
             reason: `Auto-created for event: ${ev.title}`
           });
           channelUpdates.temp_voice_channel_id = voiceCh.id;
+          updateEvent(ev.id, { temp_voice_channel_id: voiceCh.id });
           console.log(`✅ [EventChannels] Created temp voice channel "${voiceCh.name}" for "${ev.title}"`);
         } catch (e) { console.warn('[EventChannels] Temp voice create error:', e.message); }
       }
@@ -1621,7 +1713,7 @@ async function createEventChannels(client) {
 
 
 
-export async function deleteTempChannel(client, channelId, reason) {
+export async function deleteTempChannel(client, channelId, reason, guildId = null) {
   if (!channelId || !client?.channels?.fetch) return false;
   try {
     let missing = false;
@@ -1630,6 +1722,7 @@ export async function deleteTempChannel(client, channelId, reason) {
       return null;
     });
     if (!ch && !missing) return false;
+    if (ch && guildId && String(ch.guildId || '') !== String(guildId)) return false;
     if (ch) {
       const deleted = await ch.delete(reason).then(() => true).catch(() => false);
       if (!deleted) return false;
@@ -1654,7 +1747,9 @@ async function cleanupEventChannels(client) {
     const allEvents = getEndedEventsWithTempChannels(now);
 
     for (const ev of allEvents) {
-      if (!ev.end_time || now < ev.end_time) continue;
+      // Events without an end time still end two hours after they start.
+      const effectiveEnd = ev.end_time || ((ev.start_time || ev.timestamp) ? (ev.start_time || ev.timestamp) + 7200000 : 0);
+      if (!effectiveEnd || now < effectiveEnd) continue;
       if (!ev.temp_text_channel_id && !ev.temp_voice_channel_id) continue;
 
       const clientInstance = client || getClientInstance();
@@ -1665,7 +1760,7 @@ async function cleanupEventChannels(client) {
 
       if (
         ev.temp_text_channel_id &&
-        await deleteTempChannel(clientInstance, ev.temp_text_channel_id, reason)
+        await deleteTempChannel(clientInstance, ev.temp_text_channel_id, reason, ev.guild_id)
       ) {
         cleanedUp.temp_text_channel_id = null;
         console.log(`🗑️ [EventChannels] Deleted temp text channel for "${ev.title}"`);
@@ -1673,7 +1768,7 @@ async function cleanupEventChannels(client) {
 
       if (
         ev.temp_voice_channel_id &&
-        await deleteTempChannel(clientInstance, ev.temp_voice_channel_id, reason)
+        await deleteTempChannel(clientInstance, ev.temp_voice_channel_id, reason, ev.guild_id)
       ) {
         cleanedUp.temp_voice_channel_id = null;
         console.log(`🗑️ [EventChannels] Deleted temp voice channel for "${ev.title}"`);
@@ -1837,7 +1932,7 @@ export async function generateInitialTournamentMatches(client, eventId, options 
   }
 
   const participants = await tdb('getParticipants', eventId);
-  const accepted = participantsInState(participants, 'accepted');
+  const accepted = participantsInState(participants, event.require_approval ? 'approved' : 'accepted');
   if (accepted.length < 2) return { success: false, error: 'At least 2 registered competitors required.' };
 
 

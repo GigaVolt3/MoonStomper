@@ -87,15 +87,17 @@ export async function syncVacationChannel(guild) {
     const fetchedMessages = await channel.messages.fetch({ limit: 100 }).catch(() => new Map());
     const allFetchedArr = Array.from(fetchedMessages.values());
 
-    const orphanedBotMsgs = allFetchedArr.filter(
+    const isDedicatedVacationChannel = channel.name.toLowerCase() === 'vacation';
+    // Only prune bot embeds in the dedicated #vacation channel. A shared
+    // channel bound as the leave channel may hold other bot embeds.
+    const orphanedBotMsgs = isDedicatedVacationChannel ? allFetchedArr.filter(
       m => m.author.id === guild.client.user.id &&
            !m.system &&
            m.embeds.length > 0 &&
            !validVacationMsgIds.has(m.id) &&
            m.id !== introMsgId &&
            !isVacationRegistryMessage(m)
-    );
-    const isDedicatedVacationChannel = channel.name.toLowerCase() === 'vacation';
+    ) : [];
     const nonBotMsgs = isDedicatedVacationChannel
       ? allFetchedArr.filter(m => m.author.id !== guild.client.user.id || m.system)
       : [];

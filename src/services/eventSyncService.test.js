@@ -60,6 +60,22 @@ describe('computeNextSessionStart', () => {
     expect(computeNextSessionStart(HEAD, HEAD, days, 'weekly', 2)).toBe(HEAD + 7 * DAY);
   });
 
+  it('monthly means the same calendar day each month (31st falls back, then returns)', () => {
+    const jan31 = Date.UTC(2026, 0, 31, 18, 0, 0);
+    const feb = computeNextSessionStart(jan31, jan31, [6], 'monthly', 0);
+    expect(feb).toBe(Date.UTC(2026, 1, 28, 18, 0, 0));
+    const mar = computeNextSessionStart(jan31, feb, [6], 'monthly', 0);
+    expect(mar).toBe(Date.UTC(2026, 2, 31, 18, 0, 0));
+    const apr = computeNextSessionStart(jan31, mar, [6], 'monthly', 0);
+    expect(apr).toBe(Date.UTC(2026, 3, 30, 18, 0, 0));
+  });
+
+  it('monthly from the 1st stays on the 1st', () => {
+    const jan1 = Date.UTC(2026, 0, 1, 9, 0, 0);
+    expect(computeNextSessionStart(jan1, jan1, [4], 'monthly', 0)).toBe(Date.UTC(2026, 1, 1, 9, 0, 0));
+    expect(computeNextSessionStart(jan1, Date.UTC(2026, 1, 1, 9, 0, 0), [4], 'monthly', 0)).toBe(Date.UTC(2026, 2, 1, 9, 0, 0));
+  });
+
   it('skips past sessions when asked (catch-up after downtime)', () => {
     const days = normalizeRecurrenceDays(['Sat', 'Sun'], 6);
 

@@ -1,6 +1,7 @@
 import { MessageFlags } from '../utils/discordConstants.js';
 import { getProfile, saveProfile } from '../database/db.js';
 import { updateOriginalProfileMessage } from './selects.js';
+import { guildLeaderMembers } from '../utils/guildMembers.js';
 
 
 
@@ -43,11 +44,9 @@ async function handleVacationExtensionModal(interaction) {
       try {
         const member = await guild.members.fetch(targetUserId).catch(() => null);
         if (member) {
-          const leaders = guild.members.cache.filter(m =>
-            m.roles.cache.some(r => r.name.toLowerCase() === 'leader')
-          );
+          const leaders = await guildLeaderMembers(guild);
           const profile = getProfile(targetUserId);
-          for (const [leaderId, leader] of leaders) {
+          for (const leader of leaders) {
             await leader.send({
               embeds: [{
                 color: 0xe74c3c,
@@ -79,6 +78,9 @@ async function handleVacationSubmitModal(interaction) {
   const customId = interaction.customId;
   const parts = customId.split('_');
 
+  if (parts.length < 6 || !parts[4] || !parts[5]) {
+    return interaction.reply({ content: 'This leave form is invalid. Please start again with /vacation.', flags: MessageFlags.Ephemeral });
+  }
 
   const privacy = parts[3];
   const encodedDuration = parts[4];
@@ -86,7 +88,7 @@ async function handleVacationSubmitModal(interaction) {
 
   const isPrivate = privacy === 'private';
 
-  const duration = String(encodedDuration || '').replaceAll('-', ' ');
+  const duration = String(encodedDuration).replaceAll('-', ' ');
 
 
   if (interaction.user.id !== targetUserId) {

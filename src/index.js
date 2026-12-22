@@ -224,6 +224,9 @@ scheduler.addPhase('DiscordClient', [
         GatewayIntentBits.MessageContent,
       ],
       partials: [Partials.Channel, Partials.Message],
+      // User text never pings @everyone or @here. AI replies also block role pings.
+      // deliberate @everyone posts opt in per-send.
+      allowedMentions: { parse: ['users', 'roles'], repliedUser: true },
       makeCache: Options.cacheWithLimits({
         ...Options.DefaultMakeCacheSettings,
         MessageManager: 50,
@@ -444,7 +447,7 @@ function scheduleDeferredGuildSync(client, rm) {
     }
     console.log(`[DeferredSync] Starting deferred member sync for ${guilds.length} guilds...`);
     const { syncActiveMemberThreads } = await import('./utils/activeMemberSync.js');
-    const tick = () => {
+    const tick = async () => {
       if (!isBotActive()) return;
       if (idx >= guilds.length) { console.log('[DeferredSync] All guilds synced.'); return; }
       if (rm.isHigh || rm.isEmergency) { setTimeout(tick, 30000); return; }
@@ -453,7 +456,7 @@ function scheduleDeferredGuildSync(client, rm) {
 
 
       if (guild.members.cache.size === 0) {
-        guild.members.fetch({ limit: 200 }).catch(() => null);
+        await guild.members.fetch({ limit: 200 }).catch(() => null);
       }
       syncActiveMemberThreads(guild).catch(() => null);
       setTimeout(tick, rm.isBusy ? 5000 : 2000);

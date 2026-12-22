@@ -38,8 +38,18 @@ export function flushAllBeforeExit(reason = 'exit', deps = {}) {
         } catch {}
       }
     };
+    const flushImagesTask = async () => {
+      if (typeof deps.flushImages === 'function') {
+        await deps.flushImages(reason).catch(() => null);
+      } else {
+        try {
+          const m = await import('../services/guildActivityImageStore.js');
+          if (m.pendingImageMirrorCount?.()) await m.flushPendingImageMirrors();
+        } catch {}
+      }
+    };
     const doFlush = async () => {
-      await Promise.all([flushMainTask(), flushAppChatTask()]);
+      await Promise.all([flushMainTask(), flushAppChatTask(), flushImagesTask()]);
     };
     let flushed = true;
     try {

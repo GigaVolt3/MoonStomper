@@ -59,6 +59,14 @@ function makeInteraction({
       replies.push(payload);
       return payload;
     },
+    async deferReply(payload) {
+      this.deferred = true;
+      this.deferredFlags = payload?.flags;
+    },
+    async editReply(payload) {
+      replies.push({ ...payload, flags: payload.flags ?? this.deferredFlags });
+      return payload;
+    },
     replies
   };
 }

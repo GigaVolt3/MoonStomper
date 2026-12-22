@@ -362,20 +362,28 @@ export async function extendInviteRecord({ inviteId, inviterId, deps: overrides 
 }
 
 // --- Discord DM bridge -----------------------------------------------------
-function inviteButtons(type, inviterId, inviteeId) {
+function inviteButtons(type, inviterId, inviteeId, invitationId = null) {
+  // New buttons carry the invitation id (custom ids are capped at 100
+  // chars), so a declined, cancelled or expired invitation cannot be
+  // revived by clicking Accept on an old DM. Old buttons have no id and
+  // only resolve while a pending row exists.
+  const withId = (prefix) => {
+    const id = `${prefix}${type}_${inviterId}_${inviteeId}${invitationId ? `_${invitationId}` : ''}`;
+    return id.length <= 100 ? id : `${prefix}${type}_${inviterId}_${inviteeId}`;
+  };
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId(`btn_accept_${type}_${inviterId}_${inviteeId}`)
+      .setCustomId(withId('btn_accept_'))
       .setLabel('Accept')
       .setStyle(ButtonStyle.Success),
     new ButtonBuilder()
-      .setCustomId(`btn_decline_${type}_${inviterId}_${inviteeId}`)
+      .setCustomId(withId('btn_decline_'))
       .setLabel('Decline')
       .setStyle(ButtonStyle.Danger)
   );
 }
 
-export async function sendInvitationDm({ type, inviterId, inviteeId }) {
+export async function sendInvitationDm({ type, inviterId, inviteeId, invitationId = null }) {
   const client = getClient();
   if (!client) return { sent: false, error: 'Discord bot client is not active.' };
   const inviteeUser = await client.users.fetch(inviteeId).catch(() => null);
@@ -383,7 +391,7 @@ export async function sendInvitationDm({ type, inviterId, inviteeId }) {
   const label = type === 'partner' ? 'Partner invite' : 'Disciple invite';
   const sent = await inviteeUser.send({
     content: `**${label}**\n<@${inviterId}> invited you to be their ${type}. Accept or decline below, or open Me > Invitations in the app.`,
-    components: [inviteButtons(type, inviterId, inviteeId)]
+    components: [inviteButtons(type, inviterId, inviteeId, invitationId)]
   }).then(() => true).catch(() => false);
   if (!sent) {
     return {
@@ -402,7 +410,7 @@ export async function sendPartnerInvite(inviterId, inviteeId, deps = {}) {
 
   const created = await createInviteRecord({ type: 'partner', inviterId, inviteeId, deps });
   if (!created.success) return { success: false, error: created.error };
-  const dm = await sendInvitationDm({ type: 'partner', inviterId, inviteeId });
+  const dm = await sendInvitationDm({ type: 'partner', inviterId, inviteeId, invitationId: created.invitation.id });
   if (!dm.sent) {
     return { success: true, dmSent: false, invitationId: created.invitation.id, warning: dm.error, message: `Invitation created for <@${inviteeId}>. They can accept it in Me > Invitations.` };
   }
@@ -416,38 +424,34 @@ export async function sendDiscipleInvite(inviterId, inviteeId, deps = {}) {
 
   const created = await createInviteRecord({ type: 'disciple', inviterId, inviteeId, deps });
   if (!created.success) return { success: false, error: created.error };
-  const dm = await sendInvitationDm({ type: 'disciple', inviterId, inviteeId });
+  const dm = await sendInvitationDm({ type: 'disciple', inviterId, inviteeId, invitationId: created.invitation.id });
   if (!dm.sent) {
     return { success: true, dmSent: false, invitationId: created.invitation.id, warning: dm.error, message: `Invitation created for <@${inviteeId}>. They can accept it in Me > Invitations.` };
   }
   return { success: true, dmSent: true, invitationId: created.invitation.id, message: `Invitation sent to <@${inviteeId}>.` };
 }
 
-// DM buttons carry only the two ids. Resolve the latest pending row. Buttons sent
-// before the inbox existed have no row at all and still work; an invitation that
-// was cancelled, declined or has expired does not come back to life.
-export async function acceptInviteForParties({ type, inviterId, inviteeId, deps: overrides = {} }) {
+// DM buttons sent before ids were embedded carry only the two user ids;
+// those resolve the latest pending row and nothing else. With an id, the
+// row is resolved strictly by id. No matching pending row means the
+// invitation is gone (declined, cancelled, expired or never existed).
+export async function acceptInviteForParties({ type, inviterId, inviteeId, inviteId = null, deps: overrides = {} }) {
+  const invalid = { success: false, code: 'not_found', error: 'This invitation is no longer valid.' };
+  if (inviteId) {
+    const result = await acceptInviteRecord({ inviteId, inviteeId, deps: overrides });
+    return result.code === 'not_found' ? invalid : result;
+  }
   const deps = withDeps(overrides);
   const pending = await deps.memoryGet(
     "SELECT id FROM user_invitations WHERE type = ? AND inviter_id = ? AND invitee_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1",
     [type, inviterId, inviteeId]
   );
-  let inviteId = pending?.id;
-  if (!inviteId) {
-    const ended = await deps.memoryGet(
-      "SELECT status FROM user_invitations WHERE type = ? AND inviter_id = ? AND invitee_id = ? ORDER BY created_at DESC LIMIT 1",
-      [type, inviterId, inviteeId]
-    );
-    if (ended?.status === 'accepted') return { success: true, already: true, status: 'accepted' };
-    if (ended) return { success: false, code: ended.status, error: `This invitation is ${ended.status}.` };
-    const created = await createInviteRecord({ type, inviterId, inviteeId, deps: overrides });
-    if (!created.success) return { success: false, code: created.code, error: created.error };
-    inviteId = created.invitation.id;
-  }
-  return acceptInviteRecord({ inviteId, inviteeId, deps: overrides });
+  if (!pending) return invalid;
+  return acceptInviteRecord({ inviteId: pending.id, inviteeId, deps: overrides });
 }
 
-export async function declineInviteForParties({ type, inviterId, inviteeId, deps: overrides = {} }) {
+export async function declineInviteForParties({ type, inviterId, inviteeId, inviteId = null, deps: overrides = {} }) {
+  if (inviteId) return declineInviteRecord({ inviteId, inviteeId, deps: overrides });
   const deps = withDeps(overrides);
   const pending = await deps.memoryGet(
     "SELECT id FROM user_invitations WHERE type = ? AND inviter_id = ? AND invitee_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1",

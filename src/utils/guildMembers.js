@@ -27,6 +27,24 @@ export async function findGuildMember(guild, userId) {
  * Returns the members of the server among the given user IDs. The bot caches at
  * most 200 members per server, so the cache alone misses people.
  */
+/**
+ * Members holding a role named "leader". The cache only keeps about 200
+ * members per server, so when it looks incomplete the full member list is
+ * fetched instead of silently skipping uncached leaders.
+ */
+export async function guildLeaderMembers(guild) {
+  const isLeader = (m) => m.roles?.cache?.some(r => String(r.name || '').toLowerCase() === 'leader');
+  let members = guild.members.cache;
+  const incomplete = guild.memberCount != null && members.size < guild.memberCount;
+  if (incomplete) {
+    try {
+      const fetched = await guild.members.fetch();
+      if (fetched && fetched.size > 0) members = fetched;
+    } catch {}
+  }
+  return [...members.values()].filter(isLeader);
+}
+
 export async function fetchMembersByIds(guild, userIds) {
   const found = new Map();
   const missing = [];

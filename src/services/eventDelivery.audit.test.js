@@ -169,6 +169,30 @@ describe('event buttons', () => {
     expect(events.getEvent('e1').status).toBe('published');
   });
 
+  it('refuses a forged healer click from someone who never registered', async () => {
+    seed({ event_type: 'tournament', tournament_format: '3v3', team_mode: 'random' });
+    const stranger = click('event_healer_1_e1', { userId: '11111111111111111' });
+    await ui.handleEventButton(stranger);
+    expect(stranger.reply).toHaveBeenCalled();
+    expect(events.getParticipants('e1')).toEqual([]);
+  });
+
+  it('keeps a registered healer click from upgrading their status or check-in', async () => {
+    seed({ event_type: 'tournament', tournament_format: '3v3', team_mode: 'random', require_approval: 1 });
+    events.upsertParticipant({
+      event_id: 'e1', user_id: '11111111111111111', username: 'Healer', status: 'waitlist',
+      approval_status: 'pending', checked_in: 0
+    });
+    const member = click('event_healer_1_e1', { userId: '11111111111111111' });
+    await ui.handleEventButton(member);
+    const [p] = events.getParticipants('e1');
+    expect(p.status).toBe('waitlist');
+    expect(p.approval_status).toBe('pending');
+    expect(p.is_healer).toBe(1);
+    expect(p.checked_in).toBe(0);
+    expect(member.deferUpdate).toHaveBeenCalled();
+  });
+
   it('answers a giveaway draw through the deferred reply', async () => {
     seed({ event_type: 'giveaway' });
     const draw = click('event_giveaway_draw_e1');

@@ -168,14 +168,14 @@ describe('/admin owner-only subcommands', () => {
     const { interaction, calls } = makeInteraction({ userId: OWNER_ID, administrator: true, subcommand: 'db-status' });
     await adminExecute(interaction);
     expect(getGithubSyncStatus).toHaveBeenCalledTimes(1);
-    expect(calls.reply[0].embeds[0].title).toBe('Database backup status');
+    expect(calls.editReply[0].embeds[0].title).toBe('Database backup status');
   });
 
   it('db-status allows the bot owner even without Administrator or Leader', async () => {
     const { interaction, calls } = makeInteraction({ userId: OWNER_ID, subcommand: 'db-status' });
     await adminExecute(interaction);
     expect(getGithubSyncStatus).toHaveBeenCalledTimes(1);
-    expect(calls.reply[0].embeds[0].title).toBe('Database backup status');
+    expect(calls.editReply[0].embeds[0].title).toBe('Database backup status');
   });
 
   it.each(['set-leave-channel', 'sync'])('%s still denies the bot owner without Administrator or Leader', async (sub) => {
@@ -200,7 +200,7 @@ describe('/admin owner-only subcommands', () => {
     const { interaction, calls } = makeInteraction({ userId: OWNER_ID, administrator: true, subcommand: 'bump-web-version' });
     await adminExecute(interaction);
     expect(bumpAppCacheVersion).toHaveBeenCalledTimes(1);
-    expect(calls.reply[0].embeds[0].title).toBe('Web cache updated');
+    expect(calls.editReply[0].embeds[0].title).toBe('Web cache updated');
   });
 });
 

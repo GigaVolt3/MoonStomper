@@ -1,6 +1,7 @@
 import { saveProfile, getProfile, getGuildConfig } from '../database/db.js';
 import { getClient } from '../utils/clientInstance.js';
 import { parseVacationDuration, MAX_LEAVE_DAYS } from '../utils/vacationScheduler.js';
+import { guildLeaderMembers } from '../utils/guildMembers.js';
 
 export async function startVacation(userId, username, durationStr, rawReason, isPrivate, adminFiler = null) {
   const reason = String(rawReason ?? '');
@@ -51,11 +52,12 @@ export async function startVacation(userId, username, durationStr, rawReason, is
           }
 
           if (isPrivate && reason.trim() !== "") {
-            const leaders = guild.members.cache.filter(m =>
-              m.roles.cache.some(r => r.name.toLowerCase() === 'leader')
-            );
-            for (const [leaderId, leader] of leaders) {
-              leader.send(`**Private leave reason:** <@${userId}> is on leave.\n**Reason:** ${reason.slice(0, 1500)}`).catch(() => {});
+            const leaders = await guildLeaderMembers(guild);
+            for (const leader of leaders) {
+              leader.send({
+                content: `**Private leave reason:** <@${userId}> is on leave.\n**Reason:** ${reason.slice(0, 1500)}`,
+                allowedMentions: { parse: ['users'] }
+              }).catch(() => {});
             }
           }
         }

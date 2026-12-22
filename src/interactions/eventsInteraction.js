@@ -1,12 +1,13 @@
 import _discordPkg from 'discord.js';
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, EmbedBuilder, StringSelectMenuBuilder, MessageFlags } = _discordPkg;
 import {
-  getEvent, updateEvent, upsertParticipant, getParticipants, saveTemplate,
+  getEvent, updateEvent, upsertParticipant, getParticipants,
   getCustomFields, saveFormResponse, getFormResponsesForUser,
   registerParticipantTx,
   addTournamentJudge, isTournamentJudge,
-  getTournamentMatches
+  getTournamentMatches, logEventAction
 } from '../database/eventsDb.js';
+import { saveEventRolesBatch } from '../database/eventRolesDb.js';
 import { isBotOwner } from '../utils/constants.js';
 import { getProfile } from '../database/db.js';
 import { getEventRoles } from '../database/eventRolesDb.js';
@@ -285,6 +286,24 @@ export async function handleEventModal(interaction) {
     return interaction.reply({ content: 'This event has ended and can no longer be edited.', flags: MessageFlags.Ephemeral });
   }
 
+  // Phase locks, matching the web editor: once a bracket has started, the
+  // schedule and sign-up roles are fixed.
+  const wizardMatches = getTournamentMatches(eventId);
+  const bracketStarted = wizardMatches.some(m =>
+    !(m.player_ids || []).every(p => String(p).toUpperCase().includes('BYE'))
+  );
+  let winnersDrawn = false;
+  try {
+    const w = typeof event.winners_json === 'string' ? JSON.parse(event.winners_json || '[]') : event.winners;
+    winnersDrawn = Array.isArray(w) && w.length > 0;
+  } catch {}
+  if (bracketStarted && ['time', 'duration', 'capacity', 'recurrence', 'roles'].includes(type)) {
+    return interaction.reply({ content: 'This setting is locked after the bracket starts.', flags: MessageFlags.Ephemeral });
+  }
+  if (winnersDrawn && type === 'roles') {
+    return interaction.reply({ content: 'This setting is locked after winners are drawn.', flags: MessageFlags.Ephemeral });
+  }
+
   const refuse = (content) => interaction.reply({ content, flags: MessageFlags.Ephemeral });
   const updates = {};
   if (type === 'title') {
@@ -343,16 +362,38 @@ export async function handleEventModal(interaction) {
     const rolesStr = interaction.fields.getTextInputValue('roles_input');
     const rolesArr = rolesStr.split(',').map(r => r.trim()).filter(r => r.length > 0);
     if (rolesArr.length > 0) {
-      const templateId = `evt_tpl_${eventId}`;
-      saveTemplate({
-        id: templateId,
-        guild_id: interaction.guildId || 'global',
-        name: `Custom Event Template`,
-        roles: rolesArr.map(r => ({ name: r, max: 0 })),
-        layout_config: {},
-        created_by: interaction.user.id
-      });
-      updates.template_id = templateId;
+      const newRoles = rolesArr.map(r => ({ name: r, max_slots: 0 }));
+      // Roles live on the event itself, not on a template the embed never
+      // reads when event roles exist. A role someone already picked cannot
+      // be removed after sign-ups open.
+      const roleLockReason = (targetEventId) => {
+        const parts = getParticipants(targetEventId);
+        const selected = new Set(parts.filter(p => p.status !== 'declined' && p.role_selected).map(p => p.role_selected));
+        const incoming = new Set(rolesArr);
+        for (const existing of getEventRoles(targetEventId)) {
+          if (selected.has(existing.name) && !incoming.has(existing.name)) {
+            return `role ${existing.name} already has sign-ups`;
+          }
+        }
+        return null;
+      };
+      const locked = roleLockReason(eventId);
+      if (locked) return refuse(`This setting is locked after sign-ups open: ${locked}.`);
+      saveEventRolesBatch(eventId, newRoles);
+      // Recurring series share one role definition.
+      if (event.recurrence_type && event.recurrence_type !== 'none') {
+        const { getEventsForGuild } = await import('../database/eventsDb.js');
+        const seriesId = event.series_id || event.id;
+        const siblings = getEventsForGuild(event.guild_id || interaction.guildId)
+          .filter(e => e.id !== eventId && (e.series_id === seriesId || e.id === seriesId)
+            && !['completed', 'cancelled', 'deleted'].includes(e.status));
+        for (const sib of siblings) {
+          if (roleLockReason(sib.id)) continue;
+          saveEventRolesBatch(sib.id, newRoles);
+          if (sib.channel_id && sib.message_id) syncEventDiscordEmbed(interaction.client, sib.id).catch(() => null);
+        }
+      }
+      syncEventDiscordEmbed(interaction.client, eventId).catch(() => null);
     }
   }
 
@@ -465,6 +506,17 @@ export async function handleEventButton(interaction) {
     if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
     const existingHealerP = getParticipants(eventId).find(p => String(p.user_id) === String(interaction.user.id));
+    // A forged or stale healer button must not create a registration: the
+    // caller has to have signed up first, and their status checks stay as-is.
+    if (!existingHealerP) {
+      return interaction.reply({ content: 'Register for this event first, then choose healer or non-healer.', flags: MessageFlags.Ephemeral });
+    }
+    if (['completed', 'cancelled', 'deleted', 'paused'].includes(event.status)) {
+      return interaction.update({
+        content: 'This event is closed, so roles can no longer be changed.',
+        components: []
+      }).catch(() => null);
+    }
     const bracketStarted = getTournamentMatches(eventId).some(m =>
       !(m.player_ids || []).every(p => String(p).toUpperCase().includes('BYE'))
     );
@@ -475,22 +527,22 @@ export async function handleEventButton(interaction) {
       }).catch(() => null);
     }
 
+    await interaction.deferUpdate().catch(() => null);
     const regRes = registerParticipantTx(eventId, interaction.user.id, {
       username: existingHealerP?.username || interaction.user.displayName || interaction.user.username,
       discord_username: interaction.user.username,
-      status: existingHealerP?.status || 'accepted',
+      status: existingHealerP.status,
       role_selected: existingHealerP?.role_selected || null,
       team_id: existingHealerP?.team_id || null,
-      is_healer: isHealer,
-      checked_in: existingHealerP?.checked_in ?? 1
+      is_healer: isHealer
     });
     if (!regRes.ok) {
-      return interaction.update({ content: regRes.error, components: [] }).catch(() => null);
+      return interaction.editReply({ content: regRes.error, components: [] }).catch(() => null);
     }
 
-    await syncEventDiscordEmbed(interaction.client, eventId);
+    syncEventDiscordEmbed(interaction.client, eventId).catch(() => null);
     const roleTitle = isHealer ? '**Healer**' : '**Non-healer (DPS/tank)**';
-    return interaction.update({
+    return interaction.editReply({
       content: `You are registered as **${roleTitle}** for **${event.title}**.`,
       components: []
     }).catch(() => null);
@@ -516,7 +568,8 @@ export async function handleEventButton(interaction) {
       sentMsg = await interaction.channel.send({
         embeds: [embed],
         components,
-        ...(event.ping_everyone ? { content: '@everyone' } : {})
+        allowedMentions: { parse: [] },
+        ...(event.ping_everyone ? { content: '@everyone', allowedMentions: { parse: ['everyone'] } } : {})
       });
     } catch (err) {
       console.warn(`[Events] Publishing ${eventId} failed: ${err.message}`);
@@ -754,6 +807,12 @@ export async function handleTournamentSetWinnerSelect(interaction) {
   const winnerKey = match.player_ids.find(p => String(p).split('§')[0] === playerId);
   if (!winnerKey) return interaction.reply({ content: 'Player not found in match.', flags: MessageFlags.Ephemeral });
 
+  if (event.status === 'completed') {
+    return interaction.reply({ content: 'This tournament is already completed.', flags: MessageFlags.Ephemeral });
+  }
+  if (match.status === 'completed') {
+    return interaction.reply({ content: 'This match already has a winner. Re-open it first to change the result.', flags: MessageFlags.Ephemeral });
+  }
   if (match.cooldown_until && match.cooldown_until > Date.now()) {
     return interaction.reply({ content: `This match is on cooldown until <t:${Math.floor(match.cooldown_until / 1000)}:t>.`, flags: MessageFlags.Ephemeral });
   }
@@ -763,6 +822,10 @@ export async function handleTournamentSetWinnerSelect(interaction) {
   if (result?.success === false) {
     return interaction.editReply({ content: result.error, components: [] });
   }
+  try {
+    logEventAction(eventId, { id: interaction.user.id, name: interaction.user.username }, 'match_winner',
+      `${winnerKey.split('§')[1] || winnerKey} won match ${match.match_number}`);
+  } catch {}
   await syncEventDiscordEmbed(interaction.client, eventId);
 
   return interaction.editReply({ content: `${winnerKey.split('§')[1] || winnerKey} won match ${match.match_number}. Bracket updated.`, components: [] });
