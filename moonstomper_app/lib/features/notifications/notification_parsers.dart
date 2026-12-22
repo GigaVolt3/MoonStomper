@@ -3,7 +3,8 @@ class NotificationParsers {
 
   static int unreadCount(dynamic response) {
     if (response is Map<dynamic, dynamic>) {
-      final dynamic value = response['unread'] ?? response['unreadCount'];
+      dynamic value = response['unread'] ?? response['unreadCount'];
+      if (value is Map) value = value['total'];
       if (value is num) return value.toInt();
       if (value is String) return int.tryParse(value) ?? 0;
     }

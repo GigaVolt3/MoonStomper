@@ -165,7 +165,7 @@ class _VoiceOverlayState extends State<VoiceOverlay> {
                                 decoration: BoxDecoration(
                                   color: active
                                       ? AppColors.jade
-                                      : AppColors.textSecondaryDark,
+                                      : AppColors.textSecondary,
                                   shape: BoxShape.circle,
                                 ),
                               ),
@@ -204,7 +204,7 @@ class _VoiceOverlayState extends State<VoiceOverlay> {
                         ),
                         if (!_overlayMinimized) ...<Widget>[
                           if (!active && !_onlyWhenConnected)
-                            const Padding(
+                            Padding(
                               padding: EdgeInsets.fromLTRB(10, 0, 10, 8),
                               child: Text(
                                 'Not in voice.',
@@ -329,8 +329,8 @@ class _OverlayPerson extends StatelessWidget {
                 backgroundColor: AppColors.goldGlow,
                 child: Text(
                   initial,
-                  style: const TextStyle(
-                    fontSize: 10,
+                  style: TextStyle(
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: AppColors.gold,
                   ),
@@ -349,19 +349,19 @@ class _OverlayPerson extends StatelessWidget {
                 ),
               ),
               if (showMicStatus && deafened)
-                const Text('Deaf',
+                Text('Deaf',
                     style: TextStyle(
-                        fontSize: 10, color: AppColors.textSecondaryDark))
+                        fontSize: 12, color: AppColors.textSecondary))
               else if (showMicStatus && muted)
-                const Text('Muted',
+                Text('Muted',
                     style: TextStyle(
-                        fontSize: 10, color: AppColors.textSecondaryDark)),
+                        fontSize: 12, color: AppColors.textSecondary)),
               if (speaking)
                 Container(
                   width: 7,
                   height: 7,
                   margin: const EdgeInsets.only(left: 6),
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     color: AppColors.jade,
                     shape: BoxShape.circle,
                   ),

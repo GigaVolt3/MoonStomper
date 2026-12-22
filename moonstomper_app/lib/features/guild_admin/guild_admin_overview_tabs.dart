@@ -107,7 +107,7 @@ class _StatCard extends StatelessWidget {
           const SizedBox(height: 10),
           Text(value,
               style: TextStyle(
-                  fontSize: 22, fontWeight: FontWeight.w700, color: color)),
+                  fontSize: 20, fontWeight: FontWeight.w700, color: color)),
         ],
       ),
     );
@@ -119,13 +119,11 @@ class GuildAdminOverviewTab extends StatelessWidget {
     super.key,
     required this.memberCount,
     required this.awayMembersCount,
-    required this.channelName,
     this.onSelectSection,
   });
 
   final dynamic memberCount;
   final int awayMembersCount;
-  final String channelName;
   final ValueChanged<int>? onSelectSection;
 
   @override
@@ -149,7 +147,7 @@ class GuildAdminOverviewTab extends StatelessWidget {
                     children: [
                       Expanded(
                         child: _StatCard(
-                          label: 'Total Members',
+                          label: 'Members',
                           value: '$memberCount',
                           icon: Icons.people,
                           color: AppColors.azure,
@@ -158,19 +156,10 @@ class GuildAdminOverviewTab extends StatelessWidget {
                       const SizedBox(width: 14),
                       Expanded(
                         child: _StatCard(
-                          label: 'Away on Leave',
+                          label: 'Away',
                           value: '$awayMembersCount',
                           icon: Icons.beach_access,
                           color: AppColors.crimson,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      const Expanded(
-                        child: _StatCard(
-                          label: 'Bot Gateway',
-                          value: 'Online',
-                          icon: Icons.check_circle,
-                          color: AppColors.jade,
                         ),
                       ),
                     ],
@@ -231,34 +220,6 @@ class GuildAdminOverviewTab extends StatelessWidget {
                       );
                     },
                   ),
-                  const SizedBox(height: 20),
-                  AppCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Guild Configuration Status',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w600, fontSize: 16)),
-                        const SizedBox(height: 12),
-                        const ListTile(
-                          dense: true,
-                          leading: Icon(Icons.lock_clock, color: AppColors.gold),
-                          title: Text('4-Hour GitHub Database Sync Active'),
-                          subtitle: Text(
-                              'Guild profiles, roles, and event histories safely persisted.'),
-                        ),
-                        const Divider(),
-                        ListTile(
-                          dense: true,
-                          leading: const Icon(Icons.campaign,
-                              color: AppColors.azure),
-                          title: const Text('Event Announcement Dispatcher'),
-                          subtitle: Text(
-                              'Notifications dispatched to #$channelName.'),
-                        ),
-                      ],
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -282,7 +243,7 @@ class GuildAdminAwayMembersTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return awayMembers.isEmpty
-        ? const Center(
+        ? Center(
             child: Text(
               'No guild members are currently on leave of absence.',
               style: AppTypography.secondaryText,
@@ -297,7 +258,7 @@ class GuildAdminAwayMembersTab extends StatelessWidget {
               return AppCard(
                 child: Row(
                   children: [
-                    const CircleAvatar(
+                    CircleAvatar(
                       backgroundColor: AppColors.crimsonGlow,
                       child: Icon(Icons.beach_access,
                           color: AppColors.crimson, size: 20),
@@ -310,7 +271,7 @@ class GuildAdminAwayMembersTab extends StatelessWidget {
                           Text(
                             member['username']?.toString() ?? 'Guild Member',
                             style: const TextStyle(
-                                fontWeight: FontWeight.w600, fontSize: 15),
+                                fontWeight: FontWeight.w600, fontSize: 16),
                           ),
                           Text(
                             member['reason']?.toString() ??
@@ -331,7 +292,7 @@ class GuildAdminAwayMembersTab extends StatelessWidget {
                         ),
                         TextButton(
                           onPressed: () => onClearAway(member),
-                          child: const Text('Clear Away Status'),
+                          child: const Text('Clear away status'),
                         ),
                       ],
                     ),
@@ -352,7 +313,7 @@ Widget _buildAnalyticsBar(String title, double ratio, Color color) {
         children: [
           Text(title,
               style: const TextStyle(
-                  fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  fontSize: 14, fontWeight: FontWeight.w600)),
           Text('${(ratio * 100).toInt()}%',
               style: TextStyle(
                   fontSize: 12, fontWeight: FontWeight.bold, color: color)),
@@ -364,7 +325,7 @@ Widget _buildAnalyticsBar(String title, double ratio, Color color) {
         child: LinearProgressIndicator(
           value: ratio,
           minHeight: 6,
-          backgroundColor: AppColors.darkBorder,
+          backgroundColor: AppColors.border,
           valueColor: AlwaysStoppedAnimation<Color>(color),
         ),
       ),
@@ -388,11 +349,32 @@ class GuildAdminAnalyticsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final Map<String, dynamic> data =
         analytics ?? overview ?? <String, dynamic>{};
-    final int totalCommands =
-        (data['totalCommands'] as num?)?.toInt() ?? commandLogsCount;
-    final int activeUsers = (data['activeUsers'] as num?)?.toInt() ?? 42;
-    final int eventsOrganized = (data['eventsCount'] as num?)?.toInt() ?? 8;
-    final int uptimeHours = (data['uptimeHours'] as num?)?.toInt() ?? 168;
+    int? asInt(dynamic v) => v is num ? v.toInt() : null;
+    final int? totalCommands =
+        asInt(data['totalCommands']) ?? (commandLogsCount > 0 ? commandLogsCount : null);
+    final int? activeUsers =
+        asInt(data['activeUsers']) ?? asInt(data['active_users']);
+    final int? eventsOrganized =
+        asInt(data['eventsCount']) ?? asInt(data['eventsOrganized']);
+    final int? uptimeHours = asInt(data['uptimeHours']);
+    String show(int? v, [String suffix = '']) =>
+        v == null ? 'No data yet' : '$v$suffix';
+    final List<Map<String, dynamic>> topCommands = <Map<String, dynamic>>[];
+    final dynamic rawTop =
+        data['topCommands'] ?? data['top_commands'] ?? data['commandUsage'];
+    if (rawTop is List) {
+      for (final e in rawTop.whereType<Map>()) {
+        topCommands.add(Map<String, dynamic>.from(e));
+      }
+    }
+    int topCount(Map<String, dynamic> e) {
+      final v = e['count'] ?? e['value'] ?? e['runs'] ?? e['total'];
+      return v is num ? v.toInt() : 0;
+    }
+    final int topMax = topCommands.fold<int>(0, (m, e) {
+      final c = topCount(e);
+      return c > m ? c : m;
+    });
 
     return SingleChildScrollView(
       padding: AppSpacing.all24,
@@ -406,8 +388,8 @@ class GuildAdminAnalyticsTab extends StatelessWidget {
                 children: [
                   Expanded(
                     child: _StatCard(
-                      label: 'Command Runs (30d)',
-                      value: '$totalCommands',
+                      label: 'Command runs (30d)',
+                      value: show(totalCommands),
                       icon: Icons.terminal,
                       color: AppColors.gold,
                     ),
@@ -415,8 +397,8 @@ class GuildAdminAnalyticsTab extends StatelessWidget {
                   const SizedBox(width: 12),
                   Expanded(
                     child: _StatCard(
-                      label: 'Active Wanderers',
-                      value: '$activeUsers',
+                      label: 'Active members',
+                      value: show(activeUsers),
                       icon: Icons.people,
                       color: AppColors.cyan,
                     ),
@@ -428,8 +410,8 @@ class GuildAdminAnalyticsTab extends StatelessWidget {
                 children: [
                   Expanded(
                     child: _StatCard(
-                      label: 'Events & Raids Hosted',
-                      value: '$eventsOrganized',
+                      label: 'Events organised',
+                      value: show(eventsOrganized),
                       icon: Icons.event_available,
                       color: AppColors.jade,
                     ),
@@ -437,8 +419,8 @@ class GuildAdminAnalyticsTab extends StatelessWidget {
                   const SizedBox(width: 12),
                   Expanded(
                     child: _StatCard(
-                      label: 'Cluster Availability',
-                      value: '$uptimeHours hrs',
+                      label: 'Uptime',
+                      value: show(uptimeHours, ' hrs'),
                       icon: Icons.speed,
                       color: AppColors.azure,
                     ),
@@ -450,20 +432,28 @@ class GuildAdminAnalyticsTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Top Command Utilization',
+                    const Text('Most used commands',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 12),
-                    _buildAnalyticsBar(
-                        '/profile & nameplate lookup', 0.85, AppColors.gold),
-                    const SizedBox(height: 10),
-                    _buildAnalyticsBar('/event signup & raid coordination',
-                        0.65, AppColors.jade),
-                    const SizedBox(height: 10),
-                    _buildAnalyticsBar(
-                        '/wiki knowledge queries', 0.45, AppColors.cyan),
-                    const SizedBox(height: 10),
-                    _buildAnalyticsBar(
-                        'Leave requests', 0.25, AppColors.azure),
+                    if (topMax <= 0)
+                      Text('No data yet.',
+                          style: AppTypography.bodyMediumDark)
+                    else
+                      for (var i = 0; i < topCommands.length; i++) ...<Widget>[
+                        _buildAnalyticsBar(
+                          '${topCommands[i]['name'] ?? topCommands[i]['command'] ?? 'Command'}',
+                          topMax == 0 ? 0 : topCount(topCommands[i]) / topMax,
+                          i == 0
+                              ? AppColors.gold
+                              : i == 1
+                                  ? AppColors.jade
+                                  : i == 2
+                                      ? AppColors.cyan
+                                      : AppColors.azure,
+                        ),
+                        if (i < topCommands.length - 1)
+                          const SizedBox(height: 10),
+                      ],
                   ],
                 ),
               ),

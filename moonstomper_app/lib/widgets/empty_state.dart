@@ -26,7 +26,7 @@ class EmptyState extends StatelessWidget {
         isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
     final Color messageColor =
         isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
-    final Color iconColor = isDark ? AppColors.gold : AppColors.goldOnLight;
+    final Color iconColor = isDark ? AppColors.textMutedDark : AppColors.textMutedLight;
 
     return Center(
       child: SingleChildScrollView(
@@ -35,14 +35,7 @@ class EmptyState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                padding: AppSpacing.all16,
-                decoration: const BoxDecoration(
-                  color: AppColors.goldGlow,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon, size: 40, color: iconColor),
-              ),
+              Icon(icon, size: 40, color: iconColor),
               const SizedBox(height: 16),
               Text(
                 title,

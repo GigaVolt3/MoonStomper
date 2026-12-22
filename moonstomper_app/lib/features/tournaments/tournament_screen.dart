@@ -1,18 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import '../../widgets/owned_controllers.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../models/tournament_model.dart';
 import '../../state/auth_controller.dart';
+import '../../widgets/app_snackbar.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/app_error_state.dart';
 import '../../widgets/app_overlay.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../../models/event_model.dart';
 import '../events/event_editor_dialog.dart';
 import '../events/date_sort.dart';
 import '../events/events_logic.dart';
-import '../events/events_section_tabs.dart';
 import '../events/events_dialogs.dart';
 import 'organizer_tools_sheet.dart';
 import 'tournament_bracket_widgets.dart';
@@ -50,6 +53,20 @@ class _TournamentScreenState extends State<TournamentScreen>
   }
 
   @override
+  void didUpdateWidget(TournamentScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The page stays alive between links, so a link to another tournament
+    // arrives here and not in initState.
+    final String? next = widget.initialEventId;
+    if (next == oldWidget.initialEventId) return;
+    if (next == null) {
+      setState(() => _currentTournament = null);
+    } else if (next != _currentTournament?.eventId) {
+      _fetchTournamentData(specificEventId: next);
+    }
+  }
+
+  @override
   void dispose() {
     _tabController.dispose();
     _searchController.dispose();
@@ -63,7 +80,6 @@ class _TournamentScreenState extends State<TournamentScreen>
     });
 
     try {
-
       try {
         final dynamic listRes =
             await ApiClient.instance.get(ApiEndpoints.tournamentsList);
@@ -83,8 +99,9 @@ class _TournamentScreenState extends State<TournamentScreen>
             idOf: (TournamentModel t) => t.eventId,
           );
         }
-      } catch (_) {}
-
+      } catch (e) {
+        _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      }
 
       if (specificEventId != null) {
         try {
@@ -95,23 +112,40 @@ class _TournamentScreenState extends State<TournamentScreen>
             if (parsed.isRealTournament) {
               setState(() {
                 _currentTournament = parsed;
+                _errorMessage = null;
                 _isLoading = false;
               });
               return;
             }
           }
-        } catch (_) {}
+        } catch (_) {
+          _errorMessage = 'Could not load this tournament. Try again.';
+        }
 
+        // The list below stays usable, so say what failed instead of
+        // silently showing it (or the shorter summary) in its place.
+        if (mounted && _availableTournaments.isNotEmpty) {
+          showAppToast(
+            context,
+            'Could not load the full tournament.',
+            isError: true,
+            actionLabel: 'Try again',
+            onAction: () =>
+                _fetchTournamentData(specificEventId: specificEventId),
+          );
+        }
 
         final Iterable<TournamentModel> matching =
             _availableTournaments.where((t) => t.eventId == specificEventId);
         if (matching.isNotEmpty && mounted) {
           setState(() {
             _currentTournament = matching.first;
+            _errorMessage = null;
             _isLoading = false;
           });
           return;
         }
+        _errorMessage ??= 'Could not load this tournament. Try again.';
       }
 
       if (mounted) {
@@ -149,7 +183,7 @@ class _TournamentScreenState extends State<TournamentScreen>
               backgroundColor: AppColors.gold,
               foregroundColor: AppColors.onAccent,
               padding: AppSpacing.h14v8,
-              minimumSize: const Size(0, 36),
+              minimumSize: const Size(0, 48),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8),
               ),
@@ -157,58 +191,32 @@ class _TournamentScreenState extends State<TournamentScreen>
             onPressed: _openCreateTournamentModal,
             child: const Text(
               '+ Create tournament',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
             ),
           )
         : null;
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        const Widget pills = EventsSectionTabs(activeSegment: 'tournaments');
-        if (constraints.maxWidth < 600) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              pills,
-              if (createButton != null) ...<Widget>[
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: createButton,
-                ),
-              ],
-            ],
-          );
-        }
-        return Row(
-          children: <Widget>[
-            const Expanded(child: pills),
-            if (createButton != null) ...<Widget>[
-              const SizedBox(width: 12),
-              createButton,
-            ],
-          ],
-        );
-      },
-    );
+    if (createButton == null) return const SizedBox.shrink();
+    return Align(alignment: Alignment.centerRight, child: createButton);
   }
 
   Widget _directoryShell(Widget child) {
+    if (!canManageAnyEvent(_auth.user)) return child;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1400),
-              child: _buildTopBar(),
-            ),
-          ),
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+          child: _buildTopBar(),
         ),
-        const SizedBox(height: 8),
         Expanded(child: child),
       ],
     );
+  }
+
+  void _backToList() {
+    setState(() => _currentTournament = null);
+    // Drop the link's id, so opening the same link again works.
+    if (widget.initialEventId != null) context.go('/events/tournaments');
   }
 
   Future<void> _switchTournament(String eventId) async {
@@ -240,15 +248,24 @@ class _TournamentScreenState extends State<TournamentScreen>
 
     if (_currentTournament == null) {
       if (_availableTournaments.isEmpty) {
+        if (_errorMessage != null) {
+          return _directoryShell(
+            AppErrorState(
+              title: 'Unable to load tournaments',
+              message: _errorMessage!,
+              onRetry: () => _fetchTournamentData(
+                specificEventId: widget.initialEventId,
+              ),
+            ),
+          );
+        }
         return _directoryShell(
           Center(
             child: EmptyState(
               icon: Icons.emoji_events_outlined,
-              title: _errorMessage != null
-                  ? 'Unable to Load Tournaments'
-                  : 'No Active Tournaments Found',
-              message: _errorMessage ??
-                  'There are currently no events configured as martial tournaments.\nOnly community events created with the "Tournament" type will host brackets and matches.',
+              title: 'No tournaments yet',
+              message:
+                  'New tournaments appear here as soon as a guild creates one.',
               actionLabel: 'Refresh',
               onAction: () => _fetchTournamentData(),
             ),
@@ -281,46 +298,34 @@ class _TournamentScreenState extends State<TournamentScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-
                 _buildTopBar(),
                 const SizedBox(height: 12),
                 TournamentSwitcherBar(
                   current: tourney,
                   availableTournaments: _availableTournaments,
-                  canAdmin:
-                      tourney.canManage || (_auth.user?.isAdmin ?? false),
-                  onBackToList: () =>
-                      setState(() => _currentTournament = null),
+                  canAdmin: tourney.canManage || (_auth.user?.isAdmin ?? false),
+                  onBackToList: _backToList,
                   onSwitch: _switchTournament,
-                  onOpenOrganizerTools: () =>
-                      _openOrganizerTools(tourney),
-                  onRefresh: () => _fetchTournamentData(
-                      specificEventId: tourney.eventId),
+                  onOpenOrganizerTools: () => _openOrganizerTools(tourney),
+                  onRefresh: () =>
+                      _fetchTournamentData(specificEventId: tourney.eventId),
                 ),
                 const SizedBox(height: 16),
-
-
                 TournamentHeroHeader(
                   tourney: tourney,
                   onRegister: () => _openRegistration(tourney),
                 ),
                 const SizedBox(height: 20),
-
-
                 if (tourney.podium.isNotEmpty ||
                     tourney.status.toLowerCase() == 'completed') ...[
                   TournamentPodiumSection(tourney: tourney),
                   const SizedBox(height: 20),
                 ],
-
-
                 TournamentTabsBar(
                   controller: _tabController,
                   onTabChanged: () => setState(() {}),
                 ),
                 const SizedBox(height: 16),
-
-
                 IndexedStack(
                   index: _tabController.index,
                   children: [
@@ -351,8 +356,6 @@ class _TournamentScreenState extends State<TournamentScreen>
     );
   }
 
-
-
   Future<void> _adminGenerateMatches(String eventId) async {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     try {
@@ -362,7 +365,7 @@ class _TournamentScreenState extends State<TournamentScreen>
           const SnackBar(content: Text('Bracket matches generated.')));
       await _fetchTournamentData(specificEventId: eventId);
     } catch (e) {
-          debugPrint(e.toString());
+      debugPrint(e.toString());
       messenger.showSnackBar(
           SnackBar(content: Text('Failed to generate matches. Try again.')));
     }
@@ -377,9 +380,9 @@ class _TournamentScreenState extends State<TournamentScreen>
       messenger.showSnackBar(const SnackBar(content: Text('Round restarted.')));
       await _fetchTournamentData(specificEventId: eventId);
     } catch (e) {
-          debugPrint(e.toString());
-      messenger
-          .showSnackBar(SnackBar(content: Text('Failed to restart round. Try again.')));
+      debugPrint(e.toString());
+      messenger.showSnackBar(
+          SnackBar(content: Text('Failed to restart round. Try again.')));
     }
   }
 
@@ -395,17 +398,14 @@ class _TournamentScreenState extends State<TournamentScreen>
           'winnerKey': winnerKey,
         },
       );
-      messenger.showSnackBar(
-          const SnackBar(content: Text('Winner declared.')));
+      messenger.showSnackBar(const SnackBar(content: Text('Winner declared.')));
       await _fetchTournamentData(specificEventId: eventId);
     } catch (e) {
-          debugPrint(e.toString());
+      debugPrint(e.toString());
       messenger.showSnackBar(
           SnackBar(content: Text('Failed to record match winner. Try again.')));
     }
   }
-
-
 
   Future<void> _openRegistration(TournamentModel tourney) async {
     await openEventRegistrationById(
@@ -545,7 +545,7 @@ class _TournamentScreenState extends State<TournamentScreen>
             context,
             title: 'Re-open this match?',
             message:
-                'Clears the score and WIN / Out tags for this match, discards '
+                'Clears the score and WIN / OUT tags for this match, discards '
                 'every later round, and restores lives to before the match.',
             confirmLabel: 'Re-open match',
           );
@@ -565,8 +565,8 @@ class _TournamentScreenState extends State<TournamentScreen>
       case 'endTournament':
         {
           final int unfinished = tourney.matches
-              .where((TournamentMatchModel m) =>
-                  !m.isCompleted && !m.isCancelled)
+              .where(
+                  (TournamentMatchModel m) => !m.isCompleted && !m.isCancelled)
               .length;
           final bool ok = await showDestructiveConfirm(
             context,
@@ -596,7 +596,9 @@ class _TournamentScreenState extends State<TournamentScreen>
   Future<void> _declareMatchWinner(TournamentModel tourney,
       {required bool changeWinner}) async {
     final List<TournamentMatchModel> pool = changeWinner
-        ? tourney.matches.where((TournamentMatchModel m) => m.isCompleted).toList()
+        ? tourney.matches
+            .where((TournamentMatchModel m) => m.isCompleted)
+            .toList()
         : tourney.matches
             .where((TournamentMatchModel m) => !m.isCancelled)
             .toList();
@@ -634,9 +636,8 @@ class _TournamentScreenState extends State<TournamentScreen>
 
   Future<TournamentPlayerModel?> _selectWinner(
       String title, TournamentMatchModel match) async {
-    final List<TournamentPlayerModel> players = match.players
-        .where((TournamentPlayerModel p) => !p.isBye)
-        .toList();
+    final List<TournamentPlayerModel> players =
+        match.players.where((TournamentPlayerModel p) => !p.isBye).toList();
     if (players.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -688,8 +689,8 @@ class _TournamentScreenState extends State<TournamentScreen>
             onPressed: () => Navigator.of(ctx).pop('all'),
             child: const Padding(
               padding: EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                  'Whole tournament (clear every match and the podium)'),
+              child:
+                  Text('Whole tournament (clear every match and the podium)'),
             ),
           ),
           ...roundList.map((int round) => SimpleDialogOption(
@@ -706,7 +707,9 @@ class _TournamentScreenState extends State<TournamentScreen>
     final bool whole = scope == 'all';
     final bool ok = await showDestructiveConfirm(
       context,
-      title: whole ? 'Restart the whole tournament?' : 'Restart from Round $scope?',
+      title: whole
+          ? 'Restart the whole tournament?'
+          : 'Restart from Round $scope?',
       message: whole
           ? 'Wipes every match and returns the tournament to the blank '
               'pre-generation phase. The podium and champion are lost.'
@@ -719,7 +722,6 @@ class _TournamentScreenState extends State<TournamentScreen>
     await _adminRestartRound(tourney.eventId,
         targetRound: whole ? 'all' : (int.tryParse(scope) ?? 'all'));
   }
-
 
   Future<dynamic> _postTournamentAction(
     String path,
@@ -734,7 +736,7 @@ class _TournamentScreenState extends State<TournamentScreen>
       if (mounted) await _fetchTournamentData(specificEventId: eventId);
       return result;
     } catch (e) {
-          debugPrint(e.toString());
+      debugPrint(e.toString());
       messenger.showSnackBar(
         SnackBar(
           content: Text('$success failed. Try again.'),
@@ -820,7 +822,7 @@ class _TournamentScreenState extends State<TournamentScreen>
                                   p.display,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 13),
+                                  style: const TextStyle(fontSize: 14),
                                 ),
                               ),
                               FilterChip(
@@ -937,7 +939,7 @@ class _TournamentScreenState extends State<TournamentScreen>
       );
       if (mounted) await _fetchTournamentData(specificEventId: tourney.eventId);
     } catch (e) {
-          debugPrint(e.toString());
+      debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Failed to remove judge. Try again.')),
@@ -972,7 +974,9 @@ class _TournamentScreenState extends State<TournamentScreen>
               return ListTile(
                 title: Text('Round ${match.round} • ${match.id}'),
                 subtitle: Text(
-                  match.players.map((TournamentPlayerModel p) => p.display).join(' vs '),
+                  match.players
+                      .map((TournamentPlayerModel p) => p.display)
+                      .join(' vs '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -997,10 +1001,11 @@ class _TournamentScreenState extends State<TournamentScreen>
     bool numericOnly = false,
   }) async {
     final TextEditingController controller = TextEditingController();
-    try {
       return await showDialog<String>(
         context: context,
-        builder: (BuildContext ctx) => AlertDialog(
+        builder: (BuildContext ctx) => OwnedControllers(
+          controllers: <TextEditingController>[controller],
+          child: AlertDialog(
           title: Text(title),
           content: TextField(
             controller: controller,
@@ -1020,10 +1025,8 @@ class _TournamentScreenState extends State<TournamentScreen>
             ),
           ],
         ),
+        ),
       );
-    } finally {
-      controller.dispose();
-    }
   }
 
   Future<bool> _confirm(String title, String message) async {

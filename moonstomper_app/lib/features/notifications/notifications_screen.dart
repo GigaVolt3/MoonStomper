@@ -11,17 +11,16 @@ import '../../core/notifications/notification_hub.dart';
 import '../../core/notifications/notification_settings_cache.dart';
 import '../../core/notifications/push_notification_service.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_spacing.dart';
 import '../../models/notification_model.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/app_overlay.dart';
 import '../../widgets/app_snackbar.dart';
 import 'notification_parsers.dart';
+import 'notification_route.dart';
 import 'notification_settings_logic.dart';
 import 'notifications_tab_widgets.dart';
-import '../me/me_section_tabs.dart';
-import '../../core/theme/app_typography.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -35,6 +34,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   late TabController _tabController;
   List<NotificationModel> _notifications = <NotificationModel>[];
   bool _isLoading = true;
+  String? _loadError;
   bool _isSavingSettings = false;
 
 
@@ -140,7 +140,10 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   }
 
   Future<void> _fetchNotifications() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
 
     try {
       final dynamic res = await ApiClient.instance
@@ -152,11 +155,19 @@ class _NotificationsScreenState extends State<NotificationsScreen>
               .toList();
           _isLoading = false;
         });
-      } else {
-        if (mounted) setState(() => _isLoading = false);
+      } else if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadError = 'Check your connection and try again.';
+        });
       }
     } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadError = 'Check your connection and try again.';
+        });
+      }
     }
   }
 
@@ -439,24 +450,67 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     }
   }
 
+  NotificationModel _withRead(NotificationModel n, bool read) {
+    return NotificationModel(
+      id: n.id,
+      title: n.title,
+      message: n.message,
+      type: n.type,
+      isRead: read,
+      createdAt: n.createdAt,
+      link: n.link,
+      guildId: n.guildId,
+      channelId: n.channelId,
+      messageId: n.messageId,
+      pageSlug: n.pageSlug,
+      eventId: n.eventId,
+      deepLink: n.deepLink,
+    );
+  }
+
   Future<void> _markAllRead() async {
+    final List<NotificationModel> previous = List<NotificationModel>.from(_notifications);
+    setState(() {
+      _notifications = _notifications.map((n) => _withRead(n, true)).toList();
+    });
     try {
       await ApiClient.instance.post(
         ApiEndpoints.notificationsReadAll,
         body: <String, dynamic>{'all': true},
       );
       await _fetchNotifications();
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) {
+        setState(() => _notifications = previous);
+        _notify('Could not mark all as read. Nothing was changed.', isError: true);
+      }
+    }
   }
 
   Future<void> _markAsRead(String id) async {
+    final int index = _notifications.indexWhere((n) => n.id == id);
+    NotificationModel? previous;
+    if (index >= 0) {
+      previous = _notifications[index];
+      setState(() => _notifications[index] = _withRead(previous!, true));
+    }
     try {
       await ApiClient.instance.post(
         ApiEndpoints.notificationRead(id),
         body: <String, dynamic>{'id': id},
       );
       await _fetchNotifications();
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) {
+        if (index >= 0 && previous != null) {
+          setState(() {
+            final int i = _notifications.indexWhere((n) => n.id == id);
+            if (i >= 0) _notifications[i] = previous!;
+          });
+        }
+        _notify('Could not mark as read. Nothing was changed.', isError: true);
+      }
+    }
   }
 
   Future<void> _fetchAdvanced() async {
@@ -518,25 +572,13 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   }
 
   Future<void> _deleteHistory() async {
-    final bool? confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Clear notification history?'),
-        content: const Text('This removes all notification history for your account.'),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: TextButton.styleFrom(foregroundColor: AppColors.crimson),
-            child: const Text('Clear'),
-          ),
-        ],
-      ),
+    final bool confirm = await showDestructiveConfirm(
+      context,
+      title: 'Clear notification history?',
+      message: 'This removes all notification history for your account.',
+      confirmLabel: 'Clear',
     );
-    if (confirm != true || !mounted) return;
+    if (!confirm || !mounted) return;
     try {
       await ApiClient.instance.delete(ApiEndpoints.notificationsDeleteHistory);
       if (!mounted) return;
@@ -590,24 +632,13 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   }
 
   Future<void> _resetSettings() async {
-    final bool? confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Reset notification settings?'),
-        content: const Text('All notification preferences return to defaults.'),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Reset'),
-          ),
-        ],
-      ),
+    final bool confirm = await showDestructiveConfirm(
+      context,
+      title: 'Reset notification settings?',
+      message: 'All notification preferences return to defaults.',
+      confirmLabel: 'Reset',
     );
-    if (confirm != true || !mounted) return;
+    if (!confirm || !mounted) return;
     try {
       await ApiClient.instance.post(ApiEndpoints.notificationsReset);
       if (!mounted) return;
@@ -630,63 +661,42 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       await _markAsRead(notif.id);
     }
     if (!mounted) return;
-
-
-    if (notif.channelId != null && notif.channelId!.isNotEmpty) {
-      context.go('/community-chat');
-    } else if (notif.pageSlug != null && notif.pageSlug!.isNotEmpty) {
-      context.go('/wiki');
-    } else if (notif.eventId != null && notif.eventId!.isNotEmpty) {
-      context.go('/tournaments?eventId=${notif.eventId}');
-    } else if (notif.type == 'event') {
-      context.go('/events');
-    } else if (notif.type == 'vacation') {
-      context.go('/profile');
-    }
+    final String? route = notificationRoute(notif);
+    if (route != null) context.go(route);
   }
 
   @override
   Widget build(BuildContext context) {
+    final double sidePadding =
+        MediaQuery.sizeOf(context).width < 600 ? 16 : 24;
     return Column(
       children: [
-        const MeSectionTabs(current: MeSection.inbox),
         Container(
-          color: AppColors.darkSurface,
-          padding: AppSpacing.pageHeader,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          color: Theme.of(context).scaffoldBackgroundColor,
+          padding: EdgeInsets.fromLTRB(sidePadding, 16, sidePadding, 0),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 820),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Notification Center',
-                            style: TextStyle(
-                                fontSize: 22, fontWeight: FontWeight.w700)),
-                        SizedBox(height: 4),
-                        Text(
-                            'Guild mentions, event reminders, and leave alerts.',
-                            style: AppTypography.body13Secondary),
-                      ],
-                    ),
-                  ),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
                   if (_unreadCount > 0)
                     AppBadge(
                       label: '$_unreadCount unread',
                       variant: AppBadgeVariant.gold,
                     ),
-                  if (_notifications.isNotEmpty) ...[
-                    const SizedBox(width: 12),
+                  if (_notifications.isNotEmpty)
                     AppButton(
-                      label: 'Mark All Read',
+                      label: 'Mark all read',
                       icon: Icons.done_all,
                       variant: AppButtonVariant.outline,
                       onPressed: _markAllRead,
                     ),
-                  ],
                 ],
               ),
               const SizedBox(height: 16),
@@ -694,21 +704,17 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                 controller: _tabController,
                 indicatorColor: AppColors.gold,
                 labelColor: AppColors.gold,
-                unselectedLabelColor: AppColors.textMutedDark,
+                unselectedLabelColor: AppColors.textMuted,
                 tabs: const [
-                  Tab(
-                      icon: Icon(Icons.notifications_active, size: 18),
-                      text: 'Inbox'),
-                  Tab(
-                      icon: Icon(Icons.tune, size: 18),
-                      text: 'Settings'),
-                  Tab(
-                      icon: Icon(Icons.settings_input_component, size: 18),
-                      text: 'Advanced'),
-                ],
-              ),
-            ],
+                  Tab(text: 'Inbox'),
+                  Tab(text: 'Settings'),
+                  Tab(text: 'Advanced'),
+                  ],
+                ),
+              ],
+            ),
           ),
+        ),
         ),
 
 
@@ -718,6 +724,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
             children: [
               NotificationsInboxTab(
                 isLoading: _isLoading,
+                loadError: _loadError,
                 notifications: _notifications,
                 onRefresh: _fetchNotifications,
                 onNotificationTap: _handleNotificationTap,

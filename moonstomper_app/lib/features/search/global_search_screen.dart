@@ -9,6 +9,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
 import '../../models/profile_model.dart';
 import '../../models/wiki_model.dart';
+import '../../widgets/app_error_state.dart';
 import '../../widgets/empty_state.dart';
 import '../profile/wuxia_nameplate_card.dart';
 import '../wiki/wiki_discovery.dart';
@@ -114,7 +115,9 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
       _wikiResults = wiki ?? <WikiPageModel>[];
       _playerResults = players ?? <ProfileModel>[];
       _isSearching = false;
-      _hasError = wiki == null && players == null;
+      _hasError = (wiki == null || players == null) &&
+          _wikiResults.isEmpty &&
+          _playerResults.isEmpty;
     });
   }
 
@@ -145,8 +148,8 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                   top: 12,
                   right: 12,
                   child: IconButton(
-                    icon: const Icon(Icons.close, color: AppColors.textSecondaryDark),
-                    style: IconButton.styleFrom(backgroundColor: AppColors.darkSurface),
+                    icon: Icon(Icons.close, color: AppColors.textSecondary),
+                    style: IconButton.styleFrom(backgroundColor: AppColors.surface),
                     onPressed: () => Navigator.pop(ctx),
                   ),
                 ),
@@ -199,12 +202,10 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                 const Center(child: CircularProgressIndicator()),
               ] else if (_hasError) ...[
                 const SizedBox(height: 24),
-                EmptyState(
-                  icon: Icons.cloud_off,
+                AppErrorState(
                   title: 'Search failed',
                   message: 'Could not reach the server. Check your connection and try again.',
-                  actionLabel: 'Retry',
-                  onAction: () => _performSearch(_queryController.text.trim()),
+                  onRetry: () => _performSearch(_queryController.text.trim()),
                 ),
               ] else if (_hasSearched && !hasResults) ...[
                 const SizedBox(height: 24),
@@ -219,11 +220,11 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                 const EmptyState(
                   icon: Icons.search,
                   title: 'Search guides and players',
-                  message: 'Find wiki guides and wanderers from one field. Tap a player to view their card.',
+                  message: 'Type at least 2 letters. Tap a player to view their card.',
                 ),
               ] else ...[
                 if (_wikiResults.isNotEmpty) ...[
-                  _sectionHeader('WIKI GUIDES'),
+                  _sectionHeader('Wiki guides'),
                   for (final WikiPageModel page in _wikiResults)
                     ListTile(
                       leading: const Icon(Icons.menu_book_outlined),
@@ -240,7 +241,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                     ),
                 ],
                 if (_playerResults.isNotEmpty) ...[
-                  _sectionHeader('PLAYERS'),
+                  _sectionHeader('Players'),
                   for (final ProfileModel player in _playerResults)
                     ListTile(
                       leading: const CircleAvatar(child: Icon(Icons.person)),

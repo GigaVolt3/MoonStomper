@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../models/wiki_model.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
@@ -36,18 +37,6 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _WikiHighlight {
-  final String title;
-  final String slug;
-  final DateTime? updatedAt;
-
-  const _WikiHighlight({
-    required this.title,
-    required this.slug,
-    this.updatedAt,
-  });
-}
-
 class _RewardsSummary {
   final bool hasGuild;
   final String guildId;
@@ -78,8 +67,6 @@ class _HomeScreenState extends State<HomeScreen> {
   List<EventModel> _events = <EventModel>[];
   String? _eventsError;
   bool _eventsOffline = false;
-  int _eventSlide = 0;
-  Timer? _eventTimer;
 
   bool _rewardsLoading = true;
   _RewardsSummary? _rewards;
@@ -97,7 +84,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _codesOffline = false;
 
   bool _wikiLoading = true;
-  List<_WikiHighlight> _wiki = <_WikiHighlight>[];
+  List<WikiPageModel> _wiki = <WikiPageModel>[];
   String? _wikiError;
   bool _wikiOffline = false;
 
@@ -105,12 +92,6 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     unawaited(_loadAll());
-  }
-
-  @override
-  void dispose() {
-    _eventTimer?.cancel();
-    super.dispose();
   }
 
   bool get _isGuest => !AuthController.instance.isAuthenticated;
@@ -157,9 +138,7 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _events = parsed;
         _eventsLoading = false;
-        _eventSlide = 0;
       });
-      _startEventRotation();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -168,27 +147,6 @@ class _HomeScreenState extends State<HomeScreen> {
         _eventsLoading = false;
       });
     }
-  }
-
-  void _startEventRotation() {
-    _eventTimer?.cancel();
-    final List<EventModel> list = pickHomeEvents(_events);
-    final bool reduceMotion =
-        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-    if (list.length < 2 || reduceMotion) return;
-    _eventTimer = Timer.periodic(const Duration(seconds: 4), (Timer timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      setState(() => _eventSlide = (_eventSlide + 1) % list.length);
-    });
-  }
-
-  void _showEventSlide(int index, int total) {
-    _eventTimer?.cancel();
-    setState(() => _eventSlide = index % total);
-    _startEventRotation();
   }
 
   Future<void> _loadRewards() async {
@@ -239,17 +197,24 @@ class _HomeScreenState extends State<HomeScreen> {
           status?['weekly'] is Map<dynamic, dynamic>
               ? status!['weekly'] as Map<dynamic, dynamic>
               : const <dynamic, dynamic>{};
-      final List<dynamic> reports = status?['reports'] is List<dynamic>
-          ? status!['reports'] as List
-          : const <dynamic>[];
       final List<dynamic> claims = status?['claims'] is List<dynamic>
           ? status!['claims'] as List
           : const <dynamic>[];
-      final bool uploaded = weekly.isNotEmpty || reports.isNotEmpty;
+      // Same rule as the score card on the Rewards page, so the two never
+      // disagree about a missing upload.
+      final Map<dynamic, dynamic> current =
+          status?['current'] is Map<dynamic, dynamic>
+              ? status!['current'] as Map<dynamic, dynamic>
+              : const <dynamic, dynamic>{};
+      // A screenshot that is still being checked counts as sent.
+      final bool waiting = status?['reports'] is List<dynamic> &&
+          (status!['reports'] as List<dynamic>)
+              .any((dynamic r) => isReportWaiting(r, DateTime.now()));
+      final bool uploaded =
+          hasGuildScore(current) || hasGuildScore(weekly) || waiting;
       final bool claimed = claims.any((dynamic cl) {
         if (cl is! Map<dynamic, dynamic>) return false;
         return <String>{
-          'not_eligible',
           'applied',
           'reserved',
           'pending_confirmation',
@@ -361,25 +326,10 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     try {
       final dynamic res = await ApiClient.instance.get(ApiEndpoints.wikiPages);
-      final List<_WikiHighlight> pages = res is List<dynamic>
-          ? res
-              .whereType<Map<dynamic, dynamic>>()
-              .map((Map<dynamic, dynamic> p) {
-              return _WikiHighlight(
-                title: p['title']?.toString() ?? 'Guide',
-                slug: p['slug']?.toString() ?? '',
-                updatedAt: DateTime.tryParse(p['updated_at']?.toString() ?? ''),
-              );
-            }).toList()
-          : <_WikiHighlight>[];
-      pages.sort((_WikiHighlight a, _WikiHighlight b) {
-        if (a.updatedAt == null) return 1;
-        if (b.updatedAt == null) return -1;
-        return b.updatedAt!.compareTo(a.updatedAt!);
-      });
+      final List<WikiPageModel> guides = newestGuides(res);
       if (!mounted) return;
       setState(() {
-        _wiki = pages.take(3).toList();
+        _wiki = guides;
         _wikiLoading = false;
       });
     } catch (e) {
@@ -491,7 +441,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final UserModel? user = AuthController.instance.user;
     final String title = _isGuest
         ? 'Welcome to MoonStomper'
-        : 'Welcome back, ${user?.username ?? 'Wanderer'}';
+        : 'Hi, ${user?.displayName ?? user?.username ?? 'there'}';
     final String subtitle = _isGuest
         ? 'Redeem codes and the wiki are open to everyone. Sign in for events and rewards.'
         : _newMember
@@ -503,7 +453,7 @@ class _HomeScreenState extends State<HomeScreen> {
         onRefresh: _loadAll,
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: AppSpacing.h24v20,
+          padding: AppSpacing.all16,
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1120),
@@ -613,7 +563,7 @@ class _HomeScreenState extends State<HomeScreen> {
               'Join your guild',
               'Search for your guild by name. An admin approves you, usually within a day.',
               'Find my guild',
-              '/me/guild-rewards',
+              '/guild',
               primary: true),
           const SizedBox(height: 16),
           _stepCard(
@@ -638,11 +588,11 @@ class _HomeScreenState extends State<HomeScreen> {
         children: <Widget>[
           _eventsCard(),
           const SizedBox(height: 16),
-          const WwmHomeCard(),
-          const SizedBox(height: 16),
           _rewardsCard(),
           const SizedBox(height: 16),
           _codesCard(),
+          const SizedBox(height: 16),
+          const WwmHomeCard(),
         ],
       );
       right = Column(
@@ -778,70 +728,36 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     }
-    final int index = _eventSlide.clamp(0, list.length - 1);
-    final EventModel ev = list[index];
-    final bool multiple = list.length > 1;
-    final String label = multiple
-        ? 'Your events'
-        : (ev.isRegistered ? 'Next event' : 'Upcoming event');
+    final EventModel ev = list.first;
     return _cardFrame(
-      label,
+      ev.isRegistered ? 'Your next event' : 'Upcoming event',
       ev.title,
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 250),
-            transitionBuilder: (Widget child, Animation<double> animation) =>
-                FadeTransition(opacity: animation, child: child),
-            child: _eventSlideBody(ev),
-          ),
-          if (multiple) ...<Widget>[
-            const SizedBox(height: 10),
-            Row(
-              children: <Widget>[
-                IconButton(
-                  tooltip: 'Previous event',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => _showEventSlide(index - 1, list.length),
-                  icon: const Icon(Icons.chevron_left),
-                ),
-                Expanded(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: <Widget>[
-                      for (var i = 0; i < list.length; i++)
-                        GestureDetector(
-                          onTap: () => _showEventSlide(i, list.length),
-                          child: Container(
-                            width: i == index ? 18 : 6,
-                            height: 6,
-                            margin: const EdgeInsets.symmetric(horizontal: 3),
-                            decoration: BoxDecoration(
-                              color: i == index
-                                  ? AppColors.gold
-                                  : AppColors.textSecondaryDark
-                                      .withValues(alpha: 0.4),
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Next event',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => _showEventSlide(index + 1, list.length),
-                  icon: const Icon(Icons.chevron_right),
-                ),
-              ],
-            ),
+          _eventSlideBody(ev),
+          for (final EventModel other in list.skip(1)) ...<Widget>[
+            const Divider(height: 25),
+            _eventRow(other),
           ],
+          const SizedBox(height: 4),
+          TextButton(
+            onPressed: () => context.go('/events'),
+            child: const Text('See all events'),
+          ),
         ],
       ),
     );
   }
+
+  Widget _eventRow(EventModel ev) => ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(ev.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+        subtitle: Text('${Formatters.formatEventDate(ev.startTime)} · '
+            '${ev.isRegistered ? 'Signed up' : 'Not signed up'}'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => _showEvent(ev),
+      );
 
   Widget _rewardsCard() {
     if (_rewardsLoading) {
@@ -867,7 +783,7 @@ class _HomeScreenState extends State<HomeScreen> {
             AppButton(
               label: 'Find my guild',
               variant: AppButtonVariant.secondary,
-              onPressed: () => context.go('/me/guild-rewards'),
+              onPressed: () => context.go('/guild'),
             ),
           ],
         ),
@@ -878,18 +794,16 @@ class _HomeScreenState extends State<HomeScreen> {
     final String title = !data.statusKnown
         ? 'Guild rewards are ready to check'
         : progress.complete
-            ? 'All four steps are done'
+            ? 'You are done for this week'
             : data.uploaded
                 ? 'Weekly screenshot received'
                 : 'Upload your weekly screenshot';
     final String hint = !data.statusKnown
-        ? 'Open rewards to see this week and reserve your item.'
+        ? 'Open rewards to see this week.'
         : progress.complete
             ? 'Your reward choices are on the list for this week.'
             : data.uploaded
-                ? (data.claimed
-                    ? 'Pick your reward from the list.'
-                    : 'Next: reserve the reward you qualify for.')
+                ? 'Next: tick the rewards you want.'
                 : 'The guild members page, full screen. We read your points from it.';
 
     return _cardFrame(
@@ -931,12 +845,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 AppButton(
                   label: 'Upload screenshot',
                   icon: Icons.upload_outlined,
-                  onPressed: () => context.go('/me/guild-rewards/upload'),
+                  onPressed: () => context.go('/guild/upload'),
                 ),
               AppButton(
-                label: 'Open rewards',
-                variant: AppButtonVariant.secondary,
-                onPressed: () => context.go('/me/guild-rewards'),
+                label: data.uploaded && !data.claimed
+                    ? 'Choose rewards'
+                    : 'Open rewards',
+                variant: data.uploaded && !data.claimed
+                    ? AppButtonVariant.primary
+                    : AppButtonVariant.secondary,
+                onPressed: () => context.go('/guild'),
               ),
             ],
           ),
@@ -987,7 +905,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ? 'Live'
         : (isPaused
             ? 'Paused'
-            : (isRegistrationOpen ? 'Registration Open' : 'Open'));
+            : (isRegistrationOpen ? 'Registration open' : 'Open'));
     final EventModel? tournamentEvent = _events
         .where((EventModel ev) => ev.id == live.eventId)
         .firstOrNull;
@@ -1023,6 +941,9 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 12),
           AppButton(
             label: hasRegistration ? 'Edit registration' : 'Register',
+            variant: hasRegistration
+                ? AppButtonVariant.secondary
+                : AppButtonVariant.primary,
             onPressed: () {
               if (tournamentEvent != null) {
                 _showEvent(tournamentEvent);
@@ -1129,16 +1050,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _wikiCard() {
     if (_wikiLoading) {
-      return _cardFrame('Fresh in the wiki', 'Loading guides', _loadingBody());
+      return _cardFrame('Wiki', 'Loading guides', _loadingBody());
     }
     if (_wikiError != null) {
-      return _cardFrame('Fresh in the wiki', 'Fresh in the wiki',
+      return _cardFrame('Wiki', 'New guides',
           _errorBody(_wikiOffline, _wikiError!, _loadWiki));
     }
     if (_wiki.isEmpty) {
       return _cardFrame(
-        'Fresh in the wiki',
-        'The wiki is just getting started',
+        'Wiki',
+        'No guides yet',
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -1157,18 +1078,20 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
     return _cardFrame(
-      'Fresh in the wiki',
-      'Guides worth a read',
+      'Wiki',
+      'New guides',
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          ..._wiki.map((_WikiHighlight page) => AppListRow(
+          ..._wiki.map((WikiPageModel page) => AppListRow(
                 title: page.title,
                 subtitle: page.updatedAt == null
                     ? 'Recently updated'
                     : 'Updated ${Formatters.timeAgo(page.updatedAt)}',
                 trailing: const Icon(Icons.chevron_right, size: 20),
-                onTap: () => context.go('/wiki'),
+                onTap: () => context.go(page.slug.isEmpty
+                    ? '/wiki'
+                    : '/wiki?page=${Uri.encodeQueryComponent(page.slug)}'),
               )),
           Align(
             alignment: Alignment.centerLeft,
@@ -1236,11 +1159,10 @@ class _HomeScreenState extends State<HomeScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Text(
-            kicker.toUpperCase(),
+            kicker,
             style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.8,
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
               color: Theme.of(context).brightness == Brightness.dark
                   ? AppColors.textSecondaryDark
                   : AppColors.textSecondaryLight,

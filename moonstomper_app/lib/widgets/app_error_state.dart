@@ -46,14 +46,7 @@ class AppErrorState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                padding: AppSpacing.all16,
-                decoration: BoxDecoration(
-                  color: iconColor.withValues(alpha: 0.14),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon, size: 40, color: iconColor),
-              ),
+              Icon(icon, size: 40, color: iconColor),
               const SizedBox(height: 16),
               Text(
                 title,

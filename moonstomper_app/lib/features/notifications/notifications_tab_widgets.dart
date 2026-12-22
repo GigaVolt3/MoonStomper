@@ -9,10 +9,19 @@ import '../../models/notification_model.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_error_state.dart';
 import '../../widgets/empty_state.dart';
 import 'date_sort.dart';
 import 'notification_settings_logic.dart';
 import '../../core/theme/app_typography.dart';
+
+final RegExp _notificationImageUrl = RegExp(
+  r'https?://cdn\.discordapp\.com/\S+?\.(?:webp|png|jpg|jpeg|gif)(?:\?\S*)?',
+  caseSensitive: false,
+);
+
+String notificationMessageText(String message) =>
+    message.replaceAll(_notificationImageUrl, 'Sent an image');
 
 class NotificationsInboxTab extends StatefulWidget {
   const NotificationsInboxTab({
@@ -22,10 +31,12 @@ class NotificationsInboxTab extends StatefulWidget {
     required this.onRefresh,
     required this.onNotificationTap,
     required this.onMarkRead,
+    this.loadError,
     this.onOpenSettings,
   });
 
   final bool isLoading;
+  final String? loadError;
   final List<NotificationModel> notifications;
   final Future<void> Function() onRefresh;
   final ValueChanged<NotificationModel> onNotificationTap;
@@ -70,84 +81,115 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
 
   @override
   Widget build(BuildContext context) {
+    final double sidePadding =
+        MediaQuery.sizeOf(context).width < 600 ? 16 : 24;
     final List<NotificationModel> filtered = sortByDateDesc<NotificationModel>(
       widget.notifications.where(_matches),
       date: (NotificationModel n) => n.createdAt,
       id: (NotificationModel n) => n.id,
     );
+    if (widget.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (widget.loadError != null && widget.notifications.isEmpty) {
+      return AppErrorState(
+        title: 'Could not load notifications',
+        message: widget.loadError!,
+        onRetry: widget.onRefresh,
+      );
+    }
     return RefreshIndicator(
       onRefresh: widget.onRefresh,
-      child: SingleChildScrollView(
-        padding: AppSpacing.all24,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 820),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    for (final List<String> option in const <List<String>>[
-                      <String>['all', 'All'],
-                      <String>['mentions', 'Mentions'],
-                      <String>['voice', 'Voice'],
-                      <String>['system', 'System'],
-                    ])
-                      ChoiceChip(
-                        label: Text(option[1]),
-                        selected: _filter == option[0],
-                        selectedColor: AppColors.goldGlow,
-                        labelStyle: TextStyle(
-                          color: _filter == option[0]
-                              ? AppColors.gold
-                              : AppColors.textSecondaryDark,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        onSelected: (_) =>
-                            setState(() => _filter = option[0]),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                if (widget.isLoading) ...[
-                  const Center(child: CircularProgressIndicator()),
-                ] else if (filtered.isEmpty) ...[
-                  EmptyState(
-                    icon: Icons.notifications_none,
-                    title: _emptyTitle,
-                    message: _filter == 'all'
-                        ? 'You are completely caught up! New guild mentions and announcements will appear here.'
-                        : 'Nothing in this filter yet. Quiet categories may be filtering alerts; check Notification settings from Me.',
-                    actionLabel: 'Notification settings',
-                    onAction: widget.onOpenSettings,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Padding(
+            padding: EdgeInsets.fromLTRB(sidePadding, 24, sidePadding, 0),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 820),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        for (final List<String> option in const <List<String>>[
+                          <String>['all', 'All'],
+                          <String>['mentions', 'Mentions'],
+                          <String>['voice', 'Voice'],
+                          <String>['system', 'System'],
+                        ]) ...<Widget>[
+                          ChoiceChip(
+                            label: Text(option[1]),
+                            selected: _filter == option[0],
+                            selectedColor:
+                                AppColors.gold.withValues(alpha: 0.15),
+                            labelStyle: TextStyle(
+                              color: _filter == option[0]
+                                  ? AppColors.gold
+                                  : AppColors.textSecondary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            onSelected: (_) =>
+                                setState(() => _filter = option[0]),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                      ],
+                    ),
                   ),
-                ] else ...[
-                  ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Expanded(
+            child: filtered.isEmpty
+                ? ListView(
+                    padding:
+                        EdgeInsets.fromLTRB(sidePadding, 24, sidePadding, 24),
+                    children: <Widget>[
+                      Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 820),
+                          child: EmptyState(
+                            icon: Icons.notifications_none,
+                            title: _emptyTitle,
+                            message: _filter == 'all'
+                                ? 'You are all caught up. New mentions and announcements will appear here.'
+                                : 'Nothing here yet. Check your notification settings.',
+                            actionLabel: 'Notification settings',
+                            onAction: widget.onOpenSettings,
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : ListView.builder(
+                    padding:
+                        EdgeInsets.fromLTRB(sidePadding, 24, sidePadding, 24),
                     itemCount: filtered.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
                     itemBuilder: (context, idx) {
                       final NotificationModel notif = filtered[idx];
-                      return InkWell(
+                      return Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 820),
+                          child: Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: InkWell(
                         onTap: () => widget.onNotificationTap(notif),
                         borderRadius: BorderRadius.circular(8),
                         child: AppCard(
-                          borderColor: notif.isRead ? null : AppColors.gold,
-                          backgroundColor: notif.isRead
-                              ? null
-                              : AppColors.goldGlow.withValues(alpha: 0.08),
+                          borderColor: AppColors.border,
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
                               Container(
                                 padding: AppSpacing.all8,
                                 decoration: BoxDecoration(
-                                  color: notif.isRead
-                                      ? AppColors.darkCardHover
-                                      : AppColors.goldGlow,
+                                  color: AppColors.cardHover,
                                   shape: BoxShape.circle,
                                 ),
                                 child: Icon(
@@ -157,9 +199,7 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                                           ? Icons.calendar_today
                                           : Icons.notifications),
                                   size: 18,
-                                  color: notif.isRead
-                                      ? AppColors.textMutedDark
-                                      : AppColors.gold,
+                                  color: AppColors.textMuted,
                                 ),
                               ),
                               const SizedBox(width: 14),
@@ -169,41 +209,66 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                                   children: <Widget>[
                                     Row(
                                       children: <Widget>[
-                                        Expanded(
-                                          child: Text(
-                                            notif.title,
-                                            style: TextStyle(
-                                              fontWeight: notif.isRead
-                                                  ? FontWeight.w500
-                                                  : FontWeight.w700,
-                                              fontSize: 14,
+                                        if (!notif.isRead) ...<Widget>[
+                                          Semantics(
+                                            label: 'Unread',
+                                            child: Container(
+                                              width: 8,
+                                              height: 8,
+                                              decoration: BoxDecoration(
+                                                color: AppColors.gold,
+                                                shape: BoxShape.circle,
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                        Text(
-                                          Formatters.timeAgo(notif.createdAt),
-                                          style: AppTypography.caption11Muted,
+                                          const SizedBox(width: 6),
+                                        ],
+                                        Expanded(
+                                          // The time moves below a title
+                                          // that needs the whole line.
+                                          child: Wrap(
+                                            alignment:
+                                                WrapAlignment.spaceBetween,
+                                            spacing: 8,
+                                            children: <Widget>[
+                                              Text(
+                                                notif.title,
+                                                style: TextStyle(
+                                                  fontWeight: notif.isRead
+                                                      ? FontWeight.w500
+                                                      : FontWeight.w700,
+                                                  fontSize: 14,
+                                                ),
+                                              ),
+                                              Text(
+                                                Formatters.timeAgo(
+                                                    notif.createdAt),
+                                                style: AppTypography
+                                                    .caption11Muted,
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ],
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
-                                      notif.message,
-                                      style: const TextStyle(
-                                          fontSize: 13,
-                                          color: AppColors.textSecondaryDark,
+                                      notificationMessageText(notif.message),
+                                      style: TextStyle(
+                                          fontSize: 14,
+                                          color: AppColors.textSecondary,
                                           height: 1.35),
                                     ),
                                     if (notif.channelId != null) ...<Widget>[
                                       const SizedBox(height: 6),
-                                      const Row(
+                                      Row(
                                         children: <Widget>[
                                           Icon(Icons.arrow_forward,
                                               size: 12, color: AppColors.gold),
                                           SizedBox(width: 4),
-                                          Text('Tap to jump to conversation',
+                                          Text('Open conversation',
                                               style: TextStyle(
-                                                  fontSize: 11,
+                                                  fontSize: 12,
                                                   color: AppColors.gold)),
                                         ],
                                       ),
@@ -213,7 +278,7 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                               ),
                               if (!notif.isRead) ...<Widget>[
                                 IconButton(
-                                  icon: const Icon(Icons.check,
+                                  icon: Icon(Icons.check,
                                       size: 16, color: AppColors.gold),
                                   tooltip: 'Mark read',
                                   onPressed: () => widget.onMarkRead(notif.id),
@@ -222,14 +287,11 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                             ],
                           ),
                         ),
-                      );
+                        ))));
                     },
                   ),
-                ],
-              ],
-            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -364,7 +426,7 @@ class NotificationsSettingsTab extends StatelessWidget {
       case 'provisional':
         return 'Provisional';
       case 'unsupported':
-        return 'Not applicable on desktop (OS toasts instead)';
+        return 'Set in Windows settings';
       default:
         return pushPermissionLabel;
     }
@@ -397,13 +459,19 @@ class NotificationsSettingsTab extends StatelessWidget {
         children: <Widget>[
           Icon(icon, size: 16, color: AppColors.gold),
           const SizedBox(width: 10),
-          Expanded(child: Text(label, style: AppTypography.body13Primary)),
-          Flexible(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              style: AppTypography.body13Secondary,
-              overflow: TextOverflow.ellipsis,
+          Expanded(
+            // The value moves below a label that needs the whole line.
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 8,
+              children: <Widget>[
+                Text(label, style: AppTypography.body13Primary),
+                Text(
+                  value,
+                  style: AppTypography.body13Secondary,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
           ),
         ],
@@ -425,20 +493,20 @@ class NotificationsSettingsTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('This Device',
+                    const Text('This device',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 8),
                     _statusRow(
                       Icons.devices,
                       'Platform',
                       Platform.isWindows
-                          ? 'Windows desktop — OS toasts via live connection'
+                          ? 'Windows'
                           : Platform.isAndroid
-                              ? 'Android — FCM push + OS tray notifications'
-                              : 'Mobile — FCM push',
+                              ? 'Android'
+                              : 'Phone',
                     ),
                     _statusRow(Icons.verified_user_outlined,
-                        'OS notification permission', _permissionDisplay),
+                        'Notification permission', _permissionDisplay),
                     if (pushSupported) ...[
                       _statusRow(
                         Icons.key_outlined,
@@ -457,7 +525,7 @@ class NotificationsSettingsTab extends StatelessWidget {
                     ],
                     _statusRow(
                       Icons.cloud_outlined,
-                      'Server FCM configured',
+                      'Phone push set up on the server',
                       fcmServerConfigured ? 'Yes' : 'No',
                     ),
                     _statusRow(
@@ -472,26 +540,26 @@ class NotificationsSettingsTab extends StatelessWidget {
                       children: <Widget>[
                         if (pushSupported) ...[
                           AppButton(
-                            label: 'Request Permission',
+                            label: 'Request permission',
                             icon: Icons.notifications_active_outlined,
                             variant: AppButtonVariant.secondary,
                             onPressed: onRequestPushPermission,
                           ),
                           AppButton(
-                            label: 'Open System Settings',
+                            label: 'Open system settings',
                             icon: Icons.settings_outlined,
                             variant: AppButtonVariant.outline,
                             onPressed: onOpenSystemSettings,
                           ),
                           AppButton(
-                            label: 'Re-register Device',
+                            label: 'Re-register device',
                             icon: Icons.refresh,
                             variant: AppButtonVariant.outline,
                             onPressed: onReregisterDevice,
                           ),
                         ] else
                           AppButton(
-                            label: 'Open System Settings',
+                            label: 'Open system settings',
                             icon: Icons.settings_outlined,
                             variant: AppButtonVariant.outline,
                             onPressed: onOpenSystemSettings,
@@ -509,45 +577,42 @@ class NotificationsSettingsTab extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Master Delivery Switches',
-                            style: AppTypography.heading16Bold),
+                        const Expanded(
+                          child: Text('Alerts',
+                            style: AppTypography.heading16Bold)),
                         AppBadge(
-                            label: masterEnabled ? 'ACTIVE' : 'MUTED',
+                            label: masterEnabled ? 'On' : 'Off',
                             variant: AppBadgeVariant.gold),
                       ],
                     ),
                     const SizedBox(height: 14),
                     SwitchListTile(
-                      title: const Text('Enable All Notifications'),
+                      title: const Text('Enable all notifications'),
                       subtitle: const Text(
-                          'Global master killswitch for all push, in-app, and audio alerts.'),
+                          'Turn all push, in-app and sound alerts on or off.'),
                       value: masterEnabled,
-                      activeThumbColor: AppColors.gold,
                       onChanged: onMasterChanged,
                     ),
                     SwitchListTile(
                       title:
-                          const Text('Push Notifications (Mobile / Desktop)'),
+                          const Text('Push notifications'),
                       subtitle: const Text(
-                          'Background push alerts via FCM and OS tray notifications.'),
+                          'Alerts when the app is closed.'),
                       value: pushEnabled,
-                      activeThumbColor: AppColors.gold,
                       onChanged: masterEnabled ? onPushChanged : null,
                     ),
                     SwitchListTile(
-                      title: const Text('In-App Toasts & Banners'),
+                      title: const Text('In-app banners'),
                       subtitle: const Text(
-                          'Show visual toast alerts while using the application.'),
+                          'Alerts while you use the app.'),
                       value: inAppEnabled,
-                      activeThumbColor: AppColors.gold,
                       onChanged: masterEnabled ? onInAppChanged : null,
                     ),
                     SwitchListTile(
-                      title: const Text('Notification Sound'),
+                      title: const Text('Notification sound'),
                       subtitle: const Text(
                           'Play sound chime when high-priority notifications arrive.'),
                       value: soundEnabled,
-                      activeThumbColor: AppColors.gold,
                       onChanged: masterEnabled ? onSoundChanged : null,
                     ),
                     // Windows-only: on mobile this toggle consulted nothing
@@ -555,28 +620,25 @@ class NotificationsSettingsTab extends StatelessWidget {
                     // so it only added a switch that appeared to do nothing.
                     if (Platform.isWindows)
                       SwitchListTile(
-                        title: const Text('Desktop OS Toasts'),
+                        title: const Text('Windows notifications'),
                         subtitle: const Text(
                             'Show Windows toast notifications from the live connection.'),
                         value: desktopNativeEnabled,
-                        activeThumbColor: AppColors.gold,
                         onChanged:
                             masterEnabled ? onDesktopNativeChanged : null,
                       ),
                     SwitchListTile(
-                      title: const Text('Unread Badges'),
+                      title: const Text('Unread badges'),
                       subtitle: const Text(
                           'Show unread counts on the app icon and notification center.'),
                       value: badgeEnabled,
-                      activeThumbColor: AppColors.gold,
                       onChanged: masterEnabled ? onBadgeChanged : null,
                     ),
                     SwitchListTile(
-                      title: const Text('Message Preview'),
+                      title: const Text('Message preview'),
                       subtitle: const Text(
                           'Show message text inside OS notifications. When off, only a generic line is shown.'),
                       value: previewEnabled,
-                      activeThumbColor: AppColors.gold,
                       onChanged: masterEnabled ? onPreviewChanged : null,
                     ),
                     ListTile(
@@ -587,7 +649,6 @@ class NotificationsSettingsTab extends StatelessWidget {
                         min: 0,
                         max: 1,
                         divisions: 10,
-                        activeColor: AppColors.gold,
                         onChanged: masterEnabled && soundEnabled
                             ? onSoundVolumeChanged
                             : null,
@@ -600,7 +661,6 @@ class NotificationsSettingsTab extends StatelessWidget {
                         min: 1,
                         max: 30,
                         divisions: 29,
-                        activeColor: AppColors.gold,
                         onChanged:
                             masterEnabled ? onDurationChanged : null,
                       ),
@@ -613,25 +673,25 @@ class NotificationsSettingsTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Server-Specific Notification Overrides',
+                    const Text('Server-specific notification overrides',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 6),
-                    const Text(
+                    Text(
                       'Customize alert behavior for individual Discord servers without affecting global settings.',
                       style: AppTypography.body13Secondary,
                     ),
                     const SizedBox(height: 14),
                     if (guilds.isEmpty) ...[
-                      const Text('No connected servers found.',
+                      Text('No connected servers found.',
                           style: AppTypography.mutedText),
                     ] else ...[
-                      DropdownButtonFormField<String>(
+                      DropdownButtonFormField<String>(isExpanded: true, 
                         initialValue: selectedGuildId,
-                        decoration: const InputDecoration(
-                          labelText: 'Select Discord Server',
+                        decoration: InputDecoration(
+                          labelText: 'Select Discord server',
                           prefixIcon: Icon(Icons.dns, color: AppColors.gold),
                         ),
-                        dropdownColor: AppColors.darkSurface,
+                        dropdownColor: AppColors.surface,
                         items: guilds
                             .map((g) => DropdownMenuItem(
                                   value: g.id,
@@ -652,38 +712,34 @@ class NotificationsSettingsTab extends StatelessWidget {
                                 child: CircularProgressIndicator())),
                       ] else ...[
                         SwitchListTile(
-                          title: const Text('Mute Entire Server'),
+                          title: const Text('Mute entire server'),
                           subtitle: const Text(
                               'Suppress all notifications, badges, and sounds from this server.'),
                           value: serverMuted,
-                          activeThumbColor: AppColors.crimson,
                           onChanged: onServerMutedChanged,
                         ),
                         SwitchListTile(
-                          title: const Text('Event Alerts for this Server'),
+                          title: const Text('Event alerts for this server'),
                           subtitle: const Text(
                               'Receive event schedules and start alerts for this server.'),
                           value: serverEvents,
-                          activeThumbColor: AppColors.gold,
                           onChanged:
                               serverMuted ? null : onServerEventsChanged,
                         ),
                         SwitchListTile(
                           title:
-                              const Text('Tournament Alerts for this Server'),
+                              const Text('Tournament alerts for this server'),
                           subtitle: const Text(
                               'Receive match pairing and bracket updates for this server.'),
                           value: serverTournaments,
-                          activeThumbColor: AppColors.gold,
                           onChanged:
                               serverMuted ? null : onServerTournamentsChanged,
                         ),
                         SwitchListTile(
-                          title: const Text('Mentions & Pings in this Server'),
+                          title: const Text('Mentions & pings in this server'),
                           subtitle: const Text(
                               'Receive direct @mentions in this server.'),
                           value: serverMentions,
-                          activeThumbColor: AppColors.gold,
                           onChanged:
                               serverMuted ? null : onServerMentionsChanged,
                         ),
@@ -691,7 +747,7 @@ class NotificationsSettingsTab extends StatelessWidget {
                         Align(
                           alignment: Alignment.centerRight,
                           child: AppButton(
-                            label: 'Save Server Overrides',
+                            label: 'Save server overrides',
                             icon: Icons.bookmark_added,
                             variant: AppButtonVariant.secondary,
                             isLoading: isSavingServerPrefs,
@@ -708,10 +764,10 @@ class NotificationsSettingsTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Category Subscriptions',
+                    const Text('Category subscriptions',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 6),
-                    const Text(
+                    Text(
                       'Enable or disable notification categories across the entire application.',
                       style: AppTypography.body13Secondary,
                     ),
@@ -725,7 +781,6 @@ class NotificationsSettingsTab extends StatelessWidget {
                                 ?['desc'] ??
                             'Receive alerts for ${entry.key}.'),
                         value: entry.value,
-                        activeColor: AppColors.gold,
                         onChanged: masterEnabled
                             ? (v) =>
                                 onCategoryChanged(entry.key, v ?? true)
@@ -740,15 +795,14 @@ class NotificationsSettingsTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Quiet Hours & Do Not Disturb',
+                    const Text('Quiet hours & do not disturb',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 14),
                     SwitchListTile(
-                      title: const Text('Do Not Disturb (DND)'),
+                      title: const Text('Do not disturb (DND)'),
                       subtitle: const Text(
                           'Silence all non-urgent notifications immediately.'),
                       value: dnd,
-                      activeThumbColor: AppColors.gold,
                       onChanged: onDndChanged,
                     ),
                     SwitchListTile(
@@ -757,11 +811,10 @@ class NotificationsSettingsTab extends StatelessWidget {
                       subtitle: const Text(
                           'Automatically suppress non-urgent alerts overnight. Urgent notifications still arrive.'),
                       value: quietHoursEnabled,
-                      activeThumbColor: AppColors.gold,
                       onChanged: onQuietHoursChanged,
                     ),
                     ListTile(
-                      leading: const Icon(Icons.bedtime_outlined,
+                      leading: Icon(Icons.bedtime_outlined,
                           color: AppColors.gold),
                       title: const Text('Quiet hours start'),
                       trailing: TextButton(
@@ -773,7 +826,7 @@ class NotificationsSettingsTab extends StatelessWidget {
                       ),
                     ),
                     ListTile(
-                      leading: const Icon(Icons.wb_sunny_outlined,
+                      leading: Icon(Icons.wb_sunny_outlined,
                           color: AppColors.gold),
                       title: const Text('Quiet hours end'),
                       trailing: TextButton(
@@ -790,7 +843,7 @@ class NotificationsSettingsTab extends StatelessWidget {
               const SizedBox(height: 24),
               Row(
                 children: <Widget>[
-                  const Icon(Icons.cloud_done_outlined,
+                  Icon(Icons.cloud_done_outlined,
                       size: 16, color: AppColors.gold),
                   const SizedBox(width: 8),
                   Expanded(
@@ -810,20 +863,20 @@ class NotificationsSettingsTab extends StatelessWidget {
                 runSpacing: 12,
                 children: <Widget>[
                   AppButton(
-                    label: 'Save Preferences',
+                    label: 'Save preferences',
                     icon: Icons.save,
                     variant: AppButtonVariant.primary,
                     isLoading: isSavingSettings,
                     onPressed: onSaveSettings,
                   ),
                   AppButton(
-                    label: 'Server Push Test',
+                    label: 'Server push test',
                     icon: Icons.send,
                     variant: AppButtonVariant.outline,
                     onPressed: onSendServerTest,
                   ),
                   AppButton(
-                    label: 'Local Notification Test',
+                    label: 'Local notification test',
                     icon: Icons.notifications_none,
                     variant: AppButtonVariant.outline,
                     onPressed: onSendLocalTest,
@@ -913,7 +966,7 @@ class NotificationsAdvancedTab extends StatelessWidget {
                       children: <Widget>[
                         Row(
                           children: <Widget>[
-                            const Icon(Icons.mark_email_unread_outlined,
+                            Icon(Icons.mark_email_unread_outlined,
                                 color: AppColors.gold),
                             const SizedBox(width: 10),
                             Text(
@@ -1000,7 +1053,6 @@ class NotificationsAdvancedTab extends StatelessWidget {
                                 SwitchListTile(
                                   title: const Text('Mute this channel'),
                                   value: mutedFor(channel.id),
-                                  activeThumbColor: AppColors.gold,
                                   onChanged: selectedGuildId == null
                                       ? null
                                       : (bool value) => onSetMute(
@@ -1019,7 +1071,7 @@ class NotificationsAdvancedTab extends StatelessWidget {
                       children: <Widget>[
                         Row(
                           children: <Widget>[
-                            const Icon(Icons.health_and_safety_outlined,
+                            Icon(Icons.health_and_safety_outlined,
                                 color: AppColors.jade),
                             const SizedBox(width: 10),
                             const Text('Push diagnostics',

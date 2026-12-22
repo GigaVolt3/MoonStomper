@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../../widgets/owned_controllers.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
@@ -24,8 +26,7 @@ Future<EventModel> loadEventForEditing(
     if (res is Map) {
       final dynamic rawEvent = res['event'];
       if (rawEvent is Map) {
-        final Map<String, dynamic> raw =
-            Map<String, dynamic>.from(rawEvent);
+        final Map<String, dynamic> raw = Map<String, dynamic>.from(rawEvent);
         if ((raw['guild_id']?.toString() ?? '').isEmpty) {
           raw['guild_id'] = guildId;
         }
@@ -41,6 +42,15 @@ Future<EventModel> loadEventForEditing(
   if (fallback != null) return fallback;
   throw Exception('Could not load event details.');
 }
+
+/// Roles payload sent on save. An empty list is meaningful: it clears all
+/// roles and must still be sent.
+Map<String, dynamic> rolesPayloadFor(List<Map<String, dynamic>> roles) =>
+    <String, dynamic>{'roles': roles};
+
+/// Roles are synced when they changed, even when the new list is empty.
+bool shouldSyncRoles(String savedEventId, bool rolesChanged) =>
+    savedEventId.isNotEmpty && rolesChanged;
 
 class EventEditorDialog extends StatefulWidget {
   final EventModel? editEvent;
@@ -79,12 +89,10 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
   bool _pingEveryone = false;
   String _recurrenceType = 'none';
 
-
   List<Map<String, dynamic>> _guildChannels = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _guildRoles = <Map<String, dynamic>>[];
   String? _selectedChannelId;
   String? _selectedAutoRoleId;
-
 
   List<Map<String, dynamic>> _eventRoles = <Map<String, dynamic>>[];
   String _initialRolesSignature = '';
@@ -107,8 +115,8 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
     _titleCtrl = TextEditingController(text: ev?.title ?? '');
     _descCtrl = TextEditingController(text: ev?.description ?? '');
     _rewardCtrl = TextEditingController(text: ev?.reward ?? '');
-    _winnerCountCtrl = TextEditingController(
-        text: (ev?.winnerCount ?? 1).toString());
+    _winnerCountCtrl =
+        TextEditingController(text: (ev?.winnerCount ?? 1).toString());
     _capacityCtrl =
         TextEditingController(text: (ev?.maxParticipants ?? 10).toString());
     _bannerCtrl = TextEditingController(text: ev?.bannerUrl ?? '');
@@ -220,10 +228,10 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
       lastDate: DateTime.now().add(const Duration(days: 365)),
       builder: (context, child) => Theme(
         data: Theme.of(context).copyWith(
-          colorScheme: const ColorScheme.dark(
+          colorScheme: ColorScheme.dark(
             primary: AppColors.gold,
-            surface: AppColors.darkCard,
-            onSurface: AppColors.textPrimaryDark,
+            surface: AppColors.card,
+            onSurface: AppColors.text,
           ),
         ),
         child: child!,
@@ -249,10 +257,10 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
       initialTime: initial,
       builder: (context, child) => Theme(
         data: Theme.of(context).copyWith(
-          colorScheme: const ColorScheme.dark(
+          colorScheme: ColorScheme.dark(
             primary: AppColors.gold,
-            surface: AppColors.darkCard,
-            onSurface: AppColors.textPrimaryDark,
+            surface: AppColors.card,
+            onSurface: AppColors.text,
           ),
         ),
         child: child!,
@@ -276,9 +284,11 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.darkCard,
-        title: const Text('Add Registration Role Slot',
+      builder: (ctx) => OwnedControllers(
+        controllers: <TextEditingController>[nameCtrl, emojiCtrl, slotsCtrl],
+        child: AlertDialog(
+        backgroundColor: AppColors.card,
+        title: const Text('Add registration role slot',
             style: AppTypography.heading16Bold),
         content: SizedBox(
           width: double.maxFinite,
@@ -287,13 +297,13 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 AppTextField(
-                    label: 'Role Name (e.g. Tank / Striker)',
+                    label: 'Role name (e.g. Tank / striker)',
                     controller: nameCtrl),
                 const SizedBox(height: 10),
-                AppTextField(label: 'Emoji or Icon URL', controller: emojiCtrl),
+                AppTextField(label: 'Emoji or icon URL', controller: emojiCtrl),
                 const SizedBox(height: 10),
                 AppTextField(
-                    label: 'Max Slot Capacity',
+                    label: 'Max slot capacity',
                     controller: slotsCtrl,
                     keyboardType: TextInputType.number),
               ],
@@ -305,7 +315,8 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
               onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.gold, foregroundColor: Colors.black),
+                backgroundColor: AppColors.gold,
+                foregroundColor: AppColors.onAccent),
             onPressed: () {
               final String name = nameCtrl.text.trim();
               if (name.isNotEmpty) {
@@ -319,15 +330,12 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                 Navigator.pop(ctx);
               }
             },
-            child: const Text('Add Role'),
+            child: const Text('Add role'),
           ),
         ],
       ),
-    ).whenComplete(() {
-      nameCtrl.dispose();
-      emojiCtrl.dispose();
-      slotsCtrl.dispose();
-    });
+      ),
+    );
   }
 
   Future<void> _submit() async {
@@ -390,7 +398,6 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
     try {
       String savedEventId = widget.editEvent?.id ?? '';
       if (widget.editEvent != null) {
-
         final dynamic res = await ApiClient.instance.put(
           '/api/guild/$_selectedGuildId/events/$savedEventId',
           body: payload,
@@ -399,7 +406,6 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
           throw Exception(res['error']);
         }
       } else {
-
         final dynamic res = await ApiClient.instance.post(
           '/api/guild/$_selectedGuildId/events',
           body: payload,
@@ -412,13 +418,12 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
         }
       }
 
-
       final bool rolesChanged = widget.editEvent == null ||
           _rolesSignature(_eventRoles) != _initialRolesSignature;
-      if (savedEventId.isNotEmpty && _eventRoles.isNotEmpty && rolesChanged) {
+      if (shouldSyncRoles(savedEventId, rolesChanged)) {
         final dynamic roleRes = await ApiClient.instance.put(
           '/api/guild/$_selectedGuildId/events/$savedEventId/roles',
-          body: <String, dynamic>{'roles': _eventRoles},
+          body: rolesPayloadFor(_eventRoles),
         );
 
         if (roleRes is Map && roleRes['error'] != null) {
@@ -447,34 +452,37 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
     }
   }
 
+  static String _dateLabel(DateTime d) => DateFormat('d MMM y').format(d);
+
   @override
   Widget build(BuildContext context) {
     final bool isEdit = widget.editEvent != null;
     final String typeLabel = _eventType == 'giveaway'
         ? 'giveaway'
         : (_eventType == 'tournament' ? 'tournament' : 'event');
-    final String dialogTitle =
-        '${isEdit ? 'Edit' : 'Create'} $typeLabel';
+    final String dialogTitle = '${isEdit ? 'Edit' : 'Create'} $typeLabel';
     final String titleHint = _eventType == 'giveaway'
         ? 'Weekend Gold Giveaway'
         : (_eventType == 'tournament'
             ? 'Weekly 3v3 Cup'
             : 'e.g. Weekly Server Raid / Community Night');
 
+    final bool phone = MediaQuery.sizeOf(context).width < 600;
     return Dialog(
-      backgroundColor: AppColors.darkBackground,
+      // On a phone the form uses almost the whole screen.
+      insetPadding: phone ? const EdgeInsets.all(8) : null,
+      backgroundColor: AppColors.canvas,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.darkBorder),
+        side: BorderSide(color: AppColors.border),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 820, maxHeight: 860),
         child: Padding(
-          padding: AppSpacing.all24,
+          padding: phone ? AppSpacing.all16 : AppSpacing.all24,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-
               Row(
                 children: [
                   Icon(isEdit ? Icons.edit_calendar : Icons.add_circle,
@@ -483,10 +491,10 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                   Expanded(
                     child: Text(
                       dialogTitle,
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimaryDark),
+                          color: AppColors.text),
                     ),
                   ),
                   IconButton(
@@ -496,7 +504,6 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                 ],
               ),
               const SizedBox(height: 16),
-
               if (_errorMessage != null) ...[
                 Container(
                   padding: AppSpacing.all12,
@@ -509,7 +516,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.error_outline,
+                      Icon(Icons.error_outline,
                           size: 18, color: AppColors.crimson),
                       const SizedBox(width: 8),
                       Expanded(
@@ -520,20 +527,17 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                   ),
                 ),
               ],
-
-
               Expanded(
                 child: SingleChildScrollView(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-
                       if (_guildCtrl.guilds.length > 1) ...[
-                        const Text('Target Server *',
+                        Text('Target server *',
                             style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
-                                color: AppColors.textSecondaryDark)),
+                                color: AppColors.textSecondary)),
                         const SizedBox(height: 6),
                         DropdownButtonFormField<String>(
                           isExpanded: true,
@@ -546,7 +550,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                             border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(8)),
                           ),
-                          dropdownColor: AppColors.darkCard,
+                          dropdownColor: AppColors.card,
                           items: _guildCtrl.guilds.map((g) {
                             return DropdownMenuItem<String>(
                               value: g.id,
@@ -562,15 +566,13 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                         ),
                         if (_isLoading) ...[
                           const SizedBox(height: 6),
-                          const LinearProgressIndicator(
+                          LinearProgressIndicator(
                               minHeight: 2, color: AppColors.gold),
                         ],
                         const SizedBox(height: 16),
                       ],
-
-
                       AppTextField(
-                        label: 'Event Title *',
+                        label: 'Event title *',
                         hint: titleHint,
                         controller: _titleCtrl,
                       ),
@@ -583,13 +585,11 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                         maxLines: 3,
                       ),
                       const SizedBox(height: 16),
-
-
-                      const Text('Event Type *',
+                      Text('Event type *',
                           style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.textSecondaryDark)),
+                              color: AppColors.textSecondary)),
                       const SizedBox(height: 6),
                       DropdownButtonFormField<String>(
                         isExpanded: true,
@@ -600,27 +600,23 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                           border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(8)),
                         ),
-                        dropdownColor: AppColors.darkCard,
+                        dropdownColor: AppColors.card,
                         items: const [
                           DropdownMenuItem(
                               value: 'standard',
                               child: Text('Standard guild event / raid')),
                           DropdownMenuItem(
                               value: 'giveaway',
-                              child: Text(
-                                  'Giveaway (random winner)')),
+                              child: Text('Giveaway (random winner)')),
                           DropdownMenuItem(
                               value: 'tournament',
-                              child: Text(
-                                  'Tournament (PvP matchmaking)')),
+                              child: Text('Tournament (PvP matchmaking)')),
                         ],
                         onChanged: (val) {
                           if (val != null) setState(() => _eventType = val);
                         },
                       ),
                       const SizedBox(height: 16),
-
-
                       if (_eventType == 'giveaway') ...[
                         Container(
                           padding: AppSpacing.all14,
@@ -633,18 +629,18 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('Giveaway settings',
+                              Text('Giveaway settings',
                                   style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       color: AppColors.gold)),
                               const SizedBox(height: 10),
                               AppTextField(
-                                  label: 'Prize / Reward Description',
+                                  label: 'Prize / reward description',
                                   hint: 'e.g. 500 Gold / Discord Nitro',
                                   controller: _rewardCtrl),
                               const SizedBox(height: 10),
                               AppTextField(
-                                  label: 'Number of Winners',
+                                  label: 'Number of winners',
                                   controller: _winnerCountCtrl,
                                   keyboardType: TextInputType.number),
                             ],
@@ -655,17 +651,16 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                         Container(
                           padding: AppSpacing.all14,
                           decoration: BoxDecoration(
-                            color:
-                                AppColors.alizarin.withValues(alpha: 0.08),
+                            color: AppColors.alizarin.withValues(alpha: 0.08),
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
-                                color: AppColors.alizarin
-                                    .withValues(alpha: 0.3)),
+                                color:
+                                    AppColors.alizarin.withValues(alpha: 0.3)),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('Tournament settings',
+                              Text('Tournament settings',
                                   style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       color: AppColors.coral)),
@@ -674,8 +669,8 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                                 isExpanded: true,
                                 initialValue: _tournamentFormat,
                                 decoration: const InputDecoration(
-                                    labelText: 'Tournament Format (PvP)'),
-                                dropdownColor: AppColors.darkCard,
+                                    labelText: 'Tournament format (PvP)'),
+                                dropdownColor: AppColors.card,
                                 items: const [
                                   DropdownMenuItem(
                                       value: '1v1',
@@ -699,8 +694,8 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                                 isExpanded: true,
                                 initialValue: _maxLives,
                                 decoration: const InputDecoration(
-                                    labelText: 'Lives & Elimination Mode'),
-                                dropdownColor: AppColors.darkCard,
+                                    labelText: 'Lives & elimination mode'),
+                                dropdownColor: AppColors.card,
                                 items: const [
                                   DropdownMenuItem(
                                       value: 1,
@@ -723,7 +718,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                               ),
                               const SizedBox(height: 10),
                               AppTextField(
-                                  label: 'Championship Reward',
+                                  label: 'Championship reward',
                                   hint: 'e.g. 3k echo bead + Champion Title',
                                   controller: _rewardCtrl),
                             ],
@@ -731,14 +726,12 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                         ),
                         const SizedBox(height: 16),
                       ],
-
-
                       Container(
                         padding: AppSpacing.all14,
                         decoration: BoxDecoration(
                           color: AppColors.panelInk,
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.darkBorder),
+                          border: Border.all(color: AppColors.border),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -749,16 +742,18 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                             Row(
                               children: [
                                 Expanded(
+                                  flex: 3,
                                   child: OutlinedButton.icon(
                                     icon: const Icon(Icons.calendar_today,
                                         size: 16),
                                     label: Text(
-                                        '${_startDate.year}-${_startDate.month.toString().padLeft(2, '0')}-${_startDate.day.toString().padLeft(2, '0')}'),
+                                        _dateLabel(_startDate)),
                                     onPressed: () => _pickDate(true),
                                   ),
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
+                                  flex: 2,
                                   child: OutlinedButton.icon(
                                     icon:
                                         const Icon(Icons.access_time, size: 16),
@@ -773,18 +768,23 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                             Row(
                               children: [
                                 Expanded(
+                                  flex: 3,
                                   child: OutlinedButton.icon(
-                                    icon: const Icon(Icons.event_available_outlined, size: 16),
+                                    icon: const Icon(
+                                        Icons.event_available_outlined,
+                                        size: 16),
                                     label: Text(_endDate == null
-                                        ? 'End date (optional)'
-                                        : '${_endDate!.year}-${_endDate!.month.toString().padLeft(2, '0')}-${_endDate!.day.toString().padLeft(2, '0')}'),
+                                        ? 'End date'
+                                        : _dateLabel(_endDate!)),
                                     onPressed: () => _pickDate(false),
                                   ),
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
+                                  flex: 2,
                                   child: OutlinedButton.icon(
-                                    icon: const Icon(Icons.timer_outlined, size: 16),
+                                    icon: const Icon(Icons.timer_outlined,
+                                        size: 16),
                                     label: Text(_endTime == null
                                         ? 'End time'
                                         : '${_endTime!.hour.toString().padLeft(2, '0')}:${_endTime!.minute.toString().padLeft(2, '0')}'),
@@ -808,28 +808,27 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text('Recurrence:',
+                                Text('Recurrence:',
                                     style: AppTypography.body13Secondary),
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: DropdownButton<String>(
                                     isExpanded: true,
                                     value: _recurrenceType,
-                                    dropdownColor: AppColors.darkCard,
+                                    dropdownColor: AppColors.card,
                                     items: const [
                                       DropdownMenuItem(
                                           value: 'none',
-                                          child: Text('One-time Event')),
+                                          child: Text('One-time event')),
                                       DropdownMenuItem(
                                           value: 'daily',
-                                          child: Text('Daily Recurrence')),
+                                          child: Text('Daily recurrence')),
                                       DropdownMenuItem(
                                           value: 'weekly',
-                                          child: Text('Weekly Recurrence')),
+                                          child: Text('Weekly recurrence')),
                                       DropdownMenuItem(
                                           value: 'biweekly',
-                                          child:
-                                              Text('Bi-Weekly Recurrence')),
+                                          child: Text('Bi-weekly recurrence')),
                                     ],
                                     onChanged: (val) {
                                       if (val != null) {
@@ -844,13 +843,11 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                         ),
                       ),
                       const SizedBox(height: 16),
-
-
                       Row(
                         children: [
                           Expanded(
                             child: AppTextField(
-                              label: 'Max Participants (0 = ∞)',
+                              label: 'Max participants (0 = ∞)',
                               controller: _capacityCtrl,
                               keyboardType: TextInputType.number,
                             ),
@@ -858,7 +855,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                           const SizedBox(width: 12),
                           Expanded(
                             child: AppTextField(
-                              label: 'Banner Image URL',
+                              label: 'Banner image URL',
                               hint: 'https://...',
                               controller: _bannerCtrl,
                             ),
@@ -866,14 +863,13 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                         ],
                       ),
                       const SizedBox(height: 16),
-
                       if (_guildChannels.isNotEmpty) ...[
                         DropdownButtonFormField<String>(
                           isExpanded: true,
                           initialValue: _selectedChannelId,
                           decoration: const InputDecoration(
-                              labelText: 'Discord Announcement Channel'),
-                          dropdownColor: AppColors.darkCard,
+                              labelText: 'Discord announcement channel'),
+                          dropdownColor: AppColors.card,
                           items: [
                             const DropdownMenuItem(
                                 value: null,
@@ -883,19 +879,20 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                                   child: Text('#${c['name']}'),
                                 )),
                           ],
-                          onChanged: (val) =>
-                              setState(() { _settingsTouched = true; _selectedChannelId = val; }),
+                          onChanged: (val) => setState(() {
+                            _settingsTouched = true;
+                            _selectedChannelId = val;
+                          }),
                         ),
                         const SizedBox(height: 14),
                       ],
-
                       if (_guildRoles.isNotEmpty) ...[
                         DropdownButtonFormField<String>(
                           isExpanded: true,
                           initialValue: _selectedAutoRoleId,
                           decoration: const InputDecoration(
-                              labelText: 'Discord Auto-Role on Registration'),
-                          dropdownColor: AppColors.darkCard,
+                              labelText: 'Discord auto-role on registration'),
+                          dropdownColor: AppColors.card,
                           items: [
                             const DropdownMenuItem(
                                 value: null, child: Text('(None)')),
@@ -904,50 +901,55 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                                   child: Text('@${r['name']}'),
                                 )),
                           ],
-                          onChanged: (val) =>
-                              setState(() { _settingsTouched = true; _selectedAutoRoleId = val; }),
+                          onChanged: (val) => setState(() {
+                            _settingsTouched = true;
+                            _selectedAutoRoleId = val;
+                          }),
                         ),
                         const SizedBox(height: 14),
                       ],
-
-
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('Allow Waitlist when Full',
+                        title: const Text('Allow waitlist when full',
                             style: AppTypography.body13),
                         value: _allowWaitlist,
-                        onChanged: (v) =>
-                            setState(() { _settingsTouched = true; _allowWaitlist = v ?? true; }),
+                        onChanged: (v) => setState(() {
+                          _settingsTouched = true;
+                          _allowWaitlist = v ?? true;
+                        }),
                       ),
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('Require Host Approval for Signups',
+                        title: const Text('Require host approval for signups',
                             style: AppTypography.body13),
                         value: _requireApproval,
-                        onChanged: (v) =>
-                            setState(() { _settingsTouched = true; _requireApproval = v ?? false; }),
+                        onChanged: (v) => setState(() {
+                          _settingsTouched = true;
+                          _requireApproval = v ?? false;
+                        }),
                       ),
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Ping @everyone on Discord',
                             style: AppTypography.body13),
                         value: _pingEveryone,
-                        onChanged: (v) =>
-                            setState(() { _settingsTouched = true; _pingEveryone = v ?? false; }),
+                        onChanged: (v) => setState(() {
+                          _settingsTouched = true;
+                          _pingEveryone = v ?? false;
+                        }),
                       ),
                       const SizedBox(height: 16),
-
-
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Role slots and squad composition',
+                          const Expanded(
+                            child: Text('Role slots and squad composition',
                               style: TextStyle(
-                                  fontWeight: FontWeight.bold, fontSize: 14)),
+                                  fontWeight: FontWeight.bold, fontSize: 14))),
                           TextButton.icon(
-                            icon: const Icon(Icons.add,
+                            icon: Icon(Icons.add,
                                 size: 16, color: AppColors.gold),
-                            label: const Text('Add Role Slot',
+                            label: Text('Add role slot',
                                 style: TextStyle(
                                     color: AppColors.gold, fontSize: 12)),
                             onPressed: _addRoleSlot,
@@ -955,9 +957,8 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                         ],
                       ),
                       const SizedBox(height: 8),
-
                       if (_eventRoles.isEmpty)
-                        const Text(
+                        Text(
                             'No specific roles configured (open registration).',
                             style: AppTypography.caption12Muted)
                       else
@@ -971,7 +972,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                               decoration: BoxDecoration(
                                 color: AppColors.panelInk,
                                 borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: AppColors.darkBorder),
+                                border: Border.all(color: AppColors.border),
                               ),
                               child: Row(
                                 children: [
@@ -985,7 +986,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                                     ),
                                   ),
                                   IconButton(
-                                    icon: const Icon(Icons.delete_outline,
+                                    icon: Icon(Icons.delete_outline,
                                         size: 18, color: AppColors.crimson),
                                     onPressed: () {
                                       setState(() => _eventRoles.removeAt(idx));
@@ -1000,22 +1001,21 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                   ),
                 ),
               ),
-
               const SizedBox(height: 20),
-
-
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              OverflowBar(
+                alignment: MainAxisAlignment.end,
+                spacing: 12,
+                overflowSpacing: 8,
+                overflowAlignment: OverflowBarAlignment.end,
                 children: [
                   OutlinedButton(
                     onPressed: _isSaving ? null : () => Navigator.pop(context),
                     child: const Text('Cancel'),
                   ),
-                  const SizedBox(width: 12),
                   AppButton(
                     label: _isSaving
                         ? 'Saving...'
-                        : (isEdit ? 'Update Event' : 'Create & Publish'),
+                        : (isEdit ? 'Save changes' : 'Publish'),
                     icon: isEdit ? Icons.save : Icons.send,
                     isLoading: _isSaving,
                     variant: AppButtonVariant.primary,

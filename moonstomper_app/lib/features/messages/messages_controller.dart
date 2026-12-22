@@ -50,6 +50,7 @@ class MessagesController extends ChangeNotifier {
   Timer? _wsPingTimer;
   Timer? _typingStopTimer;
   int _wsAttempts = 0;
+  int _epoch = 0;
   DateTime _lastTypingSent = DateTime.fromMillisecondsSinceEpoch(0);
 
   List<ConversationItem> get conversations => _conversations;
@@ -160,11 +161,13 @@ class MessagesController extends ChangeNotifier {
   }
 
   Future<void> loadConversations() async {
+    final int epoch = _epoch;
     _isLoadingConversations = true;
     notifyListeners();
     try {
       final dynamic res = await ApiClient.instance
           .get(ApiEndpoints.messagesConversations, useCache: false);
+      if (epoch != _epoch) return;
       if (res is Map<String, dynamic>) {
         final List<dynamic> list =
             (res['conversations'] as List<dynamic>?) ?? const <dynamic>[];
@@ -185,8 +188,10 @@ class MessagesController extends ChangeNotifier {
     } catch (e) {
       _error = e.toString();
     } finally {
-      _isLoadingConversations = false;
-      notifyListeners();
+      if (epoch == _epoch) {
+        _isLoadingConversations = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -239,6 +244,31 @@ class MessagesController extends ChangeNotifier {
       _isLoadingMessages = false;
       notifyListeners();
     }
+  }
+
+  /// Forgets the signed-in person's conversations and closes their live link.
+  void reset() {
+    _epoch++;
+    disconnectWebSocket();
+    for (final Timer timer in _typingTimers.values) {
+      timer.cancel();
+    }
+    _typingTimers.clear();
+    _typingUsers.clear();
+    _presence.clear();
+    _conversations.clear();
+    _detailsMedia.clear();
+    _detailsPins.clear();
+    _pendingAttachments.clear();
+    _filter = 'all';
+    _searchQuery = '';
+    _myRole = 'member';
+    _hasMore = false;
+    _isLoadingConversations = false;
+    _isLoadingMessages = false;
+    _requiresAppAccount = false;
+    _error = null;
+    clearActiveConversation();
   }
 
   void clearActiveConversation() {
@@ -315,6 +345,8 @@ class MessagesController extends ChangeNotifier {
       useCache: false,
       queryParams: query,
     );
+    // The person opened another chat while this one was loading.
+    if (conversationId != _activeId) return;
     if (res is Map<String, dynamic>) {
       final List<DirectMessageItem> incoming =
           ((res['messages'] as List<dynamic>?) ?? const <dynamic>[])
@@ -322,9 +354,25 @@ class MessagesController extends ChangeNotifier {
               .map(DirectMessageItem.fromJson)
               .toList();
       if (before == null) {
+        // De-duplicate by id and keep optimistic (temp/pending/failed)
+        // messages the server list does not know yet.
+        final Map<String, DirectMessageItem> byId =
+            <String, DirectMessageItem>{
+          for (final DirectMessageItem m in incoming) m.id: m,
+        };
+        final List<DirectMessageItem> keepPending = _messages
+            .where((DirectMessageItem m) =>
+                m.pending ||
+                m.failed ||
+                m.id.startsWith('tmp-') ||
+                !byId.containsKey(m.id))
+            .where((DirectMessageItem m) =>
+                m.numericId <= 0 && m.conversationId == conversationId)
+            .toList();
         _messages
           ..clear()
-          ..addAll(incoming);
+          ..addAll(byId.values)
+          ..addAll(keepPending);
       } else {
         final Map<String, DirectMessageItem> map = <String, DirectMessageItem>{
           for (final DirectMessageItem m in _messages) m.id: m,
@@ -481,7 +529,8 @@ class MessagesController extends ChangeNotifier {
           res['message'] is Map<String, dynamic>) {
         final DirectMessageItem saved =
             DirectMessageItem.fromJson(res['message'] as Map<String, dynamic>);
-        if (!_messages.any((DirectMessageItem m) => m.id == saved.id)) {
+        if (_activeId == id &&
+            !_messages.any((DirectMessageItem m) => m.id == saved.id)) {
           _messages.add(saved);
           _messages.sort((DirectMessageItem a, DirectMessageItem b) =>
               a.numericId.compareTo(b.numericId));
@@ -497,6 +546,15 @@ class MessagesController extends ChangeNotifier {
       if (idx >= 0) {
         _messages[idx] =
             _messages[idx].copyWith(pending: false, failed: true);
+      }
+      // Give cleared attachments back unless new ones were added since.
+      if (_activeId == id &&
+          _pendingAttachments.isEmpty &&
+          attSnapshot.isNotEmpty) {
+        _pendingAttachments.addAll(attSnapshot);
+      }
+      if (_activeId == id && _replyTo == null && replySnapshot != null) {
+        _replyTo = replySnapshot;
       }
       _error = e is ApiException ? e.message : e.toString();
       return false;
@@ -837,6 +895,116 @@ class MessagesController extends ChangeNotifier {
     });
   }
 
+  /// Drops the failed copy of a message whose text went back to the composer,
+  /// so sending it again does not leave two bubbles.
+  void discardFailed(String content) {
+    final int before = _messages.length;
+    _messages.removeWhere((DirectMessageItem m) =>
+        m.failed && m.content.trim() == content.trim());
+    if (_messages.length != before) notifyListeners();
+  }
+
+  /// Applies a read/delivered receipt to existing messages only.
+  /// Never reloads the list (that could drop or duplicate messages).
+  void applyReceiptEvent(Map<String, dynamic> event) {
+    final String type = event['type']?.toString() ?? '';
+    // Older servers do not say who read the chat, so ask for the receipts.
+    if (type == 'read.updated' && event['readerId'] == null) {
+      final String? id = _activeId;
+      if (id != null) {
+        unawaited(loadMessages(id).catchError((Object _) {}));
+      }
+      return;
+    }
+    final bool seen = type == 'read.updated';
+    final String? convId = event['conversationId']?.toString();
+    if (convId != null && convId.isNotEmpty && convId != _activeId) {
+      return;
+    }
+    final String reader =
+        event['readerId']?.toString() ?? currentUserId ?? 'seen';
+    final bool mineRead = currentUserId != null && reader == currentUserId;
+    final int? lastRead = int.tryParse(
+        (event['lastReadMessageId'] ?? event['last_read_message_id'] ?? '')
+            .toString());
+    final Set<String> ids = <String>{};
+    final dynamic single = event['messageId'] ?? event['id'];
+    if (single != null && single.toString().isNotEmpty) {
+      ids.add(single.toString());
+    }
+    if (event['messageIds'] is List<dynamic>) {
+      ids.addAll((event['messageIds'] as List<dynamic>)
+          .map((dynamic e) => e.toString()));
+    }
+    List<dynamic>? deliveredTo;
+    List<dynamic>? seenBy;
+    if (event['message'] is Map<String, dynamic>) {
+      final DirectMessageItem m = DirectMessageItem.fromJson(
+          event['message'] as Map<String, dynamic>);
+      ids.add(m.id);
+      deliveredTo = m.deliveredTo;
+      seenBy = m.seenBy;
+    }
+    if (event['deliveredTo'] is List<dynamic>) {
+      deliveredTo = event['deliveredTo'] as List<dynamic>;
+    }
+    if (event['seenBy'] is List<dynamic>) {
+      seenBy = event['seenBy'] as List<dynamic>;
+    }
+    if (ids.isEmpty && lastRead == null && deliveredTo == null && seenBy == null) {
+      // Bare delivered.updated (only a timestamp): messages from others
+      // were delivered to me. Mark those already loaded.
+      final List<DirectMessageItem> updated = applyReceiptsToMessages(
+        _messages
+            .where((DirectMessageItem m) => !m.mine)
+            .map((DirectMessageItem m) => m.copyWith())
+            .toList(),
+        messageIds: _messages
+            .where((DirectMessageItem m) => !m.mine)
+            .map((DirectMessageItem m) => m.id)
+            .toSet(),
+        seen: false,
+        marker: currentUserId ?? 'delivered',
+      );
+      final Map<String, DirectMessageItem> byId = <String, DirectMessageItem>{
+        for (final DirectMessageItem m in updated) m.id: m,
+      };
+      for (int i = 0; i < _messages.length; i++) {
+        final DirectMessageItem? u = byId[_messages[i].id];
+        if (u != null) _messages[i] = u;
+      }
+      if (updated.isNotEmpty) notifyListeners();
+      return;
+    }
+    // My own read receipt must not mark my sent messages as seen by me.
+    if (seen && mineRead && ids.isEmpty && deliveredTo == null && seenBy == null) {
+      final String? id = _activeId;
+      if (id != null) {
+        final int idx = _conversations
+            .indexWhere((ConversationItem c) => c.id == id);
+        if (idx >= 0 && _conversations[idx].unreadCount > 0) {
+          _conversations[idx] =
+              _conversations[idx].copyWith(unreadCount: 0);
+        }
+        notifyListeners();
+      }
+      return;
+    }
+    final List<DirectMessageItem> updated = applyReceiptsToMessages(
+      _messages,
+      lastReadMessageId: lastRead,
+      messageIds: ids.isEmpty ? null : ids,
+      seen: seen,
+      marker: seen ? reader : (currentUserId ?? reader),
+      deliveredTo: deliveredTo,
+      seenBy: seenBy,
+    );
+    _messages
+      ..clear()
+      ..addAll(updated);
+    notifyListeners();
+  }
+
   void _handleWsEvent(Map<String, dynamic> event) {
     final String type = event['type']?.toString() ?? '';
     switch (type) {
@@ -942,9 +1110,7 @@ class MessagesController extends ChangeNotifier {
         break;
       case 'read.updated':
       case 'delivered.updated':
-        if (_activeId != null) {
-          loadMessages(_activeId!);
-        }
+        applyReceiptEvent(event);
         break;
       case 'conversation.created':
       case 'conversation.updated':

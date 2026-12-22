@@ -29,9 +29,9 @@ Future<void> showEventSheet(
   Future<void> Function(EventModel ev)? onCancelRegistration,
 }) async {
   if (initialTab != 'roster' && !ev.isPaused) {
-    final String ign = await _fetchIgn();
+    final String? ign = await _fetchIgn();
     if (!context.mounted) return;
-    if (ign.trim().isEmpty) {
+    if (ignGateBlocks(ign)) {
       await showAppOverlay<void>(
         context,
         title: 'Set your in-game name first',
@@ -46,7 +46,7 @@ Future<void> showEventSheet(
               ),
               const SizedBox(height: 16),
               AppButton(
-                label: 'Go to My Profile',
+                label: 'Go to my profile',
                 onPressed: () {
                   Navigator.of(context).maybePop();
                   GoRouter.maybeOf(context)?.push('/me');
@@ -121,7 +121,9 @@ Future<void> openEventRegistrationById(
   }
 }
 
-Future<String> _fetchIgn() async {
+/// Null means the fetch failed; callers show details with fallback names
+/// instead of blocking the whole dialog.
+Future<String?> _fetchIgn() async {
   try {
     final dynamic res = await ApiClient.instance.get(ApiEndpoints.userProfile);
     if (res is Map<String, dynamic>) {
@@ -133,9 +135,9 @@ Future<String> _fetchIgn() async {
       return (res['game_username'] ?? res['gameUsername'] ?? '').toString();
     }
   } catch (_) {
-    // Server rejects registration without an IGN either way; show the gate.
+    // Fetch failed: do not block details (see ignGateBlocks).
   }
-  return '';
+  return null;
 }
 
 class _EventSheet extends StatefulWidget {
@@ -168,6 +170,7 @@ class _EventSheetState extends State<_EventSheet> {
   late final TextEditingController _noteController;
   late final TextEditingController _teamController;
   bool _isHealer = false;
+  String? _submitError;
 
   EventModel get ev => widget.ev;
 
@@ -182,9 +185,8 @@ class _EventSheetState extends State<_EventSheet> {
   void initState() {
     super.initState();
     _showRoster = widget.initialTab == 'roster';
-    final EventRoleModel? firstOpenRole = ev.eventRoles
-        .where((r) => !r.isFull)
-        .firstOrNull;
+    final EventRoleModel? firstOpenRole =
+        ev.eventRoles.where((r) => !r.isFull).firstOrNull;
     _selectedRole = ev.myRole ??
         firstOpenRole?.name ??
         (ev.eventRoles.isNotEmpty ? ev.eventRoles.first.name : 'DPS');
@@ -267,8 +269,8 @@ class _EventSheetState extends State<_EventSheet> {
     setState(() => _isDrawing = true);
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     try {
-      final dynamic res = await ApiClient.instance
-          .post(ApiEndpoints.eventGiveawayDraw(ev.id));
+      final dynamic res =
+          await ApiClient.instance.post(ApiEndpoints.eventGiveawayDraw(ev.id));
       final List<String> winners = <String>[];
       if (res is Map<String, dynamic> && res['winners'] is List) {
         for (final dynamic w in res['winners'] as List<dynamic>) {
@@ -308,7 +310,7 @@ class _EventSheetState extends State<_EventSheet> {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        border: Border.all(color: AppColors.darkBorder),
+        border: Border.all(color: AppColors.border),
         borderRadius: BorderRadius.circular(12),
         color: AppColors.panelInk,
       ),
@@ -352,19 +354,21 @@ class _EventSheetState extends State<_EventSheet> {
       final String value = f.fieldType == 'select'
           ? (_selectValues[f.id] ?? '')
           : (_fieldControllers[f.id]?.text.trim() ?? '');
-      if (f.required && value.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Please fill in: ${f.label}')),
-        );
-        return;
-      }
       formResponses[f.id] = value;
+    }
+    final String? missing =
+        missingRequiredFieldLabel(ev.customFields, formResponses);
+    if (missing != null) {
+      setState(() => _submitError = 'Please fill in: $missing');
+      return;
     }
 
     final BuildContext sheetContext = context;
-    setState(() => _isSubmitting = true);
-    final ScaffoldMessengerState messenger =
-        ScaffoldMessenger.of(sheetContext);
+    setState(() {
+      _isSubmitting = true;
+      _submitError = null;
+    });
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(sheetContext);
     final NavigatorState navigator = Navigator.of(sheetContext);
     try {
       final dynamic res = await ApiClient.instance.post(
@@ -400,10 +404,12 @@ class _EventSheetState extends State<_EventSheet> {
       await widget.onRegistered();
     } catch (e) {
       debugPrint(e.toString());
-      if (mounted) setState(() => _isSubmitting = false);
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Registration failed. Try again.')),
-      );
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+          _submitError = 'Registration failed. Try again.';
+        });
+      }
     }
   }
 
@@ -456,19 +462,19 @@ class _EventSheetState extends State<_EventSheet> {
         ],
         Row(
           children: [
-            const Icon(Icons.castle, size: 16, color: AppColors.azure),
+            Icon(Icons.castle, size: 16, color: AppColors.azure),
             const SizedBox(width: 4),
             Expanded(
               child: Text(
                 ev.guildName,
-                style: const TextStyle(
-                    fontSize: 13,
+                style: TextStyle(
+                    fontSize: 14,
                     color: AppColors.azure,
                     fontWeight: FontWeight.w600),
               ),
             ),
             AppBadge(
-              label: eventTypeLabelFor(ev).toUpperCase(),
+              label: Formatters.sentence(eventTypeLabelFor(ev)),
               variant: ev.isTournament
                   ? AppBadgeVariant.crimson
                   : AppBadgeVariant.gold,
@@ -478,19 +484,19 @@ class _EventSheetState extends State<_EventSheet> {
         const SizedBox(height: 10),
         Text(
           'When: ${ev.startTime != null ? Formatters.formatEventDate(ev.startTime!) : 'Date TBA'}',
-          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 4),
         Text(
-          'Capacity: ${ev.participantCount}/${ev.maxParticipants > 0 ? ev.maxParticipants : "Unlimited"}${ev.isFull ? " (FULL)" : ""}',
-          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+          'Signed up: ${ev.participantCount}${ev.maxParticipants > 0 ? " of ${ev.maxParticipants}" : ""}${ev.isFull ? " (full)" : ""}',
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
         if (ev.recurrenceType != null && ev.recurrenceType != 'none') ...[
           const SizedBox(height: 4),
           Text(
-            'Repeats ${ev.recurrenceType} ${ev.recurrenceWeeks > 0 ? "for ${ev.recurrenceWeeks} weeks" : "(Indefinitely)"}',
-            style: const TextStyle(
-                fontSize: 13,
+            'Repeats ${ev.recurrenceType}${ev.recurrenceWeeks > 0 ? " for ${ev.recurrenceWeeks} weeks" : ""}',
+            style: TextStyle(
+                fontSize: 14,
                 color: AppColors.azure,
                 fontWeight: FontWeight.w500),
           ),
@@ -507,7 +513,7 @@ class _EventSheetState extends State<_EventSheet> {
           const SizedBox(height: 12),
           const Text(
             'This event is full — signing up joins the waitlist.',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
           ),
         ],
         const SizedBox(height: 20),
@@ -518,7 +524,7 @@ class _EventSheetState extends State<_EventSheet> {
           ),
         ] else ...[
           const Text('Attendance',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
           _buildStatusRadio(
             label: 'Attending',
@@ -528,42 +534,33 @@ class _EventSheetState extends State<_EventSheet> {
           ),
           const SizedBox(height: 8),
           _buildStatusRadio(
-            label: 'Tentative (Maybe)',
+            label: 'Maybe',
             value: 'tentative',
             selectedValue: _selectedStatus,
             onTap: () => setState(() => _selectedStatus = 'tentative'),
           ),
           const SizedBox(height: 8),
           _buildStatusRadio(
-            label: 'Declined (Not Attending)',
+            label: 'Not attending',
             value: 'declined',
             selectedValue: _selectedStatus,
             onTap: () => setState(() => _selectedStatus = 'declined'),
           ),
           const SizedBox(height: 16),
           const Text('Role',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
           if (ev.eventRoles.isNotEmpty)
             ...ev.eventRoles.map((r) => _buildRoleOption(r))
           else ...[
-            _buildDefaultRoleOption(
-                'Tank',
-                'Tank (defense and crowd control)',
-                _selectedRole == 'Tank',
-                () => _selectRole('Tank')),
+            _buildDefaultRoleOption('Tank', 'Tank (defense and crowd control)',
+                _selectedRole == 'Tank', () => _selectRole('Tank')),
             const SizedBox(height: 8),
-            _buildDefaultRoleOption(
-                'Healer',
-                'Healer (support)',
-                _selectedRole == 'Healer',
-                () => _selectRole('Healer')),
+            _buildDefaultRoleOption('Healer', 'Healer (support)',
+                _selectedRole == 'Healer', () => _selectRole('Healer')),
             const SizedBox(height: 8),
-            _buildDefaultRoleOption(
-                'DPS',
-                'DPS (offense)',
-                _selectedRole == 'DPS',
-                () => _selectRole('DPS')),
+            _buildDefaultRoleOption('DPS', 'DPS (offense)',
+                _selectedRole == 'DPS', () => _selectRole('DPS')),
           ],
           if (_isFixedTeams) ...[
             const SizedBox(height: 16),
@@ -584,8 +581,8 @@ class _EventSheetState extends State<_EventSheet> {
                 ),
                 const Expanded(
                   child: Text(
-                    'I play as Healer (at most 1 healer per team)',
-                    style: TextStyle(fontSize: 12.5),
+                    'I play as healer (at most 1 healer per team)',
+                    style: TextStyle(fontSize: 14),
                   ),
                 ),
               ],
@@ -593,8 +590,8 @@ class _EventSheetState extends State<_EventSheet> {
           ],
           if (ev.customFields.isNotEmpty) ...[
             const SizedBox(height: 16),
-            const Text('Event Registration Form',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+            const Text('Event registration form',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             ...ev.customFields.map((f) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -608,6 +605,17 @@ class _EventSheetState extends State<_EventSheet> {
             controller: _noteController,
           ),
           const SizedBox(height: 20),
+          if (_submitError != null) ...<Widget>[
+            Text(
+              _submitError!,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppColors.crimson,
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           Row(
             children: [
               if (hasRegistration && widget.onCancelRegistration != null) ...[
@@ -629,9 +637,8 @@ class _EventSheetState extends State<_EventSheet> {
               ],
               Expanded(
                 child: AppButton(
-                  label: hasRegistration
-                      ? 'Save registration'
-                      : 'Confirm signup',
+                  label:
+                      hasRegistration ? 'Save registration' : 'Confirm signup',
                   isLoading: _isSubmitting,
                   onPressed: _isSubmitting ? null : _submit,
                 ),
@@ -656,10 +663,10 @@ class _EventSheetState extends State<_EventSheet> {
           decoration: BoxDecoration(
             color: isSelected
                 ? AppColors.gold.withValues(alpha: 0.15)
-                : AppColors.darkCard,
+                : AppColors.card,
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
-              color: isSelected ? AppColors.gold : AppColors.darkBorder,
+              color: isSelected ? AppColors.gold : AppColors.border,
               width: isSelected ? 1.5 : 1,
             ),
           ),
@@ -671,11 +678,9 @@ class _EventSheetState extends State<_EventSheet> {
                 child: Text(
                   r.name,
                   style: TextStyle(
-                    fontWeight:
-                        isSelected ? FontWeight.w700 : FontWeight.w500,
-                    color: isDisabled
-                        ? AppColors.textSecondaryDark
-                        : Colors.white,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                    color:
+                        isDisabled ? AppColors.textSecondary : AppColors.text,
                   ),
                 ),
               ),
@@ -685,9 +690,7 @@ class _EventSheetState extends State<_EventSheet> {
                     : '${r.currentSlots} signed up',
                 style: TextStyle(
                   fontSize: 12,
-                  color: r.isFull
-                      ? AppColors.crimson
-                      : AppColors.textSecondaryDark,
+                  color: r.isFull ? AppColors.crimson : AppColors.textSecondary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -707,9 +710,9 @@ class _EventSheetState extends State<_EventSheet> {
         children: [
           Text(label,
               style:
-                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+                  const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
           const SizedBox(height: 6),
-          DropdownButtonFormField<String>(
+          DropdownButtonFormField<String>(isExpanded: true, 
             initialValue: f.options.contains(current) ? current : null,
             hint: const Text('Select…'),
             items: f.options
@@ -740,10 +743,10 @@ class _EventSheetState extends State<_EventSheet> {
         decoration: BoxDecoration(
           color: isSelected
               ? AppColors.gold.withValues(alpha: 0.15)
-              : AppColors.darkCard,
+              : AppColors.card,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: isSelected ? AppColors.gold : AppColors.darkBorder,
+            color: isSelected ? AppColors.gold : AppColors.border,
             width: isSelected ? 1.5 : 1,
           ),
         ),
@@ -751,16 +754,18 @@ class _EventSheetState extends State<_EventSheet> {
           children: [
             Icon(
               isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
-              color: isSelected ? AppColors.gold : AppColors.textSecondaryDark,
+              color: isSelected ? AppColors.gold : AppColors.textSecondary,
               size: 18,
             ),
             const SizedBox(width: 10),
-            Text(
+            Expanded(
+              child: Text(
               label,
               style: TextStyle(
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                color: isSelected ? Colors.white : AppColors.textPrimaryDark,
+                color: AppColors.text,
               ),
+            ),
             ),
           ],
         ),
@@ -783,10 +788,10 @@ class _EventSheetState extends State<_EventSheet> {
         decoration: BoxDecoration(
           color: isSelected
               ? AppColors.azure.withValues(alpha: 0.15)
-              : AppColors.darkCard,
+              : AppColors.card,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: isSelected ? AppColors.azure : AppColors.darkBorder,
+            color: isSelected ? AppColors.azure : AppColors.border,
             width: isSelected ? 1.5 : 1,
           ),
         ),
@@ -794,16 +799,16 @@ class _EventSheetState extends State<_EventSheet> {
           children: [
             Icon(
               isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
-              color: isSelected ? AppColors.azure : AppColors.textSecondaryDark,
+              color: isSelected ? AppColors.azure : AppColors.textSecondary,
               size: 16,
             ),
             const SizedBox(width: 8),
             Text(
               label,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 14,
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                color: isSelected ? Colors.white : AppColors.textPrimaryDark,
+                color: AppColors.text,
               ),
             ),
           ],
@@ -813,20 +818,34 @@ class _EventSheetState extends State<_EventSheet> {
   }
 }
 
-class _EventRosterBody extends StatelessWidget {
+class _EventRosterBody extends StatefulWidget {
   const _EventRosterBody({required this.ev});
 
   final EventModel ev;
 
   @override
+  State<_EventRosterBody> createState() => _EventRosterBodyState();
+}
+
+class _EventRosterBodyState extends State<_EventRosterBody> {
+  late final Future<dynamic> _rosterFuture;
+
+  EventModel get ev => widget.ev;
+
+  @override
+  void initState() {
+    super.initState();
+    _rosterFuture = ApiClient.instance.get(ApiEndpoints.eventRoster(ev.id));
+  }
+
+  @override
   Widget build(BuildContext context) {
     return FutureBuilder<dynamic>(
-      future: ApiClient.instance.get(ApiEndpoints.eventRoster(ev.id)),
+      future: _rosterFuture,
       builder: (context, snapshot) {
-        final Map<String, dynamic>? data =
-            snapshot.data is Map<String, dynamic>
-                ? snapshot.data as Map<String, dynamic>
-                : null;
+        final Map<String, dynamic>? data = snapshot.data is Map<String, dynamic>
+            ? snapshot.data as Map<String, dynamic>
+            : null;
         final List<dynamic> participants =
             (data?['participants'] as List<dynamic>?) ??
                 ev.participants
@@ -849,7 +868,7 @@ class _EventRosterBody extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Server: ${ev.guildName}',
+              ev.guildName,
               style: AppTypography.body13Secondary,
             ),
             const SizedBox(height: 16),
@@ -857,7 +876,7 @@ class _EventRosterBody extends StatelessWidget {
               children: [
                 Expanded(
                   child: EventRosterStatCard(
-                    label: 'ACCEPTED',
+                    label: 'Attending',
                     count: accepted,
                     color: AppColors.jade,
                     bg: AppColors.eventAcceptedBg,
@@ -866,7 +885,7 @@ class _EventRosterBody extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: EventRosterStatCard(
-                    label: 'WAITLIST',
+                    label: 'Waitlist',
                     count: waitlist,
                     color: AppColors.gold,
                     bg: AppColors.eventOngoingBg,
@@ -875,7 +894,7 @@ class _EventRosterBody extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: EventRosterStatCard(
-                    label: 'TENTATIVE',
+                    label: 'Maybe',
                     count: tentative,
                     color: AppColors.cyan,
                     bg: AppColors.eventScheduledBg,
@@ -889,18 +908,17 @@ class _EventRosterBody extends StatelessWidget {
               child: snapshot.connectionState == ConnectionState.waiting
                   ? const Center(child: CircularProgressIndicator())
                   : participants.isEmpty
-                      ? const Center(
+                      ? Center(
                           child: Text(
-                            'No wanderers registered yet.',
+                            'Nobody has signed up yet.',
                             style: TextStyle(
-                                color: AppColors.textMutedDark,
+                                color: AppColors.textMuted,
                                 fontStyle: FontStyle.italic),
                           ),
                         )
                       : ListView.separated(
                           itemCount: participants.length,
-                          separatorBuilder: (_, __) =>
-                              const Divider(height: 1),
+                          separatorBuilder: (_, __) => const Divider(height: 1),
                           itemBuilder: (context, idx) {
                             final dynamic p = participants[idx];
                             final String rawName =
@@ -911,10 +929,9 @@ class _EventRosterBody extends StatelessWidget {
                             final String name = UserResolverService.resolve(
                                 rawName,
                                 fallback: 'Wanderer');
-                            final String role =
-                                p['role']?.toString() ??
-                                    p['role_selected']?.toString() ??
-                                    'DPS';
+                            final String role = p['role']?.toString() ??
+                                p['role_selected']?.toString() ??
+                                'DPS';
                             final String status =
                                 p['status']?.toString() ?? 'accepted';
 
@@ -937,9 +954,7 @@ class _EventRosterBody extends StatelessWidget {
                                 backgroundColor:
                                     roleColor.withValues(alpha: 0.2),
                                 child: Text(
-                                  name.isNotEmpty
-                                      ? name[0].toUpperCase()
-                                      : 'W',
+                                  name.isNotEmpty ? name[0].toUpperCase() : 'W',
                                   style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       color: roleColor),
@@ -948,13 +963,12 @@ class _EventRosterBody extends StatelessWidget {
                               title: Text(
                                 name,
                                 style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 13.5),
+                                    fontWeight: FontWeight.w600, fontSize: 14),
                               ),
                               subtitle: Text(
-                                status.toUpperCase(),
+                                Formatters.sentence(status),
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                   color: status == 'accepted'
                                       ? AppColors.jade
@@ -966,17 +980,15 @@ class _EventRosterBody extends StatelessWidget {
                               trailing: Container(
                                 padding: AppSpacing.h8v3,
                                 decoration: BoxDecoration(
-                                  color:
-                                      roleColor.withValues(alpha: 0.15),
+                                  color: roleColor.withValues(alpha: 0.15),
                                   borderRadius: BorderRadius.circular(6),
                                   border: Border.all(
-                                      color:
-                                          roleColor.withValues(alpha: 0.3)),
+                                      color: roleColor.withValues(alpha: 0.3)),
                                 ),
                                 child: Text(
-                                  role.toUpperCase(),
+                                  Formatters.sentence(role),
                                   style: TextStyle(
-                                      fontSize: 11,
+                                      fontSize: 12,
                                       fontWeight: FontWeight.w700,
                                       color: roleColor),
                                 ),
@@ -1017,6 +1029,5 @@ void showEventRegistrationDialog(
 }
 
 void showEventRosterDialog(BuildContext context, EventModel ev) {
-  showEventSheet(context, ev,
-      initialTab: 'roster', onRegistered: () async {});
+  showEventSheet(context, ev, initialTab: 'roster', onRegistered: () async {});
 }

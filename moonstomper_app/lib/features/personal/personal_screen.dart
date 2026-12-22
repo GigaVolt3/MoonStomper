@@ -6,10 +6,11 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_error_state.dart';
+import '../../widgets/app_overlay.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../widgets/app_text_field.dart';
 import 'personal_repository.dart';
-import '../me/me_section_tabs.dart';
 import '../../core/theme/app_typography.dart';
 
 
@@ -186,27 +187,12 @@ class _PersonalScreenState extends State<PersonalScreen> {
     required String message,
     required bool destructive,
   }) async {
-    final bool? result = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext context) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            style: destructive
-                ? TextButton.styleFrom(foregroundColor: AppColors.crimson)
-                : null,
-            child: Text(destructive ? 'Delete' : 'Confirm'),
-          ),
-        ],
-      ),
+    return showDestructiveConfirm(
+      context,
+      title: title,
+      message: message,
+      confirmLabel: destructive ? 'Delete' : 'Confirm',
     );
-    return result ?? false;
   }
 
   void _toast(String message, {bool isError = false}) {
@@ -228,21 +214,11 @@ class _PersonalScreenState extends State<PersonalScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            const MeSectionTabs(current: MeSection.settings),
-            Padding(
-              padding: AppSpacing.sectionHeader,
-              child: Text(
-                'Advanced',
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-              ),
-            ),
             const TabBar(
               isScrollable: true,
               tabs: <Widget>[
-                Tab(text: 'API Keys', icon: Icon(Icons.key_outlined, size: 18)),
-                Tab(text: 'AI Memories', icon: Icon(Icons.psychology_outlined, size: 18)),
+                Tab(text: 'API keys', icon: Icon(Icons.key_outlined, size: 18)),
+                Tab(text: 'AI memories', icon: Icon(Icons.psychology_outlined, size: 18)),
                 Tab(text: 'Activity', icon: Icon(Icons.history, size: 18)),
               ],
             ),
@@ -272,20 +248,21 @@ class _PersonalScreenState extends State<PersonalScreen> {
       builder: (BuildContext context, BoxConstraints constraints) {
         final Widget contribute = AppCard(
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Text(
-                'Contribute a Groq API Key',
+                'Contribute a Groq API key',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
               const Text(
-                'Free from the Groq Console. Enable all models so the AI cascade works correctly.',
+                'Free from the Groq Console. Turn on all models so the AI works correctly.',
               ),
               const SizedBox(height: 16),
               AppTextField(
                 controller: _newKeyController,
-                label: 'Groq API Key',
+                label: 'Groq API key',
                 hint: 'gsk_...',
                 obscureText: true,
               ),
@@ -293,7 +270,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: AppButton(
-                  label: 'Contribute Key',
+                  label: 'Contribute key',
                   icon: Icons.add,
                   isLoading: _submitting,
                   onPressed: _submitting ? null : _submitKey,
@@ -307,17 +284,17 @@ class _PersonalScreenState extends State<PersonalScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Text(
-                'My Contributed Keys (${_keys.length})',
+                'My contributed keys (${_keys.length})',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 12),
               if (_keys.isEmpty)
-                const AppCard(
+                AppCard(
                   child: Column(
                     children: <Widget>[
-                      Icon(Icons.key_off, size: 48, color: AppColors.textMutedDark),
+                      Icon(Icons.key_off, size: 48, color: AppColors.textMuted),
                       SizedBox(height: 8),
-                      Text('No API Keys Contributed'),
+                      Text('No API keys contributed'),
                       SizedBox(height: 4),
                       Text('Add a key to unlock custom model selection.',
                           textAlign: TextAlign.center),
@@ -388,7 +365,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
                   ),
                 ),
                 _chip(
-                  key.isActive ? 'ACTIVE' : 'DISABLED',
+                  key.isActive ? 'Active' : 'Disabled',
                   key.isActive ? AppColors.jade : AppColors.crimson,
                 ),
               ],
@@ -402,17 +379,19 @@ class _PersonalScreenState extends State<PersonalScreen> {
             Row(
               children: <Widget>[
                 Expanded(
-                  child: _stat('Requests Helped',
+                  child: _stat('Requests helped',
                       key.isSystemManaged ? 'System default pool' : '${key.requestsHelped}'),
                 ),
                 Expanded(
-                  child: _stat('Tokens Contributed',
+                  child: _stat('Tokens contributed',
                       key.isSystemManaged ? 'N/A' : '${key.tokensContributed}'),
                 ),
               ],
             ),
             const SizedBox(height: 12),
-            Row(
+            Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: <Widget>[
                 Text(
                   'Added ${Formatters.timeAgo(key.addedAt)}',
@@ -422,7 +401,6 @@ class _PersonalScreenState extends State<PersonalScreen> {
                         .colorScheme.onSurface.withValues(alpha: 0.6),
                   ),
                 ),
-                const Spacer(),
                 if (!key.isSystemManaged) ...<Widget>[
                   TextButton(
                     onPressed: () => _toggleKey(key),
@@ -435,7 +413,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
                   ),
                 ] else
                   const Text(
-                    'Managed by Server Env',
+                    'Managed by server env',
                     style: TextStyle(fontStyle: FontStyle.italic, fontSize: 12),
                   ),
               ],
@@ -460,11 +438,11 @@ class _PersonalScreenState extends State<PersonalScreen> {
           padding: AppSpacing.all16,
           child: AppCard(
             child: Column(
-              children: const <Widget>[
+              children: <Widget>[
                 Icon(Icons.psychology_outlined,
-                    size: 48, color: AppColors.textMutedDark),
+                    size: 48, color: AppColors.textMuted),
                 SizedBox(height: 8),
-                Text('No Memories Yet'),
+                Text('No memories yet'),
                 SizedBox(height: 4),
                 Text(
                   'Chat with MoonStomper and it will start remembering facts about you.',
@@ -578,7 +556,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    const Text('Top 5 Commands',
+                    const Text('Top 5 commands',
                         style: AppTypography.bold),
                     const SizedBox(height: 6),
                     ...overview.topCommands.take(5).map(
@@ -602,22 +580,25 @@ class _PersonalScreenState extends State<PersonalScreen> {
             ),
           ],
         );
-        final Widget history = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            const SizedBox(height: 16),
-            Text('Recent Activity (Last 50)',
-                style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            if (overview.history.isEmpty)
-              const AppCard(child: Text('No activity yet.'))
-            else
-              ListView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: overview.history.length,
-                  itemBuilder: (BuildContext context, int index) {
-                    final CommandEntry entry = overview.history[index];
+        return ListView.builder(
+          padding: AppSpacing.all16,
+          itemCount: overview.history.length + 1,
+          itemBuilder: (BuildContext context, int index) {
+            if (index == 0) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  stats,
+                  const SizedBox(height: 16),
+                  Text('Recent activity (last 50)',
+                      style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 8),
+                  if (overview.history.isEmpty)
+                    const AppCard(child: Text('No activity yet.')),
+                ],
+              );
+            }
+            final CommandEntry entry = overview.history[index - 1];
                     return Padding(
                       padding: AppSpacing.bottom8,
                       child: AppCard(
@@ -646,16 +627,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
                         ),
                       ),
                     );
-                  },
-                ),
-          ],
-        );
-        return SingleChildScrollView(
-          padding: AppSpacing.all16,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[stats, history],
-          ),
+          },
         );
       },
     );
@@ -700,32 +672,12 @@ class _PersonalScreenState extends State<PersonalScreen> {
       ),
       child: Text(
         label,
-        style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
+        style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600),
       ),
     );
   }
 
   Widget _retry(String title, String error, Future<void> Function() retry) {
-    return Center(
-      child: Padding(
-        padding: AppSpacing.all24,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const Icon(Icons.error_outline, size: 44, color: AppColors.crimson),
-            const SizedBox(height: 12),
-            Text(title, style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 6),
-            Text(error, textAlign: TextAlign.center),
-            const SizedBox(height: 16),
-            AppButton(
-              label: 'Retry',
-              icon: Icons.refresh,
-              onPressed: retry,
-            ),
-          ],
-        ),
-      ),
-    );
+    return AppErrorState(title: title, message: error, onRetry: retry);
   }
 }

@@ -77,14 +77,14 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    final Finder join = find.text('Join Voice (P2P)');
+    final Finder join = find.text('Join voice (P2P)');
     expect(join, findsOneWidget);
     await tester.tap(join);
     await tester.pumpAndSettle();
 
     final VoiceCallService voice = VoiceCallService.instance;
     expect(voice.isConnected, isTrue);
-    expect(find.text('Voice Connected'), findsOneWidget);
+    expect(find.text('Voice connected'), findsOneWidget);
     expect(find.text('Web Peer'), findsOneWidget);
     expect(find.text('Speaking'), findsWidgets);
     expect(find.text('PTT'), findsOneWidget);
@@ -107,7 +107,7 @@ void main() {
     expect(voice.isConnected, isTrue);
     navigator.pop();
     await tester.pumpAndSettle();
-    expect(find.text('Voice Connected'), findsOneWidget);
+    expect(find.text('Voice connected'), findsOneWidget);
     expect(voice.isConnected, isTrue);
   });
 

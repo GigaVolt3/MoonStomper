@@ -164,7 +164,8 @@ void main() {
 
 
 
-    expect(find.text('denied'), findsNothing);
+    // Failed sends put the typed text back in the composer.
+    expect(find.text('denied'), findsOneWidget);
     expect(find.textContaining('Message not sent'), findsOneWidget);
   });
 

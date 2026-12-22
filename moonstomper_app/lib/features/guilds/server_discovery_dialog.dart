@@ -8,6 +8,7 @@ import '../../state/guild_controller.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_error_state.dart';
 import '../../widgets/empty_state.dart';
 import '../../core/theme/app_typography.dart';
 
@@ -31,6 +32,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
   List<Map<String, dynamic>> _allServers = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _filteredServers = <Map<String, dynamic>>[];
   bool _isLoading = true;
+  String? _error;
   String? _processingGuildId;
 
   @override
@@ -62,7 +64,10 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
   }
 
   Future<void> _fetchServers() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
     try {
       final dynamic res = await ApiClient.instance.get('/api/servers/discover', useCache: false);
       if (res is Map<String, dynamic> && res['servers'] is List<dynamic> && mounted) {
@@ -75,10 +80,20 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
           _isLoading = false;
         });
       } else {
-        if (mounted) setState(() => _isLoading = false);
+        if (mounted) {
+          setState(() {
+            _isLoading = false;
+            _error = 'Could not load servers. Try again.';
+          });
+        }
       }
-    } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _error = e is ApiException ? e.message : 'Could not load servers. Try again.';
+        });
+      }
     }
   }
 
@@ -98,13 +113,13 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
         builder: (ctx) {
           final TextEditingController noteCtrl = TextEditingController();
           return AlertDialog(
-            backgroundColor: AppColors.darkSurface,
-            title: Text('Request to Join $serverName', style: AppTypography.bold),
+            backgroundColor: AppColors.surface,
+            title: Text('Request to join $serverName', style: AppTypography.bold),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'This server requires administrator approval. Please provide your In-Game Name (IGN) or why you would like to join.',
                   style: AppTypography.body13Secondary,
                 ),
@@ -122,10 +137,10 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(null),
-                child: const Text('Cancel', style: AppTypography.mutedText),
+                child: Text('Cancel', style: AppTypography.mutedText),
               ),
               AppButton(
-                label: 'Submit Request',
+                label: 'Submit request',
                 variant: AppButtonVariant.primary,
                 onPressed: () => Navigator.of(ctx).pop(noteCtrl.text.trim()),
               ),
@@ -216,7 +231,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      backgroundColor: AppColors.darkSurface,
+      backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
       child: ConstrainedBox(
@@ -228,24 +243,21 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
             children: [
 
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Row(
-                    children: [
-                      Icon(Icons.explore, color: AppColors.gold, size: 24),
-                      SizedBox(width: 10),
-                      Text('Discover Servers', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-                    ],
+                  Icon(Icons.explore, color: AppColors.gold, size: 24),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text('Discover servers', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close, color: AppColors.textMutedDark),
+                    icon: Icon(Icons.close, color: AppColors.textMuted),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
               ),
               const SizedBox(height: 6),
-              const Text(
-                'Browse Discord servers powered by MoonStomper bot. Request membership or join active communities.',
+              Text(
+                'Find a server that uses MoonStomper and ask to join.',
                 style: AppTypography.body13Secondary,
               ),
               const SizedBox(height: 16),
@@ -255,7 +267,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                 controller: _searchCtrl,
                 decoration: InputDecoration(
                   hintText: 'Search servers by name...',
-                  prefixIcon: const Icon(Icons.search, color: AppColors.gold, size: 20),
+                  prefixIcon: Icon(Icons.search, color: AppColors.gold, size: 20),
                   suffixIcon: _searchCtrl.text.isNotEmpty
                       ? IconButton(
                           icon: const Icon(Icons.clear, size: 18),
@@ -263,7 +275,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                         )
                       : null,
                   filled: true,
-                  fillColor: AppColors.darkCard,
+                  fillColor: AppColors.card,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
                     borderSide: BorderSide.none,
@@ -277,10 +289,16 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
               Expanded(
                 child: _isLoading
                     ? const Center(child: CircularProgressIndicator())
-                    : _filteredServers.isEmpty
+                    : _error != null
+                        ? AppErrorState(
+                            title: 'Could not load servers',
+                            message: _error!,
+                            onRetry: _fetchServers,
+                          )
+                        : _filteredServers.isEmpty
                         ? const EmptyState(
                             icon: Icons.search_off,
-                            title: 'No Servers Found',
+                            title: 'No servers found',
                             message: 'No Discord servers matched your search query.',
                           )
                         : ListView.separated(
@@ -361,22 +379,22 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                                               overflow: TextOverflow.ellipsis,
                                             ),
                                             if (userStatus == 'member')
-                                              const AppBadge(label: 'MEMBER', variant: AppBadgeVariant.jade)
+                                              const AppBadge(label: 'Member', variant: AppBadgeVariant.jade)
                                             else if (userStatus == 'pending')
-                                              const AppBadge(label: 'REQUEST PENDING', variant: AppBadgeVariant.gold)
+                                              const AppBadge(label: 'Request pending', variant: AppBadgeVariant.gold)
                                             else if (userStatus == 'approved')
-                                              const AppBadge(label: 'APPROVED', variant: AppBadgeVariant.jade)
+                                              const AppBadge(label: 'Approved', variant: AppBadgeVariant.jade)
                                             else if (policyType == 'allow_automatically')
-                                              const AppBadge(label: 'OPEN JOIN', variant: AppBadgeVariant.azure)
+                                              const AppBadge(label: 'Open join', variant: AppBadgeVariant.azure)
                                             else if (policyType == 'disable_joining')
-                                              const AppBadge(label: 'CLOSED', variant: AppBadgeVariant.crimson)
+                                              const AppBadge(label: 'Closed', variant: AppBadgeVariant.crimson)
                                             else
-                                              const AppBadge(label: 'REQUEST TO JOIN', variant: AppBadgeVariant.gold),
+                                              const AppBadge(label: 'Request to join', variant: AppBadgeVariant.gold),
                                           ],
                                         ),
                                         const SizedBox(height: 4),
                                         Text(
-                                          '$memberCount members • Bot active',
+                                          '$memberCount members',
                                           style: AppTypography.caption12Muted,
                                         ),
                                       ],
@@ -400,7 +418,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                                       );
                                     } else if (userStatus == 'pending') {
                                       actionButtonWidget = AppButton(
-                                        label: 'Cancel Request',
+                                        label: 'Cancel request',
                                         icon: Icons.cancel_outlined,
                                         variant: AppButtonVariant.outline,
                                         isLoading: isProcessing,
@@ -408,7 +426,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                                       );
                                     } else if (userStatus == 'approved' && inviteUrl != null) {
                                       actionButtonWidget = AppButton(
-                                        label: 'Open Invite',
+                                        label: 'Open invite',
                                         icon: Icons.open_in_new,
                                         variant: AppButtonVariant.primary,
                                         onPressed: () =>
@@ -422,7 +440,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                                       );
                                     } else if (policyType == 'allow_automatically') {
                                       actionButtonWidget = AppButton(
-                                        label: 'Join Server',
+                                        label: 'Join server',
                                         icon: Icons.login,
                                         variant: AppButtonVariant.primary,
                                         isLoading: isProcessing,
@@ -430,7 +448,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                                       );
                                     } else {
                                       actionButtonWidget = AppButton(
-                                        label: 'Request to Join',
+                                        label: 'Request to join',
                                         icon: Icons.how_to_reg,
                                         variant: AppButtonVariant.primary,
                                         isLoading: isProcessing,

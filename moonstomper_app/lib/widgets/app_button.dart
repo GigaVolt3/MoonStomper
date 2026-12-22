@@ -32,11 +32,11 @@ class AppButton extends StatelessWidget {
     final bool dark = _isDark(context);
     switch (variant) {
       case AppButtonVariant.primary:
-        return dark ? AppColors.gold : AppColors.goldOnLight;
+        return dark ? AppColors.goldOnDark : AppColors.goldOnLight;
       case AppButtonVariant.secondary:
         return dark ? AppColors.darkCardHover : AppColors.lightCardHover;
       case AppButtonVariant.danger:
-        return dark ? AppColors.crimson : AppColors.dangerOnLight;
+        return AppColors.dangerFill;
       case AppButtonVariant.outline:
       case AppButtonVariant.ghost:
         return Colors.transparent;
@@ -47,7 +47,7 @@ class AppButton extends StatelessWidget {
     final bool dark = _isDark(context);
     switch (variant) {
       case AppButtonVariant.primary:
-        return dark ? Colors.black : Colors.white;
+        return dark ? AppColors.darkCanvas : Colors.white;
       case AppButtonVariant.secondary:
         return dark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
       case AppButtonVariant.danger:
@@ -55,7 +55,7 @@ class AppButton extends StatelessWidget {
       case AppButtonVariant.outline:
         return dark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
       case AppButtonVariant.ghost:
-        return dark ? AppColors.textMutedDark : AppColors.textMutedLight;
+        return dark ? AppColors.goldOnDark : AppColors.goldOnLight;
     }
   }
 
@@ -80,7 +80,14 @@ class AppButton extends StatelessWidget {
           Icon(icon, size: 18),
           const SizedBox(width: 8),
         ],
-        Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 2,
+            textAlign: TextAlign.center,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
       ],
     );
 
@@ -92,7 +99,8 @@ class AppButton extends StatelessWidget {
             foregroundColor: fg,
             backgroundColor: bg,
             side: BorderSide(
-              color: dark ? AppColors.darkBorder : AppColors.lightBorder,
+              color:
+                  dark ? AppColors.darkBorderLight : AppColors.lightBorderLight,
             ),
             minimumSize: const Size(0, 48),
           ),

@@ -6,12 +6,12 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../models/event_model.dart';
 import '../../state/auth_controller.dart';
+import '../../widgets/app_snackbar.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/skeleton_loader.dart';
 import 'event_editor_dialog.dart';
 import 'events_dialogs.dart';
 import 'events_logic.dart';
-import 'events_section_tabs.dart';
 import 'events_widgets.dart';
 
 class EventsScreen extends StatefulWidget {
@@ -95,21 +95,21 @@ class _EventsScreenState extends State<EventsScreen> {
     final bool? confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.darkCard,
-        title: const Text('Cancel or Delete Event?'),
+        backgroundColor: AppColors.card,
+        title: const Text('Cancel this event?'),
         content: Text(
-            'Are you sure you want to cancel "${ev.title}"? This will archive the event from active signups.'),
+            '${ev.title} moves to History and nobody can sign up any more.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Keep Event'),
+            child: const Text('Keep event'),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.crimson,
+                backgroundColor: AppColors.dangerFill,
                 foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Cancel Event'),
+            child: const Text('Cancel event'),
           ),
         ],
       ),
@@ -121,8 +121,8 @@ class _EventsScreenState extends State<EventsScreen> {
             .delete('/api/guild/${ev.guildId}/events/${ev.id}');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-                content: Text('Event cancelled and archived.'),
+            SnackBar(
+                content: Text('Event cancelled.'),
                 backgroundColor: AppColors.jade),
           );
         }
@@ -192,8 +192,6 @@ class _EventsScreenState extends State<EventsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const EventsSectionTabs(activeSegment: 'events'),
-                const SizedBox(height: 12),
 
                 EventsPageHeader(
                   allEvents: _allEvents,
@@ -220,7 +218,7 @@ class _EventsScreenState extends State<EventsScreen> {
                   Center(
                     child: EmptyState(
                       icon: Icons.error_outline,
-                      title: 'Unable to Load Events',
+                      title: 'Could not load events',
                       message: _errorMessage!,
                       actionLabel: 'Retry',
                       onAction: _fetchEvents,
@@ -275,22 +273,22 @@ class _EventsScreenState extends State<EventsScreen> {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     try {
       await ApiClient.instance.post(ApiEndpoints.eventCancel(ev.id));
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('Registration cancelled for "${ev.title}".'),
-          action: SnackBarAction(
-            label: 'Undo',
-            onPressed: () => _restoreRegistration(ev),
-          ),
-        ),
-      );
+      if (mounted) {
+        showAppToast(
+          context,
+          'Signup cancelled for ${ev.title}.',
+          actionLabel: 'Undo',
+          duration: const Duration(seconds: 8),
+          onAction: () => _restoreRegistration(ev),
+        );
+      }
       await _fetchEvents();
     } catch (e) {
       debugPrint(e.toString());
       if (mounted) {
         messenger.showSnackBar(
           const SnackBar(
-              content: Text('Failed to cancel registration. Try again.')),
+              content: Text('Could not cancel your signup. Try again.')),
         );
       }
     }

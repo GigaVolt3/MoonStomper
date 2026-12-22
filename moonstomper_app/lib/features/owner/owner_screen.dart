@@ -4,7 +4,6 @@ import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
-import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_overlay.dart';
@@ -33,7 +32,6 @@ class _OwnerScreenState extends State<OwnerScreen>
   List<dynamic> _mediaFiles = <dynamic>[];
   final Set<String> _selectedFileIds = <String>{};
 
-
   Map<String, dynamic> _botStatus = <String, dynamic>{};
   Map<String, dynamic> _botAnalytics = <String, dynamic>{};
   Map<String, dynamic> _systemStats = <String, dynamic>{};
@@ -43,7 +41,6 @@ class _OwnerScreenState extends State<OwnerScreen>
   bool _isLoading = true;
   bool _isLoadingStorage = false;
   bool _isReconciling = false;
-
 
   String? _selectedFolder;
   String _searchQuery = '';
@@ -116,8 +113,9 @@ class _OwnerScreenState extends State<OwnerScreen>
 
       if (mounted) {
         setState(() {
-          if (overviewRes is Map<String, dynamic>)
+          if (overviewRes is Map<String, dynamic>) {
             _storageOverview = overviewRes;
+          }
           if (filesRes is Map<String, dynamic> && filesRes['items'] is List) {
             _mediaFiles = sortByDateDesc<dynamic>(
               filesRes['items'] as List<dynamic>,
@@ -195,10 +193,12 @@ class _OwnerScreenState extends State<OwnerScreen>
         body: <String, dynamic>{'ids': _selectedFileIds.toList()},
       );
       if (!mounted) return;
-      final List<dynamic> skipped = res is Map && res['skippedReferenced'] is List
-          ? res['skippedReferenced'] as List<dynamic>
-          : const <dynamic>[];
-      final int deleted = res is Map ? ((res['deletedCount'] as num?)?.toInt() ?? 0) : 0;
+      final List<dynamic> skipped =
+          res is Map && res['skippedReferenced'] is List
+              ? res['skippedReferenced'] as List<dynamic>
+              : const <dynamic>[];
+      final int deleted =
+          res is Map ? ((res['deletedCount'] as num?)?.toInt() ?? 0) : 0;
       setState(() {
         _selectedFileIds
           ..clear()
@@ -230,7 +230,7 @@ class _OwnerScreenState extends State<OwnerScreen>
     try {
       await ApiClient.instance.post(ApiEndpoints.bumpCacheVersion);
       await _loadInsights();
-      _ownerToast('Cache version bumped.');
+      _ownerToast('Open web pages will refresh.');
     } catch (e) {
       _ownerToast('Cache bump failed: $e', isError: true);
     } finally {
@@ -290,14 +290,12 @@ class _OwnerScreenState extends State<OwnerScreen>
       await ApiClient.instance.delete(ApiEndpoints.ownerStorageFile(id));
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text(
-                  '"$filename" removed from GitHub storage.')),
+          SnackBar(content: Text('"$filename" removed from GitHub storage.')),
         );
       }
       await _loadStorageData();
     } catch (e) {
-          debugPrint(e.toString());
+      debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Deletion failed. Try again.')),
@@ -326,7 +324,7 @@ class _OwnerScreenState extends State<OwnerScreen>
       }
       await _loadStorageData();
     } catch (e) {
-          debugPrint(e.toString());
+      debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Reconciliation failed. Try again.')),
@@ -354,7 +352,7 @@ class _OwnerScreenState extends State<OwnerScreen>
       }
       await _loadOwnerData();
     } catch (e) {
-          debugPrint(e.toString());
+      debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Failed to dispatch action. Try again.')),
@@ -394,7 +392,8 @@ class _OwnerScreenState extends State<OwnerScreen>
     }
   }
 
-  Widget _sectionSwitch(List<String> labels, int selected, ValueChanged<int> onSelect) {
+  Widget _sectionSwitch(
+      List<String> labels, int selected, ValueChanged<int> onSelect) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: Wrap(
@@ -456,35 +455,35 @@ class _OwnerScreenState extends State<OwnerScreen>
                   onForceSync: () => _triggerBotControl('force-sync'),
                 )
               : OwnerStorageTab(
-                    storageOverview: _storageOverview,
-                    mediaFiles: _mediaFiles,
-                    selectedFileIds: _selectedFileIds,
-                    isLoadingStorage: _isLoadingStorage,
-                    isReconciling: _isReconciling,
-                    selectedFolder: _selectedFolder,
-                    isGridView: _isGridView,
-                    onReconcile: _reconcileStorage,
-                    onBulkDelete: _bulkDeleteFiles,
-                    onDeleteFile: _deleteMediaFile,
-                    onSearchChanged: (v) {
-                      _searchQuery = v;
-                      _loadStorageData();
-                    },
-                    onToggleView: () => setState(() => _isGridView = !_isGridView),
-                    onRefresh: _loadStorageData,
-                    onFolderSelected: (folder) {
-                      setState(() => _selectedFolder = folder);
-                      _loadStorageData();
-                    },
-                    onSelectionChanged: (id, selected) => setState(() {
-                      if (selected) {
-                        _selectedFileIds.add(id);
-                      } else {
-                        _selectedFileIds.remove(id);
-                      }
-                    }),
-                  ),
-
+                  storageOverview: _storageOverview,
+                  mediaFiles: _mediaFiles,
+                  selectedFileIds: _selectedFileIds,
+                  isLoadingStorage: _isLoadingStorage,
+                  isReconciling: _isReconciling,
+                  selectedFolder: _selectedFolder,
+                  isGridView: _isGridView,
+                  onReconcile: _reconcileStorage,
+                  onBulkDelete: _bulkDeleteFiles,
+                  onDeleteFile: _deleteMediaFile,
+                  onSearchChanged: (v) {
+                    _searchQuery = v;
+                    _loadStorageData();
+                  },
+                  onToggleView: () =>
+                      setState(() => _isGridView = !_isGridView),
+                  onRefresh: _loadStorageData,
+                  onFolderSelected: (folder) {
+                    setState(() => _selectedFolder = folder);
+                    _loadStorageData();
+                  },
+                  onSelectionChanged: (id, selected) => setState(() {
+                    if (selected) {
+                      _selectedFileIds.add(id);
+                    } else {
+                      _selectedFileIds.remove(id);
+                    }
+                  }),
+                ),
         ),
       ],
     );
@@ -500,7 +499,7 @@ class _OwnerScreenState extends State<OwnerScreen>
             children: <Widget>[
               const Text('Owner console', style: AppTypography.heading16Bold),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Commands run as the bot with full permissions. Every command is read back in the confirm sheet before it runs.',
                 style: AppTypography.body13Secondary,
               ),
@@ -528,9 +527,10 @@ class _OwnerScreenState extends State<OwnerScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              const Text('GitHub persistence', style: AppTypography.heading16Bold),
+              const Text('GitHub persistence',
+                  style: AppTypography.heading16Bold),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Sync pushes a fresh snapshot. Restore replaces the live database and asks first.',
                 style: AppTypography.body13Secondary,
               ),
@@ -567,7 +567,8 @@ class _OwnerScreenState extends State<OwnerScreen>
                     padding: const EdgeInsets.only(bottom: 6),
                     child: SelectableText(
                       line,
-                      style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                      style: const TextStyle(
+                          fontFamily: 'monospace', fontSize: 12),
                     ),
                   ),
               ],
@@ -582,8 +583,11 @@ class _OwnerScreenState extends State<OwnerScreen>
     final bool confirm = await showNamedLossConfirm(
       context,
       title: 'Restore from GitHub?',
-      message: 'The live database is replaced with the latest GitHub snapshot. A snapshot of the current database is saved first.',
-      losses: const <String>['Every change made here since the last GitHub snapshot'],
+      message:
+          'The live database is replaced with the latest GitHub snapshot. A snapshot of the current database is saved first.',
+      losses: const <String>[
+        'Every change made here since the last GitHub snapshot'
+      ],
       confirmLabel: 'Restore snapshot',
     );
     if (!confirm || !mounted) return;
@@ -634,53 +638,38 @@ class _OwnerScreenState extends State<OwnerScreen>
   Widget build(BuildContext context) {
     return Column(
       children: [
-
-        Container(
-          color: AppColors.darkSurface,
+        Padding(
           padding: AppSpacing.pageHeader,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  const Icon(Icons.security, color: AppColors.gold, size: 24),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 320),
-                    child: const Text(
-                      'Bot Owner Administration Portal',
-                      style:
-                          AppTypography.heading18Bold,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const AppBadge(
-                      label: 'CLUSTER SUPERUSER',
-                      variant: AppBadgeVariant.gold),
-                ],
+              Align(
+                alignment: Alignment.centerLeft,
+                child: AppButton(
+                  label: 'Admin tools',
+                  variant: AppButtonVariant.secondary,
+                  onPressed: () => context.push('/me/owner-tools'),
+                ),
               ),
               const SizedBox(height: 16),
               TabBar(
                 controller: _tabController,
                 indicatorColor: AppColors.gold,
                 labelColor: AppColors.gold,
-                unselectedLabelColor: AppColors.textMutedDark,
+                unselectedLabelColor: AppColors.textMuted,
                 isScrollable: true,
+                tabAlignment: TabAlignment.start,
                 tabs: const [
                   Tab(icon: Icon(Icons.shield, size: 18), text: 'Status'),
                   Tab(icon: Icon(Icons.dns, size: 18), text: 'Servers'),
                   Tab(icon: Icon(Icons.terminal, size: 18), text: 'Console'),
                   Tab(icon: Icon(Icons.storage, size: 18), text: 'Data'),
-                  Tab(icon: Icon(Icons.cloud_sync, size: 18), text: 'Cluster'),
+                  Tab(icon: Icon(Icons.cloud_sync, size: 18), text: 'Bot'),
                 ],
               ),
             ],
           ),
         ),
-
-
         Expanded(
           child: _isLoading
               ? const Center(child: CircularProgressIndicator())
@@ -700,7 +689,8 @@ class _OwnerScreenState extends State<OwnerScreen>
                         Expanded(
                           child: OwnerClusterTab(
                             health: _health,
-                            onProbeCluster: () => _triggerBotControl('probe-cluster'),
+                            onProbeCluster: () =>
+                                _triggerBotControl('probe-cluster'),
                           ),
                         ),
                         Padding(
@@ -708,7 +698,7 @@ class _OwnerScreenState extends State<OwnerScreen>
                           child: SizedBox(
                             width: double.infinity,
                             child: AppButton(
-                              label: 'Open owner tools (node actions)',
+                              label: 'Open admin tools (node actions)',
                               variant: AppButtonVariant.secondary,
                               onPressed: () => context.push('/me/owner-tools'),
                             ),

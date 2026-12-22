@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moonstomper_app/core/theme/app_theme.dart';
 import 'package:moonstomper_app/features/events/event_editor_dialog.dart';
-import 'package:moonstomper_app/features/events/events_section_tabs.dart';
 import 'package:moonstomper_app/features/events/events_widgets.dart';
 import 'package:moonstomper_app/features/tournaments/organizer_tools_sheet.dart';
 import 'package:moonstomper_app/models/event_model.dart';
@@ -84,7 +83,7 @@ void main() {
       await tester.pump();
       expect(find.text('Raid Night'), findsOneWidget);
       expect(find.text('Bring snacks'), findsOneWidget);
-      expect(find.text('2026-12-25'), findsNWidgets(2));
+      expect(find.text('25 Dec 2026'), findsNWidgets(2));
       expect(find.text('20:00'), findsOneWidget);
       expect(find.text('22:30'), findsOneWidget);
       expect(find.text('Gold Crown'), findsOneWidget);
@@ -167,7 +166,7 @@ void main() {
         ),
       ));
       expect(find.text('+ Create event'), findsOneWidget);
-      expect(find.text('All (0)'), findsOneWidget);
+      expect(find.text('All types (0)'), findsOneWidget);
       expect(find.textContaining('Upcoming'), findsOneWidget);
     });
 
@@ -194,16 +193,6 @@ void main() {
         ),
       ));
       expect(find.text('+ Create event'), findsNothing);
-    });
-
-    testWidgets('section tabs list Events, Tournaments and Guild Rewards',
-        (tester) async {
-      await tester.pumpWidget(_wrap(
-        const EventsSectionTabs(activeSegment: 'events'),
-      ));
-      expect(find.text('Events'), findsOneWidget);
-      expect(find.text('Tournaments'), findsOneWidget);
-      expect(find.text('Guild Rewards'), findsOneWidget);
     });
 
     testWidgets('event grid switches 1 / 2 / 3 columns at 700 and 1200',

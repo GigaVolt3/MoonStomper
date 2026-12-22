@@ -254,4 +254,19 @@ void main() {
       );
     });
   });
+
+  test('new guides are newest first, without drafts', () {
+    final List<String> titles = newestGuides(<Map<String, dynamic>>[
+      <String, dynamic>{'title': 'Old', 'updated_at': 1782662349211},
+      <String, dynamic>{'title': 'No date'},
+      <String, dynamic>{'title': 'New', 'updated_at': 1783334936191},
+      <String, dynamic>{
+        'title': 'Draft',
+        'status': 'draft',
+        'updated_at': 1789334936191,
+      },
+    ]).map((p) => p.title).toList();
+    expect(titles, <String>['New', 'Old', 'No date']);
+    expect(newestGuides(<String, dynamic>{}), isEmpty);
+  });
 }

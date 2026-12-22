@@ -93,10 +93,10 @@ class OwnerStorageTab extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Column(
+                        Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Global 8 GB Persistent Storage Cap',
+                            Text('Global 8 GB persistent storage cap',
                                 style: AppTypography.heading16Bold),
                             SizedBox(height: 4),
                             Text(
@@ -106,10 +106,10 @@ class OwnerStorageTab extends StatelessWidget {
                         ),
                         AppBadge(
                           label: alertLevel == 'full_100'
-                              ? 'QUOTA FULL'
+                              ? 'Quota full'
                               : (alertLevel == 'normal'
-                                  ? 'HEALTHY'
-                                  : 'WARNING'),
+                                  ? 'Healthy'
+                                  : 'Warning'),
                           variant: alertLevel == 'full_100'
                               ? AppBadgeVariant.crimson
                               : (alertLevel == 'normal'
@@ -121,7 +121,7 @@ class OwnerStorageTab extends StatelessWidget {
                     const SizedBox(height: 16),
                     LinearProgressIndicator(
                       value: usagePercent / 100.0,
-                      backgroundColor: AppColors.darkCardHover,
+                      backgroundColor: AppColors.cardHover,
                       color: alertLevel == 'full_100'
                           ? AppColors.crimson
                           : (alertLevel.startsWith('warn')
@@ -158,10 +158,10 @@ class OwnerStorageTab extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Detected Storage Locations',
+                        const Text('Detected storage locations',
                             style: AppTypography.heading15Bold),
                         AppButton(
-                          label: 'Reconcile GitHub Storage',
+                          label: 'Reconcile GitHub storage',
                           icon: Icons.sync,
                           variant: AppButtonVariant.outline,
                           isLoading: isReconciling,
@@ -185,11 +185,11 @@ class OwnerStorageTab extends StatelessWidget {
                         3: FlexColumnWidth(1.2),
                       },
                       children: [
-                        const TableRow(
+                        TableRow(
                           decoration: BoxDecoration(
                               border: Border(
                                   bottom:
-                                      BorderSide(color: AppColors.darkBorder))),
+                                      BorderSide(color: AppColors.border))),
                           children: [
                             Padding(
                                 padding: AppSpacing.v8,
@@ -197,7 +197,7 @@ class OwnerStorageTab extends StatelessWidget {
                                     style: AppTypography.label12MutedSemiBold)),
                             Padding(
                                 padding: AppSpacing.v8,
-                                child: Text('Repository / Target',
+                                child: Text('Repository / target',
                                     style: AppTypography.label12MutedSemiBold)),
                             Padding(
                                 padding: AppSpacing.v8,
@@ -217,7 +217,7 @@ class OwnerStorageTab extends StatelessWidget {
                                       AppSpacing.v10,
                                   child: Text(p['name']?.toString() ?? '',
                                       style: const TextStyle(
-                                          fontSize: 13,
+                                          fontSize: 14,
                                           fontWeight: FontWeight.w500))),
                               Padding(
                                   padding:
@@ -225,7 +225,7 @@ class OwnerStorageTab extends StatelessWidget {
                                   child: Text(
                                       p['repository']?.toString() ??
                                           'Ephemeral',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                           fontSize: 12,
                                           color: AppColors.azure))),
                               Padding(
@@ -240,7 +240,7 @@ class OwnerStorageTab extends StatelessWidget {
                                 padding:
                                     AppSpacing.v10,
                                 child: Text(p['status']?.toString() ?? 'Active',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                         fontSize: 12,
                                         color: AppColors.jade,
                                         fontWeight: FontWeight.w600)),
@@ -277,9 +277,9 @@ class OwnerStorageTab extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   IconButton(
-                    icon: const Icon(Icons.refresh,
-                        color: AppColors.textSecondaryDark),
-                    tooltip: 'Refresh Inventory',
+                    icon: Icon(Icons.refresh,
+                        color: AppColors.textSecondary),
+                    tooltip: 'Refresh inventory',
                     onPressed: onRefresh,
                   ),
                 ],
@@ -300,12 +300,12 @@ class OwnerStorageTab extends StatelessWidget {
                           selected: (selectedFolder == null && f == 'All') ||
                               selectedFolder == f,
                           selectedColor: AppColors.goldGlow,
-                          backgroundColor: AppColors.darkCard,
+                          backgroundColor: AppColors.card,
                           labelStyle: TextStyle(
                             color: ((selectedFolder == null && f == 'All') ||
                                     selectedFolder == f)
                                 ? AppColors.gold
-                                : AppColors.textSecondaryDark,
+                                : AppColors.textSecondary,
                             fontWeight: FontWeight.w600,
                           ),
                           onSelected: (selected) {
@@ -329,7 +329,7 @@ class OwnerStorageTab extends StatelessWidget {
               ] else if (mediaFiles.isEmpty) ...[
                 const EmptyState(
                   icon: Icons.folder_open,
-                  title: 'No Media Files Found',
+                  title: 'No media files found',
                   message:
                       'No persistent media files match the selected folder and search filters.',
                 ),
@@ -365,7 +365,7 @@ class OwnerStorageTab extends StatelessWidget {
                             child: Container(
                               width: double.infinity,
                               decoration: BoxDecoration(
-                                color: AppColors.darkCardHover,
+                                color: AppColors.cardHover,
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: mime.startsWith('image/') && url.isNotEmpty
@@ -375,9 +375,9 @@ class OwnerStorageTab extends StatelessWidget {
                                         url,
                                         fit: BoxFit.cover,
                                         errorBuilder: (_, __, ___) =>
-                                            const Icon(Icons.image,
+                                            Icon(Icons.image,
                                                 size: 36,
-                                                color: AppColors.textMutedDark),
+                                                color: AppColors.textMuted),
                                       ),
                                     )
                                   : Center(
@@ -418,8 +418,8 @@ class OwnerStorageTab extends StatelessWidget {
                               Text(Formatters.formatBytes(size),
                                   style: AppTypography.caption11Muted),
                               Text(folder.split('/').last,
-                                  style: const TextStyle(
-                                      fontSize: 11, color: AppColors.azure)),
+                                  style: TextStyle(
+                                      fontSize: 12, color: AppColors.azure)),
                             ],
                           ),
                           const SizedBox(height: 6),
@@ -427,7 +427,7 @@ class OwnerStorageTab extends StatelessWidget {
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
                               IconButton(
-                                icon: const Icon(Icons.delete_outline,
+                                icon: Icon(Icons.delete_outline,
                                     size: 18, color: AppColors.crimson),
                                 tooltip: 'Delete asset',
                                 onPressed: () => onDeleteFile(id, filename),
@@ -467,7 +467,7 @@ class OwnerStorageTab extends StatelessWidget {
                             'Folder: $folder • Size: ${Formatters.formatBytes(size)} • ID: $id',
                             style: AppTypography.caption12Muted),
                         trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline,
+                          icon: Icon(Icons.delete_outline,
                               color: AppColors.crimson),
                           tooltip: 'Delete asset from GitHub',
                           onPressed: () => onDeleteFile(id, filename),

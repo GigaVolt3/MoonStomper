@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../../widgets/owned_controllers.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
+import '../../core/utils/formatters.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/app_error_state.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../models/wiki_model.dart';
@@ -167,7 +170,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
   Future<void> _reindex() async {
     try {
       await ApiClient.instance.post(ApiEndpoints.wikiAiReindex);
-      _toast('Knowledge base reindexed.');
+      _toast('Guides reindexed.');
       await _loadAll();
     } catch (e) {
       debugPrint(e.toString());
@@ -177,10 +180,11 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
 
   Future<String?> _prompt(String title, String label) async {
     final TextEditingController controller = TextEditingController();
-    try {
       return await showDialog<String>(
         context: context,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => OwnedControllers(
+          controllers: <TextEditingController>[controller],
+          child: AlertDialog(
           title: Text(title),
           content: TextField(
             controller: controller,
@@ -197,10 +201,8 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
             ),
           ],
         ),
+        ),
       );
-    } finally {
-      controller.dispose();
-    }
   }
 
   Future<void> _showVersionDetail() async {
@@ -291,21 +293,10 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
       return const Center(child: CircularProgressIndicator());
     }
     if (_error != null) {
-      return Center(
-        child: Padding(
-          padding: AppSpacing.all24,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              const Icon(Icons.error_outline, size: 44, color: AppColors.crimson),
-              const SizedBox(height: 12),
-              Text('Could not load wiki admin: $_error',
-                  textAlign: TextAlign.center),
-              const SizedBox(height: 16),
-              AppButton(label: 'Retry', icon: Icons.refresh, onPressed: _loadAll),
-            ],
-          ),
-        ),
+      return AppErrorState(
+        title: 'Could not load wiki moderation',
+        message: _error!,
+        onRetry: _loadAll,
       );
     }
 
@@ -314,21 +305,12 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
       child: SafeArea(
         child: Column(
           children: <Widget>[
-            Padding(
-              padding: AppSpacing.sectionHeader,
-              child: Text(
-                'Wiki Moderation',
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-              ),
-            ),
             const TabBar(
               isScrollable: true,
               tabs: <Widget>[
                 Tab(text: 'Overview'),
-                Tab(text: 'Pending Edits'),
-                Tab(text: 'AI Knowledge'),
+                Tab(text: 'Pending edits'),
+                Tab(text: 'AI knowledge'),
                 Tab(text: 'Reorder'),
                 Tab(text: 'Version'),
               ],
@@ -361,14 +343,19 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
       'lockedPages',
       'categories',
     ].map((String key) => MapEntry<String, int>(
-          key.replaceAll(RegExp(r'([a-z])([A-Z])'), r'$1 $2'),
+          Formatters.sentence(key
+              .replaceAllMapped(
+                  RegExp(r'([a-z])([A-Z])'), (Match m) => '${m[1]} ${m[2]}')
+              .toLowerCase()),
           WikiAdminParsers.stat(_stats, key),
         )).toList();
     return GridView.builder(
       padding: AppSpacing.all16,
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 220,
-        mainAxisExtent: 110,
+      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+        // Large text gets one wide tile per row so words are not split.
+        maxCrossAxisExtent: MediaQuery.textScalerOf(context).scale(220),
+        // Two label lines plus the number, at any text size.
+        mainAxisExtent: 48 + MediaQuery.textScalerOf(context).scale(92),
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
       ),
@@ -445,7 +432,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
       'pendingProposals',
       'approvedProposals',
     ].map((String key) => MapEntry<String, int>(
-          key.replaceAll(RegExp(r'([a-z])([A-Z])'), r'$1 $2'),
+          key.replaceAllMapped(RegExp(r'([a-z])([A-Z])'), (Match m) => '${m[1]} ${m[2]}'),
           WikiAdminParsers.stat(_aiStats, key),
         )).toList();
     return ListView(
@@ -466,7 +453,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
                             style: Theme.of(context).textTheme.bodySmall),
                         Text('${entry.value}',
                             style: const TextStyle(
-                                fontSize: 22, fontWeight: FontWeight.bold)),
+                                fontSize: 20, fontWeight: FontWeight.bold)),
                       ],
                     ),
                   ),
@@ -482,14 +469,14 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
             const Spacer(),
             IconButton(
               icon: const Icon(Icons.refresh),
-              tooltip: 'Reindex knowledge base',
+              tooltip: 'Reindex guides',
               onPressed: _reindex,
             ),
           ],
         ),
         const SizedBox(height: 8),
         if (_proposals.isEmpty)
-          const AppCard(child: Text('All knowledge synchronized.'))
+          const AppCard(child: Text('No pending proposals.'))
         else
           ..._proposals.map(
             (Map<String, dynamic> proposal) => Padding(
@@ -507,7 +494,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
                     Text('Current: ${WikiAdminParsers.text(proposal, 'current_value')}'),
                     Text(
                       'Proposed: ${WikiAdminParsers.text(proposal, 'proposed_value')}',
-                      style: const TextStyle(color: AppColors.jade),
+                      style: TextStyle(color: AppColors.jade),
                     ),
                     Text(
                       'Confidence: ${(WikiAdminParsers.confidence(proposal) * 100).round()}%',
@@ -523,7 +510,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
                           child: const Text('Reject'),
                         ),
                         AppButton(
-                          label: 'Approve & Bump',
+                          label: 'Approve',
                           icon: Icons.check,
                           onPressed: () => _proposalAction(
                             WikiAdminParsers.text(proposal, 'id'),
@@ -622,7 +609,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              const Icon(Icons.history, size: 44, color: AppColors.azure),
+              Icon(Icons.history, size: 44, color: AppColors.azure),
               const SizedBox(height: 12),
               const Text('Inspect a saved wiki version snapshot.'),
               const SizedBox(height: 16),

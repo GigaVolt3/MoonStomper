@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../widgets/owned_controllers.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/services/voice_call_service.dart';
@@ -17,6 +18,7 @@ import '../../core/theme/app_typography.dart';
 import '../../core/utils/responsive.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/app_overlay.dart';
 import '../../widgets/skeleton_loader.dart';
 import 'messages_controller.dart';
 import 'messages_details_pane.dart';
@@ -64,6 +66,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
   bool _isVoiceBusy = false;
   String? _voiceBusyConvId;
   List<DirectMessageItem> _searchResults = <DirectMessageItem>[];
+  bool _searchComplete = false;
   String? _highlightedId;
   Timer? _searchTimer;
 
@@ -220,14 +223,28 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
   Future<void> _sendMessage() async {
     final String text = _composerController.text;
+    if (text.trim().isEmpty && _ctrl.pendingAttachments.isEmpty) return;
+    final String? chatId = _ctrl.activeId;
     _composerController.clear();
     final bool ok = await _ctrl.sendOrEditMessage(text);
     if (ok) {
       if (_pendingBelow != 0) setState(() => _pendingBelow = 0);
       _scrollToBottom();
-    } else if (mounted && _ctrl.error != null) {
+    } else if (mounted) {
+      // Restore the typed text (attachments are restored by the
+      // controller) unless the user already typed something new.
+      if (_ctrl.activeId == chatId &&
+          _composerController.text.isEmpty &&
+          text.isNotEmpty) {
+        _ctrl.discardFailed(text);
+        _composerController.text = text;
+        _composerController.selection =
+            TextSelection.collapsed(offset: text.length);
+      }
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_ctrl.error!)),
+        SnackBar(
+          content: Text(_ctrl.error ?? 'Message not sent. Try again.'),
+        ),
       );
     }
   }
@@ -244,11 +261,16 @@ class _MessagesScreenState extends State<MessagesScreen> {
     // conversation list, not pop the whole screen/app. The on-screen
     // arrow already calls clearActiveConversation; PopScope gives the
     // system gesture/button the same behavior.
-    return PopScope(
-      canPop: _ctrl.activeId == null,
-      onPopInvokedWithResult: (bool didPop, Object? result) {
-        if (!didPop) _ctrl.clearActiveConversation();
-      },
+    // It listens to the controller, so it knows when a chat was opened.
+    return ListenableBuilder(
+      listenable: _ctrl,
+      builder: (BuildContext context, Widget? page) => PopScope(
+        canPop: _ctrl.activeId == null,
+        onPopInvokedWithResult: (bool didPop, Object? result) {
+          if (!didPop) _ctrl.clearActiveConversation();
+        },
+        child: page!,
+      ),
       child: AnimatedBuilder(
         animation: _ctrl,
         builder: (BuildContext context, _) {
@@ -270,14 +292,14 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.forum_outlined,
                           size: 44,
                           color: AppColors.goldLight,
                         ),
                         const SizedBox(height: 12),
                         const Text(
-                          'Direct Messages & Groups',
+                          'Direct messages & groups',
                           style: AppTypography.heading16Bold,
                           textAlign: TextAlign.center,
                         ),
@@ -285,11 +307,11 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         const Text(
                           'Sign in with Discord or your MoonStomper account to send Direct Messages and join permanent Group Chats.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 13, height: 1.4),
+                          style: TextStyle(fontSize: 14, height: 1.4),
                         ),
                         const SizedBox(height: 16),
                         AppButton(
-                          label: 'Refresh Session',
+                          label: 'Refresh session',
                           icon: Icons.refresh,
                           onPressed: _ctrl.initialize,
                         ),
@@ -384,22 +406,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
             padding: const EdgeInsets.fromLTRB(12, 12, 6, 8),
             child: Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'MOONSTOMPER',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.1,
-                          color: AppColors.goldLight,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        'Direct Messages',
+                        'Direct messages',
                         style: AppTypography.heading16Bold,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -410,22 +422,22 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   onPressed: _openNewDmDialog,
                   icon: const Icon(Icons.person_add_alt_1_outlined, size: 19),
                   padding: const EdgeInsets.all(6),
-                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                  tooltip: 'New DM',
+                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                  tooltip: 'New message',
                 ),
                 IconButton(
                   onPressed: _openNewGroupDialog,
                   icon: const Icon(Icons.group_add_outlined, size: 19),
                   padding: const EdgeInsets.all(6),
-                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                  tooltip: 'New Group',
+                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                  tooltip: 'New group',
                 ),
                 IconButton(
                   onPressed: _openJoinInviteDialog,
                   icon: const Icon(Icons.link, size: 19),
                   padding: const EdgeInsets.all(6),
-                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                  tooltip: 'Group Invite Links',
+                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                  tooltip: 'Group invite links',
                 ),
               ],
             ),
@@ -470,7 +482,6 @@ class _MessagesScreenState extends State<MessagesScreen> {
                       labelPadding: const EdgeInsets.symmetric(horizontal: 4),
                       selected: active,
                       onSelected: (_) => _ctrl.setFilter(pair[0]),
-                      selectedColor: AppColors.violetGlow,
                       labelStyle: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -515,9 +526,11 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         child: Padding(
                           padding: AppSpacing.all20,
                           child: Text(
-                            'No conversations yet.\nTap + above to start a DM or Group.',
+                            _ctrl.searchQuery.trim().isNotEmpty
+                                ? 'No results found.'
+                                : 'No conversations yet.\nUse the buttons above to message a person or start a group.',
                             textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 12.5, color: muted),
+                            style: TextStyle(fontSize: 14, color: muted),
                           ),
                         ),
                       )
@@ -543,12 +556,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
                             margin: const EdgeInsets.only(bottom: 4),
                             decoration: BoxDecoration(
                               color: selected
-                                  ? AppColors.violetGlow
+                                  ? AppColors.cardHover
                                   : Colors.transparent,
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
                                 color: selected
-                                    ? AppColors.violet.withValues(alpha: 0.45)
+                                    ? AppColors.border
                                     : Colors.transparent,
                               ),
                             ),
@@ -594,7 +607,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w600,
-                                  fontSize: 13.5,
+                                  fontSize: 14,
                                 ),
                               ),
                               subtitle: Text(
@@ -618,7 +631,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                             : '${conv.unreadCount}',
                                         style: const TextStyle(
                                           color: Colors.white,
-                                          fontSize: 11,
+                                          fontSize: 12,
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
@@ -690,7 +703,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
+              Icon(
                 Icons.forum_outlined,
                 size: 52,
                 color: AppColors.goldLight,
@@ -702,13 +715,13 @@ class _MessagesScreenState extends State<MessagesScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Select a chat on the left or start a new DM or Group.',
-                style: TextStyle(fontSize: 13, color: muted),
+                'Select a chat on the left or start a new DM or group.',
+                style: TextStyle(fontSize: 14, color: muted),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 16),
               AppButton(
-                label: 'Start a Conversation',
+                label: 'Start a conversation',
                 icon: Icons.chat_bubble_outline,
                 onPressed: _openNewDmDialog,
               ),
@@ -763,8 +776,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     ),
                     Text(
                       presenceText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 12,
                         color: presenceText == 'Online'
                             ? AppColors.jade
                             : muted,
@@ -776,7 +791,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
               IconButton(
                 onPressed: _isVoiceBusy ? null : () => _togglePrivateVoice(conv),
                 icon: _isVoiceBusy && _voiceBusyConvId == conv.id
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 20,
                         height: 20,
                         child: CircularProgressIndicator(
@@ -808,14 +823,14 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     setState(() => _showChatSearch = !_showChatSearch),
                 icon: const Icon(Icons.search, size: 20),
                 padding: const EdgeInsets.all(6),
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 tooltip: 'Search messages',
               ),
               IconButton(
                 onPressed: () => _openDetails(inlineDetails),
                 icon: const Icon(Icons.info_outline, size: 20),
                 padding: const EdgeInsets.all(6),
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 tooltip: 'Conversation details',
               ),
             ],
@@ -844,6 +859,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         _showChatSearch = false;
                         _msgSearchController.clear();
                         _searchResults = <DirectMessageItem>[];
+                        _searchComplete = false;
                       }),
                       icon: const Icon(Icons.close, size: 18),
                       tooltip: 'Close search',
@@ -853,17 +869,34 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   onChanged: (String val) {
                     _searchTimer?.cancel();
                     if (val.trim().isEmpty) {
-                      setState(() => _searchResults = <DirectMessageItem>[]);
+                      setState(() {
+                        _searchResults = <DirectMessageItem>[];
+                        _searchComplete = false;
+                      });
                       return;
                     }
+                    setState(() => _searchComplete = false);
                     _searchTimer =
                         Timer(const Duration(milliseconds: 280), () async {
                       final List<DirectMessageItem> hits =
                           await _ctrl.searchInChat(val);
-                      if (mounted) setState(() => _searchResults = hits);
+                      if (mounted) {
+                        setState(() {
+                          _searchResults = hits;
+                          _searchComplete = true;
+                        });
+                      }
                     });
                   },
                 ),
+                if (_searchComplete && _searchResults.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      'No results found.',
+                      style: TextStyle(fontSize: 14, color: muted),
+                    ),
+                  ),
                 if (_searchResults.isNotEmpty)
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 160),
@@ -975,7 +1008,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
       return Center(
         child: Text(
           'No messages yet. Say hello!',
-          style: TextStyle(fontSize: 13, color: muted),
+          style: TextStyle(fontSize: 14, color: muted),
         ),
       );
     }
@@ -1012,7 +1045,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 child: Text(
                   _formatDay(msg.createdAt),
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: muted,
                   ),
@@ -1073,7 +1106,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                           Flexible(
                             child: Text(
                               msg.sender?.displayName ?? 'Member',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.w700,
                                 fontSize: 12,
                                 color: AppColors.goldLight,
@@ -1085,18 +1118,18 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         ],
                         Text(
                           _formatTime(msg.createdAt),
-                          style: TextStyle(fontSize: 10.5, color: muted),
+                          style: TextStyle(fontSize: 12, color: muted),
                         ),
                         if (msg.editedAt != null) ...[
                           const SizedBox(width: 6),
                           Text(
                             '(edited)',
-                            style: TextStyle(fontSize: 10.5, color: muted),
+                            style: TextStyle(fontSize: 12, color: muted),
                           ),
                         ],
                         if (msg.pinned) ...[
                           const SizedBox(width: 6),
-                          const Icon(Icons.push_pin,
+                          Icon(Icons.push_pin,
                               size: 12, color: AppColors.goldLight),
                         ],
                         const SizedBox(width: 4),
@@ -1112,7 +1145,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                       Text(
                         'Forwarded from ${msg.forwardedFrom}',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 12,
                           fontStyle: FontStyle.italic,
                           color: muted,
                         ),
@@ -1126,7 +1159,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         decoration: BoxDecoration(
                           color: surface.withValues(alpha: 0.6),
                           borderRadius: BorderRadius.circular(8),
-                          border: const Border(
+                          border: Border(
                             left: BorderSide(
                                 color: AppColors.goldLight, width: 2.5),
                           ),
@@ -1135,7 +1168,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                           '${msg.replyTo!.sender?.displayName ?? 'Message'}: ${msg.replyTo!.deleted ? 'Deleted' : msg.replyTo!.content}',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11.5, color: muted),
+                          style: TextStyle(fontSize: 12, color: muted),
                         ),
                       ),
                     ],
@@ -1147,7 +1180,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                           style: TextStyle(
                             fontStyle: FontStyle.italic,
                             color: muted,
-                            fontSize: 13,
+                            fontSize: 14,
                           ),
                         ),
                       )
@@ -1156,7 +1189,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         padding: const EdgeInsets.only(top: 4),
                         child: SelectableText(
                           msg.content,
-                          style: const TextStyle(fontSize: 13.5, height: 1.4),
+                          style: const TextStyle(fontSize: 14, height: 1.4),
                         ),
                       ),
                     if (msg.attachments.isNotEmpty) ...[
@@ -1226,7 +1259,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                   child: Text(
                                     att.filename,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 12.5),
+                                    style: const TextStyle(fontSize: 14),
                                   ),
                                 ),
                               ],
@@ -1256,7 +1289,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                               ),
                               child: Text(
                                 '${r.emoji} ${r.count}',
-                                style: const TextStyle(fontSize: 11.5),
+                                style: const TextStyle(fontSize: 12),
                               ),
                             ),
                           );
@@ -1265,24 +1298,42 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     ],
                     if (mine) ...[
                       const SizedBox(height: 4),
-                      Text(
-                        msg.failed
-                            ? 'Failed to send'
-                            : msg.pending
-                                ? 'Sending...'
-                                : msg.seenBy.isNotEmpty
-                                    ? '✓✓ Seen'
-                                    : msg.deliveredTo.isNotEmpty
-                                        ? '✓✓ Delivered'
-                                        : '✓ Sent',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          color: msg.seenBy.isNotEmpty
-                              ? AppColors.jade
-                              : msg.failed
-                                  ? AppColors.crimson
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (!msg.failed && !msg.pending) ...[
+                            Icon(
+                              msg.seenBy.isNotEmpty ||
+                                      msg.deliveredTo.isNotEmpty
+                                  ? Icons.done_all
+                                  : Icons.done,
+                              size: 16,
+                              color: msg.seenBy.isNotEmpty
+                                  ? AppColors.jade
                                   : muted,
-                        ),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Text(
+                            msg.failed
+                                ? 'Failed to send'
+                                : msg.pending
+                                    ? 'Sending...'
+                                    : msg.seenBy.isNotEmpty
+                                        ? 'Seen'
+                                        : msg.deliveredTo.isNotEmpty
+                                            ? 'Delivered'
+                                            : 'Sent',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: msg.seenBy.isNotEmpty
+                                  ? AppColors.jade
+                                  : msg.failed
+                                      ? AppColors.crimson
+                                      : muted,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ],
@@ -1424,6 +1475,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     onSubmitted: (_) => _sendMessage(),
                   decoration: InputDecoration(
                     hintText: 'Write a message...',
+                    hintMaxLines: 1,
                     isDense: true,
                     filled: true,
                     fillColor: card,
@@ -1443,7 +1495,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
               ),
               IconButton(
                 onPressed: _ctrl.isSending ? null : _sendMessage,
-                icon: const Icon(Icons.send, color: AppColors.goldLight),
+                icon: Icon(Icons.send, color: AppColors.goldLight),
                 tooltip: 'Send',
               ),
             ],
@@ -1495,7 +1547,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
     showDialog<void>(
       context: context,
       builder: (BuildContext ctx) => Dialog(
-        backgroundColor: AppColors.darkCanvas,
+        backgroundColor: AppColors.canvas,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1503,7 +1555,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
               alignment: Alignment.topRight,
               child: IconButton(
                 onPressed: () => Navigator.pop(ctx),
-                icon: const Icon(Icons.close, color: Colors.white),
+                icon: Icon(Icons.close, color: AppColors.text),
                 tooltip: 'Close',
               ),
             ),
@@ -1588,22 +1640,35 @@ class _MessagesScreenState extends State<MessagesScreen> {
             ListTile(
               leading: const Icon(Icons.delete_outline),
               title: const Text('Delete for me'),
-              onTap: () {
+              onTap: () async {
                 Navigator.pop(ctx);
-                _ctrl.deleteMessage(msg.id, 'me');
+                final bool ok = await showDestructiveConfirm(
+                  context,
+                  title: 'Delete message?',
+                  message: 'This message will be removed for you only.',
+                  confirmLabel: 'Delete',
+                );
+                if (ok) await _ctrl.deleteMessage(msg.id, 'me');
               },
             ),
             if (msg.mine)
               ListTile(
                 leading:
-                    const Icon(Icons.delete_forever, color: AppColors.crimson),
-                title: const Text(
+                    Icon(Icons.delete_forever, color: AppColors.crimson),
+                title: Text(
                   'Delete for everyone',
                   style: TextStyle(color: AppColors.crimson),
                 ),
-                onTap: () {
+                onTap: () async {
                   Navigator.pop(ctx);
-                  _ctrl.deleteMessage(msg.id, 'everyone');
+                  final bool ok = await showDestructiveConfirm(
+                    context,
+                    title: 'Delete message?',
+                    message:
+                        'This message will be deleted for everyone.',
+                    confirmLabel: 'Delete',
+                  );
+                  if (ok) await _ctrl.deleteMessage(msg.id, 'everyone');
                 },
               ),
           ],
@@ -1618,7 +1683,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
       context: context,
       builder: (BuildContext ctx) => StatefulBuilder(
         builder: (_, void Function(void Function()) setLocal) => AlertDialog(
-          title: const Text('Forward Message'),
+          title: const Text('Forward message'),
           content: SizedBox(
             width: 340,
             height: 260,
@@ -1667,7 +1732,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
       context: context,
       builder: (BuildContext ctx) => StatefulBuilder(
         builder: (_, void Function(void Function()) setLocal) => AlertDialog(
-          title: const Text('New Direct Message'),
+          title: const Text('New direct message'),
           content: SizedBox(
             width: 360,
             height: 320,
@@ -1725,19 +1790,24 @@ class _MessagesScreenState extends State<MessagesScreen> {
     if (!mounted) return;
     await showDialog<void>(
       context: context,
-      builder: (BuildContext ctx) => StatefulBuilder(
+      builder: (BuildContext ctx) => OwnedControllers(
+        controllers: <TextEditingController>[nameCtrl, avatarCtrl],
+        child: StatefulBuilder(
         builder: (_, void Function(void Function()) setLocal) => AlertDialog(
-          title: const Text('New Group Chat'),
+          title: const Text('New group chat'),
           content: SizedBox(
             width: 380,
             height: 390,
-            child: Column(
+            // One scroll area, so the fields fit small phones and large text.
+            child: SingleChildScrollView(
+              child: Column(
               children: [
                 TextField(
                   controller: nameCtrl,
                   onChanged: (_) => setLocal(() {}),
                   decoration: const InputDecoration(
-                    labelText: 'Group Name',
+                    labelText: 'Group name',
+                    helperMaxLines: 4,
                     helperText:
                         'Add members now or enter a name to generate a shareable invite link.',
                   ),
@@ -1746,7 +1816,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 TextField(
                   controller: avatarCtrl,
                   decoration: const InputDecoration(
-                    labelText: 'Group Avatar URL (optional)',
+                    labelText: 'Group avatar URL (optional)',
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -1762,29 +1832,23 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   },
                 ),
                 const SizedBox(height: 6),
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: users.length,
-                    itemBuilder: (_, int i) {
-                      final AppUserBrief u = users[i];
-                      return CheckboxListTile(
-                        value: selected.contains(u.id),
-                        title: Text(u.displayName),
-                        subtitle: Text('@${u.username}'),
-                        onChanged: (bool? checked) {
-                          setLocal(() {
-                            if (checked == true) {
-                              selected.add(u.id);
-                            } else {
-                              selected.remove(u.id);
-                            }
-                          });
-                        },
-                      );
+                for (final AppUserBrief u in users)
+                  CheckboxListTile(
+                    value: selected.contains(u.id),
+                    title: Text(u.displayName),
+                    subtitle: Text('@${u.username}'),
+                    onChanged: (bool? checked) {
+                      setLocal(() {
+                        if (checked == true) {
+                          selected.add(u.id);
+                        } else {
+                          selected.remove(u.id);
+                        }
+                      });
                     },
                   ),
-                ),
               ],
+              ),
             ),
           ),
           actions: [
@@ -1809,9 +1873,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
           ],
         ),
       ),
+      ),
     );
-    nameCtrl.dispose();
-    avatarCtrl.dispose();
   }
 
   Future<void> _openAddMemberDialog() async {
@@ -1827,7 +1890,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
               .where((AppUserBrief u) => !existing.contains(u.id))
               .toList();
           return AlertDialog(
-            title: const Text('Add Member'),
+            title: const Text('Add member'),
             content: SizedBox(
               width: 340,
               height: 300,
@@ -1896,7 +1959,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
       if (!status.isGranted) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            SnackBar(
               content:
                   Text('Microphone permission is required for P2P voice calls.'),
               backgroundColor: AppColors.crimson,
@@ -1956,7 +2019,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
         color: AppColors.jadeGlow,
         border: Border(bottom: BorderSide(color: border)),
       ),
-      child: const Row(
+      child: Row(
         children: <Widget>[
           SizedBox(
             width: 18,
@@ -1970,7 +2033,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
           Text(
             'Connecting private voice…',
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: 14,
               fontWeight: FontWeight.w600,
               color: AppColors.jade,
             ),
@@ -2001,7 +2064,6 @@ class _MessagesScreenState extends State<MessagesScreen> {
   Widget _buildPrivateVoiceBar(
       Color surface, Color border, ConversationItem conv) {
     final VoiceCallService voice = VoiceCallService.instance;
-    final bool isDark = Theme.of(context).brightness == Brightness.dark;
     BoxDecoration barDecoration() => BoxDecoration(
           color: AppColors.jadeGlow,
           border: Border(bottom: BorderSide(color: border)),
@@ -2016,9 +2078,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
         child: Row(
           children: <Widget>[
             _voiceAudioViews(voice),
-            const Icon(Icons.sensors, size: 16, color: AppColors.jade),
+            Icon(Icons.sensors, size: 16, color: AppColors.jade),
             const SizedBox(width: 8),
-            const Expanded(
+            Expanded(
               child: Text(
                 'In a private voice call in another conversation',
                 style: TextStyle(
@@ -2075,8 +2137,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
           Expanded(
             child: Text(
               label,
-              style: const TextStyle(
-                fontSize: 12.5,
+              style: TextStyle(
+                fontSize: 14,
                 fontWeight: FontWeight.w700,
                 color: AppColors.jade,
               ),
@@ -2106,9 +2168,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
               if (mounted) setState(() {});
             },
             icon: Icon(deafened ? Icons.headset_off : Icons.headset, size: 20),
-            color: deafened
-                ? AppColors.crimson
-                : (isDark ? Colors.white : AppColors.textPrimaryLight),
+            color: deafened ? AppColors.crimson : AppColors.text,
             constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             tooltip: deafened ? 'Undeafen' : 'Deafen',
           ),
@@ -2119,7 +2179,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
             },
             icon: const Icon(Icons.call_end, size: 20),
             style: IconButton.styleFrom(
-              backgroundColor: AppColors.crimson,
+              backgroundColor: AppColors.dangerFill,
               foregroundColor: Colors.white,
               shape: const CircleBorder(),
             ),
@@ -2141,14 +2201,16 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
     await showDialog<void>(
       context: context,
-      builder: (BuildContext ctx) => StatefulBuilder(
+      builder: (BuildContext ctx) => OwnedControllers(
+        controllers: <TextEditingController>[codeCtrl, groupNameCtrl],
+        child: StatefulBuilder(
         builder: (BuildContext context, void Function(void Function()) setLocal) {
           final String? activeLink =
               (activeInviteCode != null && activeInviteCode!.isNotEmpty)
                   ? '${ApiClient.instance.baseUrl}/messages?invite=$activeInviteCode'
                   : null;
           return AlertDialog(
-            title: const Text('Group Invite Links'),
+            title: const Text('Group invite links'),
             content: SingleChildScrollView(
               child: SizedBox(
                 width: 340,
@@ -2197,7 +2259,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                       if (activeLink != null) ...[
                         SelectableText(
                           activeLink,
-                          style: const TextStyle(fontSize: 11.5),
+                          style: const TextStyle(fontSize: 12),
                         ),
                         const SizedBox(height: 8),
                       ],
@@ -2216,7 +2278,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                 );
                               },
                               icon: const Icon(Icons.copy, size: 14),
-                              label: const Text('Copy Link'),
+                              label: const Text('Copy link'),
                             ),
                           if (_ctrl.myRole == 'admin')
                             OutlinedButton.icon(
@@ -2243,7 +2305,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                       controller: groupNameCtrl,
                       decoration: const InputDecoration(
                         labelText: 'Group name (optional)',
-                        hintText: 'Party Squad',
+                        hintText: 'Party squad',
                         isDense: true,
                       ),
                     ),
@@ -2308,9 +2370,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
           );
         },
       ),
+      ),
     );
-    codeCtrl.dispose();
-    groupNameCtrl.dispose();
   }
 
   bool _sameDay(int a, int b) {
@@ -2367,9 +2428,9 @@ class _SidebarAvatar extends StatelessWidget {
           ? null
           : Text(
               initials,
-              style: const TextStyle(
+              style: TextStyle(
                 fontWeight: FontWeight.w700,
-                fontSize: 13,
+                fontSize: 14,
                 color: AppColors.goldLight,
               ),
             ),

@@ -1,6 +1,7 @@
 import '../../models/event_model.dart';
 import '../../models/tournament_model.dart';
 import '../events/date_sort.dart';
+import '../../models/wiki_model.dart';
 
 /// HOME-F: pure selection rules for the Home hub cards, shared by the
 /// screen and its unit tests (no Flutter or network dependencies).
@@ -119,6 +120,22 @@ class RewardsProgress {
   });
 }
 
+/// True when a status row from the rewards API holds a score.
+bool hasGuildScore(Map<dynamic, dynamic>? row) =>
+    (row?['last_week_activity'] ?? row?['weekly_activity_table']) != null;
+
+/// True for a screenshot from the last seven days that is still being read or
+/// checked. Older ones belong to a finished week.
+bool isReportWaiting(dynamic report, DateTime now) {
+  if (report is! Map) return false;
+  const Set<String> waiting = <String>{'queued', 'processing', 'flagged'};
+  if (!waiting.contains(report['status']?.toString())) return false;
+  final int raw = int.tryParse('${report['created_at']}') ?? 0;
+  if (raw <= 0) return false;
+  final int ms = raw < 100000000000 ? raw * 1000 : raw;
+  return now.millisecondsSinceEpoch - ms < const Duration(days: 7).inMilliseconds;
+}
+
 RewardsProgress rewardsProgress({
   bool nameDone = false,
   bool approved = false,
@@ -149,3 +166,20 @@ bool isNewMember({
 
 /// Guest Home shows codes, wiki and sign-in only.
 bool canShowMemberCards(bool isAuthenticated) => isAuthenticated;
+
+/// The last changed guides that readers can see, newest first. Drafts stay
+/// in the wiki itself.
+List<WikiPageModel> newestGuides(Object? pages, {int limit = 3}) {
+  if (pages is! List) return const <WikiPageModel>[];
+  final List<WikiPageModel> guides = pages
+      .whereType<Map<String, dynamic>>()
+      .where((Map<String, dynamic> p) => p['status'] != 'draft')
+      .map(WikiPageModel.fromJson)
+      .toList();
+  guides.sort((WikiPageModel a, WikiPageModel b) {
+    if (a.updatedAt == null) return b.updatedAt == null ? 0 : 1;
+    if (b.updatedAt == null) return -1;
+    return b.updatedAt!.compareTo(a.updatedAt!);
+  });
+  return guides.take(limit).toList();
+}

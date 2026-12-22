@@ -2,6 +2,34 @@ import '../../models/wiki_model.dart';
 import '../notifications/date_sort.dart';
 
 
+WikiPageModel? findWikiPageBySlug(List<WikiPageModel> pages, String? slug) {
+  if (slug == null || slug.isEmpty) return null;
+  for (final WikiPageModel page in pages) {
+    if (page.slug == slug) return page;
+  }
+  return null;
+}
+
+/// Which guide to open after loading. On phones nothing opens unless a slug
+/// was requested; an unknown requested slug opens nothing (not found).
+WikiPageModel? pickInitialWikiPage({
+  required List<WikiPageModel> pages,
+  required String? initialSlug,
+  required bool isPhone,
+}) {
+  if (pages.isEmpty) return null;
+  if (initialSlug != null && initialSlug.isNotEmpty) {
+    return findWikiPageBySlug(pages, initialSlug);
+  }
+  if (isPhone) return null;
+  return pages.first;
+}
+
+bool isUnknownWikiSlug(List<WikiPageModel> pages, String? slug) {
+  if (slug == null || slug.isEmpty) return false;
+  return findWikiPageBySlug(pages, slug) == null;
+}
+
 List<WikiPageModel> filterWikiPages({
   required List<WikiPageModel> pages,
   required List<WikiPageModel> remoteSearchResults,

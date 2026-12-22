@@ -333,3 +333,37 @@ class ConversationItem {
     );
   }
 }
+
+/// Applies a receipt update in place: same list length and order, no
+/// dropped or duplicated messages. [seen] also marks delivered.
+List<DirectMessageItem> applyReceiptsToMessages(
+  List<DirectMessageItem> messages, {
+  int? lastReadMessageId,
+  Set<String>? messageIds,
+  required bool seen,
+  String marker = 'seen',
+  List<dynamic>? deliveredTo,
+  List<dynamic>? seenBy,
+}) {
+  List<dynamic> withMarker(List<dynamic> list, String value) {
+    if (list.any((dynamic e) => e.toString() == value)) return list;
+    return <dynamic>[...list, value];
+  }
+
+  return messages.map((DirectMessageItem m) {
+    final bool byId = messageIds != null && messageIds.contains(m.id);
+    final bool byRange = lastReadMessageId != null &&
+        m.numericId > 0 &&
+        m.numericId <= lastReadMessageId;
+    if (!byId && !byRange) return m;
+    List<dynamic> delivered = deliveredTo ?? m.deliveredTo;
+    List<dynamic> seenList = seenBy ?? m.seenBy;
+    if (seen) {
+      delivered = withMarker(delivered, marker);
+      seenList = withMarker(seenList, marker);
+    } else {
+      delivered = withMarker(delivered, marker);
+    }
+    return m.copyWith(deliveredTo: delivered, seenBy: seenList);
+  }).toList();
+}

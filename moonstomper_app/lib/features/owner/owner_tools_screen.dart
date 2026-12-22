@@ -272,7 +272,7 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
                   SelectableText(
                     logs.isEmpty ? 'No log lines in range.' : logs.join('\n'),
                     style: const TextStyle(
-                        fontFamily: 'monospace', fontSize: 11),
+                        fontFamily: 'monospace', fontSize: 12),
                   ),
                 ],
               ),
@@ -334,21 +334,13 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
       child: SafeArea(
         child: Column(
           children: <Widget>[
-            Padding(
-              padding: AppSpacing.sectionHeader,
-              child: Text(
-                'Owner Tools',
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-              ),
-            ),
             const TabBar(
               isScrollable: true,
+              tabAlignment: TabAlignment.start,
               tabs: <Widget>[
                 Tab(text: 'Console', icon: Icon(Icons.terminal, size: 18)),
                 Tab(text: 'Database', icon: Icon(Icons.table_chart, size: 18)),
-                Tab(text: 'Cluster', icon: Icon(Icons.cloud, size: 18)),
+                Tab(text: 'Bot servers', icon: Icon(Icons.cloud, size: 18)),
               ],
             ),
             Expanded(
@@ -374,7 +366,7 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              const Text('Owner Console',
+              const Text('Console',
                   style: AppTypography.heading16Bold),
               const SizedBox(height: 6),
               const Text(
@@ -405,7 +397,7 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              const Text('GitHub Persistence',
+              const Text('GitHub backup',
                   style: AppTypography.heading16Bold),
               const SizedBox(height: 12),
               Wrap(
@@ -459,38 +451,58 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
         ),
         Padding(
           padding: AppSpacing.h16,
-          child: Row(
-            children: <Widget>[
-              Expanded(
-                child: TextField(
-                  controller: _searchController,
-                  decoration: const InputDecoration(
-                    labelText: 'Search rows',
-                  ),
-                  onSubmitted: (_) => _loadTable(),
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints box) {
+              final Widget search = TextField(
+                controller: _searchController,
+                decoration: const InputDecoration(
+                  labelText: 'Search rows',
                 ),
-              ),
-              const SizedBox(width: 8),
-              AppButton(
-                label: 'JSON',
-                icon: Icons.download,
-                variant: AppButtonVariant.outline,
-                onPressed: () => _export('json'),
-              ),
-              const SizedBox(width: 8),
-              AppButton(
-                label: 'CSV',
-                icon: Icons.download,
-                variant: AppButtonVariant.outline,
-                onPressed: () => _export('csv'),
-              ),
-            ],
+                onSubmitted: (_) => _loadTable(),
+              );
+              final Widget exports = Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: <Widget>[
+                  AppButton(
+                    label: 'JSON',
+                    icon: Icons.download,
+                    variant: AppButtonVariant.outline,
+                    onPressed: () => _export('json'),
+                  ),
+                  AppButton(
+                    label: 'CSV',
+                    icon: Icons.download,
+                    variant: AppButtonVariant.outline,
+                    onPressed: () => _export('csv'),
+                  ),
+                ],
+              );
+              // Phones: the search field gets its own line.
+              if (box.maxWidth < 480) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    search,
+                    const SizedBox(height: 8),
+                    exports,
+                  ],
+                );
+              }
+              return Row(
+                children: <Widget>[
+                  Expanded(child: search),
+                  const SizedBox(width: 8),
+                  exports,
+                ],
+              );
+            },
           ),
         ),
         if (_error != null)
           Padding(
             padding: AppSpacing.all16,
-            child: Text(_error!, style: const TextStyle(color: AppColors.crimson)),
+            child: Text(_error!, style: TextStyle(color: AppColors.crimson)),
           ),
         if (_loadingTable)
           const Expanded(child: Center(child: CircularProgressIndicator()))

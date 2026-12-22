@@ -14,14 +14,40 @@ class GuildController extends ChangeNotifier {
   GuildModel? _currentGuild;
   ChannelModel? _currentChannel;
   bool _isLoading = false;
+  bool _hasLoaded = false;
+  bool _loadFailed = false;
+  int _epoch = 0;
 
   List<GuildModel> get guilds => _guilds;
   GuildModel? get currentGuild => _currentGuild;
   ChannelModel? get currentChannel => _currentChannel;
   bool get isLoading => _isLoading;
 
+  /// True once the server list was asked for at least once, so an empty list
+  /// means "none" and not "not asked yet".
+  bool get hasLoaded => _hasLoaded;
+
+  /// True when the last load got no answer from the server.
+  bool get loadFailed => _loadFailed;
+
+  /// Forgets the signed-in person's servers and channels.
+  void reset() {
+    _epoch++;
+    _guilds = <GuildModel>[];
+    _currentGuild = null;
+    _currentChannel = null;
+    _isLoading = false;
+    _hasLoaded = false;
+    _loadFailed = false;
+    notifyListeners();
+  }
+
   Future<void> fetchGuilds() async {
+    final int epoch = _epoch;
     _isLoading = true;
+    // Pages call this while they are being built; tell them just after.
+    await Future<void>.value();
+    if (epoch != _epoch) return;
     notifyListeners();
 
     try {
@@ -36,6 +62,10 @@ class GuildController extends ChangeNotifier {
         } catch (_) {}
       }
 
+      // Signed out or switched account while waiting: not this person's list.
+      if (epoch != _epoch) return;
+
+      _loadFailed = res is! List;
       if (res is List<dynamic>) {
         _guilds = res
             .whereType<Map<String, dynamic>>()
@@ -54,10 +84,13 @@ class GuildController extends ChangeNotifier {
         }
       }
     } catch (_) {
-
+      if (epoch == _epoch) _loadFailed = _guilds.isEmpty;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (epoch == _epoch) {
+        _isLoading = false;
+        _hasLoaded = true;
+        notifyListeners();
+      }
     }
   }
 
@@ -70,6 +103,7 @@ class GuildController extends ChangeNotifier {
 
   Future<void> fetchChannelsForCurrentGuild() async {
     if (_currentGuild == null) return;
+    final int epoch = _epoch;
 
     try {
 
@@ -121,6 +155,7 @@ class GuildController extends ChangeNotifier {
         }
       } catch (_) {}
 
+      if (epoch != _epoch) return;
       final List<ChannelModel> allChannels = <ChannelModel>[...textChans, ...voiceChans];
       _currentGuild = _currentGuild!.copyWith(
         channels: allChannels,

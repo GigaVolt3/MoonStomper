@@ -2,6 +2,19 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_spacing.dart';
 
+/// Marks everything inside a card, so a card placed in another card can
+/// draw flat instead of stacking borders.
+class _InsideCard extends InheritedWidget {
+  const _InsideCard({required super.child});
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_InsideCard>() != null;
+
+  @override
+  bool updateShouldNotify(_InsideCard oldWidget) => false;
+}
+
+/// Bordered panel. Inside another card it turns into a flat inset area.
 class AppCard extends StatefulWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -31,11 +44,16 @@ class _AppCardState extends State<AppCard> {
   @override
   Widget build(BuildContext context) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    final Color defaultBg = isDark ? AppColors.darkCard : AppColors.lightCard;
+    final bool nested = _InsideCard.of(context);
+    final Color defaultBg = nested
+        ? (isDark ? AppColors.darkSurface : AppColors.lightCanvas)
+        : (isDark ? AppColors.darkCard : AppColors.lightCard);
     final Color hoverBg =
         isDark ? AppColors.darkCardHover : AppColors.lightCardHover;
     final Color border = widget.borderColor ??
-        (isDark ? AppColors.darkBorder : AppColors.lightBorder);
+        (nested && widget.onTap == null
+            ? Colors.transparent
+            : (isDark ? AppColors.darkBorder : AppColors.lightBorder));
 
     Widget card = Container(
       padding: widget.padding,
@@ -47,17 +65,8 @@ class _AppCardState extends State<AppCard> {
           color: _isFocused && widget.onTap != null ? AppColors.cyan : border,
           width: _isFocused && widget.onTap != null ? 2 : 1,
         ),
-        boxShadow: _isHovered && widget.onTap != null
-            ? const <BoxShadow>[
-                BoxShadow(
-                  color: Color(0x1F000000),
-                  blurRadius: 8,
-                  offset: Offset(0, 4),
-                )
-              ]
-            : null,
       ),
-      child: widget.child,
+      child: _InsideCard(child: widget.child),
     );
 
     if (widget.onTap != null) {
@@ -137,17 +146,19 @@ class AppListRow extends StatelessWidget {
                 Text(
                   title,
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: 16,
                     fontWeight: FontWeight.w600,
                     color: titleColor,
                   ),
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
                 if (subtitle != null) ...[
                   const SizedBox(height: 2),
                   Text(
                     subtitle!,
-                    style: TextStyle(fontSize: 13, color: subtitleColor),
+                    style: TextStyle(fontSize: 14, color: subtitleColor),
+                    maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],

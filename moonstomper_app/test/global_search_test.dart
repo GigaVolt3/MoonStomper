@@ -75,9 +75,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('WIKI GUIDES'), findsOneWidget);
+    expect(find.text('Wiki guides'), findsOneWidget);
     expect(find.text('Silkbind Healer Build'), findsOneWidget);
-    expect(find.text('PLAYERS'), findsOneWidget);
+    expect(find.text('Players'), findsOneWidget);
     expect(find.text('Lin'), findsOneWidget);
   });
 

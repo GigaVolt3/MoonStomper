@@ -4,10 +4,76 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/app_overlay.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/empty_state.dart';
 import 'owner_parsers.dart';
 import '../../core/theme/app_typography.dart';
+
+/// 'serverRole' -> 'Server role', 'uptime' -> 'Uptime'.
+String ownerMetricLabel(String key) {
+  final String spaced = key
+      .replaceAllMapped(
+          RegExp(r'([a-z0-9])([A-Z])'), (m) => '${m[1]} ${m[2]}')
+      .replaceAll('_', ' ');
+  return Formatters.sentence(spaced.toLowerCase());
+}
+
+/// Seconds -> '1 h 16 min', '16 min', '45 s', or '2 d 3 h'.
+String formatUptimeSeconds(num secondsValue) {
+  final int total = secondsValue.toInt();
+  if (total <= 0) return '0 s';
+  final int days = total ~/ 86400;
+  final int hours = (total % 86400) ~/ 3600;
+  final int minutes = (total % 3600) ~/ 60;
+  final int secs = total % 60;
+  if (days > 0) return hours > 0 ? '$days d $hours h' : '$days d';
+  if (hours > 0) return '$hours h $minutes min';
+  if (minutes > 0) return '$minutes min';
+  return '$secs s';
+}
+
+/// '42' ms -> '42 ms'.
+String formatPingMs(num msValue) => '${msValue.round()} ms';
+
+/// Readable value for a raw bot-status key: units for uptime/ping,
+/// sentence case for all-caps words like PENDING / PRIMARY.
+String formatOwnerMetricValue(String key, Object? value) {
+  if (value == null) return 'No data yet';
+  final String k = key.toLowerCase().replaceAll('_', '');
+  final num? numeric =
+      value is num ? value : num.tryParse(value.toString());
+  if (k.contains('uptime') && numeric != null) {
+    return formatUptimeSeconds(numeric);
+  }
+  if ((k.contains('ping') || k.contains('latency')) && numeric != null) {
+    return formatPingMs(numeric);
+  }
+  final String s = value.toString();
+  if (s.length > 1 && s == s.toUpperCase()) return Formatters.sentence(s);
+  return s;
+}
+
+/// Version may be a string or a map like {short, hash, date, branch}.
+String formatVersionLabel(Object? value) {
+  if (value is Map) {
+    final parts = <String>[];
+    final short = '${value['short'] ?? ''}'.trim();
+    final hash = '${value['hash'] ?? ''}'.trim();
+    final date = '${value['date'] ?? ''}'.trim();
+    if (short.isNotEmpty) {
+      parts.add(short);
+    } else if (hash.isNotEmpty) {
+      parts.add(hash.length > 7 ? hash.substring(0, 7) : hash);
+    }
+    if (date.isNotEmpty) parts.add(date);
+    final branch = '${value['branch'] ?? ''}'.trim();
+    if (branch.isNotEmpty && branch != 'unavailable') parts.add(branch);
+    return parts.isEmpty ? 'No data yet' : parts.join(' · ');
+  }
+  final s = '${value ?? ''}'.trim();
+  return s.isEmpty || s == 'null' ? 'No data yet' : s;
+}
 
 class OwnerMetric extends StatelessWidget {
   final String title;
@@ -46,9 +112,9 @@ class OwnerClusterTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final dynamic instance = health?['instance'];
     final String priority = instance is Map ? (instance['priority']?.toString() ?? '1') : '1';
-    final String role = instance is Map
-        ? (instance['primary'] == true ? 'PRIMARY' : 'STANDBY')
-        : 'PRIMARY';
+    final String role = Formatters.sentence(instance is Map
+        ? (instance['primary'] == true ? 'Primary' : 'Standby')
+        : 'Primary');
     final int uptimeSecs = (health?['uptime'] as num?)?.toInt() ?? 0;
 
     return SingleChildScrollView(
@@ -63,26 +129,25 @@ class OwnerClusterTab extends StatelessWidget {
                 children: [
                   Expanded(
                     child: OwnerMetric(
-                      title: 'Instance Role',
+                      title: 'Server role',
                       value: role,
-                      color:
-                          role == 'PRIMARY' ? AppColors.gold : AppColors.azure,
+                      color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
                     child: OwnerMetric(
-                      title: 'Priority Tier',
+                      title: 'Priority tier',
                       value: 'Node $priority',
-                      color: AppColors.jade,
+                      color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
                     child: OwnerMetric(
                       title: 'Uptime',
-                      value: Formatters.formatUptime(uptimeSecs),
-                      color: AppColors.violet,
+                      value: formatUptimeSeconds(uptimeSecs),
+                      color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
                 ],
@@ -92,11 +157,11 @@ class OwnerClusterTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Render Failover Chain & Smart Routing',
+                    const Text('Render failover chain & smart routing',
                         style: TextStyle(
                             fontWeight: FontWeight.w600, fontSize: 16)),
                     const SizedBox(height: 12),
-                    const Text(
+                    Text(
                       '6 Render Web Services configured in descending priority. Heartbeat monitored via private Discord synchronization channel.',
                       style: AppTypography.body13SecondaryHeight,
                     ),
@@ -104,7 +169,7 @@ class OwnerClusterTab extends StatelessWidget {
                     Wrap(
                       children: [
                         AppButton(
-                          label: 'Trigger Failover Health Check',
+                          label: 'Trigger failover health check',
                           icon: Icons.sync,
                           variant: AppButtonVariant.outline,
                           onPressed: onProbeCluster,
@@ -145,13 +210,15 @@ class OwnerServersTab extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    const Text('Authorized Guild Clusters',
+                    const Text('Servers using the bot',
                         style: AppTypography.heading16Bold),
                     AppBadge(
-                        label: '${servers.length} SERVERS',
+                        label: '${servers.length} ${servers.length == 1 ? 'server' : 'servers'}',
                         variant: AppBadgeVariant.gold),
                   ],
                 ),
@@ -159,7 +226,7 @@ class OwnerServersTab extends StatelessWidget {
                 if (servers.isEmpty) ...[
                   const EmptyState(
                       icon: Icons.dns,
-                      title: 'No Servers',
+                      title: 'No servers',
                       message: 'No joined Discord servers discovered.'),
                 ] else ...[
                   ListView.separated(
@@ -167,34 +234,50 @@ class OwnerServersTab extends StatelessWidget {
                     physics: const NeverScrollableScrollPhysics(),
                     itemCount: servers.length,
                     separatorBuilder: (_, __) =>
-                        const Divider(color: AppColors.darkBorder),
+                        Divider(color: AppColors.border),
                     itemBuilder: (context, idx) {
                       final dynamic s = servers[idx];
                       final String id = s['id']?.toString() ?? '';
                       final String name = s['name']?.toString() ?? 'Server';
                       final bool isApproved = s['approved'] == true || s['status']?.toString() == 'approved';
 
+                      final Widget action = isApproved
+                          ? AppButton(
+                              label: 'Block',
+                              variant: AppButtonVariant.outline,
+                              onPressed: () => onBlock(id),
+                            )
+                          : AppButton(
+                              label: 'Approve',
+                              variant: AppButtonVariant.primary,
+                              onPressed: () => onApprove(id),
+                            );
+                      final Widget guildId = Text('Guild ID: $id',
+                          style: AppTypography.caption12Muted);
+                      // Large text needs the whole line for the name.
+                      final bool largeText =
+                          MediaQuery.textScalerOf(context).scale(10) > 13;
+
                       return ListTile(
-                        leading: const CircleAvatar(
-                          backgroundColor: AppColors.darkCardHover,
+                        contentPadding: largeText ? EdgeInsets.zero : null,
+                        leading: CircleAvatar(
+                          backgroundColor: AppColors.cardHover,
                           child:
                               Icon(Icons.dns, color: AppColors.gold, size: 20),
                         ),
                         title: Text(name,
                             style: AppTypography.label14SemiBold),
-                        subtitle: Text('Guild ID: $id',
-                            style: AppTypography.caption12Muted),
-                        trailing: isApproved
-                            ? AppButton(
-                                label: 'Block',
-                                variant: AppButtonVariant.danger,
-                                onPressed: () => onBlock(id),
+                        subtitle: largeText
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  guildId,
+                                  const SizedBox(height: 8),
+                                  action,
+                                ],
                               )
-                            : AppButton(
-                                label: 'Approve',
-                                variant: AppButtonVariant.primary,
-                                onPressed: () => onApprove(id),
-                              ),
+                            : guildId,
+                        trailing: largeText ? null : action,
                       );
                     },
                   ),
@@ -239,17 +322,17 @@ class OwnerDatabaseTab extends StatelessWidget {
                 children: [
                   Expanded(
                     child: OwnerMetric(
-                      title: 'Sync Architecture',
+                      title: 'Sync architecture',
                       value: mode,
-                      color: AppColors.gold,
+                      color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
                     child: OwnerMetric(
-                      title: 'Active Tables',
+                      title: 'Active tables',
                       value: '$tables Tables',
-                      color: AppColors.jade,
+                      color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
                 ],
@@ -259,10 +342,10 @@ class OwnerDatabaseTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('GitHub Database Cloud Persistence',
+                    const Text('GitHub database cloud persistence',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 12),
-                    const Text(
+                    Text(
                       'Primary cloud persistence operates via atomic GitHub Tree API commits to the dedicated database repository. Automatic snapshot backups occur on a 4-hour schedule.',
                       style: AppTypography.body13SecondaryHeight,
                     ),
@@ -270,7 +353,7 @@ class OwnerDatabaseTab extends StatelessWidget {
                     Row(
                       children: [
                         AppButton(
-                          label: 'Trigger Immediate GitHub Sync',
+                          label: 'Trigger immediate GitHub sync',
                           icon: Icons.cloud_upload,
                           variant: AppButtonVariant.primary,
                           onPressed: onForceSync,
@@ -310,22 +393,22 @@ class OwnerControlsTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Cluster Process Controls',
+                    const Text('Bot controls',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 14),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        const Icon(Icons.refresh, color: AppColors.gold),
+                        Icon(Icons.refresh, color: AppColors.gold),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
-                              const Text('Refresh cluster status'),
+                              const Text('Refresh status'),
                               const SizedBox(height: 2),
                               const Text(
-                                  'Reloads which node is primary. Leadership is decided automatically; there is no manual election.'),
+                                  'Reloads the current bot status.'),
                               const SizedBox(height: 8),
                               AppButton(
                                 label: 'Refresh',
@@ -341,21 +424,30 @@ class OwnerControlsTab extends StatelessWidget {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        const Icon(Icons.restart_alt, color: AppColors.crimson),
+                        Icon(Icons.restart_alt, color: AppColors.crimson),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
-                              const Text('Trigger Clean Restart'),
+                              const Text('Restart the bot'),
                               const SizedBox(height: 2),
                               const Text(
-                                  'Gracefully backup dirty DB tables and exit process for Render restart.'),
+                                  'Saves data, then restarts the bot.'),
                               const SizedBox(height: 8),
                               AppButton(
-                                label: 'Restart Bot',
+                                label: 'Restart bot',
                                 variant: AppButtonVariant.danger,
-                                onPressed: () => onBotControl('restart'),
+                                onPressed: () async {
+                                  final ok = await showDestructiveConfirm(
+                                    context,
+                                    title: 'Restart bot?',
+                                    message:
+                                        'The bot will restart. Members may not get replies for a short time.',
+                                    confirmLabel: 'Restart bot',
+                                  );
+                                  if (ok) onBotControl('restart');
+                                },
                               ),
                             ],
                           ),
@@ -431,8 +523,8 @@ class OwnerInsightsTab extends StatelessWidget {
         .take(8)
         .map(
           (MapEntry<String, dynamic> e) => <String, String>{
-            'label': e.key.replaceAll(RegExp(r'([a-z])([A-Z])'), r'$1 $2'),
-            'value': e.value.toString(),
+            'label': ownerMetricLabel(e.key),
+            'value': formatOwnerMetricValue(e.key, e.value),
           },
         )
         .toList();
@@ -451,7 +543,7 @@ class OwnerInsightsTab extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        const Text('Bot & System Status',
+                        const Text('Bot & system status',
                             style: AppTypography.heading16Bold),
                         const SizedBox(height: 12),
                         Wrap(
@@ -464,7 +556,7 @@ class OwnerInsightsTab extends StatelessWidget {
                                   child: _statCard(
                                     m['label'] ?? '',
                                     m['value'] ?? '',
-                                    AppColors.gold,
+                                    Theme.of(context).colorScheme.onSurface,
                                   ),
                                 ),
                               )
@@ -478,24 +570,29 @@ class OwnerInsightsTab extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        const Text('Sync & Analytics',
+                        const Text('Status and usage',
                             style: AppTypography.heading16Bold),
                         const SizedBox(height: 8),
                         Text(
-                          'Sync state: ${OwnerParsers.text(syncStatus, 'status', 'unknown')}',
+                          'State: ${OwnerParsers.text(syncStatus, 'status', 'unknown')}',
                         ),
                         Text(
-                          'Last sync: ${OwnerParsers.text(syncStatus, 'lastSync', '—')}',
+                          'Last updated: ${OwnerParsers.text(syncStatus, 'lastSync', '—')}',
                         ),
                         Text(
                           'Failures (7d): ${OwnerParsers.text(botAnalytics, 'failures7d', '0')}',
                         ),
                         Text(
-                          'Version: ${OwnerParsers.text(systemStats, 'version', '—')}',
+                          'Version: ${formatVersionLabel(systemStats['version'])}',
                         ),
                         const SizedBox(height: 12),
+                        Text(
+                          'Open web pages reload the latest version. The bot and this app are not affected.',
+                          style: AppTypography.body13SecondaryHeight,
+                        ),
+                        const SizedBox(height: 8),
                         AppButton(
-                          label: 'Bump web cache version',
+                          label: 'Refresh web app for everyone',
                           icon: Icons.cached,
                           variant: AppButtonVariant.outline,
                           isLoading: isBumpingCache,
@@ -509,7 +606,7 @@ class OwnerInsightsTab extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        const Text('Contributed API Keys',
+                        const Text('Contributed API keys',
                             style: AppTypography.heading16Bold),
                         const SizedBox(height: 8),
                         if (ownerKeys.isEmpty)
@@ -520,12 +617,14 @@ class OwnerInsightsTab extends StatelessWidget {
                               title: Text(
                                 OwnerParsers.text(key, 'id', OwnerParsers.text(key, 'key_id', 'unknown')),
                               ),
-                              subtitle: Text(
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Text(
                                 '${OwnerParsers.text(key, 'provider', 'groq')} • '
                                 '${OwnerParsers.text(key, 'status', 'unknown')}',
                               ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
+                                  Wrap(
                                 children: <Widget>[
                                   TextButton(
                                     onPressed: () => onKeyAction(
@@ -541,6 +640,8 @@ class OwnerInsightsTab extends StatelessWidget {
                                     ),
                                     child: const Text('Restore'),
                                   ),
+                                ],
+                              ),
                                 ],
                               ),
                             ),

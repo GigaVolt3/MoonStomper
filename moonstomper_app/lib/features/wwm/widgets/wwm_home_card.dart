@@ -79,9 +79,9 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Text(
-                'WHERE WINDS MEET',
+                'Where Winds Meet',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.8,
                   color: dark
@@ -103,7 +103,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
         dark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
     return Row(
       children: <Widget>[
-        const Icon(Icons.auto_graph, size: 20, color: AppColors.gold),
+        Icon(Icons.auto_graph, size: 20, color: AppColors.gold),
         const SizedBox(width: 10),
         Expanded(
           child: Text(
@@ -136,7 +136,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
       ),
       child: Row(
         children: <Widget>[
-          const Icon(Icons.error_outline, size: 18, color: AppColors.crimson),
+          Icon(Icons.error_outline, size: 18, color: AppColors.crimson),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -144,9 +144,9 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
               '${(err ?? '').trim().isNotEmpty ? ' ${err!.trim()}' : ''}',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 12.5,
-                color: AppColors.textPrimaryDark,
+              style: TextStyle(
+                fontSize: 14,
+                color: AppColors.text,
               ),
             ),
           ),
@@ -212,7 +212,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
           children: <Widget>[
             Text(
               'No builds yet. Fetch now to calculate your build DPS.',
-              style: TextStyle(fontSize: 13, color: secondary),
+              style: TextStyle(fontSize: 14, color: secondary),
             ),
             const SizedBox(height: 10),
             AppButton(
@@ -248,10 +248,10 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           if (fetching) ...<Widget>[
-            const LinearProgressIndicator(
+            LinearProgressIndicator(
               minHeight: 2,
               color: AppColors.gold,
-              backgroundColor: AppColors.darkBorder,
+              backgroundColor: AppColors.border,
             ),
             const SizedBox(height: 10),
           ],
@@ -269,7 +269,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
                     top.dps == null
                         ? 'DPS unavailable'
                         : 'DPS',
-                    style: TextStyle(fontSize: 11.5, color: muted),
+                    style: TextStyle(fontSize: 12, color: muted),
                   ),
                   const SizedBox(height: 2),
                   Row(
@@ -279,7 +279,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
                         child: Text(
                           formatWwmDps(topDps),
                           style: TextStyle(
-                            fontSize: 36,
+                            fontSize: 32,
                             fontWeight: FontWeight.w800,
                             letterSpacing: -0.5,
                             height: 1.05,
@@ -318,7 +318,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
                     ),
                   Text(
                     'Calculated by where-builds-meet website',
-                    style: TextStyle(fontSize: 11, color: muted),
+                    style: TextStyle(fontSize: 12, color: muted),
                   ),
                 ],
               ),
@@ -351,7 +351,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
             children: <Widget>[
               Text(
                 '${builds.length} ${builds.length == 1 ? 'build' : 'builds'} tracked',
-                style: TextStyle(fontSize: 11.5, color: muted),
+                style: TextStyle(fontSize: 12, color: muted),
               ),
               const Spacer(),
               TextButton(
@@ -389,7 +389,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
                   Text(
                     name,
                     style: TextStyle(
-                      fontSize: 15,
+                      fontSize: 16,
                       fontWeight: FontWeight.w700,
                       color: primary,
                     ),
@@ -402,7 +402,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
                       if (school.isNotEmpty) school,
                       'Updated ${formatWwmRelative(updatedAt)}',
                     ].join(' · '),
-                    style: TextStyle(fontSize: 11.5, color: muted),
+                    style: TextStyle(fontSize: 12, color: muted),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -411,7 +411,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
             ),
             const SizedBox(width: 6),
             if (fetching)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.all(10),
                 child: SizedBox(
                   width: 18,
@@ -460,7 +460,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
           ),
           child: Row(
             children: <Widget>[
-              const Icon(
+              Icon(
                 Icons.warning_amber_rounded,
                 size: 18,
                 color: AppColors.gold,
@@ -470,7 +470,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
                 child: Text(
                   'Re-login needed to refresh DPS',
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: dark
                         ? AppColors.goldLight
@@ -482,7 +482,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
               Text(
                 'Re-login',
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 14,
                   fontWeight: FontWeight.w700,
                   color: dark ? AppColors.gold : AppColors.goldOnLight,
                 ),
@@ -552,7 +552,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
                     Text(
                       b.rank > 0 ? '#${b.rank}' : '--',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: b.rank == 1 ? AppColors.gold : muted,
                       ),
@@ -562,7 +562,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
                       Text(
                         delta,
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 12,
                           fontWeight: FontWeight.w700,
                           color: deltaColor,
                         ),
@@ -595,7 +595,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
                   child: miniIcons.isEmpty
                       ? Text(
                           'Custom',
-                          style: TextStyle(fontSize: 11, color: secondary),
+                          style: TextStyle(fontSize: 12, color: secondary),
                         )
                       : Row(
                           children: miniIcons
@@ -616,7 +616,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
                 const SizedBox(height: 6),
                 Text(
                   title,
-                  style: TextStyle(fontSize: 11.5, color: secondary),
+                  style: TextStyle(fontSize: 12, color: secondary),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),

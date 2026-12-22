@@ -361,7 +361,21 @@ class ApiClient {
 
 
 
+  /// Reads are sent again once when the server had already closed the idle
+  /// connection we reused. Writes are never repeated.
   Future<http.Response> _sendGet(
+    Uri uri,
+    Map<String, String> headers,
+    bool followRedirects,
+  ) async {
+    try {
+      return await _sendGetOnce(uri, headers, followRedirects);
+    } on http.ClientException {
+      return _sendGetOnce(uri, headers, followRedirects);
+    }
+  }
+
+  Future<http.Response> _sendGetOnce(
     Uri uri,
     Map<String, String> headers,
     bool followRedirects,

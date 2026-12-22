@@ -106,7 +106,7 @@ void main() {
       );
 
       expect(find.text('Welcome to MoonStomper'), findsOneWidget);
-      expect(find.textContaining('Codes, events, wiki and chat'), findsOneWidget);
+      expect(find.textContaining('codes, events, wiki and chat'), findsOneWidget);
       // Quick Demo is hidden unless compiled with SHOW_DEMO_LOGIN=true.
       expect(find.text('Quick Demo'), findsNothing);
       // L2: pair-code moved to Settings > Link a device; password is a sheet.
@@ -235,8 +235,8 @@ void main() {
         buildTestableWidget(const NotificationsScreen()),
       );
 
-      expect(find.text('Notification Center'), findsOneWidget);
-      expect(find.text('Guild mentions, event reminders, and leave alerts.'), findsOneWidget);
+      expect(find.text('Notification Center'), findsNothing);
+      expect(find.text('Inbox'), findsOneWidget);
     });
 
     testWidgets('MarkdownViewer renders headings, quotes, and bullets cleanly', (WidgetTester tester) async {

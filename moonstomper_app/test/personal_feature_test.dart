@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moonstomper_app/core/theme/app_theme.dart';
 import 'package:moonstomper_app/features/personal/personal_repository.dart';
 import 'package:moonstomper_app/features/personal/personal_screen.dart';
+import 'package:moonstomper_app/widgets/app_card.dart';
 
 Future<dynamic> _fakeTransport(
   String path, {
@@ -137,6 +138,34 @@ void main() {
   });
 
   group('PersonalScreen adaptive rendering', () {
+    testWidgets('contribute card does not fill height at 1200dp wide',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: PersonalScreen(
+              repository: PersonalRepository(transport: _fakeTransport),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Contribute key'), findsOneWidget);
+
+      final Finder card = find.ancestor(
+        of: find.text('Contribute a Groq API key'),
+        matching: find.byType(AppCard),
+      );
+      expect(card, findsOneWidget);
+      expect(tester.getSize(card).height, lessThan(500));
+    });
+
     testWidgets('renders keys, memories and activity tabs from injected data',
         (WidgetTester tester) async {
       await tester.pumpWidget(
@@ -151,13 +180,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Advanced'), findsOneWidget);
-      expect(find.text('API Keys'), findsWidgets);
+      expect(find.text('API keys'), findsWidgets);
       expect(find.text('groq (System Env)'), findsOneWidget);
       expect(find.text('ID: key-42'), findsOneWidget);
-      expect(find.text('Managed by Server Env'), findsOneWidget);
+      expect(find.text('Managed by server env'), findsOneWidget);
 
-      await tester.tap(find.text('AI Memories'));
+      await tester.tap(find.text('AI memories'));
       await tester.pumpAndSettle();
       expect(find.text('Prefers tank role'), findsOneWidget);
       expect(find.text('92% confidence'), findsOneWidget);

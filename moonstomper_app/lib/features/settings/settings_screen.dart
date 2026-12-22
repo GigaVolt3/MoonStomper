@@ -1,8 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
@@ -24,7 +24,6 @@ import '../../widgets/app_card.dart';
 import 'settings_logic.dart';
 import 'settings_updates_tab.dart';
 import 'settings_widgets.dart';
-import '../me/me_section_tabs.dart';
 
 /// M5: one Settings list. Appearance, a Notifications link, Chat
 /// translation, Data and offline, Updates, Account and devices. Owner
@@ -68,7 +67,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _startMinimized = LocalStorage.instance.getBool('start_minimized') ?? false;
     _translateTo = LocalStorage.instance.getString('chat_translate_to') ?? 'en';
     _translateOut = LocalStorage.instance.getString('chat_translate_out') ?? '';
-    _autoTranslate = LocalStorage.instance.getBool('chat_translate_auto') ?? false;
+    _autoTranslate =
+        LocalStorage.instance.getBool('chat_translate_auto') ?? false;
     if (_updateService.manifest == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -90,11 +90,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _loadTranslateLangs() async {
     try {
-      final dynamic res =
-          await ApiClient.instance.get('/api/beta/translate/langs', useCache: false);
+      final dynamic res = await ApiClient.instance
+          .get('/api/beta/translate/langs', useCache: false);
       if (res is Map && res['langs'] is Map && mounted) {
-        final Map<String, String> langs = (res['langs'] as Map)
-            .map((Object? key, Object? value) =>
+        final Map<String, String> langs = (res['langs'] as Map).map(
+            (Object? key, Object? value) =>
                 MapEntry(key.toString(), value.toString()));
         langs.remove('iw');
         if (langs.isNotEmpty) {
@@ -130,7 +130,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } catch (_) {}
   }
 
-  Future<void> _updateQuickNotificationSetting(String key, bool value) async {
+  /// Saves run one after another: two quick taps used to race, and the older
+  /// answer could undo the newer choice.
+  Future<void> _quickSaves = Future<void>.value();
+
+  Future<void> _updateQuickNotificationSetting(String key, bool value) =>
+      _quickSaves =
+          _quickSaves.then((_) => _saveQuickNotificationSetting(key, value));
+
+  Future<void> _saveQuickNotificationSetting(String key, bool value) async {
     final bool oldMaster = _quickMaster;
     final bool oldInApp = _quickInApp;
     final bool oldSound = _quickSound;
@@ -181,7 +189,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final bool? ok = await showDialog<bool>(
         context: context,
         builder: (BuildContext ctx) => AlertDialog(
-          title: const Text('Clear all cached data?'),
+          title: const Text('Clear all saved data?'),
           content: const Text(
               'Messages, guides, drafts and images stored on this device are removed. Drafts that were not published cannot be restored.'),
           actions: <Widget>[
@@ -190,7 +198,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: const Text('Cancel')),
             TextButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Clear all cache')),
+                child: const Text('Clear all')),
           ],
         ),
       );
@@ -210,13 +218,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await _loadCacheStats();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Cache ($type) cleared.')),
+          const SnackBar(content: Text('Saved data cleared.')),
         );
       }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Cache clear failed. Try again.')),
+          const SnackBar(
+              content: Text('Could not clear the saved data. Try again.')),
         );
       }
     } finally {
@@ -232,13 +241,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await _loadCacheStats();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Data synchronization completed.')),
+          const SnackBar(content: Text('Everything is up to date.')),
         );
       }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Synchronization failed. Try again.')),
+          const SnackBar(
+              content: Text(
+                  'Could not update. Check your connection and try again.')),
         );
       }
     } finally {
@@ -248,7 +259,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   String _sizeLabel() {
     if (_cacheSize <= 0) return 'Empty';
-    if (_cacheSize < 1024 * 1024) return '${(_cacheSize / 1024).toStringAsFixed(1)} KB';
+    if (_cacheSize < 1024 * 1024)
+      return '${(_cacheSize / 1024).toStringAsFixed(1)} KB';
     return '${(_cacheSize / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
@@ -292,8 +304,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: Row(
           children: <Widget>[
             Icon(icon,
-                size: 20,
-                color: danger ? AppColors.crimson : AppColors.gold),
+                size: 20, color: danger ? AppColors.crimson : AppColors.gold),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -312,8 +323,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             if (badge != null)
               AppBadge(label: badge, variant: AppBadgeVariant.info),
-            const Icon(Icons.chevron_right,
-                size: 18, color: AppColors.textMutedDark),
+            Icon(Icons.chevron_right, size: 18, color: AppColors.textMuted),
           ],
         ),
       ),
@@ -336,7 +346,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   children: <Widget>[
                     const Expanded(
                       child: Text(
-                        'Update Settings',
+                        'Update settings',
                         style: AppTypography.heading16Bold,
                       ),
                     ),
@@ -382,7 +392,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (status == UpdateStatus.checking) {
       trailing = 'Checking...';
     } else if (status == UpdateStatus.downloading) {
-      trailing = 'Downloading ${(_updateService.downloadProgress * 100).round()}%';
+      trailing =
+          'Downloading ${(_updateService.downloadProgress * 100).round()}%';
     } else if (status == UpdateStatus.reconstructing) {
       trailing =
           'Preparing ${(_updateService.reconstructionProgress * 100).round()}%';
@@ -415,7 +426,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 10),
           LinearProgressIndicator(
             value: _updateService.downloadProgress,
-            backgroundColor: AppColors.darkBackground,
+            backgroundColor: AppColors.canvas,
             color: AppColors.gold,
             minHeight: 6,
           ),
@@ -433,7 +444,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: status == UpdateStatus.verifying
                 ? null
                 : _updateService.reconstructionProgress,
-            backgroundColor: AppColors.darkBackground,
+            backgroundColor: AppColors.canvas,
             color: AppColors.cyan,
             minHeight: 6,
           ),
@@ -476,7 +487,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             else if (status == UpdateStatus.readyToInstall) ...<Widget>[
               if (_updateService.needsInstallPermission)
                 AppButton(
-                  label: 'Allow Unknown Apps',
+                  label: 'Allow unknown apps',
                   icon: Icons.admin_panel_settings,
                   variant: AppButtonVariant.secondary,
                   onPressed: _updateService.openInstallPermissionSettings,
@@ -515,68 +526,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Future<void> _launchPairing() async {
-    final Uri uri = Uri.parse('${ApiClient.instance.baseUrl}/auth/app-login');
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Could not open the pairing page.')));
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
+    // Icons would push the labels into breaking inside words.
+    final bool largeText = MediaQuery.textScalerOf(context).scale(10) > 13;
     final ThemeController theme = ThemeController.instance;
 
     return ListView(
       padding: EdgeInsets.symmetric(
           horizontal: Responsive.isCompact(context) ? 16 : 24, vertical: 20),
       children: <Widget>[
-        const MeSectionTabs(
-          current: MeSection.settings,
-          padding: EdgeInsets.zero,
-        ),
-        const SizedBox(height: 8),
-        const Text('Settings',
-            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 4),
-        const Text('Appearance, offline data, updates and your devices.',
-            style: AppTypography.body13Secondary),
-        const SizedBox(height: 16),
-
         _sectionCard('Appearance', <Widget>[
           SegmentedButton<ThemeMode>(
-            segments: const <ButtonSegment<ThemeMode>>[
+            showSelectedIcon: !largeText,
+            style: largeText
+                ? SegmentedButton.styleFrom(padding: EdgeInsets.zero)
+                : null,
+            segments: <ButtonSegment<ThemeMode>>[
               ButtonSegment<ThemeMode>(
                   value: ThemeMode.light,
-                  label: Text('Light'),
-                  icon: Icon(Icons.light_mode, size: 16)),
+                  label: const Text('Light'),
+                  icon: largeText
+                      ? null
+                      : const Icon(Icons.light_mode, size: 16)),
               ButtonSegment<ThemeMode>(
                   value: ThemeMode.dark,
-                  label: Text('Dark'),
-                  icon: Icon(Icons.dark_mode, size: 16)),
+                  label: const Text('Dark'),
+                  icon: largeText
+                      ? null
+                      : const Icon(Icons.dark_mode, size: 16)),
               ButtonSegment<ThemeMode>(
                   value: ThemeMode.system,
-                  label: Text('System'),
-                  icon: Icon(Icons.brightness_auto, size: 16)),
+                  label: const Text('System'),
+                  icon: largeText
+                      ? null
+                      : const Icon(Icons.brightness_auto, size: 16)),
             ],
             selected: <ThemeMode>{theme.themeMode},
             onSelectionChanged: (Set<ThemeMode> value) =>
                 theme.setThemeMode(value.first),
           ),
           const SizedBox(height: 6),
-          const Text('System follows your phone or computer setting.',
+          Text('System follows your phone or computer setting.',
               style: AppTypography.caption12Muted),
         ]),
-
         _sectionCard('Notifications', <Widget>[
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Enable all notifications'),
-            subtitle: const Text('Master switch for in-app and push alerts.'),
+            subtitle: const Text('Turns every alert on or off.'),
             value: _quickMaster,
-            activeThumbColor: AppColors.gold,
             onChanged: (bool v) =>
                 _updateQuickNotificationSetting('masterEnabled', v),
           ),
@@ -584,7 +583,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             contentPadding: EdgeInsets.zero,
             title: const Text('In-app banners'),
             value: _quickInApp,
-            activeThumbColor: AppColors.gold,
             onChanged: _quickMaster
                 ? (bool v) => _updateQuickNotificationSetting('inAppEnabled', v)
                 : null,
@@ -593,7 +591,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             contentPadding: EdgeInsets.zero,
             title: const Text('Sound'),
             value: _quickSound,
-            activeThumbColor: AppColors.gold,
             onChanged: _quickMaster
                 ? (bool v) => _updateQuickNotificationSetting('soundEnabled', v)
                 : null,
@@ -602,7 +599,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             contentPadding: EdgeInsets.zero,
             title: const Text('Do not disturb'),
             value: _quickDnd,
-            activeThumbColor: AppColors.gold,
             onChanged: (bool v) => _updateQuickNotificationSetting('dnd', v),
           ),
           _linkRow(
@@ -610,10 +606,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             title: 'Notification settings',
             subtitle: 'Quiet hours, categories, channels and voice overlay',
             onTap: () => context.go('/me/notifications'),
-            badge: 'Open',
           ),
         ]),
-
         _sectionCard('Chat translation', <Widget>[
           DropdownButtonFormField<String>(
             initialValue: _translateLangs.containsKey(_translateTo) ||
@@ -627,8 +621,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             items: <DropdownMenuItem<String>>[
               const DropdownMenuItem<String>(value: '', child: Text('Off')),
-              ..._translateLangs.entries
-                  .map((MapEntry<String, String> entry) => DropdownMenuItem<String>(
+              ..._translateLangs.entries.map(
+                  (MapEntry<String, String> entry) => DropdownMenuItem<String>(
                         value: entry.key,
                         child: Text(entry.value),
                       )),
@@ -637,8 +631,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               if (value == null) return;
               setState(() => _translateTo = value);
               LocalStorage.instance.setString('chat_translate_to', value);
-              ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Chat translation language saved.')));
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  content: Text('Chat translation language saved.')));
             },
           ),
           const SizedBox(height: 10),
@@ -654,8 +648,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             items: <DropdownMenuItem<String>>[
               const DropdownMenuItem<String>(value: '', child: Text('Off')),
-              ..._translateLangs.entries
-                  .map((MapEntry<String, String> entry) => DropdownMenuItem<String>(
+              ..._translateLangs.entries.map(
+                  (MapEntry<String, String> entry) => DropdownMenuItem<String>(
                         value: entry.key,
                         child: Text(entry.value),
                       )),
@@ -664,15 +658,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               if (value == null) return;
               setState(() => _translateOut = value);
               LocalStorage.instance.setString('chat_translate_out', value);
-              ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Outgoing translation language saved.')));
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  content: Text('Outgoing translation language saved.')));
             },
           ),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Auto-translate incoming messages'),
-            subtitle: const Text(
-                'New messages translate on their own — no translate button taps.'),
+            subtitle: const Text('New messages are translated for you.'),
             value: _autoTranslate,
             onChanged: (bool? value) {
               if (value == null) return;
@@ -681,12 +674,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
           const SizedBox(height: 6),
-          const Text('Incoming and outgoing languages can also be changed from the chat text bar. Original text stays one tap away.',
+          Text(
+              'Incoming and outgoing languages can also be changed from the chat text bar. Original text stays one tap away.',
               style: AppTypography.caption12Muted),
         ]),
-
         _sectionCard('Data and offline', <Widget>[
-          Text('$_sizeLabel() cached on this device',
+          Text('Saved on this device: ${_sizeLabel()}',
               style: AppTypography.body13Primary),
           const SizedBox(height: 8),
           Wrap(
@@ -705,7 +698,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 icon: Icons.message_outlined,
                 variant: AppButtonVariant.outline,
                 isLoading: _isClearingCache,
-                onPressed: _isClearingCache ? null : () => _clearCache('messages'),
+                onPressed:
+                    _isClearingCache ? null : () => _clearCache('messages'),
               ),
               AppButton(
                 label: 'Clear wiki',
@@ -724,29 +718,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ]),
-
         _buildUpdatesSectionCard(),
-
         _sectionCard('Account and devices', <Widget>[
           const AccountPasswordCard(),
           const SizedBox(height: 8),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Start minimized to system tray'),
-            subtitle: const Text(
-                'Keep MoonStomper running quietly on desktop startup.'),
-            value: _startMinimized,
-            activeThumbColor: AppColors.gold,
-            onChanged: (bool v) {
-              setState(() => _startMinimized = v);
-              LocalStorage.instance.setBool('start_minimized', v);
-            },
-          ),
+          if (!kIsWeb && Platform.isWindows)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Start minimized to system tray'),
+              subtitle:
+                  const Text('Start in the background when the PC starts.'),
+              value: _startMinimized,
+              onChanged: (bool v) {
+                setState(() => _startMinimized = v);
+                LocalStorage.instance.setBool('start_minimized', v);
+              },
+            ),
           _linkRow(
             icon: Icons.devices,
             title: 'Link a device',
-            subtitle: 'Open the pairing page and paste the 12-digit code in the app',
-            onTap: _launchPairing,
+            subtitle: 'Sign in on another phone or PC with a code',
+            onTap: () => context.go('/me/settings/link-device'),
           ),
           _linkRow(
             icon: Icons.logout,
@@ -759,7 +751,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
         ]),
-
         const SizedBox(height: 24),
       ],
     );

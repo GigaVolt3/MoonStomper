@@ -125,8 +125,8 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
                   top: 12,
                   right: 12,
                   child: IconButton(
-                    icon: const Icon(Icons.close, color: AppColors.textSecondaryDark),
-                    style: IconButton.styleFrom(backgroundColor: AppColors.darkSurface),
+                    icon: Icon(Icons.close, color: AppColors.textSecondary),
+                    style: IconButton.styleFrom(backgroundColor: AppColors.surface),
                     onPressed: () => Navigator.pop(ctx),
                   ),
                 ),
@@ -149,12 +149,12 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'Where Winds Meet Player Directory',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+                'Where Winds Meet player directory',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 4),
-              const Text(
-                'Search Wanderers across all connected guilds by IGN, weapons, or Inner Ways techniques. Tap any card to view their full Wanderer Nameplate.',
+              Text(
+                'Search players by in-game name, weapon or inner way. Tap a card to see the full profile.',
                 style: AppTypography.body13Secondary,
               ),
               const SizedBox(height: 20),
@@ -210,7 +210,7 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
                               labelStyle: TextStyle(
                                 fontSize: 12,
                                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                                color: isSelected ? AppColors.goldLight : AppColors.textSecondaryDark,
+                                color: isSelected ? AppColors.goldLight : AppColors.textSecondary,
                               ),
                             ),
                           );
@@ -226,13 +226,13 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
               if (_hasSearched && _results.isEmpty && !_isSearching) ...[
                 const EmptyState(
                   icon: Icons.person_off,
-                  title: 'No Wanderers Found',
+                  title: 'No players found',
                   message: 'No players matched your search criteria. Check your spelling or try searching by weapon.',
                 ),
               ] else if (_results.isNotEmpty) ...[
                 Text(
-                  'Found ${_results.length} Wanderers (click card to inspect nameplate)',
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppColors.gold),
+                  '${_results.length} found',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppColors.gold),
                 ),
                 const SizedBox(height: 14),
                 LayoutBuilder(
@@ -297,7 +297,7 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
                                           if (p.gameUid.isNotEmpty)
                                             Text(
                                               'UID: ${p.gameUid}',
-                                              style: const TextStyle(fontSize: 11, color: AppColors.azure, fontWeight: FontWeight.w600),
+                                              style: TextStyle(fontSize: 12, color: AppColors.azure, fontWeight: FontWeight.w600),
                                             ),
                                         ],
                                       ),
@@ -305,18 +305,18 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
                                       Row(
                                         children: [
                                           if (p.vacation.isOnVacation) ...[
-                                            const AppBadge(label: 'ON VACATION', variant: AppBadgeVariant.crimson),
+                                            const AppBadge(label: 'On vacation', variant: AppBadgeVariant.crimson),
                                             const SizedBox(width: 6),
                                           ] else if (p.leave.isOnLeave) ...[
-                                            const AppBadge(label: 'ON LEAVE', variant: AppBadgeVariant.azure),
+                                            const AppBadge(label: 'On leave', variant: AppBadgeVariant.azure),
                                             const SizedBox(width: 6),
                                           ] else ...[
-                                            const AppBadge(label: 'ACTIVE', variant: AppBadgeVariant.jade),
+                                            const AppBadge(label: 'Active', variant: AppBadgeVariant.jade),
                                             const SizedBox(width: 6),
                                           ],
                                           Text(
                                             '${p.realmName} (T${p.highestTier})',
-                                            style: TextStyle(fontSize: 11, color: p.tierColor, fontWeight: FontWeight.w600),
+                                            style: TextStyle(fontSize: 12, color: p.tierColor, fontWeight: FontWeight.w600),
                                           ),
                                         ],
                                       ),

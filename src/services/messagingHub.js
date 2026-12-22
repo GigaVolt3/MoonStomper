@@ -128,7 +128,7 @@ export function createMessagingHub({ JWT_SECRET, OWNER_ID } = {}) {
       if (!conversationId) return;
       try {
         const result = await markConversationRead(conversationId, ws.userId, messageId);
-        emitToConversation(conversationId, { type: 'read.updated', ...result });
+        emitToConversation(conversationId, { type: 'read.updated', ...result, readerId: String(ws.userId) });
       } catch {}
       return;
     }

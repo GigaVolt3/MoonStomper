@@ -95,6 +95,8 @@ class _MediaImageViewState extends State<MediaImageView> {
   static final Map<String, String> _unfurlCache = <String, String>{};
   String? _directUrl;
   bool _isUnfurling = false;
+  bool _unfurlFailed = false;
+  int _retrySeq = 0;
 
   @override
   void initState() {
@@ -111,6 +113,7 @@ class _MediaImageViewState extends State<MediaImageView> {
   }
 
   void _checkUnfurl() {
+    _unfurlFailed = false;
     final String raw = widget.imageUrl.trim();
     if (MediaImageView.isUnfurlableGifPage(raw)) {
       if (_unfurlCache.containsKey(raw)) {
@@ -145,8 +148,9 @@ class _MediaImageViewState extends State<MediaImageView> {
 
     if (mounted) {
       setState(() {
-        _directUrl = raw;
+        _directUrl = null;
         _isUnfurling = false;
+        _unfurlFailed = true;
       });
     }
   }
@@ -186,7 +190,7 @@ class _MediaImageViewState extends State<MediaImageView> {
           color: AppColors.mediaInk,
           border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
         ),
-        child: const Center(
+        child: Center(
           child: SizedBox(
             width: 22,
             height: 22,
@@ -194,6 +198,18 @@ class _MediaImageViewState extends State<MediaImageView> {
           ),
         ),
       );
+    }
+
+    if (_unfurlFailed) {
+      return _buildErrorPlaceholder(radius, () {
+        final String raw = widget.imageUrl.trim();
+        _unfurlCache.remove(raw);
+        setState(() {
+          _unfurlFailed = false;
+          _isUnfurling = true;
+          _unfurlUrl(raw);
+        });
+      });
     }
 
     if (isVideo) {
@@ -221,7 +237,7 @@ class _MediaImageViewState extends State<MediaImageView> {
                   color: AppColors.cyan.withValues(alpha: 0.15),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.play_arrow_rounded, color: AppColors.cyan, size: 24),
+                child: Icon(Icons.play_arrow_rounded, color: AppColors.cyan, size: 24),
               ),
               const SizedBox(width: 12),
               Flexible(
@@ -231,14 +247,14 @@ class _MediaImageViewState extends State<MediaImageView> {
                   children: [
                     Text(
                       widget.caption ?? fullUrl.split('/').last.split('?').first,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white),
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 3),
-                    const Text(
-                      'Video Stream • Click to play in browser',
-                      style: TextStyle(fontSize: 11, color: AppColors.textSecondaryDark),
+                    Text(
+                      'Video stream • click to play in browser',
+                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                     ),
                   ],
                 ),
@@ -270,6 +286,7 @@ class _MediaImageViewState extends State<MediaImageView> {
           children: [
             Flexible(
               child: Image.network(
+                key: ValueKey<String>('$fullUrl#$_retrySeq'),
                 fullUrl,
                 headers: headers,
                 fit: widget.fit,
@@ -278,8 +295,8 @@ class _MediaImageViewState extends State<MediaImageView> {
                   return Container(
                     height: 160,
                     alignment: Alignment.center,
-                    color: AppColors.darkCard,
-                    child: const SizedBox(
+                    color: AppColors.card,
+                    child: SizedBox(
                       width: 24,
                       height: 24,
                       child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.gold),
@@ -291,11 +308,11 @@ class _MediaImageViewState extends State<MediaImageView> {
                     height: 90,
                     padding: AppSpacing.h14v10,
                     alignment: Alignment.center,
-                    color: AppColors.darkCard,
+                    color: AppColors.card,
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.broken_image_outlined, color: AppColors.textSecondaryDark, size: 20),
+                        Icon(Icons.broken_image_outlined, color: AppColors.textSecondary, size: 20),
                         const SizedBox(width: 8),
                         Flexible(
                           child: Text(
@@ -306,8 +323,14 @@ class _MediaImageViewState extends State<MediaImageView> {
                           ),
                         ),
                         const SizedBox(width: 8),
+                        TextButton.icon(
+                          icon: const Icon(Icons.refresh, size: 16),
+                          label: const Text('Retry'),
+                          onPressed: () =>
+                              setState(() => _retrySeq++),
+                        ),
                         IconButton(
-                          icon: const Icon(Icons.open_in_new, size: 16, color: AppColors.gold),
+                          icon: Icon(Icons.open_in_new, size: 16, color: AppColors.gold),
                           tooltip: 'Open in browser',
                           onPressed: () => AuthController.openUrlInBrowser(fullUrl),
                         ),
@@ -323,13 +346,50 @@ class _MediaImageViewState extends State<MediaImageView> {
                 color: Colors.black.withValues(alpha: 0.65),
                 child: Text(
                   widget.caption!,
-                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryDark, fontStyle: FontStyle.italic),
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary, fontStyle: FontStyle.italic),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildErrorPlaceholder(BorderRadius radius, VoidCallback onRetry) {
+    return Container(
+      height: 90,
+      constraints: BoxConstraints(maxWidth: widget.maxWidth ?? double.infinity),
+      margin: AppSpacing.v6,
+      padding: AppSpacing.h14v10,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        color: AppColors.card,
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          Icon(Icons.broken_image_outlined,
+              color: AppColors.textSecondary, size: 20),
+          const SizedBox(width: 8),
+          const Flexible(
+            child: Text(
+              'Image unavailable',
+              style: TextStyle(fontSize: 14),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton.icon(
+            icon: const Icon(Icons.refresh, size: 16),
+            label: const Text('Retry'),
+            onPressed: onRetry,
+          ),
+        ],
       ),
     );
   }
@@ -348,7 +408,23 @@ class _MediaImageViewState extends State<MediaImageView> {
                 maxScale: 4.0,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
-                  child: Image.network(fullUrl, headers: headers, fit: BoxFit.contain),
+                  child: Image.network(
+                  fullUrl,
+                  headers: headers,
+                  fit: BoxFit.contain,
+                  errorBuilder: (context, error, stackTrace) => Container(
+                    padding: AppSpacing.all16,
+                    color: AppColors.surface,
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(Icons.broken_image_outlined, size: 20),
+                        SizedBox(width: 8),
+                        Flexible(child: Text('Image unavailable')),
+                      ],
+                    ),
+                  ),
+                ),
                 ),
               ),
               Positioned(

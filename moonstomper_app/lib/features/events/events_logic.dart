@@ -1,14 +1,28 @@
 import '../../models/event_model.dart';
 import 'date_sort.dart';
 
-
 bool isUpcomingEvent(EventModel e, DateTime now) {
   if (e.status == 'completed' ||
       e.status == 'cancelled' ||
-      e.status == 'deleted') return false;
+      e.status == 'deleted') {
+    return false;
+  }
   final bool isPast = e.startTime != null && e.startTime!.isBefore(now);
   if (!isPast || e.status == 'paused') return true;
   return false;
+}
+
+/// Signing up stops making sense once an event is closed or well under way.
+/// Late joiners keep the button for the first three hours.
+bool isEventOver(EventModel e, DateTime now) {
+  if (e.status == 'paused') return false;
+  if (e.status == 'completed' ||
+      e.status == 'cancelled' ||
+      e.status == 'deleted') {
+    return true;
+  }
+  final DateTime? start = e.startTime;
+  return start != null && now.difference(start) > const Duration(hours: 3);
 }
 
 String eventTypeLabelFor(EventModel e) {
@@ -54,7 +68,6 @@ List<EventModel> filteredEventsFor({
 }) {
   List<EventModel> filtered = List<EventModel>.from(allEvents);
 
-
   if (selectedServerFilter != 'all') {
     filtered =
         filtered.where((e) => e.guildId == selectedServerFilter).toList();
@@ -65,7 +78,6 @@ List<EventModel> filteredEventsFor({
         .where((e) => e.eventType.toLowerCase() == selectedEventType)
         .toList();
   }
-
 
   if (currentFilter == 'history') {
     filtered = filtered.where((e) {
@@ -80,7 +92,6 @@ List<EventModel> filteredEventsFor({
       }
       return true;
     }).toList();
-
 
     sortByDate<EventModel>(
       filtered,
@@ -97,7 +108,6 @@ List<EventModel> filteredEventsFor({
       idOf: (EventModel e) => e.id,
     );
   } else {
-
     filtered = filtered.where((e) => isUpcomingEvent(e, now)).toList();
     sortByDate<EventModel>(
       filtered,
@@ -119,6 +129,21 @@ Map<String, String> uniqueServersFor(List<EventModel> allEvents) {
     }
   }
   return servers;
+}
+
+/// True only when the profile fetch succeeded and no in-game name is set.
+/// A failed fetch (null) must not block event details.
+bool ignGateBlocks(String? ign) => ign != null && ign.trim().isEmpty;
+
+/// First required custom field with an empty value, or null when valid.
+String? missingRequiredFieldLabel(
+  List<EventCustomFieldModel> fields,
+  Map<String, String> values,
+) {
+  for (final EventCustomFieldModel f in fields) {
+    if (f.required && (values[f.id] ?? '').trim().isEmpty) return f.label;
+  }
+  return null;
 }
 
 bool canManageAnyEvent(dynamic user) {

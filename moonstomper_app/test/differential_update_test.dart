@@ -880,7 +880,7 @@ void main() {
         ),
       );
 
-      expect(find.text('DELTA PATCH'), findsOneWidget);
+      expect(find.text('Delta patch'), findsOneWidget);
       expect(find.textContaining('Voice call active'), findsOneWidget);
       expect(find.text('Update v9.9.9 Verified & Ready'), findsOneWidget);
 
@@ -1009,7 +1009,7 @@ void main() {
 
       await tester.tap(find.text('Open Updates'));
       await tester.pumpAndSettle();
-      expect(find.text('UPDATE AVAILABLE'), findsOneWidget);
+      expect(find.text('Update available'), findsOneWidget);
 
       // Trigger download while the dialog stays open; dialog must react without reopening.
       late Future<void> dlFuture;
@@ -1021,7 +1021,7 @@ void main() {
         }
       });
       await tester.pump();
-      expect(find.text('DOWNLOADING'), findsOneWidget);
+      expect(find.text('Downloading'), findsOneWidget);
 
       await tester.runAsync(() async {
         allowFinish.complete();
@@ -1030,7 +1030,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(service.status, UpdateStatus.readyToInstall);
-      expect(find.text('READY TO INSTALL'), findsOneWidget);
+      expect(find.text('Ready to install'), findsOneWidget);
       expect(find.text('Update v9.9.9 Verified & Ready'), findsOneWidget);
       expect(find.text('Install Update'), findsOneWidget);
 

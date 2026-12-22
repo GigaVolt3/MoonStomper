@@ -139,7 +139,7 @@ class RedeemCodesController extends ChangeNotifier {
   String get carouselPositionLabel {
     final RedeemCodeEntry? entry = carouselEntry;
     if (entry == null) {
-      return allActiveCodes.isEmpty ? 'No active codes' : 'All Done!';
+      return allActiveCodes.isEmpty ? 'No active codes' : 'All done';
     }
     final List<RedeemCodeEntry> unused = unusedActiveCodes;
     final int unusedIdx =

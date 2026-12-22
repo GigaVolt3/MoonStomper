@@ -196,6 +196,7 @@ void showAppToast(
             Semantics(liveRegion: true, label: message, child: Text(message)),
         backgroundColor: isError ? AppColors.crimson : AppColors.jade,
         duration: duration,
+        persist: false,
         action: actionLabel == null
             ? null
             : SnackBarAction(label: actionLabel, onPressed: onAction ?? () {}),

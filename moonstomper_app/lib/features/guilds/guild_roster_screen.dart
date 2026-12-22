@@ -6,6 +6,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_error_state.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/skeleton_loader.dart';
 
@@ -30,6 +31,7 @@ class GuildRosterScreen extends StatefulWidget {
 
 class _GuildRosterScreenState extends State<GuildRosterScreen> {
   bool _loading = true;
+  String? _error;
   bool _advanced = false;
   bool _showAll = true;
   String _period = 'weekly';
@@ -66,7 +68,10 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       _guildId ??= await _resolveGuildId();
       if (_guildId == null || _guildId!.isEmpty) {
@@ -102,8 +107,12 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
         }
       }
     } catch (e) {
-      debugPrint('$e');
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = e is ApiException ? e.message : 'Could not load the roster. Try again.';
+        });
+      }
     }
   }
 
@@ -188,11 +197,18 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
         ],
       );
     }
+    if (_error != null) {
+      return AppErrorState(
+        title: 'Could not load players',
+        message: _error!,
+        onRetry: _load,
+      );
+    }
     if (_guildId == null) {
       return const EmptyState(
         icon: Icons.groups_outlined,
         title: 'No guild selected',
-        message: 'Join a guild or select one in Guild Rewards first.',
+        message: 'Join a guild or select one in Guild rewards first.',
       );
     }
     final members = _members;
@@ -204,7 +220,6 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
         padding: AppSpacing.all16,
         children: [
           Text(_guildName, style: AppTypography.bodyMediumDark),
-          const Text('Guild', style: AppTypography.displayLargeDark),
           const SizedBox(height: AppSpacing.xs),
           Text(
             _isAdmin
@@ -220,14 +235,14 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.shield_outlined,
+                      Icon(Icons.shield_outlined,
                           size: 18, color: AppColors.gold),
                       const SizedBox(width: 6),
                       Text(heading, style: AppTypography.label13SemiBold),
                       const Spacer(),
-                      const Text('ADMIN',
+                      Text('ADMIN',
                           style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               color: AppColors.gold,
                               fontWeight: FontWeight.w800)),
                     ],
@@ -250,7 +265,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
                           labelStyle: TextStyle(
                             color: _period == p.$1
                                 ? AppColors.gold
-                                : AppColors.textSecondaryDark,
+                                : AppColors.textSecondary,
                             fontWeight: FontWeight.w600,
                           ),
                           onSelected: (_) {
@@ -267,7 +282,6 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
                     contentPadding: EdgeInsets.zero,
                     dense: true,
                     value: _showAll,
-                    activeColor: AppColors.gold,
                     title: const Text('Show all names'),
                     subtitle: const Text(
                         'Include unregistered / OCR names. Untick for verified-only.'),
@@ -322,16 +336,16 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
                 height: 38,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: AppColors.darkCardHover,
+                  color: AppColors.cardHover,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.darkBorder),
+                  border: Border.all(color: AppColors.border),
                 ),
                 child: Text(
                   (m['ign']?.toString().trim().isNotEmpty == true
                           ? m['ign'].toString().trim()[0]
                           : '?')
                       .toUpperCase(),
-                  style: const TextStyle(
+                  style: TextStyle(
                       color: AppColors.gold, fontWeight: FontWeight.bold),
                 ),
               ),
@@ -351,7 +365,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
                         ),
                         if (verified) ...[
                           const SizedBox(width: 5),
-                          const Icon(Icons.verified,
+                          Icon(Icons.verified,
                               size: 15, color: AppColors.jade),
                         ],
                       ],
@@ -371,7 +385,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
                 children: [
                   Text(activity,
                       style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 13)),
+                          fontWeight: FontWeight.bold, fontSize: 14)),
                   const Text('activity', style: AppTypography.caption12),
                 ],
               ),
@@ -408,7 +422,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
     ];
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.darkSurface,
+      backgroundColor: AppColors.surface,
       isScrollControlled: true,
       builder: (ctx) => SafeArea(
         child: SingleChildScrollView(
@@ -423,7 +437,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
                         style: AppTypography.heading18Bold),
                   ),
                   if (m['verified'] == true)
-                    const Icon(Icons.verified, color: AppColors.jade, size: 18),
+                    Icon(Icons.verified, color: AppColors.jade, size: 18),
                   IconButton(
                       onPressed: () => Navigator.pop(ctx),
                       icon: const Icon(Icons.close)),

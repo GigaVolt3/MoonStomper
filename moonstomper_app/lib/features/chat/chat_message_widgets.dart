@@ -15,7 +15,7 @@ Widget buildMessageText(String text) {
   if (!emojiRegExp.hasMatch(text)) {
     return SelectableText(
       text,
-      style: const TextStyle(fontSize: 13.5, height: 1.4),
+      style: const TextStyle(fontSize: 14, height: 1.4),
     );
   }
 
@@ -61,8 +61,8 @@ Widget buildMessageText(String text) {
 
   return SelectableText.rich(
     TextSpan(
-      style: const TextStyle(
-          fontSize: 13.5, height: 1.4, color: AppColors.textPrimaryDark),
+      style: TextStyle(
+          fontSize: 14, height: 1.4, color: AppColors.text),
       children: spans,
     ),
   );
@@ -121,14 +121,14 @@ class ChatMessageTile extends StatelessWidget {
         alignment: Alignment.centerLeft,
         padding: AppSpacing.h20,
         color: AppColors.discordBlurple.withValues(alpha: 0.25),
-        child: const Icon(Icons.reply,
+        child: Icon(Icons.reply,
             color: AppColors.discordTextActive),
       ),
       secondaryBackground: Container(
         alignment: Alignment.centerRight,
         padding: AppSpacing.h20,
         color: AppColors.crimson.withValues(alpha: 0.25),
-        child: const Icon(Icons.delete_outline,
+        child: Icon(Icons.delete_outline,
             color: AppColors.crimson),
       ),
       confirmDismiss: (DismissDirection direction) async {
@@ -178,14 +178,14 @@ class ChatMessageTile extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.reply,
+                      Icon(Icons.reply,
                           size: 13,
                           color: AppColors.gold),
                       const SizedBox(width: 4),
                       Text(
                         'Replying to @$replyAuthor',
-                        style: const TextStyle(
-                          fontSize: 11,
+                        style: TextStyle(
+                          fontSize: 12,
                           color: AppColors.gold,
                           fontWeight: FontWeight.w600,
                         ),
@@ -199,7 +199,7 @@ class ChatMessageTile extends StatelessWidget {
                             overflow:
                                 TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               color: AppColors
                                   .discordTextMuted
                                   .withValues(
@@ -222,7 +222,7 @@ class ChatMessageTile extends StatelessWidget {
 
               CircleAvatar(
                 radius: 16,
-                backgroundColor: AppColors.darkCardHover,
+                backgroundColor: AppColors.cardHover,
                 backgroundImage:
                     msg.authorAvatar != null &&
                             msg.authorAvatar!.isNotEmpty
@@ -235,7 +235,7 @@ class ChatMessageTile extends StatelessWidget {
                             ? msg.authorName[0]
                                 .toUpperCase()
                             : 'W',
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontSize: 12,
                             color: AppColors.gold),
                       )
@@ -255,7 +255,7 @@ class ChatMessageTile extends StatelessWidget {
                           msg.authorName,
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
-                            fontSize: 13,
+                            fontSize: 14,
                             color: authorColor,
                           ),
                         ),
@@ -264,7 +264,7 @@ class ChatMessageTile extends StatelessWidget {
                           Formatters.timeAgo(
                               msg.timestamp),
                           style: const TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               color: AppColors
                                   .textMutedDark),
                         ),
@@ -273,7 +273,7 @@ class ChatMessageTile extends StatelessWidget {
                           const Text(
                             '(sending...)',
                             style: TextStyle(
-                                fontSize: 11,
+                                fontSize: 12,
                                 color: AppColors
                                     .textMutedDark,
                                 fontStyle:
@@ -314,17 +314,17 @@ class ChatMessageTile extends StatelessWidget {
                             icon: const Icon(
                                 Icons.edit_outlined,
                                 size: 15),
-                            tooltip: 'Edit Message',
+                            tooltip: 'Edit message',
                             splashRadius: 16,
                             onPressed: () =>
                                 onEdit(msg),
                           ),
                           IconButton(
-                            icon: const Icon(
+                            icon: Icon(
                                 Icons.delete_outline,
                                 size: 15,
                                 color: AppColors.error),
-                            tooltip: 'Delete Message',
+                            tooltip: 'Delete message',
                             splashRadius: 16,
                             onPressed: () =>
                                 onDelete(msg),
@@ -374,7 +374,7 @@ class ChatMessageTile extends StatelessWidget {
                       Container(
                         padding: AppSpacing.all6,
                         decoration: BoxDecoration(
-                          color: AppColors.darkCardHover,
+                          color: AppColors.cardHover,
                           borderRadius:
                               BorderRadius.circular(6),
                           border: Border.all(
@@ -392,7 +392,7 @@ class ChatMessageTile extends StatelessWidget {
                               child: SelectableText(
                                 translation!,
                                 style: const TextStyle(
-                                    fontSize: 12.5,
+                                    fontSize: 14,
                                     fontStyle:
                                         FontStyle.italic),
                               ),
@@ -523,15 +523,15 @@ class _ChatTextStageState extends State<ChatTextStage> {
     bool autoTranslate = widget.autoTranslate;
     await showDialog<void>(
       context: context,
-      barrierColor: AppColors.darkCanvas.withValues(alpha: 0.65),
+      barrierColor: AppColors.canvas.withValues(alpha: 0.65),
       builder: (BuildContext dialogContext) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {
             return Dialog(
-              backgroundColor: AppColors.darkCard,
+              backgroundColor: AppColors.card,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
-                side: const BorderSide(color: AppColors.darkBorder),
+                side: BorderSide(color: AppColors.border),
               ),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 320),
@@ -541,10 +541,10 @@ class _ChatTextStageState extends State<ChatTextStage> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Text(
+                      Text(
                         'Channel settings',
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: 16,
                           fontWeight: FontWeight.w700,
                           color: AppColors.discordTextActive,
                         ),
@@ -576,11 +576,11 @@ class _ChatTextStageState extends State<ChatTextStage> {
                       const SizedBox(height: 8),
                       Row(
                         children: [
-                          const Expanded(
+                          Expanded(
                             child: Text(
                               'Auto-translate incoming',
                               style: TextStyle(
-                                fontSize: 13,
+                                fontSize: 14,
                                 color: AppColors.discordTextNormal,
                               ),
                             ),
@@ -608,7 +608,7 @@ class _ChatTextStageState extends State<ChatTextStage> {
                               minimumSize: const Size(0, 32),
                               tapTargetSize:
                                   MaterialTapTargetSize.shrinkWrap,
-                              textStyle: const TextStyle(fontSize: 12.5),
+                              textStyle: const TextStyle(fontSize: 14),
                             ),
                             onPressed: () {
                               widget.onRefresh();
@@ -622,7 +622,7 @@ class _ChatTextStageState extends State<ChatTextStage> {
                               minimumSize: const Size(0, 32),
                               tapTargetSize:
                                   MaterialTapTargetSize.shrinkWrap,
-                              textStyle: const TextStyle(fontSize: 12.5),
+                              textStyle: const TextStyle(fontSize: 14),
                             ),
                             onPressed: () =>
                                 Navigator.of(dialogContext).pop(),
@@ -653,8 +653,8 @@ class _ChatTextStageState extends State<ChatTextStage> {
       children: [
         Text(
           label,
-          style: const TextStyle(
-            fontSize: 11,
+          style: TextStyle(
+            fontSize: 12,
             fontWeight: FontWeight.w600,
             color: AppColors.discordTextMuted,
           ),
@@ -663,10 +663,10 @@ class _ChatTextStageState extends State<ChatTextStage> {
         DropdownButton<String>(
           value: value,
           isExpanded: true,
-          dropdownColor: AppColors.darkCard,
+          dropdownColor: AppColors.card,
           underline: const SizedBox.shrink(),
-          style: const TextStyle(
-            fontSize: 13,
+          style: TextStyle(
+            fontSize: 14,
             color: AppColors.discordTextActive,
           ),
           items: items
@@ -674,8 +674,8 @@ class _ChatTextStageState extends State<ChatTextStage> {
                     value: entry,
                     child: Text(
                       labelFor != null ? labelFor(entry) : entry,
-                      style: const TextStyle(
-                        fontSize: 13,
+                      style: TextStyle(
+                        fontSize: 14,
                         color: AppColors.discordTextActive,
                       ),
                     ),
@@ -695,15 +695,15 @@ class _ChatTextStageState extends State<ChatTextStage> {
     return Container(
       height: 48,
       padding: const EdgeInsets.symmetric(horizontal: 6),
-      decoration: const BoxDecoration(
-        color: AppColors.darkSurface,
-        border: Border(bottom: BorderSide(color: AppColors.darkBorder)),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        border: Border(bottom: BorderSide(color: AppColors.border)),
       ),
       child: Row(
         children: [
           if (widget.onBack != null)
             IconButton(
-              icon: const Icon(Icons.arrow_back,
+              icon: Icon(Icons.arrow_back,
                   size: 20, color: AppColors.discordTextNormal),
               tooltip: 'Back',
               padding: EdgeInsets.zero,
@@ -715,14 +715,14 @@ class _ChatTextStageState extends State<ChatTextStage> {
               child: TextField(
                 controller: _searchController,
                 autofocus: true,
-                style: const TextStyle(
-                  fontSize: 13.5,
+                style: TextStyle(
+                  fontSize: 14,
                   color: AppColors.discordTextActive,
                 ),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   hintText: 'Search messages',
                   hintStyle: TextStyle(
-                    fontSize: 13.5,
+                    fontSize: 14,
                     color: AppColors.discordTextMuted,
                   ),
                   prefixIcon: Icon(Icons.search,
@@ -754,9 +754,9 @@ class _ChatTextStageState extends State<ChatTextStage> {
                           channel == null
                               ? 'Select a channel'
                               : '# ${channel.name}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.w700,
-                            fontSize: 15,
+                            fontSize: 16,
                             color: AppColors.discordTextActive,
                           ),
                           overflow: TextOverflow.ellipsis,
@@ -769,14 +769,14 @@ class _ChatTextStageState extends State<ChatTextStage> {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: AppColors.darkCard,
+                            color: AppColors.card,
                             borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: AppColors.darkBorder),
+                            border: Border.all(color: AppColors.border),
                           ),
-                          child: const Text(
+                          child: Text(
                             'Discord mirror',
                             style: TextStyle(
-                              fontSize: 10.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: AppColors.discordTextMuted,
                             ),
@@ -809,14 +809,14 @@ class _ChatTextStageState extends State<ChatTextStage> {
           ),
           if (wide)
             IconButton(
-              icon: const Icon(Icons.refresh,
+              icon: Icon(Icons.refresh,
                   size: 18, color: AppColors.discordTextNormal),
               tooltip: 'Refresh messages',
               splashRadius: 16,
               onPressed: widget.onRefresh,
             ),
           IconButton(
-            icon: const Icon(Icons.settings_outlined,
+            icon: Icon(Icons.settings_outlined,
                 size: 19, color: AppColors.discordTextNormal),
             tooltip: 'Channel settings',
             splashRadius: 16,
@@ -837,7 +837,7 @@ class _ChatTextStageState extends State<ChatTextStage> {
                 m.authorName.toLowerCase().contains(_searchQuery))
             .toList();
     return Container(
-      color: AppColors.darkSurface,
+      color: AppColors.surface,
       child: Stack(
         children: [
           Column(
@@ -845,7 +845,7 @@ class _ChatTextStageState extends State<ChatTextStage> {
               if (widget.showHeader) _buildHeader(context),
               Expanded(
                 child: widget.isLoading
-                    ? const Center(
+                    ? Center(
                         child: CircularProgressIndicator(
                             color: AppColors.discordBlurple))
                     : widget.messages.isEmpty
@@ -857,11 +857,11 @@ class _ChatTextStageState extends State<ChatTextStage> {
                                   Container(
                                     width: 60,
                                     height: 60,
-                                    decoration: const BoxDecoration(
+                                    decoration: BoxDecoration(
                                       color: AppColors.discordInput,
                                       shape: BoxShape.circle,
                                     ),
-                                    child: const Center(
+                                    child: Center(
                                       child: Icon(Icons.tag,
                                           size: 32,
                                           color: AppColors.discordTextMuted),
@@ -869,7 +869,7 @@ class _ChatTextStageState extends State<ChatTextStage> {
                                   ),
                                   const SizedBox(height: 12),
                                   if (widget.channel == null)
-                                    const Text(
+                                    Text(
                                       'Pick a channel to start chatting',
                                       style: TextStyle(
                                         fontSize: 16,
@@ -880,7 +880,7 @@ class _ChatTextStageState extends State<ChatTextStage> {
                                   else ...[
                                     Text(
                                       'Welcome to #${widget.channel!.name}.',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 20,
                                         fontWeight: FontWeight.w700,
                                         color: AppColors.discordTextActive,
@@ -889,8 +889,8 @@ class _ChatTextStageState extends State<ChatTextStage> {
                                     const SizedBox(height: 6),
                                     Text(
                                       'This is the start of the #${widget.channel!.name} channel.',
-                                      style: const TextStyle(
-                                        fontSize: 13,
+                                      style: TextStyle(
+                                        fontSize: 14,
                                         color: AppColors.discordTextMuted,
                                       ),
                                     ),
@@ -920,7 +920,7 @@ class _ChatTextStageState extends State<ChatTextStage> {
                                       tapTargetSize:
                                           MaterialTapTargetSize.shrinkWrap,
                                       textStyle: const TextStyle(
-                                        fontSize: 11.5,
+                                        fontSize: 12,
                                         fontWeight: FontWeight.w500,
                                       ),
                                     ),
@@ -969,19 +969,19 @@ class _ChatTextStageState extends State<ChatTextStage> {
                 Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: const BoxDecoration(
-                    color: AppColors.darkCard,
+                  decoration: BoxDecoration(
+                    color: AppColors.card,
                     border: Border(
-                        top: BorderSide(color: AppColors.darkBorder)),
+                        top: BorderSide(color: AppColors.border)),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.reply,
+                      Icon(Icons.reply,
                           size: 14, color: AppColors.gold),
                       const SizedBox(width: 6),
                       Text(
                         'Replying to @${widget.replyingTo!.authorName}: ',
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                             color: AppColors.gold),
@@ -1009,7 +1009,7 @@ class _ChatTextStageState extends State<ChatTextStage> {
                 decoration: BoxDecoration(
                   color: AppColors.discordInput,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.darkBorder),
+                  border: Border.all(color: AppColors.border),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -1022,7 +1022,7 @@ class _ChatTextStageState extends State<ChatTextStage> {
                         minLines: 1,
                         keyboardType: TextInputType.multiline,
                         textInputAction: TextInputAction.newline,
-                        style: const TextStyle(
+                        style: TextStyle(
                             color: AppColors.discordTextActive, fontSize: 14),
                         decoration: InputDecoration(
                           hintText: widget.channel?.canSend == false
@@ -1032,7 +1032,7 @@ class _ChatTextStageState extends State<ChatTextStage> {
                               : (widget.channel != null
                                   ? 'Message #${widget.channel!.name}'
                                   : 'Select a channel'),
-                          hintStyle: const TextStyle(
+                          hintStyle: TextStyle(
                               color: AppColors.discordTextMuted, fontSize: 14),
                           border: InputBorder.none,
                           enabledBorder: InputBorder.none,
@@ -1045,7 +1045,7 @@ class _ChatTextStageState extends State<ChatTextStage> {
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.alternate_email,
+                      icon: Icon(Icons.alternate_email,
                           color: AppColors.discordTextMuted, size: 18),
                       tooltip: 'Mention a member',
                       splashRadius: 18,
@@ -1058,14 +1058,14 @@ class _ChatTextStageState extends State<ChatTextStage> {
                     ),
                     IconButton(
                       icon: widget.isSending
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 18,
                               height: 18,
                               child: CircularProgressIndicator(
                                   strokeWidth: 2,
                                   color: AppColors.discordBlurple),
                             )
-                          : const Icon(Icons.send_rounded,
+                          : Icon(Icons.send_rounded,
                               color: AppColors.discordBlurple, size: 20),
                       tooltip: 'Send message',
                       padding: EdgeInsets.zero,
@@ -1096,14 +1096,14 @@ class _ChatTextStageState extends State<ChatTextStage> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.arrow_downward,
+                        Icon(Icons.arrow_downward,
                             size: 16, color: AppColors.discordTextActive),
                         const SizedBox(width: 6),
                         Text(
                           widget.jumpUnreadCount > 0
                               ? '${widget.jumpUnreadCount} new'
                               : 'Latest',
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: AppColors.discordTextActive),

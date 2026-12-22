@@ -94,7 +94,7 @@ class GuildAdminEventsTab extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: AppSpacing.sm),
-                const Text(
+                Text(
                   'Create and edit events, manage templates, and curate the emoji and sticker library. The full editor keeps every existing field.',
                   style: AppTypography.body13Secondary,
                 ),
@@ -289,7 +289,7 @@ class _GuildAdminCodesTabState extends State<GuildAdminCodesTab> {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    const Text(
+                    Text(
                       'The channel binding lives in Discord, not in this app. There is no dashboard binding endpoint, so this page never shows a switch that cannot save.',
                       style: AppTypography.body13Secondary,
                     ),
@@ -302,7 +302,7 @@ class _GuildAdminCodesTabState extends State<GuildAdminCodesTab> {
               AppCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: const <Widget>[
+                  children: <Widget>[
                     Text('Bind a channel', style: AppTypography.heading15Bold),
                     SizedBox(height: 4),
                     Text('Run /exchangecode enable in the text channel that should receive new codes.', style: AppTypography.body13Secondary),
@@ -376,7 +376,7 @@ class GuildAdminSettingsTab extends StatelessWidget {
               children: <Widget>[
                 const Text('Server settings', style: AppTypography.heading16Bold),
                 const SizedBox(height: 6),
-                const Text(
+                Text(
                   'These values are sent with the server settings payload. Channels are IDs from Discord.',
                   style: AppTypography.body13Secondary,
                 ),

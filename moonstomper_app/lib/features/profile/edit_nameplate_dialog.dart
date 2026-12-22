@@ -59,6 +59,78 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
   bool _isLoadingMeta = true;
   bool _isSaving = false;
   String? _dialogError;
+  bool _allowPop = false;
+
+  late String _initIgn;
+  late String _initUid;
+  late String _initBio;
+  late String _initSect;
+  late String _initPrimary;
+  late String _initSecondary;
+  late String _initAvatar;
+  late List<String> _initSlots;
+  late List<String> _initPartners;
+  late List<String> _initDisciples;
+
+  void _takeSnapshot() {
+    _initIgn = _ignCtrl.text;
+    _initUid = _uidCtrl.text;
+    _initBio = _bioCtrl.text;
+    _initSect = _selectedSect;
+    _initPrimary = _selectedPrimary;
+    _initSecondary = _selectedSecondary;
+    _initAvatar = _avatarSource;
+    _initSlots = <String>[_slot1Name, _slot1Tier, _slot2Name, _slot2Tier, _slot3Name, _slot3Tier, _slot4Name, _slot4Tier];
+    _initPartners = List<String>.from(_partners);
+    _initDisciples = List<String>.from(_disciples);
+  }
+
+  bool get _isDirty {
+    bool eq(List<String> a, List<String> b) {
+      if (a.length != b.length) return false;
+      for (int i = 0; i < a.length; i++) {
+        if (a[i] != b[i]) return false;
+      }
+      return true;
+    }
+
+    return _ignCtrl.text != _initIgn ||
+        _uidCtrl.text != _initUid ||
+        _bioCtrl.text != _initBio ||
+        _selectedSect != _initSect ||
+        _selectedPrimary != _initPrimary ||
+        _selectedSecondary != _initSecondary ||
+        _avatarSource != _initAvatar ||
+        !eq(<String>[_slot1Name, _slot1Tier, _slot2Name, _slot2Tier, _slot3Name, _slot3Tier, _slot4Name, _slot4Tier], _initSlots) ||
+        !eq(_partners, _initPartners) ||
+        !eq(_disciples, _initDisciples);
+  }
+
+  Future<void> _requestClose() async {
+    if (!_isDirty) {
+      Navigator.pop(context);
+      return;
+    }
+    final bool discard = await showDialog<bool>(
+          context: context,
+          builder: (BuildContext ctx) => AlertDialog(
+            title: const Text('Discard changes?'),
+            content: const Text('You have unsaved changes. Discard them?'),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Keep editing'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Discard'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+    if (discard && mounted) Navigator.pop(context);
+  }
 
   @override
   void initState() {
@@ -96,6 +168,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
     _partners = List<String>.from(p.partners);
     _disciples = List<String>.from(p.disciples);
 
+    _takeSnapshot();
     _fetchMetadata();
   }
 
@@ -126,7 +199,9 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
             _sectsList =
                 (res['sects'] as List).map((e) => e.toString()).toList();
           }
+          final bool wasClean = !_isDirty;
           _matchSelectionsToLists();
+          if (wasClean) _takeSnapshot();
           _metaVersion++;
           if (res['users'] is List) {
             _registeredUsers = parseRegisteredUsers(res['users'] as List);
@@ -210,10 +285,11 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
           });
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            SnackBar(
                 content: Text('Profile saved.'),
                 backgroundColor: AppColors.jade),
           );
+          _allowPop = true;
           widget.onSaved();
           Navigator.pop(context);
         }
@@ -237,8 +313,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
     Widget option(String value, String label, String url, String hint) {
       final bool selected = effective == value;
       final bool hasImage = url.trim().isNotEmpty;
-      return Expanded(
-        child: InkWell(
+      return InkWell(
           borderRadius: BorderRadius.circular(10),
           onTap: () => setState(() => _avatarSource = value),
           child: Container(
@@ -246,21 +321,21 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
             decoration: BoxDecoration(
               color: selected
                   ? AppColors.gold.withValues(alpha: 0.12)
-                  : AppColors.darkSurface,
+                  : AppColors.surface,
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color: selected ? AppColors.gold : AppColors.darkBorder,
+                color: selected ? AppColors.gold : AppColors.border,
               ),
             ),
             child: Row(
               children: <Widget>[
                 CircleAvatar(
                   radius: 17,
-                  backgroundColor: AppColors.darkCardHover,
+                  backgroundColor: AppColors.cardHover,
                   backgroundImage: hasImage ? NetworkImage(url) : null,
                   child: hasImage
                       ? null
-                      : const Icon(Icons.person,
+                      : Icon(Icons.person,
                           size: 17, color: AppColors.gold),
                 ),
                 const SizedBox(width: 8),
@@ -271,11 +346,11 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                       Text(
                         label,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 14,
                           fontWeight: FontWeight.w700,
                           color: selected
                               ? AppColors.goldLight
-                              : AppColors.textPrimaryDark,
+                              : AppColors.text,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -283,63 +358,70 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                         hint,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          color: AppColors.textMutedDark,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textMuted,
                         ),
                       ),
                     ],
                   ),
                 ),
                 if (selected)
-                  const Icon(Icons.check_circle,
+                  Icon(Icons.check_circle,
                       size: 17, color: AppColors.gold),
               ],
             ),
           ),
-        ),
-      );
+        );
     }
+
+    final Widget discord = option(
+      'discord',
+      'Discord',
+      p.discordAvatar,
+      p.discordAvatar.isNotEmpty ? 'Use Discord picture' : 'No Discord picture',
+    );
+    final Widget inGame = option(
+      'wwm',
+      'In-game',
+      p.wwmAvatar,
+      p.wwmLinked
+          ? (p.wwmAvatar.isNotEmpty
+              ? 'Use linked game picture'
+              : 'No game picture')
+          : 'Link WWM to use',
+    );
+    // Side by side, large text would split inside words.
+    final bool largeText = MediaQuery.textScalerOf(context).scale(10) > 13;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const Text(
+        Text(
           'Profile picture',
           style: TextStyle(
-            fontSize: 13,
+            fontSize: 14,
             fontWeight: FontWeight.bold,
             color: AppColors.cyan,
           ),
         ),
         const SizedBox(height: 6),
-        Row(
-          children: <Widget>[
-            option(
-              'discord',
-              'Discord',
-              p.discordAvatar,
-              p.discordAvatar.isNotEmpty
-                  ? 'Use Discord picture'
-                  : 'No Discord picture',
-            ),
+        if (largeText)
+          Column(children: <Widget>[
+            discord,
+            const SizedBox(height: 8),
+            inGame,
+          ])
+        else
+          Row(children: <Widget>[
+            Expanded(child: discord),
             const SizedBox(width: 8),
-            option(
-              'wwm',
-              'In-game',
-              p.wwmAvatar,
-              p.wwmLinked
-                  ? (p.wwmAvatar.isNotEmpty
-                      ? 'Use linked game picture'
-                      : 'No game picture')
-                  : 'Link WWM to use',
-            ),
-          ],
-        ),
+            Expanded(child: inGame),
+          ]),
         const SizedBox(height: 5),
-        const Text(
+        Text(
           'Default uses your Discord picture first; if none, your linked in-game picture.',
-          style: TextStyle(fontSize: 11, color: AppColors.textMutedDark),
+          style: TextStyle(fontSize: 12, color: AppColors.textMuted),
         ),
       ],
     );
@@ -349,11 +431,18 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
   Widget build(BuildContext context) {
     final double screenHeight = MediaQuery.sizeOf(context).height -
         MediaQuery.viewInsetsOf(context).bottom;
-    return Dialog(
-      backgroundColor: AppColors.darkBackground,
+    return PopScope(
+      canPop: _allowPop,
+      onPopInvokedWithResult: (bool didPop, Object? result) async {
+        if (didPop) return;
+        await _requestClose();
+      },
+      child: Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      backgroundColor: AppColors.canvas,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.darkBorder),
+        side: BorderSide(color: AppColors.border),
       ),
       child: ConstrainedBox(
         constraints:
@@ -365,7 +454,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.edit_note, color: AppColors.gold, size: 24),
+                  Icon(Icons.edit_note, color: AppColors.gold, size: 24),
                   const SizedBox(width: 10),
                   const Expanded(
                     child: Text(
@@ -375,7 +464,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                   ),
                   IconButton(
                     icon: const Icon(Icons.close, size: 20),
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: _requestClose,
                   ),
                 ],
               ),
@@ -391,7 +480,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.error_outline,
+                      Icon(Icons.error_outline,
                           color: AppColors.crimson, size: 18),
                       const SizedBox(width: 8),
                       Expanded(
@@ -404,7 +493,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
               ],
               Expanded(
                 child: _isLoadingMeta
-                    ? const Center(
+                    ? Center(
                         child: CircularProgressIndicator(color: AppColors.gold))
                     : LayoutBuilder(
                         builder: (context, constraints) {
@@ -417,7 +506,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                 const SizedBox(height: 14),
                                 if (isNarrow) ...[
                                   AppTextField(
-                                    label: 'In-Game Name (IGN) *',
+                                    label: 'In-game name (IGN) *',
                                     controller: _ignCtrl,
                                     hint: 'Enter your game username',
                                   ),
@@ -433,25 +522,25 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      const Text('Sect Alignment',
+                                      Text('Sect',
                                           style: TextStyle(
                                               fontSize: 12,
                                               fontWeight: FontWeight.bold,
                                               color:
-                                                  AppColors.textSecondaryDark)),
+                                                  AppColors.textSecondary)),
                                       const SizedBox(height: 6),
-                                      DropdownButtonFormField<String>(
+                                      DropdownButtonFormField<String>(isExpanded: true, 
                                         key: ValueKey<String>(
                                             'sect_$_metaVersion'),
                                         initialValue: _selectedSect,
-                                        dropdownColor: AppColors.darkSurface,
+                                        dropdownColor: AppColors.surface,
                                         decoration: InputDecoration(
                                           contentPadding: AppSpacing.h10v8,
                                           border: OutlineInputBorder(
                                               borderRadius:
                                                   BorderRadius.circular(8)),
                                           filled: true,
-                                          fillColor: AppColors.darkSurface,
+                                          fillColor: AppColors.surface,
                                         ),
                                         items: nameplateOptionsWith(
                                                 _sectsList, _selectedSect)
@@ -474,7 +563,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                       Expanded(
                                         flex: 3,
                                         child: AppTextField(
-                                          label: 'In-Game Name (IGN) *',
+                                          label: 'In-game name (IGN) *',
                                           controller: _ignCtrl,
                                           hint: 'Enter your game username',
                                         ),
@@ -496,19 +585,19 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            const Text('Sect Alignment',
+                                            const Text('Sect',
                                                 style: TextStyle(
                                                     fontSize: 12,
                                                     fontWeight: FontWeight.bold,
                                                     color: AppColors
                                                         .textSecondaryDark)),
                                             const SizedBox(height: 6),
-                                            DropdownButtonFormField<String>(
+                                            DropdownButtonFormField<String>(isExpanded: true, 
                                               key: ValueKey<String>(
                                                   'sect_$_metaVersion'),
                                               initialValue: _selectedSect,
                                               dropdownColor:
-                                                  AppColors.darkSurface,
+                                                  AppColors.surface,
                                               decoration: InputDecoration(
                                                 contentPadding:
                                                     AppSpacing.h10v8,
@@ -518,7 +607,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                                             8)),
                                                 filled: true,
                                                 fillColor:
-                                                    AppColors.darkSurface,
+                                                    AppColors.surface,
                                               ),
                                               items: nameplateOptionsWith(
                                                       _sectsList, _selectedSect)
@@ -542,16 +631,16 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                 ],
                                 const SizedBox(height: 14),
                                 AppTextField(
-                                  label: 'Biography / Cultivator Creed',
+                                  label: 'About',
                                   controller: _bioCtrl,
                                   maxLines: 2,
                                   hint:
                                       'Write your martial creed, motto, or playstyle...',
                                 ),
                                 const SizedBox(height: 14),
-                                const Text('Martial Loadout Weapons',
+                                Text('Weapons',
                                     style: TextStyle(
-                                        fontSize: 13,
+                                        fontSize: 14,
                                         fontWeight: FontWeight.bold,
                                         color: AppColors.cyan)),
                                 const SizedBox(height: 6),
@@ -560,24 +649,24 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      const Text('Primary Weapon',
+                                      Text('Primary weapon',
                                           style: TextStyle(
-                                              fontSize: 11,
+                                              fontSize: 12,
                                               color:
-                                                  AppColors.textSecondaryDark)),
+                                                  AppColors.textSecondary)),
                                       const SizedBox(height: 4),
-                                      DropdownButtonFormField<String>(
+                                      DropdownButtonFormField<String>(isExpanded: true, 
                                         key: ValueKey<String>(
                                             'primary_$_metaVersion'),
                                         initialValue: _selectedPrimary,
-                                        dropdownColor: AppColors.darkSurface,
+                                        dropdownColor: AppColors.surface,
                                         decoration: InputDecoration(
                                           contentPadding: AppSpacing.h10v8,
                                           border: OutlineInputBorder(
                                               borderRadius:
                                                   BorderRadius.circular(8)),
                                           filled: true,
-                                          fillColor: AppColors.darkSurface,
+                                          fillColor: AppColors.surface,
                                         ),
                                         items: nameplateOptionsWith(
                                                 _weaponsList, _selectedPrimary)
@@ -594,24 +683,24 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                         },
                                       ),
                                       const SizedBox(height: 10),
-                                      const Text('Secondary Weapon',
+                                      Text('Secondary weapon',
                                           style: TextStyle(
-                                              fontSize: 11,
+                                              fontSize: 12,
                                               color:
-                                                  AppColors.textSecondaryDark)),
+                                                  AppColors.textSecondary)),
                                       const SizedBox(height: 4),
-                                      DropdownButtonFormField<String>(
+                                      DropdownButtonFormField<String>(isExpanded: true, 
                                         key: ValueKey<String>(
                                             'secondary_$_metaVersion'),
                                         initialValue: _selectedSecondary,
-                                        dropdownColor: AppColors.darkSurface,
+                                        dropdownColor: AppColors.surface,
                                         decoration: InputDecoration(
                                           contentPadding: AppSpacing.h10v8,
                                           border: OutlineInputBorder(
                                               borderRadius:
                                                   BorderRadius.circular(8)),
                                           filled: true,
-                                          fillColor: AppColors.darkSurface,
+                                          fillColor: AppColors.surface,
                                         ),
                                         items: nameplateOptionsWith(
                                                 _weaponsList,
@@ -638,18 +727,18 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            const Text('Primary Weapon',
+                                            const Text('Primary weapon',
                                                 style: TextStyle(
-                                                    fontSize: 11,
+                                                    fontSize: 12,
                                                     color: AppColors
                                                         .textSecondaryDark)),
                                             const SizedBox(height: 4),
-                                            DropdownButtonFormField<String>(
+                                            DropdownButtonFormField<String>(isExpanded: true, 
                                               key: ValueKey<String>(
                                                   'primary_$_metaVersion'),
                                               initialValue: _selectedPrimary,
                                               dropdownColor:
-                                                  AppColors.darkSurface,
+                                                  AppColors.surface,
                                               decoration: InputDecoration(
                                                 contentPadding:
                                                     AppSpacing.h10v8,
@@ -659,7 +748,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                                             8)),
                                                 filled: true,
                                                 fillColor:
-                                                    AppColors.darkSurface,
+                                                    AppColors.surface,
                                               ),
                                               items: nameplateOptionsWith(
                                                       _weaponsList,
@@ -685,18 +774,18 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            const Text('Secondary Weapon',
+                                            const Text('Secondary weapon',
                                                 style: TextStyle(
-                                                    fontSize: 11,
+                                                    fontSize: 12,
                                                     color: AppColors
                                                         .textSecondaryDark)),
                                             const SizedBox(height: 4),
-                                            DropdownButtonFormField<String>(
+                                            DropdownButtonFormField<String>(isExpanded: true, 
                                               key: ValueKey<String>(
                                                   'secondary_$_metaVersion'),
                                               initialValue: _selectedSecondary,
                                               dropdownColor:
-                                                  AppColors.darkSurface,
+                                                  AppColors.surface,
                                               decoration: InputDecoration(
                                                 contentPadding:
                                                     AppSpacing.h10v8,
@@ -706,7 +795,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                                             8)),
                                                 filled: true,
                                                 fillColor:
-                                                    AppColors.darkSurface,
+                                                    AppColors.surface,
                                               ),
                                               items: nameplateOptionsWith(
                                                       _weaponsList,
@@ -730,26 +819,26 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                   ),
                                 ],
                                 const SizedBox(height: 16),
-                                const Text('Active Inner Ways (Internal Arts)',
+                                Text('Inner ways',
                                     style: TextStyle(
-                                        fontSize: 13,
+                                        fontSize: 14,
                                         fontWeight: FontWeight.bold,
                                         color: AppColors.violet)),
                                 const SizedBox(height: 6),
                                 Container(
                                   padding: AppSpacing.all12,
                                   decoration: BoxDecoration(
-                                    color: AppColors.darkSurface,
+                                    color: AppColors.surface,
                                     borderRadius: BorderRadius.circular(8),
                                     border:
-                                        Border.all(color: AppColors.darkBorder),
+                                        Border.all(color: AppColors.border),
                                   ),
                                   child: Column(
                                     children: [
                                       EditNameplateInnerWayRow(
                                         key: ValueKey<String>(
                                             'slot1_$_metaVersion'),
-                                        label: 'Slot 1 (Primary Art)',
+                                        label: 'Slot 1 (primary art)',
                                         currentName: _slot1Name,
                                         currentTier: _slot1Tier,
                                         onNameChanged: (n) =>
@@ -762,7 +851,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                       EditNameplateInnerWayRow(
                                         key: ValueKey<String>(
                                             'slot2_$_metaVersion'),
-                                        label: 'Slot 2 (Secondary Art)',
+                                        label: 'Slot 2 (secondary art)',
                                         currentName: _slot2Name,
                                         currentTier: _slot2Tier,
                                         onNameChanged: (n) =>
@@ -775,7 +864,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                       EditNameplateInnerWayRow(
                                         key: ValueKey<String>(
                                             'slot3_$_metaVersion'),
-                                        label: 'Slot 3 (Auxiliary Art)',
+                                        label: 'Slot 3 (auxiliary art)',
                                         currentName: _slot3Name,
                                         currentTier: _slot3Tier,
                                         onNameChanged: (n) =>
@@ -788,7 +877,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                       EditNameplateInnerWayRow(
                                         key: ValueKey<String>(
                                             'slot4_$_metaVersion'),
-                                        label: 'Slot 4 (Cultivation Art)',
+                                        label: 'Slot 4 (cultivation art)',
                                         currentName: _slot4Name,
                                         currentTier: _slot4Tier,
                                         onNameChanged: (n) =>
@@ -803,7 +892,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                 const SizedBox(height: 16),
                                 if (isNarrow) ...[
                                   EditNameplateTagPicker(
-                                    title: 'Daoist Partners',
+                                    title: 'Daoist partners',
                                     icon: Icons.favorite_border,
                                     color: AppColors.crimson,
                                     tags: _partners,
@@ -836,7 +925,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                     children: [
                                       Expanded(
                                         child: EditNameplateTagPicker(
-                                          title: 'Daoist Partners',
+                                          title: 'Daoist partners',
                                           icon: Icons.favorite_border,
                                           color: AppColors.crimson,
                                           tags: _partners,
@@ -875,18 +964,20 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                       ),
               ),
               const SizedBox(height: 14),
-              const Divider(height: 1, color: AppColors.darkBorder),
+              Divider(height: 1, color: AppColors.border),
               const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              OverflowBar(
+                alignment: MainAxisAlignment.end,
+                spacing: 12,
+                overflowSpacing: 8,
+                overflowAlignment: OverflowBarAlignment.end,
                 children: [
                   TextButton(
-                    onPressed: _isSaving ? null : () => Navigator.pop(context),
+                    onPressed: _isSaving ? null : _requestClose,
                     child: const Text('Cancel'),
                   ),
-                  const SizedBox(width: 12),
                   AppButton(
-                    label: _isSaving ? 'Saving Nameplate...' : 'Save Nameplate',
+                    label: _isSaving ? 'Saving...' : 'Save profile',
                     icon: Icons.check,
                     variant: AppButtonVariant.primary,
                     isLoading: _isSaving,
@@ -897,6 +988,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

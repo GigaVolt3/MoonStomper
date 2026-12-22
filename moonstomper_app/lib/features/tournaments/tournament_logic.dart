@@ -1,14 +1,15 @@
 import '../../models/tournament_model.dart';
 import '../events/date_sort.dart';
 
+/// Display value for optional header fields. Never invents a reward or
+/// leader: missing values show 'Not set'.
+String tournamentFieldOrNotSet(String? value) =>
+    (value == null || value.trim().isEmpty) ? 'Not set' : value.trim();
 
 String tournamentStatusLabel(String status) {
   final String s = status.toLowerCase();
   if (s == 'in_progress' || s == 'live' || s == 'active') return 'Live';
-  if (s == 'published' ||
-      s == 'open' ||
-      s == 'upcoming' ||
-      s == 'scheduled') {
+  if (s == 'published' || s == 'open' || s == 'upcoming' || s == 'scheduled') {
     return 'Registration Open';
   }
   if (s == 'paused') return 'Paused';
@@ -21,10 +22,7 @@ String tournamentStatusLabel(String status) {
 
 bool isTournamentRegistrationOpen(String status) {
   final String s = status.toLowerCase();
-  return s == 'published' ||
-      s == 'open' ||
-      s == 'upcoming' ||
-      s == 'scheduled';
+  return s == 'published' || s == 'open' || s == 'upcoming' || s == 'scheduled';
 }
 
 bool isTournamentLive(String status) {
@@ -83,7 +81,8 @@ List<TournamentModel> filteredTournamentsFor({
     return true;
   }).toList();
 
-  bool isHistorical(TournamentModel t) => _isHistoricalTournamentStatus(t.status);
+  bool isHistorical(TournamentModel t) =>
+      _isHistoricalTournamentStatus(t.status);
 
   if (directoryFilter == 'completed') {
     sortByDate<TournamentModel>(
@@ -123,13 +122,11 @@ List<TournamentParticipantModel> sortParticipantsForStandings(
   final List<TournamentParticipantModel> sortedParticipants =
       List.of(tourney.participants);
   sortedParticipants.sort((a, b) {
-
     if (a.finalPlacement > 0 && b.finalPlacement > 0) {
       return a.finalPlacement.compareTo(b.finalPlacement);
     }
     if (a.finalPlacement > 0) return -1;
     if (b.finalPlacement > 0) return 1;
-
 
     final aPodiumRank =
         (firstPodium.isNotEmpty && a.display.contains(firstPodium))
@@ -148,7 +145,6 @@ List<TournamentParticipantModel> sortParticipantsForStandings(
                     ? 3
                     : 99;
     if (aPodiumRank != bPodiumRank) return aPodiumRank.compareTo(bPodiumRank);
-
 
     if (a.wins != b.wins) return b.wins.compareTo(a.wins);
     return a.losses.compareTo(b.losses);
@@ -222,19 +218,20 @@ int furthestRoundFor(
         (p) => p.matches(participant.userId) || p.matches(participant.uid));
     if (plays && match.round > furthest) furthest = match.round;
   }
-  if (furthest == 0) return participant.finalPlacement > 0 ? maxRoundFor(tourney) : 0;
+  if (furthest == 0) {
+    return participant.finalPlacement > 0 ? maxRoundFor(tourney) : 0;
+  }
   return furthest;
 }
 
 List<TournamentMatchModel> matchesForParticipant(
     TournamentModel tourney, TournamentParticipantModel participant) {
   final List<TournamentMatchModel> list = tourney.matches
-      .where((m) => m.players.any((p) =>
-          p.matches(participant.userId) || p.matches(participant.uid)))
+      .where((m) => m.players.any(
+          (p) => p.matches(participant.userId) || p.matches(participant.uid)))
       .toList();
-  list.sort((a, b) => a.round == b.round
-      ? a.id.compareTo(b.id)
-      : a.round.compareTo(b.round));
+  list.sort((a, b) =>
+      a.round == b.round ? a.id.compareTo(b.id) : a.round.compareTo(b.round));
   return list;
 }
 

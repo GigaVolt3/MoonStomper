@@ -1,4 +1,7 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_spacing.dart';
 import 'media_view.dart';
@@ -30,16 +33,16 @@ class _MdPalette {
   factory _MdPalette.of(BuildContext context) {
     final bool dark = Theme.of(context).brightness == Brightness.dark;
     return dark
-        ? const _MdPalette(
-            textPrimary: AppColors.textPrimaryDark,
-            textMuted: AppColors.textMutedDark,
-            textSecondary: AppColors.textSecondaryDark,
+        ? _MdPalette(
+            textPrimary: AppColors.text,
+            textMuted: AppColors.textMuted,
+            textSecondary: AppColors.textSecondary,
             accent: AppColors.goldLight,
             goldAccent: AppColors.gold,
-            surface: AppColors.darkSurface,
-            border: AppColors.darkBorder,
+            surface: AppColors.surface,
+            border: AppColors.border,
             link: AppColors.cyan,
-            strong: Colors.white,
+            strong: AppColors.text,
           )
         : const _MdPalette(
             textPrimary: AppColors.textPrimaryLight,
@@ -55,7 +58,7 @@ class _MdPalette {
   }
 }
 
-class MarkdownViewer extends StatelessWidget {
+class MarkdownViewer extends StatefulWidget {
   final String markdown;
   final TextStyle? baseStyle;
 
@@ -66,16 +69,83 @@ class MarkdownViewer extends StatelessWidget {
   });
 
   @override
+  State<MarkdownViewer> createState() => _MarkdownViewerState();
+
+  /// Slug for internal wiki links ('/wiki?page=x' or '/wiki/x'), else null.
+  static String? wikiSlugFromLink(String raw) {
+    final Uri? uri = Uri.tryParse(raw.trim());
+    if (uri == null || uri.scheme.isNotEmpty) return null;
+    final List<String> segments =
+        uri.pathSegments.where((String seg) => seg.isNotEmpty).toList();
+    if (segments.isEmpty || segments.first != 'wiki') return null;
+    if (segments.length == 1) {
+      final String? page = uri.queryParameters['page'];
+      return (page == null || page.isEmpty) ? null : page;
+    }
+    return segments[1];
+  }
+
+  static bool isExternalLink(String raw) {
+    final Uri? uri = Uri.tryParse(raw.trim());
+    return uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
+  }
+
+  static Future<void> openMarkdownLink(BuildContext context, String raw) async {
+    final String? slug = wikiSlugFromLink(raw);
+    if (slug != null) {
+      try {
+        GoRouter.of(context).go('/wiki?page=${Uri.encodeComponent(slug)}');
+      } catch (_) {}
+      return;
+    }
+    if (!isExternalLink(raw)) return;
+    final Uri? uri = Uri.tryParse(raw.trim());
+    if (uri == null) return;
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+  }
+}
+
+class _MarkdownViewerState extends State<MarkdownViewer> {
+  final Map<String, TapGestureRecognizer> _recognizers =
+      <String, TapGestureRecognizer>{};
+
+  TapGestureRecognizer? _recognizerFor(String raw) {
+    if (MarkdownViewer.wikiSlugFromLink(raw) == null &&
+        !MarkdownViewer.isExternalLink(raw)) {
+      return null;
+    }
+    return _recognizers.putIfAbsent(
+      raw,
+      () => TapGestureRecognizer()
+        ..onTap = () {
+          if (mounted) MarkdownViewer.openMarkdownLink(context, raw);
+        },
+    );
+  }
+
+  @override
+  void dispose() {
+    for (final TapGestureRecognizer recognizer in _recognizers.values) {
+      recognizer.dispose();
+    }
+    _recognizers.clear();
+    super.dispose();
+  }
+
+
+  @override
   Widget build(BuildContext context) {
     final _MdPalette p = _MdPalette.of(context);
-    if (markdown.trim().isEmpty) {
+    if (widget.markdown.trim().isEmpty) {
       return Text(
         'No content available for this guide.',
         style: TextStyle(color: p.textMuted, fontStyle: FontStyle.italic),
       );
     }
 
-    final List<String> lines = markdown.split('\n');
+    final List<String> lines = widget.markdown.split('\n');
     final List<Widget> widgets = <Widget>[];
 
     bool inCodeBlock = false;
@@ -141,7 +211,7 @@ class MarkdownViewer extends StatelessWidget {
             child: Text(
               trimmed.substring(2).trim(),
               style: TextStyle(
-                fontSize: 22,
+                fontSize: 20,
                 fontWeight: FontWeight.w800,
                 color: p.accent,
                 letterSpacing: -0.3,
@@ -178,7 +248,7 @@ class MarkdownViewer extends StatelessWidget {
             child: Text(
               trimmed.substring(4).trim(),
               style: TextStyle(
-                fontSize: 15,
+                fontSize: 16,
                 fontWeight: FontWeight.w600,
                 color: p.accent,
               ),
@@ -205,9 +275,11 @@ class MarkdownViewer extends StatelessWidget {
             child: Text.rich(
               _parseInlineMarkdown(
                 quoteText,
+                context: context,
+              recognizerFor: _recognizerFor,
                 palette: p,
                 defaultStyle: TextStyle(
-                  fontSize: 13.5,
+                  fontSize: 14,
                   height: 1.5,
                   fontStyle: FontStyle.italic,
                   color: p.accent,
@@ -236,6 +308,8 @@ class MarkdownViewer extends StatelessWidget {
                   child: Text.rich(
                     _parseInlineMarkdown(
                       itemText,
+                      context: context,
+              recognizerFor: _recognizerFor,
                       palette: p,
                       defaultStyle: AppTypography.body14PrimaryHeight
                           .copyWith(color: p.textPrimary),
@@ -273,6 +347,8 @@ class MarkdownViewer extends StatelessWidget {
                   child: Text.rich(
                     _parseInlineMarkdown(
                       itemText,
+                      context: context,
+              recognizerFor: _recognizerFor,
                       palette: p,
                       defaultStyle: AppTypography.body14PrimaryHeight
                           .copyWith(color: p.textPrimary),
@@ -293,10 +369,12 @@ class MarkdownViewer extends StatelessWidget {
           child: Text.rich(
             _parseInlineMarkdown(
               trimmed,
+              context: context,
+              recognizerFor: _recognizerFor,
               palette: p,
-              defaultStyle: baseStyle ??
+              defaultStyle: widget.baseStyle ??
                   TextStyle(
-                    fontSize: 14.5,
+                    fontSize: 14,
                     height: 1.6,
                     color: p.textPrimary,
                   ),
@@ -332,7 +410,7 @@ class MarkdownViewer extends StatelessWidget {
         code,
         style: TextStyle(
           fontFamily: 'Courier',
-          fontSize: 12.5,
+          fontSize: 14,
           height: 1.4,
           color: p.link,
         ),
@@ -343,6 +421,8 @@ class MarkdownViewer extends StatelessWidget {
 
   static TextSpan _parseInlineMarkdown(
     String text, {
+    required BuildContext context,
+    required TapGestureRecognizer? Function(String url) recognizerFor,
     required TextStyle defaultStyle,
     required _MdPalette palette,
   }) {
@@ -408,6 +488,7 @@ class MarkdownViewer extends StatelessWidget {
                 fontWeight: FontWeight.w600,
                 decoration: TextDecoration.underline,
               ),
+              recognizer: recognizerFor(url),
             ),
           );
         }
@@ -507,6 +588,7 @@ class MarkdownViewer extends StatelessWidget {
                 fontWeight: FontWeight.w500,
                 decoration: TextDecoration.underline,
               ),
+              recognizer: recognizerFor(matchedText),
             ),
           );
         }

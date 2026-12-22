@@ -113,7 +113,7 @@ void main() {
       expect(screen, contains('_suggestEdit'));
       // article view, history and publish/submit entry points
       expect(detail, contains('WikiHistoryDialog'));
-      expect(detail, contains('Suggest Edit'));
+      expect(detail, contains('Suggest an edit'));
       expect(detail, contains('Publish'));
     });
   });

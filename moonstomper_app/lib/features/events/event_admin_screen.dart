@@ -1,3 +1,4 @@
+import '../../widgets/owned_controllers.dart';
 import '../../models/event_model.dart';
 import 'dart:async';
 
@@ -12,13 +13,13 @@ import '../../core/theme/app_spacing.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../widgets/app_button.dart';
+import '../../core/utils/formatters.dart';
+import '../../widgets/app_badge.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_error_state.dart';
 import 'event_admin_parsers.dart';
 import 'event_editor_dialog.dart';
 import '../../core/theme/app_typography.dart';
-
-
-
 
 class EventAdminScreen extends StatefulWidget {
   const EventAdminScreen({super.key});
@@ -45,6 +46,10 @@ class _EventAdminScreenState extends State<EventAdminScreen>
       <String, List<Map<String, dynamic>>>{};
   final Map<String, List<String>> _judges = <String, List<String>>{};
   final Set<String> _expanded = <String>{};
+  final Set<String> _detailsLoaded = <String>{};
+  final Set<String> _loadingDetails = <String>{};
+  final Map<String, String> _detailErrors = <String, String>{};
+  final Set<String> _showAllParticipants = <String>{};
   bool _loading = false;
   String? _error;
 
@@ -87,8 +92,10 @@ class _EventAdminScreenState extends State<EventAdminScreen>
       _error = null;
     });
     try {
-      final List<dynamic> results = await Future.wait<dynamic>(<Future<dynamic>>[
-        ApiClient.instance.get(ApiEndpoints.guildEvents(guildId), useCache: false),
+      final List<dynamic> results =
+          await Future.wait<dynamic>(<Future<dynamic>>[
+        ApiClient.instance
+            .get(ApiEndpoints.guildEvents(guildId), useCache: false),
         ApiClient.instance
             .get(ApiEndpoints.guildEventTemplates(guildId), useCache: false),
       ]);
@@ -100,9 +107,6 @@ class _EventAdminScreenState extends State<EventAdminScreen>
         _templates = EventAdminParsers.rows(results[1]);
         _loading = false;
       });
-      for (final Map<String, dynamic> event in _events.take(12)) {
-        unawaited(_loadEventDetails(guildId, EventAdminParsers.id(event)));
-      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -112,10 +116,21 @@ class _EventAdminScreenState extends State<EventAdminScreen>
     }
   }
 
+  Future<void> _ensureEventDetails(String guildId, String eventId) async {
+    if (eventId.isEmpty ||
+        _detailsLoaded.contains(eventId) ||
+        _loadingDetails.contains(eventId)) {
+      return;
+    }
+    await _loadEventDetails(guildId, eventId);
+  }
+
   Future<void> _loadEventDetails(String guildId, String eventId) async {
     if (eventId.isEmpty) return;
+    _loadingDetails.add(eventId);
     try {
-      final List<dynamic> results = await Future.wait<dynamic>(<Future<dynamic>>[
+      final List<dynamic> results =
+          await Future.wait<dynamic>(<Future<dynamic>>[
         ApiClient.instance.get(
           ApiEndpoints.guildEvent(guildId, eventId),
           useCache: false,
@@ -133,17 +148,26 @@ class _EventAdminScreenState extends State<EventAdminScreen>
       final List<Map<String, dynamic>> participants =
           EventAdminParsers.rows(rawParticipants);
       // The server sends a bare list of user ids; accept objects too.
-      final dynamic rawJudges = results[1] is Map ? (results[1] as Map)['judges'] : results[1];
-      final List<String> judges = (rawJudges is List<dynamic> ? rawJudges : <dynamic>[])
-          .map((dynamic j) => j is Map ? EventAdminParsers.userId(j) : '$j')
-          .where((String id) => id.isNotEmpty)
-          .toList();
+      final dynamic rawJudges =
+          results[1] is Map ? (results[1] as Map)['judges'] : results[1];
+      final List<String> judges =
+          (rawJudges is List<dynamic> ? rawJudges : <dynamic>[])
+              .map((dynamic j) => j is Map ? EventAdminParsers.userId(j) : '$j')
+              .where((String id) => id.isNotEmpty)
+              .toList();
       setState(() {
         _participants[eventId] = participants;
         _judges[eventId] = judges;
+        _detailsLoaded.add(eventId);
+        _detailErrors.remove(eventId);
       });
-    } catch (_) {
-
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _detailErrors[eventId] = e.toString().replaceFirst('Exception: ', '');
+      });
+    } finally {
+      _loadingDetails.remove(eventId);
     }
   }
 
@@ -175,10 +199,11 @@ class _EventAdminScreenState extends State<EventAdminScreen>
 
   Future<String?> _prompt(String title, String label) async {
     final TextEditingController controller = TextEditingController();
-    try {
       return await showDialog<String>(
         context: context,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => OwnedControllers(
+          controllers: <TextEditingController>[controller],
+          child: AlertDialog(
           title: Text(title),
           content: TextField(
             controller: controller,
@@ -197,10 +222,8 @@ class _EventAdminScreenState extends State<EventAdminScreen>
             ),
           ],
         ),
+        ),
       );
-    } finally {
-      controller.dispose();
-    }
   }
 
   Future<void> _toggleStatus(Map<String, dynamic> event) async {
@@ -211,8 +234,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
         EventAdminParsers.text(event, 'status', 'published') == 'paused'
             ? 'published'
             : 'paused';
-    if (!await _confirm(
-        '${status == 'paused' ? 'Pause' : 'Resume'} event?',
+    if (!await _confirm('${status == 'paused' ? 'Pause' : 'Resume'} event?',
         '${EventAdminParsers.text(event, 'title')} will be $status.')) {
       return;
     }
@@ -269,7 +291,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
     final bool confirmed = await _confirm(
       'Announce event in Discord?',
       'Posts the full embed and signup buttons for '
-      '"${EventAdminParsers.text(event, 'title')}" in its configured channel.',
+          '"${EventAdminParsers.text(event, 'title')}" in its configured channel.',
     );
     if (!confirmed) return;
     try {
@@ -288,8 +310,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
     final String? guildId = _guildId;
     final String eventId = EventAdminParsers.id(event);
     if (guildId == null || guildId.isEmpty || eventId.isEmpty) return;
-    final Map<String, dynamic> fallbackRaw =
-        Map<String, dynamic>.from(event);
+    final Map<String, dynamic> fallbackRaw = Map<String, dynamic>.from(event);
     fallbackRaw['guild_id'] ??= guildId;
     final EventModel fallback = EventModel.fromJson(fallbackRaw);
     EventModel model = fallback;
@@ -361,7 +382,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
             child: SingleChildScrollView(
               child: SelectableText(
                 text,
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
               ),
             ),
           ),
@@ -391,33 +412,45 @@ class _EventAdminScreenState extends State<EventAdminScreen>
     if (guildId == null) return;
     _templateNameController.text =
         existing == null ? '' : EventAdminParsers.text(existing, 'name', '');
+    String? nameError;
     final bool? submitted = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(existing == null ? 'Create template' : 'Edit template'),
-        content: TextField(
-          controller: _templateNameController,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Template name'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(existing == null ? 'Create template' : 'Edit template'),
+          content: TextField(
+            controller: _templateNameController,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: 'Template name',
+              errorText: nameError,
+            ),
+            onChanged: (_) => setDialogState(() => nameError = null),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () {
+                final String? error = EventAdminParsers.templateNameError(
+                    _templateNameController.text);
+                if (error != null) {
+                  setDialogState(() => nameError = error);
+                  return;
+                }
+                Navigator.of(ctx).pop(true);
+              },
+              child: const Text('Save'),
+            ),
+          ],
         ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
     if (submitted != true || !mounted) return;
     final String name = _templateNameController.text.trim();
-    if (name.isEmpty) {
-      _toast('Template name is required.', isError: true);
-      return;
-    }
+    if (EventAdminParsers.templateNameError(name) != null) return;
     final String path = existing == null
         ? ApiEndpoints.guildEventTemplates(guildId)
         : ApiEndpoints.guildEventTemplate(
@@ -475,7 +508,8 @@ class _EventAdminScreenState extends State<EventAdminScreen>
     if (!mounted) return;
     setState(() => _loadingAssets = true);
     try {
-      final List<dynamic> results = await Future.wait<dynamic>(<Future<dynamic>>[
+      final List<dynamic> results =
+          await Future.wait<dynamic>(<Future<dynamic>>[
         ApiClient.instance.get(ApiEndpoints.stickers, useCache: false),
         ApiClient.instance.get(
           ApiEndpoints.emojiList(guildId),
@@ -492,7 +526,9 @@ class _EventAdminScreenState extends State<EventAdminScreen>
       debugPrint(e.toString());
       if (!mounted) return;
       setState(() => _loadingAssets = false);
-      _toast('Asset library unavailable. Try again.', isError: true);
+      if (_tabController.index == 2) {
+        _toast('Asset library unavailable. Try again.', isError: true);
+      }
     }
   }
 
@@ -514,7 +550,8 @@ class _EventAdminScreenState extends State<EventAdminScreen>
     final String baseName = picked.name
         .replaceAll(RegExp(r'\.[^.]+$'), '')
         .replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_');
-    _emojiNameController.text = baseName.length >= 2 ? baseName : 'custom_emoji';
+    _emojiNameController.text =
+        baseName.length >= 2 ? baseName : 'custom_emoji';
     final bool? submitted = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -571,8 +608,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
       if (sticker) {
         await ApiClient.instance.delete(ApiEndpoints.stickerDelete(id));
       } else {
-        await ApiClient.instance
-            .delete(ApiEndpoints.emojiDelete(id, guildId));
+        await ApiClient.instance.delete(ApiEndpoints.emojiDelete(id, guildId));
       }
       _toast('Asset deleted.');
       await _loadAssets();
@@ -590,15 +626,12 @@ class _EventAdminScreenState extends State<EventAdminScreen>
         children: <Widget>[
           Padding(
             padding: AppSpacing.sectionHeader,
-            child: Row(
+            child: Wrap(
+              alignment: WrapAlignment.start,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
               children: <Widget>[
-                Text(
-                  'Event Administration',
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                ),
-                const Spacer(),
                 if (guilds.isNotEmpty)
                   DropdownButtonHideUnderline(
                     child: DropdownButton<String>(
@@ -618,7 +651,15 @@ class _EventAdminScreenState extends State<EventAdminScreen>
                       }).toList(),
                       onChanged: (String? value) {
                         if (value == null) return;
-                        setState(() => _guildId = value);
+                        setState(() {
+                          _guildId = value;
+                          _participants.clear();
+                          _judges.clear();
+                          _detailsLoaded.clear();
+                          _detailErrors.clear();
+                          _expanded.clear();
+                          _showAllParticipants.clear();
+                        });
                         _loadAll();
                         _loadAssets();
                       },
@@ -633,7 +674,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
             tabs: const <Widget>[
               Tab(text: 'Events'),
               Tab(text: 'Templates'),
-              Tab(text: 'Emoji & Stickers'),
+              Tab(text: 'Emoji & stickers'),
             ],
           ),
           Expanded(
@@ -655,14 +696,10 @@ class _EventAdminScreenState extends State<EventAdminScreen>
 
   Widget _eventsTab() {
     if (_error != null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(_error!),
-            AppButton(label: 'Retry', icon: Icons.refresh, onPressed: _loadAll),
-          ],
-        ),
+      return AppErrorState(
+        title: 'Unable to load events',
+        message: _error!,
+        onRetry: _loadAll,
       );
     }
     if (_events.isEmpty) {
@@ -678,6 +715,8 @@ class _EventAdminScreenState extends State<EventAdminScreen>
         final List<Map<String, dynamic>> participants =
             _participants[eventId] ?? <Map<String, dynamic>>[];
         final List<String> judges = _judges[eventId] ?? <String>[];
+        final String status = normalizeEventStatus(
+            EventAdminParsers.text(event, 'status', 'published'), 'published');
         return Padding(
           padding: AppSpacing.bottom10,
           child: AppCard(
@@ -687,31 +726,53 @@ class _EventAdminScreenState extends State<EventAdminScreen>
                 Row(
                   children: <Widget>[
                     Expanded(
-                      child: Text(
-                        EventAdminParsers.text(event, 'title'),
-                        style: AppTypography.bold,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: <Widget>[
+                          Text(
+                            EventAdminParsers.text(event, 'title'),
+                            style: AppTypography.bold,
+                          ),
+                          AppBadge(
+                            label: Formatters.sentence(status),
+                            variant: status.toLowerCase() == 'paused'
+                                ? AppBadgeVariant.crimson
+                                : (status.toLowerCase() == 'cancelled'
+                                    ? AppBadgeVariant.muted
+                                    : AppBadgeVariant.jade),
+                          ),
+                        ],
                       ),
                     ),
-                    Text(normalizeEventStatus(
-                        EventAdminParsers.text(event, 'status', 'published'),
-                        'published')),
+                    const SizedBox(width: 8),
                     IconButton(
-                      icon: Icon(expanded
-                          ? Icons.expand_less
-                          : Icons.expand_more),
-                      onPressed: () => setState(() {
-                        if (expanded) {
-                          _expanded.remove(eventId);
-                        } else {
-                          _expanded.add(eventId);
+                      icon: Icon(
+                          expanded ? Icons.expand_less : Icons.expand_more),
+                      onPressed: () {
+                        setState(() {
+                          if (expanded) {
+                            _expanded.remove(eventId);
+                          } else {
+                            _expanded.add(eventId);
+                          }
+                        });
+                        if (!expanded) {
+                          final String? guildId = _guildId;
+                          if (guildId != null) {
+                            unawaited(_ensureEventDetails(guildId, eventId));
+                          }
                         }
-                      }),
+                      },
                     ),
                   ],
                 ),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
+                  runSpacing: 8,
                   children: <Widget>[
                     AppButton(
                       label: 'Edit event',
@@ -725,43 +786,91 @@ class _EventAdminScreenState extends State<EventAdminScreen>
                       variant: AppButtonVariant.secondary,
                       onPressed: () => _announceEvent(event),
                     ),
-                    AppButton(
-                      label: EventAdminParsers.text(event, 'status', '') ==
-                              'paused'
-                          ? 'Resume'
-                          : 'Pause',
-                      icon: Icons.pause_circle,
-                      variant: AppButtonVariant.outline,
-                      onPressed: () => _toggleStatus(event),
-                    ),
-                    AppButton(
-                      label: 'Add judge',
-                      icon: Icons.person_add,
-                      variant: AppButtonVariant.secondary,
-                      onPressed: () => _judgeAction(event),
-                    ),
-                    AppButton(
-                      label: 'Remove judge',
-                      icon: Icons.person_remove,
-                      variant: AppButtonVariant.outline,
-                      onPressed: () => _judgeAction(event, remove: true),
-                    ),
-                    AppButton(
-                      label: 'CSV',
-                      icon: Icons.download,
-                      variant: AppButtonVariant.outline,
-                      onPressed: () => _exportRoster(event, 'csv'),
-                    ),
-                    AppButton(
-                      label: 'JSON',
-                      icon: Icons.download,
-                      variant: AppButtonVariant.outline,
-                      onPressed: () => _exportRoster(event, 'json'),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: PopupMenuButton<String>(
+                        tooltip: 'More',
+                        onSelected: (String action) {
+                          switch (action) {
+                            case 'toggle-status':
+                              _toggleStatus(event);
+                            case 'add-judge':
+                              _judgeAction(event);
+                            case 'remove-judge':
+                              _judgeAction(event, remove: true);
+                            case 'export-csv':
+                              _exportRoster(event, 'csv');
+                            case 'export-json':
+                              _exportRoster(event, 'json');
+                          }
+                        },
+                        itemBuilder: (BuildContext context) =>
+                            <PopupMenuEntry<String>>[
+                          PopupMenuItem<String>(
+                            value: 'toggle-status',
+                            child: Text(
+                                EventAdminParsers.text(event, 'status', '') ==
+                                        'paused'
+                                    ? 'Resume'
+                                    : 'Pause'),
+                          ),
+                          const PopupMenuItem<String>(
+                            value: 'add-judge',
+                            child: Text('Add judge'),
+                          ),
+                          const PopupMenuItem<String>(
+                            value: 'remove-judge',
+                            child: Text('Remove judge'),
+                          ),
+                          const PopupMenuItem<String>(
+                            value: 'export-csv',
+                            child: Text('Export as CSV'),
+                          ),
+                          const PopupMenuItem<String>(
+                            value: 'export-json',
+                            child: Text('Export as JSON'),
+                          ),
+                        ],
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 12),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Icon(Icons.more_horiz),
+                              SizedBox(width: 8),
+                              Text('More'),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ),
                 if (expanded) ...<Widget>[
                   const SizedBox(height: 12),
+                  if (_detailErrors.containsKey(eventId)) ...<Widget>[
+                    Text(
+                      _detailErrors[eventId]!,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.crimson,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    AppButton(
+                      label: 'Retry',
+                      icon: Icons.refresh,
+                      variant: AppButtonVariant.secondary,
+                      onPressed: () {
+                        final String? guildId = _guildId;
+                        if (guildId != null) {
+                          unawaited(_loadEventDetails(guildId, eventId));
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   const Text('Judges',
                       style: TextStyle(fontWeight: FontWeight.w600)),
                   Text(judges.isEmpty ? 'None' : judges.join(', ')),
@@ -771,37 +880,52 @@ class _EventAdminScreenState extends State<EventAdminScreen>
                   if (participants.isEmpty)
                     const Text('No participants yet.')
                   else
-                    ...participants.take(20).map(
-                      (Map<String, dynamic> p) => ListTile(
-                        title: Text(EventAdminParsers.text(
-                            p, 'username', EventAdminParsers.userId(p))),
-                        subtitle: Text(
-                          'Status: ${EventAdminParsers.text(p, 'status', 'pending')} • '
-                          'Check-in: ${EventAdminParsers.checkedIn(p) ? 'yes' : 'no'}',
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            TextButton(
-                              onPressed: () => _participantAction(
-                                event,
-                                p,
-                                approve: true,
-                                checkIn: false,
-                              ),
-                              child: const Text('Approve'),
+                    ...participants
+                        .take(_showAllParticipants.contains(eventId)
+                            ? participants.length
+                            : 20)
+                        .map(
+                          (Map<String, dynamic> p) => ListTile(
+                            title: Text(EventAdminParsers.text(
+                                p, 'username', EventAdminParsers.userId(p))),
+                            subtitle: Text(
+                              'Status: ${EventAdminParsers.text(p, 'status', 'pending')} • '
+                              'Check-in: ${EventAdminParsers.checkedIn(p) ? 'yes' : 'no'}',
                             ),
-                            TextButton(
-                              onPressed: () => _participantAction(
-                                event,
-                                p,
-                                approve: false,
-                                checkIn: true,
-                              ),
-                              child: const Text('Check in'),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                TextButton(
+                                  onPressed: () => _participantAction(
+                                    event,
+                                    p,
+                                    approve: true,
+                                    checkIn: false,
+                                  ),
+                                  child: const Text('Approve'),
+                                ),
+                                TextButton(
+                                  onPressed: () => _participantAction(
+                                    event,
+                                    p,
+                                    approve: false,
+                                    checkIn: true,
+                                  ),
+                                  child: const Text('Check in'),
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
+                  if (participants.length > 20 &&
+                      !_showAllParticipants.contains(eventId))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: AppButton(
+                        label: 'Show all',
+                        variant: AppButtonVariant.secondary,
+                        onPressed: () =>
+                            setState(() => _showAllParticipants.add(eventId)),
                       ),
                     ),
                 ],
@@ -849,10 +973,11 @@ class _EventAdminScreenState extends State<EventAdminScreen>
                             ),
                             IconButton(
                               icon: const Icon(Icons.edit),
-                              onPressed: () => _saveTemplate(existing: template),
+                              onPressed: () =>
+                                  _saveTemplate(existing: template),
                             ),
                             IconButton(
-                              icon: const Icon(Icons.delete_outline,
+                              icon: Icon(Icons.delete_outline,
                                   color: AppColors.crimson),
                               onPressed: () => _deleteTemplate(template),
                             ),
@@ -882,7 +1007,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
               children: <Widget>[
                 Row(
                   children: <Widget>[
-                    const Icon(Icons.emoji_emotions, color: AppColors.gold),
+                    Icon(Icons.emoji_emotions, color: AppColors.gold),
                     const SizedBox(width: 8),
                     Text('Server Emoji (${_emojis.length})',
                         style: Theme.of(context).textTheme.titleMedium),
@@ -900,17 +1025,19 @@ class _EventAdminScreenState extends State<EventAdminScreen>
                   const Text('No managed emoji in this server.')
                 else
                   ..._emojis.take(30).map(
-                    (Map<String, dynamic> emoji) => ListTile(
-                      title: Text(EventAdminParsers.text(emoji, 'name', 'emoji')),
-                      subtitle: Text('ID: ${EventAdminParsers.id(emoji)}'),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.delete_outline,
-                            color: AppColors.crimson),
-                        onPressed: () =>
-                            _deleteAsset(EventAdminParsers.id(emoji), sticker: false),
+                        (Map<String, dynamic> emoji) => ListTile(
+                          title: Text(
+                              EventAdminParsers.text(emoji, 'name', 'emoji')),
+                          subtitle: Text('ID: ${EventAdminParsers.id(emoji)}'),
+                          trailing: IconButton(
+                            icon: Icon(Icons.delete_outline,
+                                color: AppColors.crimson),
+                            onPressed: () => _deleteAsset(
+                                EventAdminParsers.id(emoji),
+                                sticker: false),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
               ],
             ),
           ),
@@ -921,7 +1048,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
               children: <Widget>[
                 Row(
                   children: <Widget>[
-                    const Icon(Icons.emoji_objects, color: AppColors.violet),
+                    Icon(Icons.emoji_objects, color: AppColors.violet),
                     const SizedBox(width: 8),
                     Text('Custom Stickers (${_stickers.length})',
                         style: Theme.of(context).textTheme.titleMedium),
@@ -932,18 +1059,20 @@ class _EventAdminScreenState extends State<EventAdminScreen>
                   const Text('No custom stickers uploaded.')
                 else
                   ..._stickers.take(30).map(
-                    (Map<String, dynamic> sticker) => ListTile(
-                      title: Text(EventAdminParsers.text(
-                          sticker, 'name', 'Sticker')),
-                      subtitle: Text('ID: ${EventAdminParsers.id(sticker)}'),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.delete_outline,
-                            color: AppColors.crimson),
-                        onPressed: () =>
-                            _deleteAsset(EventAdminParsers.id(sticker), sticker: true),
+                        (Map<String, dynamic> sticker) => ListTile(
+                          title: Text(EventAdminParsers.text(
+                              sticker, 'name', 'Sticker')),
+                          subtitle:
+                              Text('ID: ${EventAdminParsers.id(sticker)}'),
+                          trailing: IconButton(
+                            icon: Icon(Icons.delete_outline,
+                                color: AppColors.crimson),
+                            onPressed: () => _deleteAsset(
+                                EventAdminParsers.id(sticker),
+                                sticker: true),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
               ],
             ),
           ),

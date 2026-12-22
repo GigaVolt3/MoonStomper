@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moonstomper_app/core/api/api_endpoints.dart';
 import 'package:moonstomper_app/features/owner/owner_parsers.dart';
+import 'package:moonstomper_app/features/owner/owner_tab_widgets.dart';
 
 void main() {
   group('Owner console parity', () {
@@ -42,6 +43,51 @@ void main() {
       expect(OwnerParsers.text(keys.single, 'status'), 'ACTIVE');
       expect(OwnerParsers.text(keys.single, 'missing'), '—');
       expect(OwnerParsers.rows(null), isEmpty);
+    });
+
+    test('metric labels split camelCase without a literal dollar pattern', () {
+      expect(ownerMetricLabel('botStatus'), 'Bot status');
+      expect(ownerMetricLabel('uptimeSec'), 'Uptime sec');
+      expect(ownerMetricLabel('version'), 'Version');
+      expect(ownerMetricLabel('serverRole'), 'Server role');
+      expect(ownerMetricLabel('uptime'), 'Uptime');
+      expect(ownerMetricLabel('ping'), 'Ping');
+      expect(ownerMetricLabel('botStatus'), isNot(contains(r'$1')));
+    });
+
+    test('uptime and ping values get units, caps values become sentence case',
+        () {
+      expect(formatUptimeSeconds(4560), '1 h 16 min');
+      expect(formatUptimeSeconds(960), '16 min');
+      expect(formatUptimeSeconds(45), '45 s');
+      expect(formatPingMs(42), '42 ms');
+      expect(formatOwnerMetricValue('uptime', 4560), '1 h 16 min');
+      expect(formatOwnerMetricValue('ping', 42), '42 ms');
+      expect(formatOwnerMetricValue('status', 'PENDING'), 'Pending');
+      expect(formatOwnerMetricValue('serverRole', 'PRIMARY'), 'Primary');
+    });
+
+    test('version map formats as readable text', () {
+      expect(
+        formatVersionLabel(<String, dynamic>{
+          'short': 'abc1234',
+          'hash': 'abc1234ffff',
+          'date': '2026-01-02',
+          'branch': 'main',
+        }),
+        'abc1234 · 2026-01-02 · main',
+      );
+      expect(formatVersionLabel('v2.1'), 'v2.1');
+      expect(formatVersionLabel(null), 'No data yet');
+      expect(formatVersionLabel(<String, dynamic>{}), 'No data yet');
+      expect(
+        formatVersionLabel(<String, dynamic>{
+          'hash': 'deadbeefcafe',
+          'date': null,
+          'branch': 'unavailable',
+        }),
+        'deadbee',
+      );
     });
   });
 }

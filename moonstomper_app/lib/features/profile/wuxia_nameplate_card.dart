@@ -46,26 +46,10 @@ class WuxiaNameplateCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.wuxiaPlateBg,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: tierColor.withValues(alpha: 0.6), width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: tierColor.withValues(alpha: 0.15),
-            blurRadius: 20,
-            spreadRadius: 2,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        border: Border.all(color: AppColors.border, width: 1),
       ),
       child: Stack(
         children: [
-          Positioned(
-              top: 6, left: 6, child: _buildCornerOrnament(tierColor, 0)),
-          Positioned(
-              top: 6, right: 6, child: _buildCornerOrnament(tierColor, 1)),
-          Positioned(
-              bottom: 6, left: 6, child: _buildCornerOrnament(tierColor, 2)),
-          Positioned(
-              bottom: 6, right: 6, child: _buildCornerOrnament(tierColor, 3)),
           Padding(
             padding: AppSpacing.all24,
             child: Column(
@@ -82,13 +66,6 @@ class WuxiaNameplateCard extends StatelessWidget {
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         border: Border.all(color: tierColor, width: 2.5),
-                        boxShadow: [
-                          BoxShadow(
-                            color: tierColor.withValues(alpha: 0.4),
-                            blurRadius: 10,
-                            spreadRadius: 1,
-                          ),
-                        ],
                       ),
                       child: ClipOval(
                         child: profile.avatar.isNotEmpty
@@ -105,21 +82,21 @@ class WuxiaNameplateCard extends StatelessWidget {
                     final Widget idBlockWidget = Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'WANDERER REGISTER',
+                        Text(
+                          'Profile',
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 12,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 1.2,
-                            color: AppColors.textSecondaryDark,
+                            color: AppColors.textSecondary,
                           ),
                         ),
                         const SizedBox(height: 2),
                         Text(
                           '@$displayUser',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: AppColors.textMutedDark,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: AppColors.textMuted,
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -129,11 +106,11 @@ class WuxiaNameplateCard extends StatelessWidget {
                               child: Text(
                                 profile.gameUsername.isNotEmpty
                                     ? profile.gameUsername
-                                    : 'Unregistered IGN',
-                                style: const TextStyle(
+                                    : 'No in-game name set',
+                                style: TextStyle(
                                   fontSize: 20,
                                   fontWeight: FontWeight.bold,
-                                  color: AppColors.textPrimaryDark,
+                                  color: AppColors.text,
                                   letterSpacing: -0.3,
                                 ),
                                 overflow: TextOverflow.ellipsis,
@@ -141,12 +118,13 @@ class WuxiaNameplateCard extends StatelessWidget {
                             ),
                             if (isSelf && onEdit != null) ...[
                               const SizedBox(width: 8),
-                              InkWell(
-                                onTap: onEdit,
-                                borderRadius: BorderRadius.circular(4),
-                                child: const Padding(
-                                  padding: EdgeInsets.all(4.0),
-                                  child: Icon(Icons.edit_note,
+                              SizedBox(
+                                width: 48,
+                                height: 48,
+                                child: IconButton(
+                                  onPressed: onEdit,
+                                  tooltip: 'Edit profile',
+                                  icon: Icon(Icons.edit_note,
                                       size: 18, color: AppColors.goldLight),
                                 ),
                               ),
@@ -156,18 +134,17 @@ class WuxiaNameplateCard extends StatelessWidget {
                         const SizedBox(height: 2),
                         Row(
                           children: [
-                            const Icon(Icons.badge_outlined,
-                                size: 13, color: AppColors.textSecondaryDark),
+                            Icon(Icons.badge_outlined,
+                                size: 13, color: AppColors.textSecondary),
                             const SizedBox(width: 4),
                             Flexible(
                               child: Text(
                                 profile.gameUid.isNotEmpty
                                     ? 'In-Game UID: ${profile.gameUid}'
                                     : 'In-Game UID: Not set',
-                                style: const TextStyle(
+                                style: TextStyle(
                                     fontSize: 12,
-                                    color: AppColors.textSecondaryDark,
-                                    fontFamily: 'Courier'),
+                                    color: AppColors.textSecondary),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -176,16 +153,16 @@ class WuxiaNameplateCard extends StatelessWidget {
                         const SizedBox(height: 4),
                         Row(
                           children: [
-                            const Icon(Icons.redeem_outlined,
+                            Icon(Icons.redeem_outlined,
                                 size: 13,
-                                color: AppColors.textSecondaryDark),
+                                color: AppColors.textSecondary),
                             const SizedBox(width: 4),
                             Flexible(
                               child: Text(
                                 'Redeem codes used: ${profile.redeemCodesUsed}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                     fontSize: 12,
-                                    color: AppColors.textSecondaryDark),
+                                    color: AppColors.textSecondary),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -205,16 +182,14 @@ class WuxiaNameplateCard extends StatelessWidget {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.shield_outlined,
+                                Icon(Icons.shield_outlined,
                                     size: 13, color: AppColors.goldLight),
                                 const SizedBox(width: 4),
-                                ConstrainedBox(
-                                  constraints:
-                                      const BoxConstraints(maxWidth: 220),
+                                Flexible(
                                   child: Text(
                                     guildTag!,
-                                    style: const TextStyle(
-                                      fontSize: 11,
+                                    style: TextStyle(
+                                      fontSize: 12,
                                       fontWeight: FontWeight.w700,
                                       color: AppColors.goldLight,
                                     ),
@@ -237,7 +212,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                           profile.sect.isNotEmpty && profile.sect != 'None'
                               ? profile.sect
                               : 'Sectless Wanderer',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.bold,
                             color: AppColors.goldLight,
@@ -255,7 +230,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                           child: Text(
                             '$realmName (Tier $highestTier)',
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: tierColor,
                             ),
@@ -269,11 +244,11 @@ class WuxiaNameplateCard extends StatelessWidget {
                             children: [
                               if (profile.vacation.isOnVacation)
                                 const AppBadge(
-                                    label: 'VACATION',
+                                    label: 'On vacation',
                                     variant: AppBadgeVariant.cyan),
                               if (profile.leaveStatus.isOnLeave)
                                 const AppBadge(
-                                    label: 'LEAVE',
+                                    label: 'On leave',
                                     variant: AppBadgeVariant.violet),
                             ],
                           ),
@@ -312,7 +287,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 18),
                 Divider(
-                    color: AppColors.darkBorder.withValues(alpha: 0.8),
+                    color: AppColors.border.withValues(alpha: 0.8),
                     thickness: 1),
                 const SizedBox(height: 16),
                 LayoutBuilder(
@@ -322,21 +297,21 @@ class WuxiaNameplateCard extends StatelessWidget {
                     final Widget bioSection = Container(
                       padding: AppSpacing.all14,
                       decoration: BoxDecoration(
-                        color: AppColors.darkSurface.withValues(alpha: 0.7),
+                        color: AppColors.surface.withValues(alpha: 0.7),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppColors.darkBorder),
+                        border: Border.all(color: AppColors.border),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Row(
+                          Row(
                             children: [
                               Icon(Icons.auto_stories,
                                   size: 15, color: AppColors.goldLight),
                               SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  'Biography & Cultivator Creed',
+                                  'About',
                                   style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.bold,
@@ -351,11 +326,11 @@ class WuxiaNameplateCard extends StatelessWidget {
                             profile.bio.isNotEmpty
                                 ? '“${profile.bio}”'
                                 : '“This wanderer has not written a creed yet.”',
-                            style: const TextStyle(
-                              fontSize: 13,
+                            style: TextStyle(
+                              fontSize: 14,
                               fontStyle: FontStyle.italic,
                               height: 1.5,
-                              color: AppColors.textPrimaryDark,
+                              color: AppColors.text,
                             ),
                           ),
                         ],
@@ -365,21 +340,21 @@ class WuxiaNameplateCard extends StatelessWidget {
                     final Widget loadoutSection = Container(
                       padding: AppSpacing.all14,
                       decoration: BoxDecoration(
-                        color: AppColors.darkSurface.withValues(alpha: 0.7),
+                        color: AppColors.surface.withValues(alpha: 0.7),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppColors.darkBorder),
+                        border: Border.all(color: AppColors.border),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Row(
+                          Row(
                             children: [
                               Icon(Icons.sports_martial_arts,
                                   size: 15, color: AppColors.cyan),
                               SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  'Equipped Martial Loadout',
+                                  'Weapons',
                                   style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.bold,
@@ -395,20 +370,20 @@ class WuxiaNameplateCard extends StatelessWidget {
                               Expanded(
                                 child: _buildWeaponTile(
                                   Icons.colorize,
-                                  'PRIMARY WEAPON',
+                                  'Primary weapon',
                                   profile.primaryWeapon.isNotEmpty
                                       ? profile.primaryWeapon
-                                      : 'Sword',
+                                      : 'Not set',
                                 ),
                               ),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: _buildWeaponTile(
                                   Icons.shield_outlined,
-                                  'SECONDARY WEAPON',
+                                  'Secondary weapon',
                                   profile.secondaryWeapon.isNotEmpty
                                       ? profile.secondaryWeapon
-                                      : 'Spear',
+                                      : 'Not set',
                                 ),
                               ),
                             ],
@@ -442,21 +417,21 @@ class WuxiaNameplateCard extends StatelessWidget {
                 Container(
                   padding: AppSpacing.all14,
                   decoration: BoxDecoration(
-                    color: AppColors.darkSurface.withValues(alpha: 0.7),
+                    color: AppColors.surface.withValues(alpha: 0.7),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.darkBorder),
+                    border: Border.all(color: AppColors.border),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Row(
+                      Row(
                         children: [
                           Icon(Icons.spa_outlined,
                               size: 15, color: AppColors.violet),
                           SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              'Active Inner Ways (Internal Arts)',
+                              'Inner ways',
                               style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
@@ -470,22 +445,23 @@ class WuxiaNameplateCard extends StatelessWidget {
                       LayoutBuilder(
                         builder: (context, constraints) {
                           final int cols = constraints.maxWidth < 600 ? 2 : 4;
-                          return GridView.count(
-                            crossAxisCount: cols,
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            crossAxisSpacing: 10,
-                            mainAxisSpacing: 10,
-                            childAspectRatio: cols == 2 ? 0.95 : 1.8,
-                            children: [
-                              _buildInnerWaySlot('① Primary Art',
-                                  profile.innerWaysMap['slot_1']),
-                              _buildInnerWaySlot('② Secondary Art',
-                                  profile.innerWaysMap['slot_2']),
-                              _buildInnerWaySlot('③ Auxiliary Art',
-                                  profile.innerWaysMap['slot_3']),
-                              _buildInnerWaySlot('④ Cultivation Art',
-                                  profile.innerWaysMap['slot_4']),
+                          final double width =
+                              (constraints.maxWidth - 12 * (cols - 1)) / cols;
+                          return Wrap(
+                            spacing: 12,
+                            runSpacing: 12,
+                            children: <Widget>[
+                              for (final (int i, String label) in const <(int, String)>[
+                                (1, 'Primary Art'),
+                                (2, 'Secondary Art'),
+                                (3, 'Auxiliary Art'),
+                                (4, 'Cultivation Art'),
+                              ])
+                                SizedBox(
+                                  width: width,
+                                  child: _buildInnerWaySlot(
+                                      label, profile.innerWaysMap['slot_$i']),
+                                ),
                             ],
                           );
                         },
@@ -497,21 +473,21 @@ class WuxiaNameplateCard extends StatelessWidget {
                 Container(
                   padding: AppSpacing.all14,
                   decoration: BoxDecoration(
-                    color: AppColors.darkSurface.withValues(alpha: 0.7),
+                    color: AppColors.surface.withValues(alpha: 0.7),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.darkBorder),
+                    border: Border.all(color: AppColors.border),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Row(
+                      Row(
                         children: [
                           Icon(Icons.group_outlined,
                               size: 15, color: AppColors.jade),
                           SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              'Sect Affiliations & Jianghu Ties',
+                              'Partners and disciples',
                               style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
@@ -526,7 +502,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                         builder: (context, constraints) {
                           final bool isStack = constraints.maxWidth < 480;
                           final Widget partnersBox = _buildRelationshipBlock(
-                            'Daoist Partners (${profile.partners.length})',
+                            'Partners (${profile.partners.length})',
                             profile.partners,
                             'No partners bound',
                             Icons.favorite_border,
@@ -577,7 +553,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.beach_access,
+                        Icon(Icons.beach_access,
                             color: AppColors.jade, size: 24),
                         const SizedBox(width: 12),
                         Expanded(
@@ -588,9 +564,9 @@ class WuxiaNameplateCard extends StatelessWidget {
                                 profile.vacation.isOnVacation
                                     ? 'Currently on Vacation'
                                     : 'Currently on Leave',
-                                style: const TextStyle(
+                                style: TextStyle(
                                     fontWeight: FontWeight.bold,
-                                    fontSize: 13,
+                                    fontSize: 14,
                                     color: AppColors.jade),
                               ),
                               const SizedBox(height: 2),
@@ -617,37 +593,14 @@ class WuxiaNameplateCard extends StatelessWidget {
 
   Widget _buildFallbackAvatar(String name) {
     return Container(
-      color: AppColors.darkCardHover,
+      color: AppColors.cardHover,
       alignment: Alignment.center,
       child: Text(
         name.isNotEmpty ? name[0].toUpperCase() : 'W',
-        style: const TextStyle(
+        style: TextStyle(
             fontWeight: FontWeight.bold,
-            fontSize: 26,
+            fontSize: 24,
             color: AppColors.goldLight),
-      ),
-    );
-  }
-
-  Widget _buildCornerOrnament(Color color, int corner) {
-    return Container(
-      width: 14,
-      height: 14,
-      decoration: BoxDecoration(
-        border: Border(
-          top: (corner == 0 || corner == 1)
-              ? BorderSide(color: color, width: 2)
-              : BorderSide.none,
-          bottom: (corner == 2 || corner == 3)
-              ? BorderSide(color: color, width: 2)
-              : BorderSide.none,
-          left: (corner == 0 || corner == 2)
-              ? BorderSide(color: color, width: 2)
-              : BorderSide.none,
-          right: (corner == 1 || corner == 3)
-              ? BorderSide(color: color, width: 2)
-              : BorderSide.none,
-        ),
       ),
     );
   }
@@ -656,9 +609,9 @@ class WuxiaNameplateCard extends StatelessWidget {
     return Container(
       padding: AppSpacing.h10v8,
       decoration: BoxDecoration(
-        color: AppColors.darkCard,
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppColors.darkBorder.withValues(alpha: 0.6)),
+        border: Border.all(color: AppColors.border.withValues(alpha: 0.6)),
       ),
       child: Row(
         children: [
@@ -669,16 +622,17 @@ class WuxiaNameplateCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(label,
-                    style: const TextStyle(
-                        fontSize: 9.5,
+                    style: TextStyle(
+                        fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        color: AppColors.textMutedDark)),
+                        color: AppColors.textMuted)),
                 const SizedBox(height: 2),
                 Text(value,
-                    style: const TextStyle(
-                        fontSize: 12.5,
+                    style: TextStyle(
+                        fontSize: 14,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimaryDark),
+                        color: AppColors.text),
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis),
               ],
             ),
@@ -695,11 +649,11 @@ class WuxiaNameplateCard extends StatelessWidget {
     return Container(
       padding: AppSpacing.all8,
       decoration: BoxDecoration(
-        color: isEmpty ? AppColors.slotInk : AppColors.darkCard,
+        color: isEmpty ? AppColors.slotInk : AppColors.card,
         borderRadius: BorderRadius.circular(6),
         border: Border.all(
           color: isEmpty
-              ? AppColors.darkBorder.withValues(alpha: 0.4)
+              ? AppColors.border.withValues(alpha: 0.4)
               : AppColors.violet.withValues(alpha: 0.4),
         ),
       ),
@@ -709,10 +663,10 @@ class WuxiaNameplateCard extends StatelessWidget {
         children: [
           Text(
             slotLabel,
-            style: const TextStyle(
-                fontSize: 9,
+            style: TextStyle(
+                fontSize: 12,
                 fontWeight: FontWeight.bold,
-                color: AppColors.textMutedDark),
+                color: AppColors.textMuted),
           ),
           const SizedBox(height: 3),
           Text(
@@ -721,7 +675,7 @@ class WuxiaNameplateCard extends StatelessWidget {
               fontSize: 12,
               fontWeight: isEmpty ? FontWeight.normal : FontWeight.bold,
               color:
-                  isEmpty ? AppColors.textMutedDark : AppColors.textPrimaryDark,
+                  isEmpty ? AppColors.textMuted : AppColors.text,
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -738,9 +692,9 @@ class WuxiaNameplateCard extends StatelessWidget {
             child: Text(
               isEmpty ? '—' : (slot.tier.isNotEmpty ? slot.tier : 'T0'),
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 12,
                 fontWeight: FontWeight.bold,
-                color: isEmpty ? AppColors.textMutedDark : AppColors.violet,
+                color: isEmpty ? AppColors.textMuted : AppColors.violet,
               ),
             ),
           ),
@@ -754,9 +708,9 @@ class WuxiaNameplateCard extends StatelessWidget {
     return Container(
       padding: AppSpacing.all10,
       decoration: BoxDecoration(
-        color: AppColors.darkCard,
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppColors.darkBorder.withValues(alpha: 0.6)),
+        border: Border.all(color: AppColors.border.withValues(alpha: 0.6)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -769,7 +723,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                 child: Text(
                   title,
                   style: TextStyle(
-                      fontSize: 11, fontWeight: FontWeight.bold, color: color),
+                      fontSize: 12, fontWeight: FontWeight.bold, color: color),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -778,9 +732,9 @@ class WuxiaNameplateCard extends StatelessWidget {
           const SizedBox(height: 8),
           if (ids.isEmpty)
             Text(emptyLabel,
-                style: const TextStyle(
-                    fontSize: 11.5,
-                    color: AppColors.textMutedDark,
+                style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textMuted,
                     fontStyle: FontStyle.italic))
           else
             Wrap(
@@ -799,8 +753,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                   child: Text(
                     displayName,
                     style: TextStyle(
-                        fontSize: 11,
-                        fontFamily: 'Courier',
+                        fontSize: 12,
                         color: color,
                         fontWeight: FontWeight.w600),
                   ),

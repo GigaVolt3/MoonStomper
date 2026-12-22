@@ -66,8 +66,8 @@ void main() {
     expect(find.text('Guild One'), findsWidgets);
 
     // Compact starts on the channel list pane beside the server rail.
-    expect(find.text('TEXT CHANNELS'), findsOneWidget);
-    expect(find.text('VOICE CHANNELS'), findsOneWidget);
+    expect(find.text('Text channels'), findsOneWidget);
+    expect(find.text('Voice channels'), findsOneWidget);
     expect(find.text('announcements'), findsWidgets);
     expect(find.byTooltip('Back'), findsNothing);
 
@@ -76,11 +76,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('# general'), findsOneWidget);
     expect(find.byTooltip('Back'), findsOneWidget);
-    expect(find.text('TEXT CHANNELS'), findsNothing);
+    expect(find.text('Text channels'), findsNothing);
 
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
-    expect(find.text('TEXT CHANNELS'), findsOneWidget);
+    expect(find.text('Text channels'), findsOneWidget);
 
     // Tapping a voice channel selects it and opens the voice stage.
     await tester.tap(find.text('Voice Lounge'));

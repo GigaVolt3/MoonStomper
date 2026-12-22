@@ -8,8 +8,8 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_error_state.dart';
 import 'downloads_repository.dart';
-import '../me/me_section_tabs.dart';
 import '../../core/theme/app_typography.dart';
 
 
@@ -86,19 +86,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            const MeSectionTabs(
-              current: MeSection.settings,
-              padding: EdgeInsets.zero,
-            ),
-            const SizedBox(height: 8),
             Text(
-              'Get the app',
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-            ),
-            const SizedBox(height: 4),
-            const Text(
               'Same account everywhere. Pick your device, or use the web app with no install.',
               style: AppTypography.secondaryText,
             ),
@@ -120,12 +108,12 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                       SizedBox(
                         width: cardWidth,
                         child: _buildCard(
-                          title: 'PC Client',
+                          title: 'Windows app',
                           icon: Icons.desktop_windows,
                           build: _info!.pc,
                           description:
-                              'High-performance Windows client with events, brackets, low-latency media and voice.',
-                          actionLabel: 'Download Windows Installer (.exe)',
+                              'Windows app with events, brackets, chat and voice.',
+                          actionLabel: 'Download Windows installer (.exe)',
                           url: _info!.pcUrl,
                           steps: const <String>[
                             'Run MoonStomper-Setup.exe (per-user install, no admin prompt).',
@@ -138,12 +126,12 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                       SizedBox(
                         width: cardWidth,
                         child: _buildCard(
-                          title: 'Mobile App',
+                          title: 'Android app',
                           icon: Icons.smartphone,
                           build: _info!.mobile,
                           description:
-                              'Android client with community chat, notifications, guild events and voice channels.',
-                          actionLabel: 'Download Android APK (.apk)',
+                              'Android app with chat, notifications, events and voice.',
+                          actionLabel: 'Download for Android',
                           url: _info!.mobileUrl,
                           steps: const <String>[
                             'Open MoonStomper.apk on your Android phone.',
@@ -162,7 +150,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                             children: <Widget>[
                               Row(
                                 children: <Widget>[
-                                  const Icon(Icons.public, color: AppColors.gold),
+                                  Icon(Icons.public, color: AppColors.gold),
                                   const SizedBox(width: 8),
                                   Text(
                                     'Use the web app',
@@ -176,7 +164,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                               ),
                               const SizedBox(height: 16),
                               AppButton(
-                                label: 'Open Web App',
+                                label: 'Open web app',
                                 icon: Icons.open_in_new,
                                 variant: AppButtonVariant.secondary,
                                 onPressed: () => _open(
@@ -243,38 +231,41 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
             children: <Widget>[
               if (build.versionLabel.isNotEmpty)
                 _chip(build.versionLabel, AppColors.azure),
-              _chip(
-                build.bytes > 0
-                    ? Formatters.formatBytes(build.bytes)
-                    : 'Size unavailable',
-                AppColors.cyan,
-              ),
-              _chip(
-                build.isWebpageBased ? 'Webpage Shell' : 'Native App',
-                badgeColor,
-              ),
-              if (build.missing) _chip('Not published', AppColors.crimson),
+              if (build.bytes > 0)
+                _chip(Formatters.formatBytes(build.bytes), AppColors.cyan),
+              if (build.isWebpageBased) _chip('Webpage Shell', badgeColor),
             ],
           ),
           const SizedBox(height: 12),
           Text(description),
           const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: AppButton(
-              label: actionLabel,
-              icon: Icons.download,
-              variant: variant,
-              onPressed: () => _open(url, title),
+          if (build.missing || build.file.isEmpty) ...<Widget>[
+            Text(
+              'Not available yet',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary,
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
-          ...steps.map(
-            (String step) => Padding(
-              padding: AppSpacing.bottom4,
-              child: Text('• $step', style: AppTypography.caption12),
+          ] else ...<Widget>[
+            SizedBox(
+              width: double.infinity,
+              child: AppButton(
+                label: actionLabel,
+                icon: Icons.download,
+                variant: variant,
+                onPressed: () => _open(url, title),
+              ),
             ),
-          ),
+            const SizedBox(height: 12),
+            ...steps.map(
+              (String step) => Padding(
+                padding: AppSpacing.bottom4,
+                child: Text(step, style: AppTypography.caption12),
+              ),
+            ),
+          ],
           if (legacyFile != null && legacyFile.isNotEmpty) ...<Widget>[
             const Divider(height: 20),
             TextButton(
@@ -297,7 +288,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       ),
       child: Text(
         label,
-        style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w600),
+        style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -312,7 +303,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         children: <Widget>[
           Row(
             children: <Widget>[
-              const Icon(Icons.system_update, color: AppColors.gold),
+              Icon(Icons.system_update, color: AppColors.gold),
               const SizedBox(width: 8),
               Text(
                 'Updates',
@@ -339,18 +330,10 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   }
 
   Widget _errorState() {
-    return AppCard(
-      child: Column(
-        children: <Widget>[
-          const Icon(Icons.cloud_off, size: 44, color: AppColors.crimson),
-          const SizedBox(height: 10),
-          const Text('Could not reach update server.'),
-          const SizedBox(height: 4),
-          Text(_error ?? '', textAlign: TextAlign.center),
-          const SizedBox(height: 16),
-          AppButton(label: 'Retry', icon: Icons.refresh, onPressed: _load),
-        ],
-      ),
+    return AppErrorState(
+      title: 'Could not load downloads',
+      message: _error ?? 'Check your connection and try again.',
+      onRetry: _load,
     );
   }
 }

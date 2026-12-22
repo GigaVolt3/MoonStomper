@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
+import '../../widgets/owned_controllers.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/storage/local_storage.dart';
@@ -22,6 +23,7 @@ import '../guilds/server_discovery_dialog.dart';
 import '../messages/messages_controller.dart';
 import '../messages/messages_screen.dart';
 import '../ai_chat/ai_chat_screen.dart';
+import '../../widgets/app_error_state.dart';
 import '../../widgets/app_segmented.dart';
 import 'chat_message_widgets.dart';
 import 'chat_parsers.dart';
@@ -448,9 +450,13 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _showServerMenu(BuildContext context, GuildModel? guild) {
     if (guild == null) return;
+    final bool isOwner = _auth.user?.isOwner == true;
+    final bool isAdmin = _auth.user?.isAdmin == true;
+    final String? adminRoute =
+        isOwner ? '/me/owner' : (isAdmin ? '/me/guild-admin' : null);
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.darkSurface,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
@@ -461,21 +467,22 @@ class _ChatScreenState extends State<ChatScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (adminRoute != null)
+                  ListTile(
+                    leading: Icon(Icons.admin_panel_settings,
+                        color: AppColors.gold),
+                    title: const Text('Server administration'),
+                    subtitle: const Text(
+                        'Manage joining policy, membership requests, and modules'),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      context.go(adminRoute);
+                    },
+                  ),
                 ListTile(
-                  leading: const Icon(Icons.admin_panel_settings,
-                      color: AppColors.gold),
-                  title: const Text('Server Administration'),
-                  subtitle: const Text(
-                      'Manage joining policy, membership requests, and modules'),
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    context.go('/admin');
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.notifications_active,
+                  leading: Icon(Icons.notifications_active,
                       color: AppColors.azure),
-                  title: const Text('Notification Preferences'),
+                  title: const Text('Notification preferences'),
                   subtitle: const Text(
                       'Configure server-specific alerts and overrides'),
                   onTap: () {
@@ -484,19 +491,19 @@ class _ChatScreenState extends State<ChatScreen> {
                   },
                 ),
                 ListTile(
-                  leading: const Icon(Icons.explore, color: AppColors.jade),
-                  title: const Text('Discover Other Servers'),
+                  leading: Icon(Icons.explore, color: AppColors.jade),
+                  title: const Text('Discover other servers'),
                   subtitle:
-                      const Text('Browse all servers powered by MoonStomper'),
+                      const Text('See every server you can join'),
                   onTap: () {
                     Navigator.of(ctx).pop();
                     ServerDiscoveryDialog.show(context);
                   },
                 ),
                 ListTile(
-                  leading: const Icon(Icons.copy,
-                      color: AppColors.textSecondaryDark),
-                  title: const Text('Copy Server ID'),
+                  leading: Icon(Icons.copy,
+                      color: AppColors.textSecondary),
+                  title: const Text('Copy server ID'),
                   subtitle:
                       Text(guild.id, style: AppTypography.caption11),
                   onTap: () {
@@ -692,19 +699,32 @@ class _ChatScreenState extends State<ChatScreen> {
         _pendingSendClientId = null;
         _pendingSendText = null;
       }
-      if (mounted && ambiguous) {
+      bool restored = false;
+      if (mounted) {
+        // Put the typed text back unless the user already typed anew.
         if (_msgController.text.isEmpty) {
           _msgController.text = text;
           _msgController.selection =
               TextSelection.collapsed(offset: text.length);
+          restored = true;
         }
-        setState(() => _replyingTo = replyTarget);
+        if (restored && _replyingTo == null) {
+          setState(() => _replyingTo = replyTarget);
+        }
       }
-      if (mounted) _showSendFailure(e, restored: ambiguous);
+      if (mounted) _showSendFailure(e, restored: restored);
     } catch (e) {
       _pendingSendClientId = null;
       _pendingSendText = null;
-      if (mounted) _showSendFailure(e, restored: false);
+      bool restored = false;
+      if (mounted && _msgController.text.isEmpty) {
+        _msgController.text = text;
+        _msgController.selection =
+            TextSelection.collapsed(offset: text.length);
+        restored = true;
+        if (_replyingTo == null) setState(() => _replyingTo = replyTarget);
+      }
+      if (mounted) _showSendFailure(e, restored: restored);
     } finally {
       if (mounted) setState(() => _isSending = false);
     }
@@ -715,7 +735,7 @@ class _ChatScreenState extends State<ChatScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(restored
-            ? 'Message not sent. It is back in the composer; sending it again will not duplicate it.'
+            ? 'Message not sent. It is back in the composer.'
             : 'Message not sent. Check your connection and try again.'),
         backgroundColor: AppColors.error,
       ),
@@ -730,7 +750,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final bool? confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete Message'),
+        title: const Text('Delete message'),
         content: Text(
             'Are you sure you want to delete this message?\n\n"${msg.content}"'),
         actions: [
@@ -819,19 +839,15 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     final TextEditingController searchController = TextEditingController();
-    try {
-      final String? selected = await _showMemberSelector(searchController);
-      if (selected == null || !mounted) return;
-      final String current = _msgController.text;
-      final String separator =
-          current.isEmpty || current.endsWith(' ') ? '' : ' ';
-      _msgController.text = '$current$separator@$selected ';
-      _msgController.selection = TextSelection.fromPosition(
-        TextPosition(offset: _msgController.text.length),
-      );
-    } finally {
-      searchController.dispose();
-    }
+    final String? selected = await _showMemberSelector(searchController);
+    if (selected == null || !mounted) return;
+    final String current = _msgController.text;
+    final String separator =
+        current.isEmpty || current.endsWith(' ') ? '' : ' ';
+    _msgController.text = '$current$separator@$selected ';
+    _msgController.selection = TextSelection.fromPosition(
+      TextPosition(offset: _msgController.text.length),
+    );
   }
 
   Future<String?> _showMemberSelector(TextEditingController searchController) {
@@ -844,7 +860,9 @@ class _ChatScreenState extends State<ChatScreen> {
               (m['username'] ?? '').toLowerCase().contains(query))
           .take(80)
           .toList();
-      return Column(
+      return OwnedControllers(
+        controllers: <TextEditingController>[searchController],
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           TextField(
@@ -881,6 +899,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
           ),
         ],
+      ),
       );
     }
 
@@ -933,7 +952,7 @@ class _ChatScreenState extends State<ChatScreen> {
       context: context,
       builder: (BuildContext ctx) {
         return AlertDialog(
-          title: const Text('Edit Message'),
+          title: const Text('Edit message'),
           content: TextField(
             controller: _editController,
             autofocus: true,
@@ -1180,7 +1199,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _voiceJoinStarted = false;
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            SnackBar(
               content: Text('Microphone permission is required for voice chat.'),
               backgroundColor: AppColors.crimson,
             ),
@@ -1273,7 +1292,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _onVoiceStateChanged();
     if (!ok) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
               'Could not switch audio output. Reconnect the device and try again.'),
           backgroundColor: AppColors.crimson,
@@ -1442,16 +1461,18 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Widget _buildSegmentBar(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: const BoxDecoration(
-        color: AppColors.darkSurface,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
         border: Border(
-          bottom: BorderSide(color: AppColors.darkBorder),
+          bottom: BorderSide(color: AppColors.border),
         ),
       ),
       child: Row(
         children: [
           Expanded(
+            // AppSegmented scales labels down (FittedBox) so the three
+            // tabs fit a 360 px phone even at 1.6x text size.
             child: AppSegmented<ChatSegment>(
               options: ChatSegment.values,
               selected: _segment,
@@ -1489,8 +1510,17 @@ class _ChatScreenState extends State<ChatScreen> {
     final ChannelModel? channel = _guildCtrl.currentChannel;
     final String currentUserId = _auth.user?.userId ?? '';
 
-    if (_guildCtrl.isLoading && _guildCtrl.guilds.isEmpty) {
+    if (_guildCtrl.guilds.isEmpty &&
+        (_guildCtrl.isLoading || !_guildCtrl.hasLoaded)) {
       return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_guildCtrl.guilds.isEmpty && _guildCtrl.loadFailed) {
+      return AppErrorState(
+        title: 'Could not load your servers',
+        message: 'Check your connection and try again.',
+        onRetry: _guildCtrl.fetchGuilds,
+      );
     }
 
     if (_guildCtrl.guilds.isEmpty) {
@@ -1500,7 +1530,7 @@ class _ChatScreenState extends State<ChatScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.forum_outlined,
+              Icon(Icons.forum_outlined,
                   size: 44, color: AppColors.goldLight),
               const SizedBox(height: 12),
               const Text('No servers yet',
@@ -1613,7 +1643,7 @@ class _ChatScreenState extends State<ChatScreen> {
           onToggleDeafen: _toggleDeafen,
           onGoSettings: () => context.go('/settings'),
         ),
-        Container(width: 1, color: AppColors.darkBorder),
+        Container(width: 1, color: AppColors.border),
         Expanded(child: stage),
       ],
     );

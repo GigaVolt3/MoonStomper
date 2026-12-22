@@ -1,3 +1,4 @@
+import '../../core/utils/formatters.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -7,6 +8,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/app_overlay.dart';
 import 'messages_controller.dart';
 import 'messages_models.dart';
 
@@ -46,7 +48,7 @@ class MessagesDetailsPane extends StatelessWidget {
         padding: AppSpacing.all16,
         child: Text(
           'Select a conversation to view details.',
-          style: TextStyle(color: muted, fontSize: 13),
+          style: TextStyle(color: muted, fontSize: 14),
         ),
       );
     }
@@ -112,7 +114,7 @@ class MessagesDetailsPane extends StatelessWidget {
                           : (conv.otherUser != null
                               ? '@${conv.otherUser!.username}'
                               : 'Direct message'),
-                      style: TextStyle(fontSize: 12.5, color: secondary),
+                      style: TextStyle(fontSize: 14, color: secondary),
                     ),
                     if (isAdmin) ...[
                       const SizedBox(height: 10),
@@ -171,13 +173,13 @@ class MessagesDetailsPane extends StatelessWidget {
                                 '${member.displayName}${isMe ? ' (you)' : ''}',
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w600,
-                                  fontSize: 13,
+                                  fontSize: 14,
                                 ),
                                 overflow: TextOverflow.ellipsis,
                               ),
                               Text(
                                 '@${member.username}',
-                                style: TextStyle(fontSize: 11.5, color: muted),
+                                style: TextStyle(fontSize: 12, color: muted),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ],
@@ -191,10 +193,10 @@ class MessagesDetailsPane extends StatelessWidget {
                               color: AppColors.violetGlow,
                               borderRadius: BorderRadius.circular(999),
                             ),
-                            child: const Text(
+                            child: Text(
                               'Admin',
                               style: TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.violet,
                               ),
@@ -211,7 +213,16 @@ class MessagesDetailsPane extends StatelessWidget {
                                 await controller.setMemberRole(
                                     member.id, 'member');
                               } else if (action == 'remove') {
-                                await controller.removeMember(member.id);
+                                final bool ok = await showDestructiveConfirm(
+                                  context,
+                                  title: 'Remove member?',
+                                  message:
+                                      '${member.displayName} will be removed from this group.',
+                                  confirmLabel: 'Remove',
+                                );
+                                if (ok) {
+                                  await controller.removeMember(member.id);
+                                }
                               }
                             },
                             itemBuilder: (_) => <PopupMenuEntry<String>>[
@@ -245,7 +256,7 @@ class MessagesDetailsPane extends StatelessWidget {
                 ],
                 if (isGroup) ...[
                   const SizedBox(height: 18),
-                  const _SectionHeader(title: 'Group Invite'),
+                  const _SectionHeader(title: 'Group invite'),
                   const SizedBox(height: 8),
                   if (conv.inviteCode != null && conv.inviteCode!.isNotEmpty)
                     Container(
@@ -283,13 +294,13 @@ class MessagesDetailsPane extends StatelessWidget {
                                   );
                                 },
                                 icon: const Icon(Icons.copy, size: 14),
-                                label: const Text('Copy Link'),
+                                label: const Text('Copy link'),
                               ),
                               if (isAdmin)
                                 OutlinedButton.icon(
                                   onPressed: () => controller.rotateInvite(),
                                   icon: const Icon(Icons.refresh, size: 14),
-                                  label: const Text('New Link'),
+                                  label: const Text('New link'),
                                 ),
                             ],
                           ),
@@ -310,7 +321,7 @@ class MessagesDetailsPane extends StatelessWidget {
                 ],
                 const SizedBox(height: 18),
                 _SectionHeader(
-                  title: 'Pinned Messages',
+                  title: 'Pinned messages',
                   count: controller.detailsPins.length,
                 ),
                 const SizedBox(height: 8),
@@ -338,7 +349,7 @@ class MessagesDetailsPane extends StatelessWidget {
                           children: [
                             Text(
                               pin.sender?.displayName ?? 'Member',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.w700,
                                 fontSize: 12,
                                 color: AppColors.goldLight,
@@ -351,7 +362,7 @@ class MessagesDetailsPane extends StatelessWidget {
                                   : 'Attachment',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 12.5),
+                              style: const TextStyle(fontSize: 14),
                             ),
                           ],
                         ),
@@ -360,7 +371,7 @@ class MessagesDetailsPane extends StatelessWidget {
                   }),
                 const SizedBox(height: 18),
                 _SectionHeader(
-                  title: 'Shared Media & Files',
+                  title: 'Shared media & files',
                   count: controller.detailsMedia.length,
                 ),
                 const SizedBox(height: 8),
@@ -424,11 +435,11 @@ class MessagesDetailsPane extends StatelessWidget {
                           file.filename,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12.5),
+                          style: const TextStyle(fontSize: 14),
                         ),
                         subtitle: Text(
                           '${(file.sizeBytes / 1024).toStringAsFixed(1)} KB',
-                          style: TextStyle(fontSize: 11, color: muted),
+                          style: TextStyle(fontSize: 12, color: muted),
                         ),
                         onTap: () async {
                           final Uri? uri = Uri.tryParse(fullUrl);
@@ -444,30 +455,18 @@ class MessagesDetailsPane extends StatelessWidget {
                 if (isGroup) ...[
                   const SizedBox(height: 20),
                   AppButton(
-                    label: 'Leave Group',
+                    label: 'Leave group',
                     icon: Icons.logout,
                     variant: AppButtonVariant.danger,
                     onPressed: () async {
-                      final bool? confirmed = await showDialog<bool>(
-                        context: context,
-                        builder: (BuildContext ctx) => AlertDialog(
-                          title: const Text('Leave group?'),
-                          content: const Text(
+                      final bool confirmed = await showDestructiveConfirm(
+                        context,
+                        title: 'Leave group?',
+                        message:
                             'You will stop receiving messages from this group.',
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(ctx, false),
-                              child: const Text('Cancel'),
-                            ),
-                            TextButton(
-                              onPressed: () => Navigator.pop(ctx, true),
-                              child: const Text('Leave'),
-                            ),
-                          ],
-                        ),
+                        confirmLabel: 'Leave',
                       );
-                      if (confirmed == true) {
+                      if (confirmed) {
                         await controller.leaveGroup();
                         onClose();
                       }
@@ -487,7 +486,7 @@ class MessagesDetailsPane extends StatelessWidget {
     final String? next = await showDialog<String>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('Rename Group'),
+        title: const Text('Rename group'),
         content: TextField(
           controller: input,
           maxLength: 64,
@@ -516,7 +515,7 @@ class MessagesDetailsPane extends StatelessWidget {
     final String? next = await showDialog<String>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('Group Avatar URL'),
+        title: const Text('Group avatar URL'),
         content: TextField(
           controller: input,
           maxLength: 500,
@@ -554,20 +553,20 @@ class _SectionHeader extends StatelessWidget {
     return Row(
       children: [
         Text(
-          title.toUpperCase(),
-          style: const TextStyle(
-            fontSize: 11,
+          Formatters.sentence(title),
+          style: TextStyle(
+            fontSize: 12,
             fontWeight: FontWeight.w700,
             letterSpacing: 0.8,
-            color: AppColors.textMutedDark,
+            color: AppColors.textMuted,
           ),
         ),
         if (count != null) ...[
           const SizedBox(width: 6),
           Text(
             '$count',
-            style: const TextStyle(
-              fontSize: 11,
+            style: TextStyle(
+              fontSize: 12,
               fontWeight: FontWeight.w700,
               color: AppColors.goldLight,
             ),

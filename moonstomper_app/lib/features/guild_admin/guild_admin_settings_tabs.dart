@@ -60,51 +60,40 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text('Server Joining Policy',
-                            style: AppTypography.heading16Bold),
-                        AppBadge(
-                            label: 'MEMBERSHIP ACCESS',
-                            variant: AppBadgeVariant.gold),
-                      ],
-                    ),
+                    const Text('Who can join',
+                        style: AppTypography.heading16Bold),
                     const SizedBox(height: 6),
-                    const Text(
-                      'Control how new members discover and enter this server via the MoonStomper client.',
+                    Text(
+                      'Choose how new members get into this server.',
                       style: AppTypography.body13Secondary,
                     ),
                     const SizedBox(height: 16),
                     RadioListTile<String>(
                       title: const Text(
-                          'Request to Join (Default - Administrator Approval Required)'),
+                          'Ask to join'),
                       subtitle: const Text(
-                          'Prospective members must submit a request with their IGN. Server admins review and approve each request.'),
+                          'New members send a request with their in-game name. An admin approves it.'),
                       value: 'request_to_join',
                       groupValue: currentPolicy,
-                      activeColor: AppColors.gold,
                       onChanged: (val) =>
                           val != null ? onUpdatePolicy(val) : null,
                     ),
                     RadioListTile<String>(
-                      title: const Text('Open Access (Allow Automatically)'),
+                      title: const Text('Open to everyone'),
                       subtitle: const Text(
                           'Any verified user can join the server instantly without admin approval.'),
                       value: 'allow_automatically',
                       groupValue: currentPolicy,
-                      activeColor: AppColors.gold,
                       onChanged: (val) =>
                           val != null ? onUpdatePolicy(val) : null,
                     ),
                     RadioListTile<String>(
                       title:
-                          const Text('Disable Joining (Applications Closed)'),
+                          const Text('Closed'),
                       subtitle: const Text(
                           'Do not accept new members. The server is hidden or shown as closed in Discover.'),
                       value: 'disable_joining',
                       groupValue: currentPolicy,
-                      activeColor: AppColors.gold,
                       onChanged: (val) =>
                           val != null ? onUpdatePolicy(val) : null,
                     ),
@@ -117,9 +106,10 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('Pending Membership Requests',
+                  const Expanded(
+                    child: Text('Join requests',
                       style:
-                          AppTypography.heading16Bold),
+                          AppTypography.heading16Bold)),
                   AppButton(
                     label: 'Refresh',
                     icon: Icons.refresh,
@@ -137,7 +127,7 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
               else if (sortedRequests.isEmpty)
                 const EmptyState(
                   icon: Icons.how_to_reg,
-                  title: 'No Pending Requests',
+                  title: 'No pending requests',
                   message:
                       'All membership requests have been reviewed or none are currently pending.',
                 )
@@ -163,7 +153,7 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const CircleAvatar(
+                          CircleAvatar(
                             backgroundColor: AppColors.goldGlow,
                             child: Icon(Icons.person,
                                 color: AppColors.gold, size: 20),
@@ -173,23 +163,25 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment:
+                                      WrapCrossAlignment.center,
                                   children: [
                                     Text(
                                       username,
                                       style: AppTypography.heading15Bold,
                                     ),
-                                    const SizedBox(width: 8),
                                     AppBadge(
-                                      label: status.toUpperCase(),
+                                      label: Formatters.sentence(status),
                                       variant: status == 'approved'
                                           ? AppBadgeVariant.jade
                                           : (status == 'rejected'
                                               ? AppBadgeVariant.crimson
                                               : AppBadgeVariant.gold),
                                     ),
-                                    const Spacer(),
-                                    if (createdAt.isNotEmpty)
+                                    if (DateTime.tryParse(createdAt) != null)
                                       Text(
                                         Formatters.timeAgo(
                                             DateTime.tryParse(createdAt)),
@@ -198,41 +190,42 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                                   ],
                                 ),
                                 const SizedBox(height: 6),
-                                Text(
-                                  'Reason / Note: "$reason"',
+                                if (reason.trim().isNotEmpty) Text(
+                                  'Note: $reason',
                                   style: AppTypography.body13Secondary,
                                 ),
                                 if (req['inviteUrl'] != null) ...[
                                   const SizedBox(height: 6),
                                   SelectableText(
                                     'Invite: ${req['inviteUrl']}',
-                                    style: const TextStyle(
-                                        fontSize: 11, color: AppColors.azure),
+                                    style: TextStyle(
+                                        fontSize: 12, color: AppColors.azure),
+                                  ),
+                                ],
+                                if (status == 'pending') ...[
+                                  const SizedBox(height: 12),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: [
+                                      AppButton(
+                                        label: 'Approve',
+                                        icon: Icons.check,
+                                        variant: AppButtonVariant.primary,
+                                        onPressed: () => onApproveRequest(reqId),
+                                      ),
+                                      AppButton(
+                                        label: 'Reject',
+                                        icon: Icons.close,
+                                        variant: AppButtonVariant.outline,
+                                        onPressed: () => onRejectRequest(reqId),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ],
                             ),
                           ),
-                          if (status == 'pending') ...[
-                            const SizedBox(width: 12),
-                            Column(
-                              children: [
-                                AppButton(
-                                  label: 'Approve',
-                                  icon: Icons.check,
-                                  variant: AppButtonVariant.primary,
-                                  onPressed: () => onApproveRequest(reqId),
-                                ),
-                                const SizedBox(height: 6),
-                                AppButton(
-                                  label: 'Reject',
-                                  icon: Icons.close,
-                                  variant: AppButtonVariant.outline,
-                                  onPressed: () => onRejectRequest(reqId),
-                                ),
-                              ],
-                            ),
-                          ],
                         ],
                       ),
                     );
@@ -279,84 +272,78 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
                     const Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('Server Administrative Notification Policies',
+                        Text('Server administrative notification policies',
                             style: AppTypography.heading16Bold),
                         AppBadge(
-                            label: 'SERVER DISPATCH',
+                            label: 'Server dispatch',
                             variant: AppBadgeVariant.gold),
                       ],
                     ),
                     const SizedBox(height: 6),
-                    const Text(
+                    Text(
                       'Configure server-wide default announcement rules and administrative pings. These policies govern automated bot broadcasts.',
                       style: AppTypography.body13Secondary,
                     ),
                     const SizedBox(height: 16),
                     SwitchListTile(
-                      title: const Text('Server-Wide Event Announcements'),
+                      title: const Text('Server-wide event announcements'),
                       subtitle: const Text(
                           'Dispatch scheduled raid and guild event announcements to members.'),
                       value: policy['eventsEnabled'] != false,
-                      activeThumbColor: AppColors.gold,
                       onChanged: (v) => onTogglePolicy('eventsEnabled', v),
                     ),
                     SwitchListTile(
-                      title: const Text('Tournament & Bracket Alerts'),
+                      title: const Text('Tournament & bracket alerts'),
                       subtitle: const Text(
                           'Broadcast tournament round pairings, match progress, and results.'),
                       value: policy['tournamentsEnabled'] != false,
-                      activeThumbColor: AppColors.gold,
                       onChanged: (v) => onTogglePolicy('tournamentsEnabled', v),
                     ),
                     SwitchListTile(
-                      title: const Text('Admin Join Request Alerts'),
+                      title: const Text('Admin join request alerts'),
                       subtitle: const Text(
                           'Ping server administrators when a prospective member submits a join request.'),
                       value: policy['adminJoinRequestsEnabled'] != false,
-                      activeThumbColor: AppColors.gold,
                       onChanged: (v) =>
                           onTogglePolicy('adminJoinRequestsEnabled', v),
                     ),
                     SwitchListTile(
-                      title: const Text('System & Maintenance Broadcasts'),
+                      title: const Text('System & maintenance broadcasts'),
                       subtitle: const Text(
                           'Deliver bot gateway status updates and maintenance notices.'),
                       value: policy['systemAnnouncementsEnabled'] != false,
-                      activeThumbColor: AppColors.gold,
                       onChanged: (v) =>
                           onTogglePolicy('systemAnnouncementsEnabled', v),
                     ),
                     const SizedBox(height: 16),
                     const Divider(),
                     const SizedBox(height: 10),
-                    const Text('Policy Enforcement Mode',
+                    const Text('Policy enforcement mode',
                         style: AppTypography.label14SemiBold),
                     const SizedBox(height: 6),
                     RadioListTile<String>(
-                      title: const Text('Recommended (Allow Member Overrides)'),
+                      title: const Text('Recommended (allow member overrides)'),
                       subtitle: const Text(
                           'Members may choose to mute specific categories in their personal preferences.'),
                       value: 'recommended',
                       groupValue: policy['policyMode']?.toString() ??
                           'recommended',
-                      activeColor: AppColors.gold,
                       onChanged: (v) => onPolicyModeChanged(v),
                     ),
                     RadioListTile<String>(
-                      title: const Text('Enforced (Server Mandate)'),
+                      title: const Text('Enforced (server mandate)'),
                       subtitle: const Text(
                           'Critical event and tournament pings are delivered regardless of individual user mutes.'),
                       value: 'forced',
                       groupValue: policy['policyMode']?.toString() ??
                           'recommended',
-                      activeColor: AppColors.gold,
                       onChanged: (v) => onPolicyModeChanged(v),
                     ),
                     const SizedBox(height: 16),
                     Align(
                       alignment: Alignment.centerRight,
                       child: AppButton(
-                        label: 'Save Notification Policy',
+                        label: 'Save notification policy',
                         icon: Icons.save,
                         variant: AppButtonVariant.primary,
                         isLoading: isSavingPolicy,
@@ -399,48 +386,44 @@ class GuildAdminModulesTab extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Guild Feature Modules',
+                const Text('Guild feature modules',
                     style:
-                        TextStyle(fontWeight: FontWeight.w700, fontSize: 17)),
+                        TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
                 const SizedBox(height: 6),
-                const Text(
+                Text(
                   'Enable or disable MoonStomper capabilities specifically for this server.',
                   style: AppTypography.body13Secondary,
                 ),
                 const SizedBox(height: 20),
                 SwitchListTile(
-                  title: const Text('AI Chatbot & Knowledge Engine'),
+                  title: const Text('AI chatbot & knowledge engine'),
                   subtitle: const Text(
                       'Allow members to chat with Groq LLM in approved channels.'),
                   value: modules['ai_chat'] == true,
-                  activeThumbColor: AppColors.gold,
                   onChanged: (val) => onToggleModule('ai_chat', val),
                 ),
                 const Divider(),
                 SwitchListTile(
                   title: const Text('Profiles'),
                   subtitle: const Text(
-                      'Enable /profile commands, weapon arsenals, and Inner Ways.'),
+                      'Enable /profile commands, weapon arsenals, and inner ways.'),
                   value: modules['nameplates'] == true,
-                  activeThumbColor: AppColors.gold,
                   onChanged: (val) => onToggleModule('nameplates', val),
                 ),
                 const Divider(),
                 SwitchListTile(
-                  title: const Text('Guild Raid Events & Tournaments'),
+                  title: const Text('Guild raid events & tournaments'),
                   subtitle: const Text(
                       'Enable scheduled raid signups, 3v3 brackets, and reminders.'),
                   value: modules['events'] == true,
-                  activeThumbColor: AppColors.gold,
                   onChanged: (val) => onToggleModule('events', val),
                 ),
                 const Divider(),
                 SwitchListTile(
-                  title: const Text('Push Notifications & Mention Alerts'),
+                  title: const Text('Push notifications & mention alerts'),
                   subtitle: const Text(
                       'Deliver real-time mobile push notifications for guild tags.'),
                   value: modules['notifications'] == true,
-                  activeThumbColor: AppColors.gold,
                   onChanged: (val) => onToggleModule('notifications', val),
                 ),
                 const Divider(),
@@ -497,7 +480,7 @@ class GuildAdminCommandLogsTab extends StatelessWidget {
       id: (dynamic l) => l is Map ? l['id'] : null,
     );
     return sortedLogs.isEmpty
-        ? const Center(
+        ? Center(
             child: Text('No recent command executions recorded.',
                 style: AppTypography.secondaryText),
           )
@@ -512,13 +495,13 @@ class GuildAdminCommandLogsTab extends StatelessWidget {
                     AppSpacing.h16v12,
                 child: Row(
                   children: [
-                    const Icon(Icons.terminal, size: 18, color: AppColors.gold),
+                    Icon(Icons.terminal, size: 18, color: AppColors.gold),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
                         '/${log['command'] ?? 'command'} executed by ${log['username'] ?? 'User'}',
                         style: const TextStyle(
-                            fontWeight: FontWeight.w500, fontSize: 13),
+                            fontWeight: FontWeight.w500, fontSize: 14),
                       ),
                     ),
                     Text(

@@ -41,17 +41,17 @@ const List<WikiEditorBlockType> kWikiEditorBlockTypes = <WikiEditorBlockType>[
 WikiBlockModel wikiCreateEditorBlock(String type) {
   switch (type) {
     case 'heading':
-      return WikiBlockModel.heading('New Section Heading', level: 2);
+      return WikiBlockModel.heading('New section heading', level: 2);
     case 'text':
       return WikiBlockModel.text(
           'Enter explanation or mechanical breakdown...');
     case 'callout':
       return WikiBlockModel.callout('Pro tip or tactical mechanic hint',
-          title: 'Tactical Tip', variant: 'tip');
+          title: 'Tactical tip', variant: 'tip');
     case 'warning':
       return WikiBlockModel.warning(
           'Caution: Boss triggers instant fatal sweep at 20% HP',
-          title: 'Fatal Warning');
+          title: 'Fatal warning');
     case 'quote':
       return WikiBlockModel.quote('The blade moves where the spirit guides.',
           attribution: 'Master Su');

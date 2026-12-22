@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import '../../widgets/owned_controllers.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
@@ -8,6 +9,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../models/guild_model.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/app_error_state.dart';
 import '../../widgets/app_overlay.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../events/event_editor_dialog.dart';
@@ -84,6 +86,7 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
   bool _isSavingPolicy = false;
 
   bool _isLoading = true;
+  String? _loadError;
   List<GuildModel> _managedGuilds = <GuildModel>[];
   int _selectedTab = 0;
 
@@ -252,10 +255,16 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
             _syncConfigControllers();
           }
           _isLoading = false;
+          _loadError = null;
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadError = e is ApiException ? e.message : 'Could not load admin data.';
+        });
+      }
     }
   }
 
@@ -291,7 +300,13 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
           );
         });
       }
-    } catch (_) {
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(e is ApiException
+                ? e.message
+                : 'Could not load join requests. Try again.')));
+      }
     } finally {
       if (mounted) setState(() => _isLoadingRequests = false);
     }
@@ -363,7 +378,9 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
     final String? reason = await showAppSheet<String>(
       context,
       title: 'Reject membership request',
-      child: Padding(
+      child: OwnedControllers(
+        controllers: <TextEditingController>[reasonCtrl],
+        child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -392,8 +409,8 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
           ],
         ),
       ),
+      ),
     );
-    reasonCtrl.dispose();
     if (reason == null) return;
     try {
       final dynamic res = await ApiClient.instance.post(
@@ -595,10 +612,11 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
   Future<void> _showModuleRequestDialog({required bool resolve}) async {
     final TextEditingController keyController = TextEditingController();
     final TextEditingController labelController = TextEditingController();
-    try {
       final bool? submitted = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => OwnedControllers(
+          controllers: <TextEditingController>[keyController, labelController],
+          child: AlertDialog(
           title: Text(resolve ? 'Resolve module request' : 'Request a module'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -624,6 +642,7 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
               child: Text(resolve ? 'Review' : 'Send'),
             ),
           ],
+        ),
         ),
       );
       if (submitted != true || !mounted) return;
@@ -654,10 +673,6 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
       } else {
         await _requestModule(key, labelController.text);
       }
-    } finally {
-      keyController.dispose();
-      labelController.dispose();
-    }
   }
 
   Future<void> _openEventCreator({bool tournament = false}) async {
@@ -701,8 +716,6 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  const Text('Manage', style: AppTypography.heading18Bold),
-                  const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: _managedGuilds.length > 1
                         ? Row(
@@ -781,7 +794,13 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
 
 
         Expanded(
-          child: _isLoading
+          child: _loadError != null && !_isLoading
+              ? AppErrorState(
+                  title: 'Could not load this server',
+                  message: _loadError!,
+                  onRetry: _loadAdminData,
+                )
+              : _isLoading
               ? const Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -800,8 +819,6 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
                           _guildCtrl.currentGuild?.memberCount ??
                           0,
                       awayMembersCount: _awayMembers.length,
-                      channelName:
-                          _guildCtrl.currentChannel?.name ?? 'general',
                       onSelectSection: (int index) =>
                           _tabController.animateTo(index),
                     ),

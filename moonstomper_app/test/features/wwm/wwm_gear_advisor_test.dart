@@ -599,7 +599,7 @@ void main() {
         ),
       ));
       await tester.pump();
-      expect(find.text('UPGRADE TESTS'), findsOneWidget);
+      expect(find.text('Upgrade tests'), findsOneWidget);
       expect(find.text('Calculator tested'), findsOneWidget);
       expect(find.textContaining('Tested with calculator'), findsOneWidget);
       expect(find.textContaining('#1 BEST'), findsOneWidget);

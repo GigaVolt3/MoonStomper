@@ -34,57 +34,57 @@ class NavDestinationItem {
 const List<NavDestinationItem> allNavDestinations = <NavDestinationItem>[
   NavDestinationItem(
       route: '/events',
-      label: 'Events & Raids',
+      label: 'Events & raids',
       icon: Icons.calendar_month,
       section: 'EXPLORE'),
   NavDestinationItem(
       route: '/codes',
-      label: 'Redeem Codes',
+      label: 'Redeem codes',
       icon: Icons.confirmation_number_outlined,
       section: 'EXPLORE'),
   NavDestinationItem(
       route: '/tournaments',
-      label: 'Tournaments & Brackets',
+      label: 'Tournaments & brackets',
       icon: Icons.emoji_events,
       section: 'EXPLORE'),
   NavDestinationItem(
       route: '/wiki',
-      label: 'Game Wiki',
+      label: 'Game wiki',
       icon: Icons.menu_book,
       section: 'EXPLORE'),
   NavDestinationItem(
       route: '/search',
-      label: 'Player Search',
+      label: 'Player search',
       icon: Icons.person_search,
       section: 'EXPLORE'),
   NavDestinationItem(
       route: '/downloads',
-      label: 'Get Apps',
+      label: 'Get apps',
       icon: Icons.download,
       section: 'EXPLORE'),
   NavDestinationItem(
       route: '/guild-rewards',
-      label: 'Guild Rewards',
+      label: 'Guild rewards',
       icon: Icons.card_giftcard,
       section: 'EXPLORE'),
   NavDestinationItem(
       route: '/guild-roster',
-      label: 'Guild Overview',
+      label: 'Guild overview',
       icon: Icons.table_chart_outlined,
       section: 'EXPLORE'),
   NavDestinationItem(
       route: '/profile',
-      label: 'My Profile',
+      label: 'My profile',
       icon: Icons.account_circle,
       section: 'PERSONAL'),
   NavDestinationItem(
       route: '/ai-chat',
-      label: 'AI Chat',
+      label: 'AI chat',
       icon: Icons.smart_toy,
       section: 'PERSONAL'),
   NavDestinationItem(
       route: '/community-chat',
-      label: 'Community Chat',
+      label: 'Community chat',
       icon: Icons.forum,
       section: 'PERSONAL'),
   NavDestinationItem(
@@ -94,7 +94,7 @@ const List<NavDestinationItem> allNavDestinations = <NavDestinationItem>[
       section: 'PERSONAL'),
   NavDestinationItem(
       route: '/personal',
-      label: 'My Data',
+      label: 'My data',
       icon: Icons.manage_accounts,
       section: 'PERSONAL'),
   NavDestinationItem(
@@ -104,37 +104,37 @@ const List<NavDestinationItem> allNavDestinations = <NavDestinationItem>[
       section: 'PERSONAL'),
   NavDestinationItem(
       route: '/event-admin',
-      label: 'Event Admin',
+      label: 'Event admin',
       icon: Icons.event_available,
       section: 'GUILD MANAGEMENT',
       requiresAdmin: true),
   NavDestinationItem(
       route: '/wiki-admin',
-      label: 'Wiki Moderation',
+      label: 'Wiki moderation',
       icon: Icons.gavel,
       section: 'GUILD MANAGEMENT',
       requiresAdmin: true),
   NavDestinationItem(
       route: '/guild-admin',
-      label: 'Server Admin',
+      label: 'Server admin',
       icon: Icons.admin_panel_settings,
       section: 'GUILD MANAGEMENT',
       requiresAdmin: true),
   NavDestinationItem(
       route: '/guild-rewards/manage',
-      label: 'Manage Rewards',
+      label: 'Manage rewards',
       icon: Icons.card_giftcard,
       section: 'GUILD MANAGEMENT',
       requiresAdmin: true),
   NavDestinationItem(
       route: '/owner',
-      label: 'Owner Panel',
+      label: 'Owner panel',
       icon: Icons.dashboard_customize,
       section: 'ADMINISTRATION',
       requiresOwner: true),
   NavDestinationItem(
       route: '/owner-tools',
-      label: 'Owner Tools',
+      label: 'Owner tools',
       icon: Icons.terminal,
       section: 'ADMINISTRATION',
       requiresOwner: true),
@@ -307,7 +307,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                                     color: AppColors.goldGlow,
                                     borderRadius: BorderRadius.circular(8),
                                   ),
-                                  child: const Icon(Icons.nightlight_round,
+                                  child: Icon(Icons.nightlight_round,
                                       color: AppColors.gold, size: 20),
                                 ),
                                 const SizedBox(width: 10),
@@ -345,7 +345,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                       children: [
                         CircleAvatar(
                           radius: 18,
-                          backgroundColor: AppColors.darkCardHover,
+                          backgroundColor: AppColors.cardHover,
                           backgroundImage: auth.user != null &&
                                   auth.user!.avatar.isNotEmpty
                               ? NetworkImage(auth.user!.avatar)
@@ -491,7 +491,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                         icon: Icon(
                             theme.isDark ? Icons.light_mode : Icons.dark_mode,
                             size: 20),
-                        tooltip: 'Toggle Theme',
+                        tooltip: 'Toggle theme',
                         onPressed: () => theme.toggleTheme(),
                       ),
                     ],
@@ -562,7 +562,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
           padding: EdgeInsets.zero,
           children: [
             UserAccountsDrawerHeader(
-              decoration: const BoxDecoration(color: AppColors.darkSurface),
+              decoration: BoxDecoration(color: AppColors.surface),
               accountName: Text(auth.user?.username ?? 'Guest'),
               accountEmail: Text(
                 auth.user != null
@@ -575,7 +575,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                     ? NetworkImage(auth.user!.avatar)
                     : null,
                 child: (auth.user == null || auth.user!.avatar.isEmpty)
-                    ? const Icon(Icons.person, color: AppColors.gold)
+                    ? Icon(Icons.person, color: AppColors.gold)
                     : null,
               ),
             ),
@@ -583,8 +583,8 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
             const Divider(),
             if (auth.isAuthenticated)
               ListTile(
-                leading: const Icon(Icons.logout, color: AppColors.crimson),
-                title: const Text('Logout',
+                leading: Icon(Icons.logout, color: AppColors.crimson),
+                title: Text('Logout',
                     style: TextStyle(color: AppColors.crimson)),
                 onTap: () async {
                   Navigator.pop(context);
@@ -594,8 +594,8 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
               )
             else
               ListTile(
-                leading: const Icon(Icons.login, color: AppColors.gold),
-                title: const Text('Sign in',
+                leading: Icon(Icons.login, color: AppColors.gold),
+                title: Text('Sign in',
                     style: TextStyle(
                         color: AppColors.gold, fontWeight: FontWeight.w600)),
                 onTap: () {
@@ -723,7 +723,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
             child: Text(
               currentSection,
               style: TextStyle(
-                fontSize: 10.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.9,
                 color: sectionColor,
@@ -768,7 +768,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
           child: Text(
             currentSection,
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.9,
               color: sectionColor,
@@ -815,8 +815,8 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
             children: [
               Expanded(
                 child: Text(
-                  'Guest mode · Saved on this device',
-                  style: TextStyle(fontSize: 12.5, color: muted),
+                  'Guest mode · saved on this device',
+                  style: TextStyle(fontSize: 14, color: muted),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -1031,7 +1031,7 @@ class _SidebarTileState extends State<_SidebarTile> {
                     child: Text(
                       widget.item.label,
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: widget.isSelected || widget.accentHighlight
                             ? FontWeight.w600
                             : FontWeight.w400,

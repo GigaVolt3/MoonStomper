@@ -1,3 +1,4 @@
+import '../../core/utils/formatters.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
@@ -6,11 +7,71 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../models/wiki_block_model.dart';
 import '../../models/wiki_model.dart';
+import '../../widgets/app_overlay.dart';
 import '../../widgets/app_text_field.dart';
 import 'wiki_block_editor_canvas.dart';
 import 'wiki_block_editor_widgets.dart';
 import 'wiki_media_dialog.dart';
 import '../../core/theme/app_typography.dart';
+
+/// Owns the block-edit dialog's text controllers. Disposed only when this
+/// widget leaves the tree (after the route animation), so fields never see
+/// a disposed controller.
+class _OwnedControllers extends StatefulWidget {
+  const _OwnedControllers({required this.builder});
+
+  final Widget Function(
+    BuildContext context,
+    TextEditingController Function(String key, String initial) ctrl,
+    String Function(Object item) itemKey,
+  ) builder;
+
+  @override
+  State<_OwnedControllers> createState() => _OwnedControllersState();
+}
+
+class _OwnedControllersState extends State<_OwnedControllers> {
+  final Map<String, TextEditingController> _controllers =
+      <String, TextEditingController>{};
+  final Expando<String> _itemIds = Expando<String>('blockEditorItem');
+  int _nextItemId = 0;
+
+  TextEditingController _ctrl(String key, String initial) {
+    return _controllers.putIfAbsent(
+        key, () => TextEditingController(text: initial));
+  }
+
+  String _itemKey(Object item) {
+    return _itemIds[item] ??= 'item${_nextItemId++}';
+  }
+
+  @override
+  void dispose() {
+    for (final TextEditingController controller in _controllers.values) {
+      controller.dispose();
+    }
+    _controllers.clear();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return widget.builder(context, _ctrl, _itemKey);
+  }
+}
+
+/// Returns [raw] as a stable list of maps: if it already is one, the same
+/// list (and map objects) are reused across rebuilds.
+List<Map<String, dynamic>> _persistentMapList(dynamic raw) {
+  if (raw is List<Map<String, dynamic>>) return raw;
+  final List<Map<String, dynamic>> out = <Map<String, dynamic>>[];
+  if (raw is List) {
+    for (final dynamic item in raw) {
+      if (item is Map) out.add(Map<String, dynamic>.from(item));
+    }
+  }
+  return out;
+}
 
 class WikiBlockEditorDialog extends StatefulWidget {
   final WikiPageModel? editPage;
@@ -46,6 +107,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
   String? _dialogError;
   String _wikiRole = 'contributor';
   bool _roleLoaded = false;
+  late String _initialFingerprint;
 
   bool get _canPublish => <String>[
         'trusted_editor',
@@ -89,13 +151,45 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
 
     if (_blocks.isEmpty) {
       _blocks = <WikiBlockModel>[
-        WikiBlockModel.heading('Guide Overview', level: 2),
+        WikiBlockModel.heading('Guide overview', level: 2),
         WikiBlockModel.text(
             'Write your guide here. Document mechanics, phases, and strategies.'),
       ];
     }
 
     _syncJsonText();
+    _initialFingerprint = _fingerprint();
+  }
+
+  String _fingerprint() {
+    return jsonEncode(<dynamic>[
+      _titleCtrl.text,
+      _summaryCtrl.text,
+      _tagsCtrl.text,
+      _gameVerCtrl.text,
+      _reasonCtrl.text,
+      _rawJsonCtrl.text,
+      _selectedCategory,
+      _selectedStatus,
+      _selectedPageType,
+      _blocks.map((WikiBlockModel b) => b.toJson()).toList(),
+    ]);
+  }
+
+  bool get _hasUnsavedChanges => _fingerprint() != _initialFingerprint;
+
+  Future<void> _requestClose() async {
+    if (!_hasUnsavedChanges) {
+      if (mounted) Navigator.pop(context);
+      return;
+    }
+    final bool discard = await showDestructiveConfirm(
+      context,
+      title: 'Discard changes',
+      message: 'You have unsaved changes. Discard them?',
+      confirmLabel: 'Discard',
+    );
+    if (discard && mounted) Navigator.pop(context);
   }
 
   @override
@@ -200,7 +294,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
           content:
-              Text('Applied "${templateName.toUpperCase()}" template blocks'),
+              Text('Applied "${Formatters.sentence(templateName)}" template blocks'),
           duration: const Duration(seconds: 2)),
     );
   }
@@ -239,28 +333,30 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
 
 
 
-  void _editBlock(int index) {
+  Future<void> _editBlock(int index) async {
     final WikiBlockModel block = _blocks[index];
     final Map<String, dynamic> data = Map<String, dynamic>.from(block.data);
 
-    showDialog(
+    await showDialog(
       context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
+      builder: (ctx) => _OwnedControllers(
+        builder: (BuildContext dialogContext,
+            TextEditingController Function(String, String) ctrl,
+            String Function(Object) itemKey) {
+          return StatefulBuilder(
           builder: (context, setSubState) {
             Widget editFields;
 
             switch (block.type) {
               case 'heading':
-                final TextEditingController textCtrl =
-                    TextEditingController(text: data['text']?.toString() ?? '');
+                final TextEditingController textCtrl = ctrl('textCtrl', data['text']?.toString() ?? '');
                 int level = (data['level'] as num?)?.toInt() ?? 2;
                 editFields = Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     AppTextField(
                         controller: textCtrl,
-                        label: 'Heading Text',
+                        label: 'Heading text',
                         onChanged: (v) => data['text'] = v),
                     const SizedBox(height: 12),
                     Row(
@@ -290,8 +386,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
 
               case 'text':
               case 'paragraph':
-                final TextEditingController textCtrl = TextEditingController(
-                    text: data['content']?.toString() ??
+                final TextEditingController textCtrl = ctrl('textCtrl', data['content']?.toString() ??
                         data['text']?.toString() ??
                         '');
                 editFields = Column(
@@ -299,7 +394,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                   children: [
                     AppTextField(
                       controller: textCtrl,
-                      label: 'Paragraph Content',
+                      label: 'Paragraph content',
                       maxLines: 5,
                       onChanged: (v) => data['content'] = v,
                     ),
@@ -309,10 +404,8 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
 
               case 'callout':
               case 'warning':
-                final TextEditingController titleCtrl = TextEditingController(
-                    text: data['title']?.toString() ?? '');
-                final TextEditingController contentCtrl = TextEditingController(
-                    text: data['content']?.toString() ??
+                final TextEditingController titleCtrl = ctrl('titleCtrl', data['title']?.toString() ?? '');
+                final TextEditingController contentCtrl = ctrl('contentCtrl', data['content']?.toString() ??
                         data['text']?.toString() ??
                         '');
                 String variant = data['variant']?.toString() ?? 'info';
@@ -321,7 +414,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                   children: [
                     AppTextField(
                         controller: titleCtrl,
-                        label: 'Callout Title',
+                        label: 'Callout title',
                         onChanged: (v) => data['title'] = v),
                     const SizedBox(height: 10),
                     AppTextField(
@@ -339,7 +432,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                           return Padding(
                             padding: const EdgeInsets.only(right: 6.0),
                             child: ChoiceChip(
-                              label: Text(v.toUpperCase(),
+                              label: Text(Formatters.sentence(v),
                                   style: AppTypography.caption11),
                               selected: variant == v,
                               onSelected: (_) {
@@ -358,12 +451,10 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 break;
 
               case 'image':
-                final TextEditingController srcCtrl = TextEditingController(
-                    text: data['src']?.toString() ??
+                final TextEditingController srcCtrl = ctrl('srcCtrl', data['src']?.toString() ??
                         data['url']?.toString() ??
                         '');
-                final TextEditingController capCtrl = TextEditingController(
-                    text: data['caption']?.toString() ?? '');
+                final TextEditingController capCtrl = ctrl('capCtrl', data['caption']?.toString() ?? '');
                 editFields = Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -372,7 +463,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                         Expanded(
                           child: AppTextField(
                             controller: srcCtrl,
-                            label: 'Image URL or Uploaded Path',
+                            label: 'Image URL or uploaded path',
                             onChanged: (v) {
                               data['src'] = v;
                               data['url'] = v;
@@ -381,9 +472,9 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                         ),
                         const SizedBox(width: 8),
                         IconButton(
-                          icon: const Icon(Icons.perm_media,
+                          icon: Icon(Icons.perm_media,
                               color: AppColors.gold),
-                          tooltip: 'Pick from Media Library',
+                          tooltip: 'Pick from media library',
                           onPressed: () {
                             showDialog(
                               context: context,
@@ -415,12 +506,9 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 break;
 
               case 'code_block':
-                final TextEditingController codeCtrl =
-                    TextEditingController(text: data['code']?.toString() ?? '');
-                final TextEditingController langCtrl = TextEditingController(
-                    text: data['language']?.toString() ?? 'markdown');
-                final TextEditingController fileCtrl = TextEditingController(
-                    text: data['filename']?.toString() ?? '');
+                final TextEditingController codeCtrl = ctrl('codeCtrl', data['code']?.toString() ?? '');
+                final TextEditingController langCtrl = ctrl('langCtrl', data['language']?.toString() ?? 'markdown');
+                final TextEditingController fileCtrl = ctrl('fileCtrl', data['filename']?.toString() ?? '');
                 editFields = Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -442,7 +530,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                     const SizedBox(height: 10),
                     AppTextField(
                         controller: codeCtrl,
-                        label: 'Code Body',
+                        label: 'Code body',
                         maxLines: 6,
                         onChanged: (v) => data['code'] = v),
                   ],
@@ -450,18 +538,15 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 break;
 
               case 'stat_card':
-                final TextEditingController labelCtrl = TextEditingController(
-                    text: data['label']?.toString() ?? '');
-                final TextEditingController valCtrl = TextEditingController(
-                    text: data['value']?.toString() ?? '');
-                final TextEditingController colCtrl = TextEditingController(
-                    text: data['color']?.toString() ?? '#FFD700');
+                final TextEditingController labelCtrl = ctrl('labelCtrl', data['label']?.toString() ?? '');
+                final TextEditingController valCtrl = ctrl('valCtrl', data['value']?.toString() ?? '');
+                final TextEditingController colCtrl = ctrl('colCtrl', data['color']?.toString() ?? '#FFD700');
                 editFields = Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     AppTextField(
                         controller: labelCtrl,
-                        label: 'Stat Label',
+                        label: 'Stat label',
                         onChanged: (v) => data['label'] = v),
                     const SizedBox(height: 10),
                     AppTextField(
@@ -471,31 +556,25 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                     const SizedBox(height: 10),
                     AppTextField(
                         controller: colCtrl,
-                        label: 'Accent Hex Color (e.g. #FFD700)',
+                        label: 'Accent hex color (e.g. #FFD700)',
                         onChanged: (v) => data['color'] = v),
                   ],
                 );
                 break;
 
               case 'skill_card':
-                final TextEditingController nameCtrl =
-                    TextEditingController(text: data['name']?.toString() ?? '');
-                final TextEditingController typeCtrl = TextEditingController(
-                    text: data['skillType']?.toString() ?? '');
-                final TextEditingController cdCtrl = TextEditingController(
-                    text: data['cooldown']?.toString() ?? '');
-                final TextEditingController costCtrl =
-                    TextEditingController(text: data['cost']?.toString() ?? '');
-                final TextEditingController scCtrl = TextEditingController(
-                    text: data['scaling']?.toString() ?? '');
-                final TextEditingController descCtrl = TextEditingController(
-                    text: data['description']?.toString() ?? '');
+                final TextEditingController nameCtrl = ctrl('nameCtrl', data['name']?.toString() ?? '');
+                final TextEditingController typeCtrl = ctrl('typeCtrl', data['skillType']?.toString() ?? '');
+                final TextEditingController cdCtrl = ctrl('cdCtrl', data['cooldown']?.toString() ?? '');
+                final TextEditingController costCtrl = ctrl('costCtrl', data['cost']?.toString() ?? '');
+                final TextEditingController scCtrl = ctrl('scCtrl', data['scaling']?.toString() ?? '');
+                final TextEditingController descCtrl = ctrl('descCtrl', data['description']?.toString() ?? '');
                 editFields = Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     AppTextField(
                         controller: nameCtrl,
-                        label: 'Skill Name',
+                        label: 'Skill name',
                         onChanged: (v) => data['name'] = v),
                     const SizedBox(height: 8),
                     Row(
@@ -503,7 +582,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                         Expanded(
                             child: AppTextField(
                                 controller: typeCtrl,
-                                label: 'Skill Type',
+                                label: 'Skill type',
                                 onChanged: (v) => data['skillType'] = v)),
                         const SizedBox(width: 8),
                         Expanded(
@@ -540,24 +619,18 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 break;
 
               case 'build_card':
-                final TextEditingController nameCtrl =
-                    TextEditingController(text: data['name']?.toString() ?? '');
-                final TextEditingController wepCtrl = TextEditingController(
-                    text: data['weapon']?.toString() ?? '');
-                final TextEditingController roleCtrl =
-                    TextEditingController(text: data['role']?.toString() ?? '');
-                final TextEditingController diffCtrl = TextEditingController(
-                    text: data['difficulty']?.toString() ?? '');
-                final TextEditingController rotCtrl = TextEditingController(
-                    text: data['rotation']?.toString() ?? '');
-                final TextEditingController expCtrl = TextEditingController(
-                    text: data['explanation']?.toString() ?? '');
+                final TextEditingController nameCtrl = ctrl('nameCtrl', data['name']?.toString() ?? '');
+                final TextEditingController wepCtrl = ctrl('wepCtrl', data['weapon']?.toString() ?? '');
+                final TextEditingController roleCtrl = ctrl('roleCtrl', data['role']?.toString() ?? '');
+                final TextEditingController diffCtrl = ctrl('diffCtrl', data['difficulty']?.toString() ?? '');
+                final TextEditingController rotCtrl = ctrl('rotCtrl', data['rotation']?.toString() ?? '');
+                final TextEditingController expCtrl = ctrl('expCtrl', data['explanation']?.toString() ?? '');
                 editFields = Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     AppTextField(
                         controller: nameCtrl,
-                        label: 'Build Name',
+                        label: 'Build name',
                         onChanged: (v) => data['name'] = v),
                     const SizedBox(height: 8),
                     Row(
@@ -583,12 +656,12 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                     const SizedBox(height: 8),
                     AppTextField(
                         controller: rotCtrl,
-                        label: 'Combo Rotation',
+                        label: 'Combo rotation',
                         onChanged: (v) => data['rotation'] = v),
                     const SizedBox(height: 8),
                     AppTextField(
                         controller: expCtrl,
-                        label: 'Strategy / Explanation',
+                        label: 'Strategy / explanation',
                         maxLines: 2,
                         onChanged: (v) => data['explanation'] = v),
                   ],
@@ -604,8 +677,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                     if (it is Map) items.add(Map<String, dynamic>.from(it));
                   }
                 }
-                final TextEditingController newItemCtrl =
-                    TextEditingController();
+                final TextEditingController newItemCtrl = ctrl('newItemCtrl', '');
                 editFields = Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -626,7 +698,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                                 style: AppTypography.body13),
                           ),
                           IconButton(
-                            icon: const Icon(Icons.delete_outline,
+                            icon: Icon(Icons.delete_outline,
                                 size: 16, color: AppColors.crimson),
                             onPressed: () {
                               setSubState(() => items.removeAt(i));
@@ -647,7 +719,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                         ),
                         const SizedBox(width: 8),
                         IconButton(
-                          icon: const Icon(Icons.add_circle,
+                          icon: Icon(Icons.add_circle,
                               color: AppColors.gold),
                           onPressed: () {
                             if (newItemCtrl.text.trim().isNotEmpty) {
@@ -669,10 +741,8 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 break;
 
               case 'pros_cons':
-                final TextEditingController prosCtrl = TextEditingController(
-                    text: _joinLines(data['pros']));
-                final TextEditingController consCtrl = TextEditingController(
-                    text: _joinLines(data['cons']));
+                final TextEditingController prosCtrl = ctrl('prosCtrl', _joinLines(data['pros']));
+                final TextEditingController consCtrl = ctrl('consCtrl', _joinLines(data['cons']));
                 editFields = Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -694,20 +764,16 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 break;
 
               case 'gear_card':
-                final TextEditingController nameCtrl =
-                    TextEditingController(text: data['name']?.toString() ?? '');
-                final TextEditingController rarityCtrl = TextEditingController(
-                    text: data['rarity']?.toString() ?? '');
-                final TextEditingController setCtrl = TextEditingController(
-                    text: data['set_bonus']?.toString() ?? '');
-                final TextEditingController statsCtrl =
-                    TextEditingController(text: _statsToLines(data['stats']));
+                final TextEditingController nameCtrl = ctrl('nameCtrl', data['name']?.toString() ?? '');
+                final TextEditingController rarityCtrl = ctrl('rarityCtrl', data['rarity']?.toString() ?? '');
+                final TextEditingController setCtrl = ctrl('setCtrl', data['set_bonus']?.toString() ?? '');
+                final TextEditingController statsCtrl = ctrl('statsCtrl', _statsToLines(data['stats']));
                 editFields = Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     AppTextField(
                         controller: nameCtrl,
-                        label: 'Gear Name',
+                        label: 'Gear name',
                         onChanged: (v) => data['name'] = v),
                     const SizedBox(height: 8),
                     AppTextField(
@@ -717,7 +783,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                     const SizedBox(height: 8),
                     AppTextField(
                       controller: statsCtrl,
-                      label: 'Stats (Name: Value, one per line)',
+                      label: 'Stats (Name: value, one per line)',
                       maxLines: 4,
                       onChanged: (v) => data['stats'] = _parseStats(v),
                     ),
@@ -732,10 +798,8 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 break;
 
               case 'spoiler':
-                final TextEditingController labelCtrl = TextEditingController(
-                    text: data['label']?.toString() ?? 'Spoiler');
-                final TextEditingController contentCtrl = TextEditingController(
-                    text: data['content']?.toString() ?? '');
+                final TextEditingController labelCtrl = ctrl('labelCtrl', data['label']?.toString() ?? 'Spoiler');
+                final TextEditingController contentCtrl = ctrl('contentCtrl', data['content']?.toString() ?? '');
                 editFields = Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -754,14 +818,10 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 break;
 
               case 'patch_note':
-                final TextEditingController titleCtrl = TextEditingController(
-                    text: data['title']?.toString() ?? 'Patch Notes');
-                final TextEditingController verCtrl = TextEditingController(
-                    text: data['version']?.toString() ?? '');
-                final TextEditingController dateCtrl = TextEditingController(
-                    text: data['date']?.toString() ?? '');
-                final TextEditingController changesCtrl = TextEditingController(
-                    text: _joinLines(data['changes']));
+                final TextEditingController titleCtrl = ctrl('titleCtrl', data['title']?.toString() ?? 'Patch Notes');
+                final TextEditingController verCtrl = ctrl('verCtrl', data['version']?.toString() ?? '');
+                final TextEditingController dateCtrl = ctrl('dateCtrl', data['date']?.toString() ?? '');
+                final TextEditingController changesCtrl = ctrl('changesCtrl', _joinLines(data['changes']));
                 editFields = Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -797,10 +857,8 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 break;
 
               case 'button':
-                final TextEditingController textCtrl = TextEditingController(
-                    text: data['text']?.toString() ?? '');
-                final TextEditingController urlCtrl = TextEditingController(
-                    text: data['url']?.toString() ?? '');
+                final TextEditingController textCtrl = ctrl('textCtrl', data['text']?.toString() ?? '');
+                final TextEditingController urlCtrl = ctrl('urlCtrl', data['url']?.toString() ?? '');
                 String variant = data['variant']?.toString() ?? 'primary';
                 bool newTab = data['newTab'] == true;
                 editFields = Column(
@@ -825,7 +883,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                           return Padding(
                             padding: const EdgeInsets.only(right: 6),
                             child: ChoiceChip(
-                              label: Text(v.toUpperCase(),
+                              label: Text(Formatters.sentence(v),
                                   style: AppTypography.caption11),
                               selected: variant == v,
                               onSelected: (_) {
@@ -857,14 +915,8 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 break;
 
               case 'accordion':
-                final dynamic sectionsRaw = data['sections'];
                 final List<Map<String, dynamic>> sections =
-                    <Map<String, dynamic>>[];
-                if (sectionsRaw is List) {
-                  for (final dynamic s in sectionsRaw) {
-                    if (s is Map) sections.add(Map<String, dynamic>.from(s));
-                  }
-                }
+                    _persistentMapList(data['sections']);
                 if (sections.isEmpty) {
                   sections.add(<String, dynamic>{
                     'title': 'Section',
@@ -879,19 +931,18 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                     ...sections.asMap().entries.map((entry) {
                       final int i = entry.key;
                       final Map<String, dynamic> section = entry.value;
-                      final TextEditingController itemTitle =
-                          TextEditingController(
-                              text: section['title']?.toString() ?? '');
-                      final TextEditingController itemContent =
-                          TextEditingController(
-                              text: section['content']?.toString() ?? '');
+                      final String slot = itemKey(section);
+                      final TextEditingController itemTitle = ctrl(
+                          'sectionTitle-$slot', section['title']?.toString() ?? '');
+                      final TextEditingController itemContent = ctrl(
+                          'sectionContent-$slot', section['content']?.toString() ?? '');
                       return Container(
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: AppSpacing.all10,
                         decoration: BoxDecoration(
-                          color: AppColors.darkCard,
+                          color: AppColors.card,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppColors.darkBorder),
+                          border: Border.all(color: AppColors.border),
                         ),
                         child: Column(
                           children: [
@@ -901,7 +952,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                                     style: AppTypography.bold),
                                 const Spacer(),
                                 IconButton(
-                                  icon: const Icon(Icons.delete_outline,
+                                  icon: Icon(Icons.delete_outline,
                                       size: 16, color: AppColors.crimson),
                                   onPressed: () {
                                     setSubState(() => sections.removeAt(i));
@@ -936,7 +987,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                       );
                     }),
                     TextButton.icon(
-                      icon: const Icon(Icons.add_circle,
+                      icon: Icon(Icons.add_circle,
                           color: AppColors.gold, size: 16),
                       label: const Text('Add section'),
                       onPressed: () {
@@ -953,13 +1004,8 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 break;
 
               case 'tabs':
-                final dynamic tabsRaw = data['tabs'];
-                final List<Map<String, dynamic>> tabs = <Map<String, dynamic>>[];
-                if (tabsRaw is List) {
-                  for (final dynamic t in tabsRaw) {
-                    if (t is Map) tabs.add(Map<String, dynamic>.from(t));
-                  }
-                }
+                final List<Map<String, dynamic>> tabs =
+                    _persistentMapList(data['tabs']);
                 if (tabs.isEmpty) {
                   tabs.add(<String, dynamic>{
                     'label': 'Tab 1',
@@ -973,21 +1019,20 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                     ...tabs.asMap().entries.map((entry) {
                       final int i = entry.key;
                       final Map<String, dynamic> tab = entry.value;
-                      final TextEditingController labelCtrl =
-                          TextEditingController(
-                              text: tab['label']?.toString() ?? '');
-                      final TextEditingController contentCtrl =
-                          TextEditingController(
-                              text: tab['content']?.toString() ?? '');
+                      final String slot = itemKey(tab);
+                      final TextEditingController labelCtrl = ctrl(
+                          'tabLabel-$slot', tab['label']?.toString() ?? '');
+                      final TextEditingController contentCtrl = ctrl(
+                          'tabContent-$slot', tab['content']?.toString() ?? '');
                       final bool hasNested =
                           tab['blocks'] is List && (tab['blocks'] as List).isNotEmpty;
                       return Container(
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: AppSpacing.all10,
                         decoration: BoxDecoration(
-                          color: AppColors.darkCard,
+                          color: AppColors.card,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppColors.darkBorder),
+                          border: Border.all(color: AppColors.border),
                         ),
                         child: Column(
                           children: [
@@ -997,7 +1042,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                                     style: AppTypography.bold),
                                 const Spacer(),
                                 IconButton(
-                                  icon: const Icon(Icons.delete_outline,
+                                  icon: Icon(Icons.delete_outline,
                                       size: 16, color: AppColors.crimson),
                                   onPressed: () {
                                     setSubState(() => tabs.removeAt(i));
@@ -1030,7 +1075,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                       );
                     }),
                     TextButton.icon(
-                      icon: const Icon(Icons.add_circle,
+                      icon: Icon(Icons.add_circle,
                           color: AppColors.gold, size: 16),
                       label: const Text('Add tab'),
                       onPressed: () {
@@ -1046,10 +1091,8 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 break;
 
               case 'video':
-                final TextEditingController urlCtrl = TextEditingController(
-                    text: data['url']?.toString() ?? '');
-                final TextEditingController captionCtrl = TextEditingController(
-                    text: data['caption']?.toString() ?? '');
+                final TextEditingController urlCtrl = ctrl('urlCtrl', data['url']?.toString() ?? '');
+                final TextEditingController captionCtrl = ctrl('captionCtrl', data['caption']?.toString() ?? '');
                 editFields = Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -1069,11 +1112,10 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 break;
 
               default:
-                final TextEditingController genericCtrl =
-                    TextEditingController(text: jsonEncode(data));
+                final TextEditingController genericCtrl = ctrl('genericCtrl', jsonEncode(data));
                 editFields = AppTextField(
                   controller: genericCtrl,
-                  label: 'Block Data (JSON)',
+                  label: 'Block data (JSON)',
                   maxLines: 6,
                   onChanged: (v) {
                     try {
@@ -1089,17 +1131,17 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
             }
 
             return AlertDialog(
-              backgroundColor: AppColors.darkBackground,
+              backgroundColor: AppColors.canvas,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
-                side: const BorderSide(color: AppColors.darkBorder),
+                side: BorderSide(color: AppColors.border),
               ),
               title: Row(
                 children: [
-                  const Icon(Icons.edit, color: AppColors.gold, size: 18),
+                  Icon(Icons.edit, color: AppColors.gold, size: 18),
                   const SizedBox(width: 8),
-                  Text('Edit Block: ${block.type.toUpperCase()}',
-                      style: const TextStyle(fontSize: 15)),
+                  Text('Edit Block: ${Formatters.sentence(block.type)}',
+                      style: const TextStyle(fontSize: 16)),
                 ],
               ),
               content: ConstrainedBox(
@@ -1114,7 +1156,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.gold,
-                      foregroundColor: Colors.black),
+                      foregroundColor: AppColors.onAccent),
                   onPressed: () {
                     setState(() {
                       _blocks[index] = block.copyWith(data: data);
@@ -1122,17 +1164,16 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                     });
                     Navigator.pop(ctx);
                   },
-                  child: const Text('Save Block'),
+                  child: const Text('Save block'),
                 ),
               ],
             );
           },
-        );
-      },
+          );
+        },
+      ),
     );
   }
-
-
 
   Future<void> _handleSave() async {
     final String title = _titleCtrl.text.trim();
@@ -1159,7 +1200,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
         }
       } catch (e) {
         setState(
-            () => _dialogError = 'Malformed JSON in Raw Blocks editor: $e');
+            () => _dialogError = 'This JSON is not valid: $e');
         return;
       }
     }
@@ -1322,16 +1363,28 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: AppColors.darkBackground,
+    final bool phone = MediaQuery.sizeOf(context).width < 600;
+    // While someone types on a phone, the title and the guide get the room.
+    final bool typing = phone && MediaQuery.viewInsetsOf(context).bottom > 0;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (!didPop) _requestClose();
+      },
+      child: Dialog(
+      insetPadding: phone ? EdgeInsets.zero : null,
+      backgroundColor: AppColors.canvas,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.darkBorder),
+        borderRadius: BorderRadius.circular(phone ? 0 : 16),
+        side: BorderSide(color: AppColors.border),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1060, maxHeight: 840),
+        constraints: BoxConstraints(
+            maxWidth: 1060, maxHeight: phone ? double.infinity : 840),
         child: Padding(
-          padding: const EdgeInsets.all(22.0),
+          padding: phone
+              ? MediaQuery.paddingOf(context) + const EdgeInsets.all(12)
+              : const EdgeInsets.all(22),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1340,7 +1393,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 isNew: widget.editPage == null,
                 editPageTitle: widget.editPage?.title,
                 onLoadTemplate: _loadTemplate,
-                onClose: () => Navigator.pop(context),
+                onClose: _requestClose,
               ),
               const SizedBox(height: 12),
 
@@ -1355,7 +1408,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.error_outline,
+                      Icon(Icons.error_outline,
                           color: AppColors.crimson, size: 18),
                       const SizedBox(width: 8),
                       Expanded(
@@ -1383,9 +1436,9 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 onStatusChanged: (val) =>
                     setState(() => _selectedStatus = val),
               ),
-              const SizedBox(height: 12),
+              SizedBox(height: phone ? 4 : 12),
 
-
+              if (!typing) ...<Widget>[
               WikiEditorTabBar(
                 activeTab: _activeTab,
                 blockCount: _blocks.length,
@@ -1403,9 +1456,11 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 },
               ),
               const SizedBox(height: 10),
-
+              ],
 
               Expanded(
+                // Keeps the text box and its focus when the bars hide.
+                key: const ValueKey<String>('guide-body'),
                 child: WikiEditorActiveTabBody(
                   activeTab: _activeTab,
                   blocks: _blocks,
@@ -1418,24 +1473,25 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 ),
               ),
 
+              if (!typing) ...<Widget>[
               const SizedBox(height: 12),
-              const Divider(height: 1, color: AppColors.darkBorder),
+              Divider(height: 1, color: AppColors.border),
               const SizedBox(height: 12),
-
-
               WikiEditorFooter(
                 isSaving: _isSaving,
                 isNew: widget.editPage == null,
                 saveLabel: widget.editPage == null
                     ? null
                     : (_canPublish ? 'Publish' : 'Submit for review'),
-                onCancel: () => Navigator.pop(context),
+                onCancel: _requestClose,
                 onSave: _handleSave,
               ),
+              ],
             ],
           ),
         ),
       ),
+    ),
     );
   }
 }

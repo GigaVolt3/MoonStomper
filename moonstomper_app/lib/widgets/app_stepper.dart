@@ -51,101 +51,105 @@ class AppStepper extends StatelessWidget {
     final Color blocked = isDark ? AppColors.danger : AppColors.dangerOnLight;
     final List<AppStepState> states = _states;
 
-    return Stack(
-      children: [
-        // Connector track behind the circles (one segment per gap).
-        Positioned(
-          top: 15,
-          left: 16,
-          right: 16,
-          child: Row(
+    // Four labels share one row: past 1.3x they would break inside words.
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.3,
+      child: Stack(
+        children: [
+          // Connector track behind the circles (one segment per gap).
+          Positioned(
+            top: 15,
+            left: 16,
+            right: 16,
+            child: Row(
+              children: [
+                for (int i = 1; i < steps.length; i++)
+                  Expanded(
+                    child: Container(
+                      height: 2,
+                      color: states[i] == AppStepState.done ||
+                              states[i] == AppStepState.current
+                          ? accent
+                          : track,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (int i = 1; i < steps.length; i++)
+              for (int i = 0; i < steps.length; i++)
                 Expanded(
-                  child: Container(
-                    height: 2,
-                    color: states[i] == AppStepState.done ||
-                            states[i] == AppStepState.current
-                        ? accent
-                        : track,
+                  child: Semantics(
+                    container: true,
+                    label: '${steps[i].label}, ${states[i].name}',
+                    selected: states[i] == AppStepState.current,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: states[i] == AppStepState.done
+                                ? accent
+                                : circleBg,
+                            border: Border.all(
+                              color: switch (states[i]) {
+                                AppStepState.done => accent,
+                                AppStepState.current => accent,
+                                AppStepState.blocked => blocked,
+                                AppStepState.upcoming => track,
+                              },
+                              width: states[i] == AppStepState.upcoming ? 1 : 2,
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: states[i] == AppStepState.done
+                              ? Icon(Icons.check, size: 16, color: onAccent)
+                              : states[i] == AppStepState.blocked
+                                  ? Icon(Icons.block, size: 14, color: blocked)
+                                  : Text(
+                                      '${i + 1}',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                        color: states[i] == AppStepState.current
+                                            ? accent
+                                            : muted,
+                                      ),
+                                    ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          steps[i].label,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 16 / 12,
+                            color:
+                                states[i] == AppStepState.upcoming ? muted : fg,
+                            fontWeight: states[i] == AppStepState.current
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                        ),
+                        if (steps[i].description != null)
+                          Text(
+                            steps[i].description!,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 12, color: muted),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
             ],
           ),
-        ),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (int i = 0; i < steps.length; i++)
-              Expanded(
-                child: Semantics(
-                  container: true,
-                  label: '${steps[i].label}, ${states[i].name}',
-                  selected: states[i] == AppStepState.current,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: states[i] == AppStepState.done
-                              ? accent
-                              : circleBg,
-                          border: Border.all(
-                            color: switch (states[i]) {
-                              AppStepState.done => accent,
-                              AppStepState.current => accent,
-                              AppStepState.blocked => blocked,
-                              AppStepState.upcoming => track,
-                            },
-                            width: states[i] == AppStepState.upcoming ? 1 : 2,
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        child: states[i] == AppStepState.done
-                            ? Icon(Icons.check, size: 16, color: onAccent)
-                            : states[i] == AppStepState.blocked
-                                ? Icon(Icons.block, size: 14, color: blocked)
-                                : Text(
-                                    '${i + 1}',
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w700,
-                                      color: states[i] == AppStepState.current
-                                          ? accent
-                                          : muted,
-                                    ),
-                                  ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        steps[i].label,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 12,
-                          height: 16 / 12,
-                          color:
-                              states[i] == AppStepState.upcoming ? muted : fg,
-                          fontWeight: states[i] == AppStepState.current
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                        ),
-                      ),
-                      if (steps[i].description != null)
-                        Text(
-                          steps[i].description!,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 11, color: muted),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

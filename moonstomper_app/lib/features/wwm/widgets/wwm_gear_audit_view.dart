@@ -70,9 +70,9 @@ class WwmGearAuditPanel extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: <Widget>[
                 Text(
-                  'UPGRADE TESTS',
+                  'Upgrade tests',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.7,
                     color: primary,
@@ -89,7 +89,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                   child: Text(
                     report == null ? 'Not tested yet' : 'Calculator tested',
                     style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: orange),
                   ),
@@ -127,7 +127,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                         Text(
                           'Best tested: ${formatWwmDps(report!.best.first.dps)} DPS',
                           style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: green),
                         ),
@@ -156,7 +156,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                     else
                       Text(
                         'No gear changes found for this build.',
-                        style: TextStyle(fontSize: 11.5, color: muted),
+                        style: TextStyle(fontSize: 12, color: muted),
                       ),
                     if (advice.hasCandidates && onSpeedChanged != null)
                       _speedButton(dark, primary, secondary, muted, border),
@@ -166,7 +166,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                         onTest != null)
                       Text(
                         '${advice.candidates.length} legal changes found',
-                        style: TextStyle(fontSize: 11, color: muted),
+                        style: TextStyle(fontSize: 12, color: muted),
                       ),
                     if (!testing &&
                         advice.hasCandidates &&
@@ -174,7 +174,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                         onTest == null)
                       Text(
                         'DPS unavailable - cannot compare changes.',
-                        style: TextStyle(fontSize: 11, color: muted),
+                        style: TextStyle(fontSize: 12, color: muted),
                       ),
                   ],
                 ),
@@ -182,7 +182,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     'Faster = more parallel calculators, more CPU and memory overhead.',
-                    style: TextStyle(fontSize: 10, height: 1.3, color: muted),
+                    style: TextStyle(fontSize: 12, height: 1.3, color: muted),
                   ),
                 ],
                 if (testing) ...<Widget>[
@@ -202,7 +202,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                     progress != null && progress!.total > 0
                         ? 'Testing ${progress!.done + 1}/${progress!.total}: ${progress!.label}'
                         : (progress?.label ?? 'Loading saved gear...'),
-                    style: TextStyle(fontSize: 11, color: secondary),
+                    style: TextStyle(fontSize: 12, color: secondary),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -222,7 +222,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                     child: Text(
                       error!,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         color:
                             dark ? AppColors.crimson : AppColors.dangerOnLight,
                       ),
@@ -238,7 +238,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                   const SizedBox(height: 6),
                   Text(
                     'Tests legal stat changes in the calculator. Only higher-DPS upgrades are shown.',
-                    style: TextStyle(fontSize: 10.5, height: 1.3, color: muted),
+                    style: TextStyle(fontSize: 12, height: 1.3, color: muted),
                   ),
                 ],
               ],
@@ -353,7 +353,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                       Text(
                         _speedHint(s),
                         style: TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 12,
                           height: 1.25,
                           color: secondary,
                         ),
@@ -381,7 +381,7 @@ class WwmGearAuditPanel extends StatelessWidget {
             Text(
               'Speed: ${_speedLabel(speed)} ($lanes parallel)',
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: primary,
               ),
@@ -434,7 +434,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                 child: Text(
                   'Tested with calculator',
                   style: TextStyle(
-                      fontSize: 10, fontWeight: FontWeight.w700, color: green),
+                      fontSize: 12, fontWeight: FontWeight.w700, color: green),
                 ),
               ),
               Text(
@@ -448,13 +448,13 @@ class WwmGearAuditPanel extends StatelessWidget {
           Text(
             'vs saved ${formatWwmDpsFull(report.baselineDps)} DPS · '
             '${report.testedCount} tests · $took',
-            style: TextStyle(fontSize: 10.5, color: muted),
+            style: TextStyle(fontSize: 12, color: muted),
           ),
           const SizedBox(height: 7),
           if (report.best.isEmpty)
             Text(
               'No tested change gave higher DPS.',
-              style: TextStyle(fontSize: 11.5, color: secondary),
+              style: TextStyle(fontSize: 12, color: secondary),
             ),
           for (int i = 0; i < report.best.length; i++) ...<Widget>[
             if (i > 0) const SizedBox(height: 6),
@@ -510,7 +510,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                     Text(
                       best ? '#1 BEST' : '#${index + 1}',
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 12,
                         fontWeight: FontWeight.w800,
                         color: best ? green : secondary,
                       ),
@@ -518,7 +518,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                     Text(
                       o.actionLabel,
                       style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w700,
                           color: primary),
                     ),
@@ -542,7 +542,7 @@ class WwmGearAuditPanel extends StatelessWidget {
           Text(
             '$sign${formatWwmDpsFull(o.dpsDelta)} DPS ($sign${pct.toStringAsFixed(1)}%)$perfect',
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: FontWeight.w700,
               color: o.dpsDelta >= 0 ? green : orange,
             ),
@@ -551,7 +551,7 @@ class WwmGearAuditPanel extends StatelessWidget {
             const SizedBox(height: 3),
             Text(
               'Same result: ${o.equivalentChanges.join(' or ')}',
-              style: TextStyle(fontSize: 10.5, height: 1.3, color: muted),
+              style: TextStyle(fontSize: 12, height: 1.3, color: muted),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
@@ -576,7 +576,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                     child: Text(
                       m.actionLabel,
                       style: TextStyle(
-                        fontSize: 9.5,
+                        fontSize: 12,
                         fontWeight: FontWeight.w800,
                         color: m.actionLabel == 'Change stat'
                             ? orange
@@ -591,7 +591,7 @@ class WwmGearAuditPanel extends StatelessWidget {
                     child: Text(
                       m.changeText,
                       style: TextStyle(
-                          fontSize: 11, height: 1.35, color: secondary),
+                          fontSize: 12, height: 1.35, color: secondary),
                     ),
                   ),
                 ],
