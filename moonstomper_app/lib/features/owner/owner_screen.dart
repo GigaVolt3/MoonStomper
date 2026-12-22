@@ -230,7 +230,7 @@ class _OwnerScreenState extends State<OwnerScreen>
     try {
       await ApiClient.instance.post(ApiEndpoints.bumpCacheVersion);
       await _loadInsights();
-      _ownerToast('Cache version bumped.');
+      _ownerToast('Open web pages will refresh.');
     } catch (e) {
       _ownerToast('Cache bump failed: $e', isError: true);
     } finally {
@@ -638,23 +638,18 @@ class _OwnerScreenState extends State<OwnerScreen>
   Widget build(BuildContext context) {
     return Column(
       children: [
-        Container(
-          color: AppColors.surface,
+        Padding(
           padding: AppSpacing.pageHeader,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  AppButton(
-                    label: 'Owner tools',
-                    variant: AppButtonVariant.secondary,
-                    onPressed: () => context.push('/me/owner-tools'),
-                  ),
-                ],
+              Align(
+                alignment: Alignment.centerLeft,
+                child: AppButton(
+                  label: 'Admin tools',
+                  variant: AppButtonVariant.secondary,
+                  onPressed: () => context.push('/me/owner-tools'),
+                ),
               ),
               const SizedBox(height: 16),
               TabBar(
@@ -663,6 +658,7 @@ class _OwnerScreenState extends State<OwnerScreen>
                 labelColor: AppColors.gold,
                 unselectedLabelColor: AppColors.textMuted,
                 isScrollable: true,
+                tabAlignment: TabAlignment.start,
                 tabs: const [
                   Tab(icon: Icon(Icons.shield, size: 18), text: 'Status'),
                   Tab(icon: Icon(Icons.dns, size: 18), text: 'Servers'),
@@ -702,7 +698,7 @@ class _OwnerScreenState extends State<OwnerScreen>
                           child: SizedBox(
                             width: double.infinity,
                             child: AppButton(
-                              label: 'Open owner tools (node actions)',
+                              label: 'Open admin tools (node actions)',
                               variant: AppButtonVariant.secondary,
                               onPressed: () => context.push('/me/owner-tools'),
                             ),

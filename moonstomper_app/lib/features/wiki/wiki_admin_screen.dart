@@ -4,6 +4,7 @@ import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
+import '../../core/utils/formatters.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_error_state.dart';
 import '../../widgets/app_card.dart';
@@ -308,8 +309,8 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
               isScrollable: true,
               tabs: <Widget>[
                 Tab(text: 'Overview'),
-                Tab(text: 'Pending Edits'),
-                Tab(text: 'AI Knowledge'),
+                Tab(text: 'Pending edits'),
+                Tab(text: 'AI knowledge'),
                 Tab(text: 'Reorder'),
                 Tab(text: 'Version'),
               ],
@@ -342,7 +343,10 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
       'lockedPages',
       'categories',
     ].map((String key) => MapEntry<String, int>(
-          key.replaceAllMapped(RegExp(r'([a-z])([A-Z])'), (Match m) => '${m[1]} ${m[2]}'),
+          Formatters.sentence(key
+              .replaceAllMapped(
+                  RegExp(r'([a-z])([A-Z])'), (Match m) => '${m[1]} ${m[2]}')
+              .toLowerCase()),
           WikiAdminParsers.stat(_stats, key),
         )).toList();
     return GridView.builder(

@@ -334,21 +334,13 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
       child: SafeArea(
         child: Column(
           children: <Widget>[
-            Padding(
-              padding: AppSpacing.sectionHeader,
-              child: Text(
-                'Owner Tools',
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-              ),
-            ),
             const TabBar(
               isScrollable: true,
+              tabAlignment: TabAlignment.start,
               tabs: <Widget>[
                 Tab(text: 'Console', icon: Icon(Icons.terminal, size: 18)),
                 Tab(text: 'Database', icon: Icon(Icons.table_chart, size: 18)),
-                Tab(text: 'Cluster', icon: Icon(Icons.cloud, size: 18)),
+                Tab(text: 'Bot servers', icon: Icon(Icons.cloud, size: 18)),
               ],
             ),
             Expanded(
@@ -374,7 +366,7 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              const Text('Owner Console',
+              const Text('Console',
                   style: AppTypography.heading16Bold),
               const SizedBox(height: 6),
               const Text(
@@ -405,7 +397,7 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              const Text('GitHub Persistence',
+              const Text('GitHub backup',
                   style: AppTypography.heading16Bold),
               const SizedBox(height: 12),
               Wrap(

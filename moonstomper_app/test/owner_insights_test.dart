@@ -46,10 +46,25 @@ void main() {
     });
 
     test('metric labels split camelCase without a literal dollar pattern', () {
-      expect(ownerMetricLabel('botStatus'), 'bot Status');
-      expect(ownerMetricLabel('uptimeSec'), 'uptime Sec');
-      expect(ownerMetricLabel('version'), 'version');
+      expect(ownerMetricLabel('botStatus'), 'Bot status');
+      expect(ownerMetricLabel('uptimeSec'), 'Uptime sec');
+      expect(ownerMetricLabel('version'), 'Version');
+      expect(ownerMetricLabel('serverRole'), 'Server role');
+      expect(ownerMetricLabel('uptime'), 'Uptime');
+      expect(ownerMetricLabel('ping'), 'Ping');
       expect(ownerMetricLabel('botStatus'), isNot(contains(r'$1')));
+    });
+
+    test('uptime and ping values get units, caps values become sentence case',
+        () {
+      expect(formatUptimeSeconds(4560), '1 h 16 min');
+      expect(formatUptimeSeconds(960), '16 min');
+      expect(formatUptimeSeconds(45), '45 s');
+      expect(formatPingMs(42), '42 ms');
+      expect(formatOwnerMetricValue('uptime', 4560), '1 h 16 min');
+      expect(formatOwnerMetricValue('ping', 42), '42 ms');
+      expect(formatOwnerMetricValue('status', 'PENDING'), 'Pending');
+      expect(formatOwnerMetricValue('serverRole', 'PRIMARY'), 'Primary');
     });
 
     test('version map formats as readable text', () {

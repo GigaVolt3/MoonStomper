@@ -4,6 +4,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/event_model.dart';
+import 'events_logic.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/empty_state.dart';
@@ -427,20 +428,7 @@ class EventCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool isPaused = ev.isPaused;
     final bool isAccepted = ev.isAccepted;
-
-    Color cardBg = AppColors.card;
-    Color cardBorder = AppColors.border;
-
-    if (isPaused) {
-      cardBg = AppColors.eventPausedBg;
-      cardBorder = AppColors.crimson.withValues(alpha: 0.5);
-    } else if (isAccepted) {
-      cardBg = AppColors.eventAcceptedBg;
-      cardBorder = AppColors.jade.withValues(alpha: 0.5);
-    } else if (isHistory && !ev.isRegistered) {
-      cardBg = AppColors.eventHistoryBg;
-      cardBorder = AppColors.gold.withValues(alpha: 0.4);
-    }
+    final bool isOver = isEventOver(ev, DateTime.now());
 
     Widget statusBadge;
     if (isPaused) {
@@ -451,9 +439,10 @@ class EventCard extends StatelessWidget {
         statusBadge = const AppBadge(
             label: 'Pending approval', variant: AppBadgeVariant.gold);
       } else {
-        final String roleLabel = ev.myRole != null ? ': ${ev.myRole}' : '';
         statusBadge = AppBadge(
-            label: 'SIGNED UP$roleLabel', variant: AppBadgeVariant.jade);
+            label:
+                ev.myRole != null ? 'Signed up as ${ev.myRole}' : 'Signed up',
+            variant: AppBadgeVariant.jade);
       }
     } else if (ev.myStatus == 'waitlist') {
       statusBadge =
@@ -464,23 +453,20 @@ class EventCard extends StatelessWidget {
     } else if (ev.myStatus == 'declined') {
       statusBadge =
           const AppBadge(label: 'Declined', variant: AppBadgeVariant.muted);
-    } else if (isHistory) {
-      statusBadge =
-          const AppBadge(label: 'Missed event', variant: AppBadgeVariant.gold);
     } else {
       statusBadge = const AppBadge(
-          label: 'Not registered', variant: AppBadgeVariant.muted);
+          label: 'Not signed up', variant: AppBadgeVariant.muted);
     }
 
     final String capacityStr = ev.maxParticipants > 0
-        ? '${ev.participantCount}/${ev.maxParticipants}'
-        : '${ev.participantCount} (Unlimited)';
+        ? '${ev.participantCount} of ${ev.maxParticipants} signed up'
+        : '${ev.participantCount} signed up';
 
     return Container(
       decoration: BoxDecoration(
-        color: cardBg,
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cardBorder, width: 1.2),
+        border: Border.all(color: AppColors.border),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -504,88 +490,81 @@ class EventCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: AppSpacing.h8v3,
-                      decoration: BoxDecoration(
-                        color: AppColors.onAccentLight.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.castle, size: 14, color: AppColors.text),
-                          const SizedBox(width: 4),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 160),
-                            child: Text(
-                              ev.guildName,
-                              style: TextStyle(
+                    Expanded(
+                      child: InkWell(
+                        onTap: () => onOpenDetails(ev),
+                        borderRadius: BorderRadius.circular(4),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                ev.title,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.2,
+                                  color: AppColors.text,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                ev.guildName,
+                                style: TextStyle(
                                   fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.text),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                                  color: AppColors.textSecondary,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (canManage)
+                      PopupMenuButton<String>(
+                        tooltip: 'Event options',
+                        icon: Icon(Icons.more_vert,
+                            color: AppColors.textSecondary),
+                        onSelected: (String action) =>
+                            action == 'edit' ? onEdit(ev) : onDelete(ev),
+                        itemBuilder: (_) => <PopupMenuEntry<String>>[
+                          const PopupMenuItem<String>(
+                            value: 'edit',
+                            child: Text('Edit event'),
+                          ),
+                          PopupMenuItem<String>(
+                            value: 'delete',
+                            child: Text('Delete event',
+                                style: TextStyle(color: AppColors.crimson)),
                           ),
                         ],
                       ),
-                    ),
-                    if (canManage) ...[
-                      IconButton(
-                        icon: Icon(Icons.edit_outlined,
-                            size: 22, color: AppColors.gold),
-                        tooltip: 'Edit event',
-                        padding: EdgeInsets.zero,
-                        constraints:
-                            const BoxConstraints(minWidth: 48, minHeight: 48),
-                        onPressed: () => onEdit(ev),
-                      ),
-                      IconButton(
-                        icon: Icon(Icons.delete_outline,
-                            size: 22, color: AppColors.crimson),
-                        tooltip: 'Delete event',
-                        padding: EdgeInsets.zero,
-                        constraints:
-                            const BoxConstraints(minWidth: 48, minHeight: 48),
-                        onPressed: () => onDelete(ev),
-                      ),
-                    ],
-                    statusBadge,
                   ],
                 ),
+                const SizedBox(height: 6),
+                statusBadge,
                 const SizedBox(height: 8),
-                InkWell(
-                  onTap: () => onOpenDetails(ev),
-                  borderRadius: BorderRadius.circular(4),
-                  child: Text(
-                    ev.title,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.2,
-                      color: AppColors.text,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 4),
                 if (ev.recurrenceType != null &&
                     ev.recurrenceType != 'none') ...[
                   Row(
                     children: [
-                      Icon(Icons.sync, size: 14, color: AppColors.azure),
-                      const SizedBox(width: 4),
+                      Icon(Icons.sync,
+                          size: 14, color: AppColors.textSecondary),
+                      const SizedBox(width: 5),
                       Expanded(
                         child: Text(
-                          'Repeats ${ev.recurrenceType} ${ev.recurrenceWeeks > 0 ? "for ${ev.recurrenceWeeks} weeks" : "(Indefinitely)"}',
+                          'Repeats ${ev.recurrenceType}${ev.recurrenceWeeks > 0 ? " for ${ev.recurrenceWeeks} weeks" : ""}',
                           style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.azure),
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.textSecondary),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -593,49 +572,21 @@ class EventCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                 ],
-                Row(
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 4,
                   children: [
-                    Icon(Icons.schedule,
-                        size: 14, color: AppColors.textSecondary),
-                    const SizedBox(width: 5),
-                    Expanded(
-                      flex: 3,
-                      child: Text(
-                        ev.startTime != null
-                            ? Formatters.formatEventDate(ev.startTime!)
-                            : 'TBD',
-                        style: TextStyle(
-                            fontSize: 14,
-                            color: AppColors.textSecondary,
-                            fontWeight: FontWeight.w500),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                    _EventFact(
+                      icon: Icons.schedule,
+                      text: ev.startTime != null
+                          ? Formatters.formatEventDate(ev.startTime!)
+                          : 'Date not set',
                     ),
-                    const SizedBox(width: 8),
-                    Icon(Icons.people_outline,
-                        size: 14, color: AppColors.textSecondary),
-                    const SizedBox(width: 5),
-                    Flexible(
-                      flex: 2,
-                      child: Text(
-                        capacityStr,
-                        style: TextStyle(
-                            fontSize: 14,
-                            color: AppColors.textSecondary,
-                            fontWeight: FontWeight.w500),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                    _EventFact(
+                      icon: Icons.people_outline,
+                      text: ev.isFull ? '$capacityStr, full' : capacityStr,
+                      color: ev.isFull ? AppColors.crimson : null,
                     ),
-                    if (ev.isFull) ...[
-                      const SizedBox(width: 4),
-                      Text('Full',
-                          style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.crimson)),
-                    ],
                   ],
                 ),
                 if (ev.description.isNotEmpty) ...[
@@ -708,7 +659,9 @@ class EventCard extends StatelessWidget {
                                   ),
                                   const SizedBox(width: 3),
                                   Text(
-                                    '(${r.currentSlots}/${r.maxSlots > 0 ? r.maxSlots : "∞"})',
+                                    r.maxSlots > 0
+                                        ? '${r.currentSlots} of ${r.maxSlots}'
+                                        : '${r.currentSlots}',
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w500,
@@ -736,7 +689,9 @@ class EventCard extends StatelessWidget {
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    if (isPaused)
+                    if (isOver)
+                      const SizedBox.shrink()
+                    else if (isPaused)
                       _CompactCardButton(
                         label: 'Signups on hold',
                         icon: null,
@@ -769,21 +724,14 @@ class EventCard extends StatelessWidget {
                       foreground: AppColors.text,
                       onPressed: () => onRoster(ev),
                     ),
-                    if (ev.isRegistered)
-                      IconButton(
-                        icon: Icon(Icons.exit_to_app,
-                            color: AppColors.crimson, size: 18),
-                        tooltip: 'Cancel signup',
-                        padding: EdgeInsets.zero,
-                        constraints:
-                            const BoxConstraints(minWidth: 48, minHeight: 48),
-                        style: IconButton.styleFrom(
-                          backgroundColor:
-                              AppColors.crimson.withValues(alpha: 0.15),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8)),
+                    if (ev.isRegistered && !isOver)
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.crimson,
+                          minimumSize: const Size(48, 48),
                         ),
                         onPressed: () => onCancelRegistration(ev),
+                        child: const Text('Cancel signup'),
                       ),
                   ],
                 ),
@@ -792,6 +740,36 @@ class EventCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _EventFact extends StatelessWidget {
+  const _EventFact({required this.icon, required this.text, this.color});
+
+  final IconData icon;
+  final String text;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color tone = color ?? AppColors.textSecondary;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: tone),
+        const SizedBox(width: 5),
+        Flexible(
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: tone,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -824,7 +802,7 @@ class _CompactCardButton extends StatelessWidget {
         minimumSize: const Size(0, 48),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         tapTargetSize: MaterialTapTargetSize.padded,
-        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
       child: Row(

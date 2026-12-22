@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../core/utils/formatters.dart';
 import '../../core/api/api_client.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
@@ -57,15 +58,6 @@ class TournamentDirectoryView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: IconButton(
-                    icon: Icon(Icons.refresh, color: AppColors.textSecondary),
-                    tooltip: 'Refresh tournaments',
-                    onPressed: onRefresh,
-                  ),
-                ),
-                const SizedBox(height: 24),
                 LayoutBuilder(
                   builder: (context, constraints) {
                     final bool isNarrow = constraints.maxWidth < 640;
@@ -89,7 +81,7 @@ class TournamentDirectoryView extends StatelessWidget {
                         onChanged: (_) => onSearchChanged(),
                         style: AppTypography.body13Primary,
                         decoration: InputDecoration(
-                          hintText: 'Search tournaments...',
+                          hintText: 'Search tournaments',
                           hintStyle: TextStyle(
                               fontSize: 14, color: AppColors.textMuted),
                           prefixIcon: Icon(Icons.search,
@@ -123,13 +115,24 @@ class TournamentDirectoryView extends StatelessWidget {
                       ),
                     );
 
+                    final Widget refreshButton = IconButton(
+                      icon: Icon(Icons.refresh, color: AppColors.textSecondary),
+                      tooltip: 'Refresh tournaments',
+                      onPressed: onRefresh,
+                    );
+
                     if (isNarrow) {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           filterTabs,
                           const SizedBox(height: 12),
-                          searchBar,
+                          Row(
+                            children: <Widget>[
+                              Expanded(child: searchBar),
+                              refreshButton,
+                            ],
+                          ),
                         ],
                       );
                     }
@@ -141,6 +144,7 @@ class TournamentDirectoryView extends StatelessWidget {
                         Expanded(child: filterTabs),
                         const SizedBox(width: 12),
                         searchBar,
+                        refreshButton,
                       ],
                     );
                   },
@@ -211,27 +215,10 @@ class TournamentDirectoryView extends StatelessWidget {
   }
 
   Widget _buildFilterButton(String filterKey, String label) {
-    final bool isSelected = directoryFilter == filterKey;
-    return InkWell(
-      onTap: () => onFilterSelected(filterKey),
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: AppSpacing.h14v8,
-        decoration: BoxDecoration(
-          color: isSelected ? AppColors.gold : AppColors.panelInk,
-          borderRadius: BorderRadius.circular(8),
-          border:
-              Border.all(color: isSelected ? AppColors.gold : AppColors.border),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-            color: isSelected ? AppColors.onAccent : AppColors.textSecondary,
-          ),
-        ),
-      ),
+    return ChoiceChip(
+      label: Text(label),
+      selected: directoryFilter == filterKey,
+      onSelected: (_) => onFilterSelected(filterKey),
     );
   }
 
@@ -357,14 +344,15 @@ class TournamentDirectoryView extends StatelessWidget {
                             Expanded(
                               child: _buildCardStatItem(
                                 Icons.group,
-                                '${t.totalParticipants} Participants',
+                                Formatters.count(t.totalParticipants, 'player'),
                                 AppColors.cyan,
                               ),
                             ),
                             Expanded(
                               child: _buildCardStatItem(
                                 Icons.sports_kabaddi,
-                                '${t.totalMatches} Matches',
+                                Formatters.count(
+                                    t.totalMatches, 'match', 'matches'),
                                 AppColors.gold,
                               ),
                             ),
@@ -376,7 +364,7 @@ class TournamentDirectoryView extends StatelessWidget {
                             Expanded(
                               child: _buildCardStatItem(
                                 Icons.favorite,
-                                '${t.maxLives} Lives Mode',
+                                '${Formatters.count(t.maxLives, 'life', 'lives')} each',
                                 AppColors.coral,
                               ),
                             ),
@@ -482,34 +470,17 @@ class TournamentDirectoryView extends StatelessWidget {
                   Row(
                     children: <Widget>[
                       Expanded(
-                        child: ElevatedButton.icon(
+                        child: FilledButton.tonalIcon(
                           icon:
-                              const Icon(Icons.account_tree_outlined, size: 15),
-                          label: const Text('View bracket',
-                              style: TextStyle(
-                                  fontSize: 14, fontWeight: FontWeight.w700)),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.gold,
-                            foregroundColor: AppColors.onAccent,
-                            padding: AppSpacing.v10,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8)),
-                          ),
+                              const Icon(Icons.account_tree_outlined, size: 18),
+                          label: const Text('View bracket'),
                           onPressed: () => onSwitch(t.eventId),
                         ),
                       ),
                       const SizedBox(width: 8),
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.copy, size: 15),
-                        label: const Text('Copy link',
-                            style: TextStyle(fontSize: 12)),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.textSecondary,
-                          side: BorderSide(color: AppColors.border),
-                          padding: AppSpacing.h12v8,
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8)),
-                        ),
+                      IconButton(
+                        icon: const Icon(Icons.link),
+                        tooltip: 'Copy link',
                         onPressed: () => _copyLink(context, t),
                       ),
                     ],

@@ -119,13 +119,11 @@ class GuildAdminOverviewTab extends StatelessWidget {
     super.key,
     required this.memberCount,
     required this.awayMembersCount,
-    required this.channelName,
     this.onSelectSection,
   });
 
   final dynamic memberCount;
   final int awayMembersCount;
-  final String channelName;
   final ValueChanged<int>? onSelectSection;
 
   @override
@@ -167,7 +165,7 @@ class GuildAdminOverviewTab extends StatelessWidget {
                       const SizedBox(width: 14),
                       Expanded(
                         child: _StatCard(
-                          label: 'Bot Gateway',
+                          label: 'Bot connection',
                           value: 'Online',
                           icon: Icons.check_circle,
                           color: AppColors.jade,
@@ -230,34 +228,6 @@ class GuildAdminOverviewTab extends StatelessWidget {
                         ],
                       );
                     },
-                  ),
-                  const SizedBox(height: 20),
-                  AppCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Guild Configuration Status',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w600, fontSize: 16)),
-                        const SizedBox(height: 12),
-                        ListTile(
-                          dense: true,
-                          leading: Icon(Icons.lock_clock, color: AppColors.gold),
-                          title: Text('4-Hour GitHub Database Sync Active'),
-                          subtitle: Text(
-                              'Guild profiles, roles, and event histories safely persisted.'),
-                        ),
-                        const Divider(),
-                        ListTile(
-                          dense: true,
-                          leading: Icon(Icons.campaign,
-                              color: AppColors.azure),
-                          title: const Text('Event Announcement Dispatcher'),
-                          subtitle: Text(
-                              'Notifications dispatched to #$channelName.'),
-                        ),
-                      ],
-                    ),
                   ),
                 ],
               ),

@@ -10,10 +10,49 @@ import '../../widgets/empty_state.dart';
 import 'owner_parsers.dart';
 import '../../core/theme/app_typography.dart';
 
-/// 'botStatus' -> 'bot Status' style label without a literal '$1 $2'.
-String ownerMetricLabel(String key) =>
-    key.replaceAllMapped(
-        RegExp(r'([a-z])([A-Z])'), (m) => '${m[1]} ${m[2]}');
+/// 'serverRole' -> 'Server role', 'uptime' -> 'Uptime'.
+String ownerMetricLabel(String key) {
+  final String spaced = key
+      .replaceAllMapped(
+          RegExp(r'([a-z0-9])([A-Z])'), (m) => '${m[1]} ${m[2]}')
+      .replaceAll('_', ' ');
+  return Formatters.sentence(spaced.toLowerCase());
+}
+
+/// Seconds -> '1 h 16 min', '16 min', '45 s', or '2 d 3 h'.
+String formatUptimeSeconds(num secondsValue) {
+  final int total = secondsValue.toInt();
+  if (total <= 0) return '0 s';
+  final int days = total ~/ 86400;
+  final int hours = (total % 86400) ~/ 3600;
+  final int minutes = (total % 3600) ~/ 60;
+  final int secs = total % 60;
+  if (days > 0) return hours > 0 ? '$days d $hours h' : '$days d';
+  if (hours > 0) return '$hours h $minutes min';
+  if (minutes > 0) return '$minutes min';
+  return '$secs s';
+}
+
+/// '42' ms -> '42 ms'.
+String formatPingMs(num msValue) => '${msValue.round()} ms';
+
+/// Readable value for a raw bot-status key: units for uptime/ping,
+/// sentence case for all-caps words like PENDING / PRIMARY.
+String formatOwnerMetricValue(String key, Object? value) {
+  if (value == null) return 'No data yet';
+  final String k = key.toLowerCase().replaceAll('_', '');
+  final num? numeric =
+      value is num ? value : num.tryParse(value.toString());
+  if (k.contains('uptime') && numeric != null) {
+    return formatUptimeSeconds(numeric);
+  }
+  if ((k.contains('ping') || k.contains('latency')) && numeric != null) {
+    return formatPingMs(numeric);
+  }
+  final String s = value.toString();
+  if (s.length > 1 && s == s.toUpperCase()) return Formatters.sentence(s);
+  return s;
+}
 
 /// Version may be a string or a map like {short, hash, date, branch}.
 String formatVersionLabel(Object? value) {
@@ -73,9 +112,9 @@ class OwnerClusterTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final dynamic instance = health?['instance'];
     final String priority = instance is Map ? (instance['priority']?.toString() ?? '1') : '1';
-    final String role = instance is Map
-        ? (instance['primary'] == true ? 'PRIMARY' : 'STANDBY')
-        : 'Primary';
+    final String role = Formatters.sentence(instance is Map
+        ? (instance['primary'] == true ? 'Primary' : 'Standby')
+        : 'Primary');
     final int uptimeSecs = (health?['uptime'] as num?)?.toInt() ?? 0;
 
     return SingleChildScrollView(
@@ -90,26 +129,25 @@ class OwnerClusterTab extends StatelessWidget {
                 children: [
                   Expanded(
                     child: OwnerMetric(
-                      title: 'Instance Role',
+                      title: 'Server role',
                       value: role,
-                      color:
-                          role == 'PRIMARY' ? AppColors.gold : AppColors.azure,
+                      color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
                     child: OwnerMetric(
-                      title: 'Priority Tier',
+                      title: 'Priority tier',
                       value: 'Node $priority',
-                      color: AppColors.jade,
+                      color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
                     child: OwnerMetric(
                       title: 'Uptime',
-                      value: Formatters.formatUptime(uptimeSecs),
-                      color: AppColors.violet,
+                      value: formatUptimeSeconds(uptimeSecs),
+                      color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
                 ],
@@ -266,17 +304,17 @@ class OwnerDatabaseTab extends StatelessWidget {
                 children: [
                   Expanded(
                     child: OwnerMetric(
-                      title: 'Sync Architecture',
+                      title: 'Sync architecture',
                       value: mode,
-                      color: AppColors.gold,
+                      color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
                     child: OwnerMetric(
-                      title: 'Active Tables',
+                      title: 'Active tables',
                       value: '$tables Tables',
-                      color: AppColors.jade,
+                      color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
                 ],
@@ -468,7 +506,7 @@ class OwnerInsightsTab extends StatelessWidget {
         .map(
           (MapEntry<String, dynamic> e) => <String, String>{
             'label': ownerMetricLabel(e.key),
-            'value': e.value.toString(),
+            'value': formatOwnerMetricValue(e.key, e.value),
           },
         )
         .toList();
@@ -500,7 +538,7 @@ class OwnerInsightsTab extends StatelessWidget {
                                   child: _statCard(
                                     m['label'] ?? '',
                                     m['value'] ?? '',
-                                    AppColors.gold,
+                                    Theme.of(context).colorScheme.onSurface,
                                   ),
                                 ),
                               )
@@ -530,8 +568,13 @@ class OwnerInsightsTab extends StatelessWidget {
                           'Version: ${formatVersionLabel(systemStats['version'])}',
                         ),
                         const SizedBox(height: 12),
+                        Text(
+                          'Open web pages reload the latest version. The bot and this app are not affected.',
+                          style: AppTypography.body13SecondaryHeight,
+                        ),
+                        const SizedBox(height: 8),
                         AppButton(
-                          label: 'Bump web cache version',
+                          label: 'Refresh web app for everyone',
                           icon: Icons.cached,
                           variant: AppButtonVariant.outline,
                           isLoading: isBumpingCache,

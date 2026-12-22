@@ -2399,7 +2399,8 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                   SizedBox(
                     width: double.infinity,
                     child: AppButton(
-                      label: '+ New reward',
+                      label: 'New reward',
+                      icon: Icons.add,
                       variant: AppButtonVariant.primary,
                       onPressed: _openAdd,
                     ),
@@ -2518,6 +2519,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                                 AppButton(
                                   label: 'Delete',
                                   variant: AppButtonVariant.ghost,
+                                  customForegroundColor: AppColors.crimson,
                                   isLoading:
                                       _busyKey == 'delete-${e.item['id']}',
                                   onPressed: _busyKey != null
@@ -2722,6 +2724,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                                 AppButton(
                                   label: 'Delete',
                                   variant: AppButtonVariant.ghost,
+                                  customForegroundColor: AppColors.crimson,
                                   isLoading:
                                       _busyKey == 'sched-delete-${s['id']}',
                                   onPressed: _busyKey != null

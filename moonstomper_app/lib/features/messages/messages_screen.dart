@@ -405,17 +405,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'MoonStomper',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.1,
-                          color: AppColors.goldLight,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        'Direct Messages',
+                        'Direct messages',
                         style: AppTypography.heading16Bold,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -426,22 +416,22 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   onPressed: _openNewDmDialog,
                   icon: const Icon(Icons.person_add_alt_1_outlined, size: 19),
                   padding: const EdgeInsets.all(6),
-                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                  tooltip: 'New DM',
+                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                  tooltip: 'New message',
                 ),
                 IconButton(
                   onPressed: _openNewGroupDialog,
                   icon: const Icon(Icons.group_add_outlined, size: 19),
                   padding: const EdgeInsets.all(6),
-                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                  tooltip: 'New Group',
+                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                  tooltip: 'New group',
                 ),
                 IconButton(
                   onPressed: _openJoinInviteDialog,
                   icon: const Icon(Icons.link, size: 19),
                   padding: const EdgeInsets.all(6),
-                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                  tooltip: 'Group Invite Links',
+                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                  tooltip: 'Group invite links',
                 ),
               ],
             ),
@@ -486,7 +476,6 @@ class _MessagesScreenState extends State<MessagesScreen> {
                       labelPadding: const EdgeInsets.symmetric(horizontal: 4),
                       selected: active,
                       onSelected: (_) => _ctrl.setFilter(pair[0]),
-                      selectedColor: AppColors.violetGlow,
                       labelStyle: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -533,7 +522,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                           child: Text(
                             _ctrl.searchQuery.trim().isNotEmpty
                                 ? 'No results found.'
-                                : 'No conversations yet.\nTap + above to start a DM or Group.',
+                                : 'No conversations yet.\nUse the buttons above to message a person or start a group.',
                             textAlign: TextAlign.center,
                             style: TextStyle(fontSize: 14, color: muted),
                           ),
@@ -561,12 +550,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
                             margin: const EdgeInsets.only(bottom: 4),
                             decoration: BoxDecoration(
                               color: selected
-                                  ? AppColors.violetGlow
+                                  ? AppColors.cardHover
                                   : Colors.transparent,
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
                                 color: selected
-                                    ? AppColors.violet.withValues(alpha: 0.45)
+                                    ? AppColors.border
                                     : Colors.transparent,
                               ),
                             ),
@@ -826,14 +815,14 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     setState(() => _showChatSearch = !_showChatSearch),
                 icon: const Icon(Icons.search, size: 20),
                 padding: const EdgeInsets.all(6),
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 tooltip: 'Search messages',
               ),
               IconButton(
                 onPressed: () => _openDetails(inlineDetails),
                 icon: const Icon(Icons.info_outline, size: 20),
                 padding: const EdgeInsets.all(6),
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 tooltip: 'Conversation details',
               ),
             ],

@@ -11,6 +11,22 @@ class Formatters {
     return s[0].toUpperCase() + rest;
   }
 
+  /// "1 match", "3 matches". [many] defaults to [one] plus "s".
+  static String count(int n, String one, [String? many]) =>
+      '$n ${n == 1 ? one : (many ?? '${one}s')}';
+
+  /// Assistant answers can hold raw Discord mentions and bold text that runs
+  /// over several lines, which the Markdown viewer would show as symbols.
+  static String tidyAssistantText(String text) => text
+      .replaceAll(RegExp(r'<@!?\d+>[ ,]*'), '')
+      .replaceAllMapped(
+        RegExp(r'\*\*([^*\n]+(?:\n+[^*\n]+)+)\*\*'),
+        (Match m) => m[1]!
+            .split('\n')
+            .map((String l) => l.trim().isEmpty ? l : '**${l.trim()}**')
+            .join('\n'),
+      );
+
   static String timeAgo(DateTime? dateTime) {
     if (dateTime == null) return '—';
     final Duration diff = DateTime.now().difference(dateTime);

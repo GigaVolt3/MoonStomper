@@ -658,8 +658,9 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
         AppStepState.current
       ];
     }
-    // The steps guide newcomers; once a score is in they are only noise.
-    if (hasScore) return const SizedBox.shrink();
+    // The steps guide newcomers; once a score or a choice is in they are only
+    // noise.
+    if (hasScore || hasClaim) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.md),
       child: AppStepper(steps: [
@@ -710,13 +711,15 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
             ),
           ),
           for (int i = 0; i < choices.length; i++) ...[
-            if (i == 0 || choices[i].campaignId != choices[i - 1].campaignId)
+            if (i == 0 ||
+                rewardGroupTitle(choices, i) !=
+                    rewardGroupTitle(choices, i - 1) ||
+                (choices[i].campaignId != choices[i - 1].campaignId &&
+                    rewardGroupTitle(choices, i).endsWith('(choose one)')))
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
                 child: Text(
-                  choices[i].multiple
-                      ? choices[i].campaignTitle
-                      : '${choices[i].campaignTitle} (choose one)',
+                  rewardGroupTitle(choices, i),
                   style: AppTypography.label13SemiBold,
                 ),
               )

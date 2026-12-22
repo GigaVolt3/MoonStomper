@@ -12,6 +12,19 @@ bool isUpcomingEvent(EventModel e, DateTime now) {
   return false;
 }
 
+/// Signing up stops making sense once an event is closed or well under way.
+/// Late joiners keep the button for the first three hours.
+bool isEventOver(EventModel e, DateTime now) {
+  if (e.status == 'paused') return false;
+  if (e.status == 'completed' ||
+      e.status == 'cancelled' ||
+      e.status == 'deleted') {
+    return true;
+  }
+  final DateTime? start = e.startTime;
+  return start != null && now.difference(start) > const Duration(hours: 3);
+}
+
 String eventTypeLabelFor(EventModel e) {
   if (e.eventType.toLowerCase() == 'giveaway') return 'Giveaway';
   if (e.eventType.toLowerCase() == 'tournament') return 'Tournament';

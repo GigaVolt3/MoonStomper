@@ -22,6 +22,7 @@ import '../guilds/server_discovery_dialog.dart';
 import '../messages/messages_controller.dart';
 import '../messages/messages_screen.dart';
 import '../ai_chat/ai_chat_screen.dart';
+import '../../widgets/app_error_state.dart';
 import '../../widgets/app_segmented.dart';
 import 'chat_message_widgets.dart';
 import 'chat_parsers.dart';
@@ -1509,8 +1510,17 @@ class _ChatScreenState extends State<ChatScreen> {
     final ChannelModel? channel = _guildCtrl.currentChannel;
     final String currentUserId = _auth.user?.userId ?? '';
 
-    if (_guildCtrl.isLoading && _guildCtrl.guilds.isEmpty) {
+    if (_guildCtrl.guilds.isEmpty &&
+        (_guildCtrl.isLoading || !_guildCtrl.hasLoaded)) {
       return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_guildCtrl.guilds.isEmpty && _guildCtrl.loadFailed) {
+      return AppErrorState(
+        title: 'Could not load your servers',
+        message: 'Check your connection and try again.',
+        onRetry: _guildCtrl.fetchGuilds,
+      );
     }
 
     if (_guildCtrl.guilds.isEmpty) {

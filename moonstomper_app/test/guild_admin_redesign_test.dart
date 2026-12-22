@@ -122,7 +122,6 @@ void main() {
           body: GuildAdminOverviewTab(
             memberCount: 12,
             awayMembersCount: 3,
-            channelName: 'general',
             onSelectSection: selected.add,
           ),
         ),
@@ -132,7 +131,9 @@ void main() {
 
     // Stats remain visible above the grid.
     expect(find.text('Total Members'), findsOneWidget);
+    expect(find.text('Bot connection'), findsOneWidget);
     expect(find.text('Online'), findsOneWidget);
+    expect(find.text('Guild Configuration Status'), findsNothing);
 
     final Finder membersCard =
         find.byKey(const ValueKey<String>('manage-home-card-members'));

@@ -106,7 +106,8 @@ class _WwmLinkScreenState extends State<WwmLinkScreen> {
       if (!mounted) return;
       _linking = false;
       setState(() {
-        _error = 'Could not save your Where Winds Meet login. Please try again.';
+        _error =
+            'Could not save your Where Winds Meet login. Please try again.';
       });
       _pollTimer ??= Timer.periodic(_pollInterval, (_) => _pollToken());
     }
@@ -129,23 +130,29 @@ class _WwmLinkScreenState extends State<WwmLinkScreen> {
       backgroundColor: theme.scaffoldBackgroundColor,
       body: Column(
         children: <Widget>[
-          Padding(
-            padding: AppSpacing.all12,
-            child: AppCard(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Icon(Icons.lock_outline, size: 20, color: AppColors.gold),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      'Sign in to the official Where Winds Meet data tool below. '
-                      'Your game token is read on this device only and is never sent to MoonStomper. '
-                      'This screen closes automatically once the login completes.',
-                      style: theme.textTheme.bodySmall,
+          ConstrainedBox(
+            // Large text must not push the login page off the screen.
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.3,
+            ),
+            child: SingleChildScrollView(
+              padding: AppSpacing.all12,
+              child: AppCard(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Icon(Icons.lock_outline, size: 20, color: AppColors.gold),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        'Sign in to the official Where Winds Meet data tool below. '
+                        'Your game token is read on this device only and is never sent to MoonStomper. '
+                        'This screen closes by itself when you are done.',
+                        style: theme.textTheme.bodySmall,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -158,11 +165,13 @@ class _WwmLinkScreenState extends State<WwmLinkScreen> {
                 decoration: BoxDecoration(
                   color: AppColors.crimson.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.crimson.withValues(alpha: 0.4)),
+                  border: Border.all(
+                      color: AppColors.crimson.withValues(alpha: 0.4)),
                 ),
                 child: Text(
                   _error!,
-                  style: theme.textTheme.bodySmall?.copyWith(color: AppColors.crimson),
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: AppColors.crimson),
                 ),
               ),
             ),
@@ -192,7 +201,8 @@ class _WwmLinkScreenState extends State<WwmLinkScreen> {
                     if ((request.isForMainFrame ?? false) && mounted) {
                       setState(() {
                         _pageLoading = false;
-                        _error = 'Could not load the login page. Check your connection and retry.';
+                        _error =
+                            'Could not load the login page. Check your connection and retry.';
                       });
                     }
                   },
@@ -201,7 +211,8 @@ class _WwmLinkScreenState extends State<WwmLinkScreen> {
                   Positioned.fill(
                     child: ColoredBox(
                       color: Colors.black.withValues(alpha: 0.4),
-                      child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: <Widget>[

@@ -208,13 +208,21 @@ class _HomeScreenState extends State<HomeScreen> {
           status?['weekly'] is Map<dynamic, dynamic>
               ? status!['weekly'] as Map<dynamic, dynamic>
               : const <dynamic, dynamic>{};
-      final List<dynamic> reports = status?['reports'] is List<dynamic>
-          ? status!['reports'] as List
-          : const <dynamic>[];
       final List<dynamic> claims = status?['claims'] is List<dynamic>
           ? status!['claims'] as List
           : const <dynamic>[];
-      final bool uploaded = weekly.isNotEmpty || reports.isNotEmpty;
+      // Same rule as the score card on the Rewards page, so the two never
+      // disagree about a missing upload.
+      final Map<dynamic, dynamic> current =
+          status?['current'] is Map<dynamic, dynamic>
+              ? status!['current'] as Map<dynamic, dynamic>
+              : const <dynamic, dynamic>{};
+      // A screenshot that is still being checked counts as sent.
+      final bool waiting = status?['reports'] is List<dynamic> &&
+          (status!['reports'] as List<dynamic>)
+              .any((dynamic r) => isReportWaiting(r, DateTime.now()));
+      final bool uploaded =
+          hasGuildScore(current) || hasGuildScore(weekly) || waiting;
       final bool claimed = claims.any((dynamic cl) {
         if (cl is! Map<dynamic, dynamic>) return false;
         return <String>{

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
@@ -48,6 +49,20 @@ class _TournamentScreenState extends State<TournamentScreen>
     super.initState();
     _tabController = TabController(length: 4, vsync: this);
     _fetchTournamentData(specificEventId: widget.initialEventId);
+  }
+
+  @override
+  void didUpdateWidget(TournamentScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The page stays alive between links, so a link to another tournament
+    // arrives here and not in initState.
+    final String? next = widget.initialEventId;
+    if (next == oldWidget.initialEventId) return;
+    if (next == null) {
+      setState(() => _currentTournament = null);
+    } else if (next != _currentTournament?.eventId) {
+      _fetchTournamentData(specificEventId: next);
+    }
   }
 
   @override
@@ -184,22 +199,23 @@ class _TournamentScreenState extends State<TournamentScreen>
   }
 
   Widget _directoryShell(Widget child) {
+    if (!canManageAnyEvent(_auth.user)) return child;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1400),
-              child: _buildTopBar(),
-            ),
-          ),
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+          child: _buildTopBar(),
         ),
-        const SizedBox(height: 8),
         Expanded(child: child),
       ],
     );
+  }
+
+  void _backToList() {
+    setState(() => _currentTournament = null);
+    // Drop the link's id, so opening the same link again works.
+    if (widget.initialEventId != null) context.go('/events/tournaments');
   }
 
   Future<void> _switchTournament(String eventId) async {
@@ -287,7 +303,7 @@ class _TournamentScreenState extends State<TournamentScreen>
                   current: tourney,
                   availableTournaments: _availableTournaments,
                   canAdmin: tourney.canManage || (_auth.user?.isAdmin ?? false),
-                  onBackToList: () => setState(() => _currentTournament = null),
+                  onBackToList: _backToList,
                   onSwitch: _switchTournament,
                   onOpenOrganizerTools: () => _openOrganizerTools(tourney),
                   onRefresh: () =>

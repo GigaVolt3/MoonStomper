@@ -124,10 +124,11 @@ class AppShellScaffold extends StatelessWidget {
             : null,
       );
 
-  List<Widget> _actions(BuildContext context, {required bool account}) {
+  List<Widget> _actions(BuildContext context,
+      {required bool account, bool search = true}) {
     final UserModel? user = AuthController.instance.user;
     return <Widget>[
-      if (currentPath != '/home/search' && user != null)
+      if (search && currentPath != '/home/search' && user != null)
         IconButton(
           icon: const Icon(Icons.search),
           tooltip: 'Search guides and players',
@@ -172,12 +173,22 @@ class AppShellScaffold extends StatelessWidget {
             )
           : null,
       titleSpacing: back ? 0 : 16,
-      title: Text(_page.title),
+      title: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(_page.title),
+      ),
       shape: _page.tabs == null
           ? Border(bottom: BorderSide(color: AppColors.border))
           : null,
       actions: <Widget>[
-        ..._actions(context, account: account),
+        // On the smallest phones a page below a tab gives its room to the
+        // title; search stays one step back, on every tab.
+        ..._actions(
+          context,
+          account: account,
+          search: !back || MediaQuery.sizeOf(context).width >= 360,
+        ),
         const SizedBox(width: 4),
       ],
     );

@@ -194,7 +194,7 @@ void main() {
       expect(find.textContaining('Weekly 3v3 Cup'), findsWidgets);
       expect(find.text('Register'), findsOneWidget);
       expect(find.text('View bracket'), findsOneWidget);
-      expect(find.text('Copy link'), findsOneWidget);
+      expect(find.byTooltip('Copy link'), findsOneWidget);
       expect(find.textContaining('Open and upcoming'), findsOneWidget);
     });
 

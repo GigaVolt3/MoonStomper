@@ -10,8 +10,8 @@ class AppSectionTab {
 }
 
 /// The one tab row used under the title of a section (Events, Guild).
-/// Tabs share the width on phones and are 48 dp high; long labels shrink
-/// before they are cut.
+/// On phones the tabs fill the width in proportion to their labels, so every
+/// label keeps the same text size. Tabs are 48 dp high.
 class AppSectionTabs extends StatelessWidget {
   final List<AppSectionTab> tabs;
   final String currentPath;
@@ -32,18 +32,22 @@ class AppSectionTabs extends StatelessWidget {
         color: AppColors.surface,
         border: Border(bottom: BorderSide(color: AppColors.border)),
       ),
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: wide ? 16 : 0),
-        child: Row(
-          children: <Widget>[
-            for (final AppSectionTab tab in tabs)
-              if (wide)
-                _tab(tab, const EdgeInsets.symmetric(horizontal: 16))
-              else
-                Expanded(
-                  child: _tab(tab, const EdgeInsets.symmetric(horizontal: 4)),
-                ),
-          ],
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.3,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: wide ? 16 : 0),
+          child: Row(
+            children: <Widget>[
+              for (final AppSectionTab tab in tabs)
+                if (wide)
+                  _tab(tab, const EdgeInsets.symmetric(horizontal: 16))
+                else
+                  Expanded(
+                    flex: tab.label.length + 3,
+                    child: _tab(tab, const EdgeInsets.symmetric(horizontal: 4)),
+                  ),
+            ],
+          ),
         ),
       ),
     );

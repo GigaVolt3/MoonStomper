@@ -12,6 +12,8 @@ import '../../core/theme/app_spacing.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../widgets/app_button.dart';
+import '../../core/utils/formatters.dart';
+import '../../widgets/app_badge.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_error_state.dart';
 import 'event_admin_parsers.dart';
@@ -524,7 +526,9 @@ class _EventAdminScreenState extends State<EventAdminScreen>
       debugPrint(e.toString());
       if (!mounted) return;
       setState(() => _loadingAssets = false);
-      _toast('Asset library unavailable. Try again.', isError: true);
+      if (_tabController.index == 2) {
+        _toast('Asset library unavailable. Try again.', isError: true);
+      }
     }
   }
 
@@ -623,17 +627,11 @@ class _EventAdminScreenState extends State<EventAdminScreen>
           Padding(
             padding: AppSpacing.sectionHeader,
             child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
+              alignment: WrapAlignment.start,
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 12,
               runSpacing: 8,
               children: <Widget>[
-                Text(
-                  'Event administration',
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                ),
                 if (guilds.isNotEmpty)
                   DropdownButtonHideUnderline(
                     child: DropdownButton<String>(
@@ -717,6 +715,8 @@ class _EventAdminScreenState extends State<EventAdminScreen>
         final List<Map<String, dynamic>> participants =
             _participants[eventId] ?? <Map<String, dynamic>>[];
         final List<String> judges = _judges[eventId] ?? <String>[];
+        final String status = normalizeEventStatus(
+            EventAdminParsers.text(event, 'status', 'published'), 'published');
         return Padding(
           padding: AppSpacing.bottom10,
           child: AppCard(
@@ -731,9 +731,15 @@ class _EventAdminScreenState extends State<EventAdminScreen>
                         style: AppTypography.bold,
                       ),
                     ),
-                    Text(normalizeEventStatus(
-                        EventAdminParsers.text(event, 'status', 'published'),
-                        'published')),
+                    AppBadge(
+                      label: Formatters.sentence(status),
+                      variant: status.toLowerCase() == 'paused'
+                          ? AppBadgeVariant.crimson
+                          : (status.toLowerCase() == 'cancelled'
+                              ? AppBadgeVariant.muted
+                              : AppBadgeVariant.jade),
+                    ),
+                    const SizedBox(width: 8),
                     IconButton(
                       icon: Icon(
                           expanded ? Icons.expand_less : Icons.expand_more),
@@ -758,6 +764,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
+                  runSpacing: 8,
                   children: <Widget>[
                     AppButton(
                       label: 'Edit event',
@@ -771,38 +778,63 @@ class _EventAdminScreenState extends State<EventAdminScreen>
                       variant: AppButtonVariant.secondary,
                       onPressed: () => _announceEvent(event),
                     ),
-                    AppButton(
-                      label: EventAdminParsers.text(event, 'status', '') ==
-                              'paused'
-                          ? 'Resume'
-                          : 'Pause',
-                      icon: Icons.pause_circle,
-                      variant: AppButtonVariant.outline,
-                      onPressed: () => _toggleStatus(event),
-                    ),
-                    AppButton(
-                      label: 'Add judge',
-                      icon: Icons.person_add,
-                      variant: AppButtonVariant.secondary,
-                      onPressed: () => _judgeAction(event),
-                    ),
-                    AppButton(
-                      label: 'Remove judge',
-                      icon: Icons.person_remove,
-                      variant: AppButtonVariant.outline,
-                      onPressed: () => _judgeAction(event, remove: true),
-                    ),
-                    AppButton(
-                      label: 'CSV',
-                      icon: Icons.download,
-                      variant: AppButtonVariant.outline,
-                      onPressed: () => _exportRoster(event, 'csv'),
-                    ),
-                    AppButton(
-                      label: 'JSON',
-                      icon: Icons.download,
-                      variant: AppButtonVariant.outline,
-                      onPressed: () => _exportRoster(event, 'json'),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: PopupMenuButton<String>(
+                        tooltip: 'More',
+                        onSelected: (String action) {
+                          switch (action) {
+                            case 'toggle-status':
+                              _toggleStatus(event);
+                            case 'add-judge':
+                              _judgeAction(event);
+                            case 'remove-judge':
+                              _judgeAction(event, remove: true);
+                            case 'export-csv':
+                              _exportRoster(event, 'csv');
+                            case 'export-json':
+                              _exportRoster(event, 'json');
+                          }
+                        },
+                        itemBuilder: (BuildContext context) =>
+                            <PopupMenuEntry<String>>[
+                          PopupMenuItem<String>(
+                            value: 'toggle-status',
+                            child: Text(
+                                EventAdminParsers.text(event, 'status', '') ==
+                                        'paused'
+                                    ? 'Resume'
+                                    : 'Pause'),
+                          ),
+                          const PopupMenuItem<String>(
+                            value: 'add-judge',
+                            child: Text('Add judge'),
+                          ),
+                          const PopupMenuItem<String>(
+                            value: 'remove-judge',
+                            child: Text('Remove judge'),
+                          ),
+                          const PopupMenuItem<String>(
+                            value: 'export-csv',
+                            child: Text('Export as CSV'),
+                          ),
+                          const PopupMenuItem<String>(
+                            value: 'export-json',
+                            child: Text('Export as JSON'),
+                          ),
+                        ],
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 12),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Icon(Icons.more_horiz),
+                              SizedBox(width: 8),
+                              Text('More'),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ),

@@ -14,11 +14,20 @@ class GuildController extends ChangeNotifier {
   GuildModel? _currentGuild;
   ChannelModel? _currentChannel;
   bool _isLoading = false;
+  bool _hasLoaded = false;
+  bool _loadFailed = false;
 
   List<GuildModel> get guilds => _guilds;
   GuildModel? get currentGuild => _currentGuild;
   ChannelModel? get currentChannel => _currentChannel;
   bool get isLoading => _isLoading;
+
+  /// True once the server list was asked for at least once, so an empty list
+  /// means "none" and not "not asked yet".
+  bool get hasLoaded => _hasLoaded;
+
+  /// True when the last load got no answer from the server.
+  bool get loadFailed => _loadFailed;
 
   Future<void> fetchGuilds() async {
     _isLoading = true;
@@ -36,6 +45,7 @@ class GuildController extends ChangeNotifier {
         } catch (_) {}
       }
 
+      _loadFailed = res is! List;
       if (res is List<dynamic>) {
         _guilds = res
             .whereType<Map<String, dynamic>>()
@@ -54,9 +64,10 @@ class GuildController extends ChangeNotifier {
         }
       }
     } catch (_) {
-
+      _loadFailed = _guilds.isEmpty;
     } finally {
       _isLoading = false;
+      _hasLoaded = true;
       notifyListeners();
     }
   }

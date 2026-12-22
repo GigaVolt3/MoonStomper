@@ -528,6 +528,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Icons would push the labels into breaking inside words.
+    final bool largeText = MediaQuery.textScalerOf(context).scale(10) > 13;
     final ThemeController theme = ThemeController.instance;
 
     return ListView(
@@ -536,19 +538,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
       children: <Widget>[
         _sectionCard('Appearance', <Widget>[
           SegmentedButton<ThemeMode>(
-            segments: const <ButtonSegment<ThemeMode>>[
+            showSelectedIcon: !largeText,
+            segments: <ButtonSegment<ThemeMode>>[
               ButtonSegment<ThemeMode>(
                   value: ThemeMode.light,
-                  label: Text('Light'),
-                  icon: Icon(Icons.light_mode, size: 16)),
+                  label: const Text('Light'),
+                  icon: largeText
+                      ? null
+                      : const Icon(Icons.light_mode, size: 16)),
               ButtonSegment<ThemeMode>(
                   value: ThemeMode.dark,
-                  label: Text('Dark'),
-                  icon: Icon(Icons.dark_mode, size: 16)),
+                  label: const Text('Dark'),
+                  icon: largeText
+                      ? null
+                      : const Icon(Icons.dark_mode, size: 16)),
               ButtonSegment<ThemeMode>(
                   value: ThemeMode.system,
-                  label: Text('System'),
-                  icon: Icon(Icons.brightness_auto, size: 16)),
+                  label: const Text('System'),
+                  icon: largeText
+                      ? null
+                      : const Icon(Icons.brightness_auto, size: 16)),
             ],
             selected: <ThemeMode>{theme.themeMode},
             onSelectionChanged: (Set<ThemeMode> value) =>

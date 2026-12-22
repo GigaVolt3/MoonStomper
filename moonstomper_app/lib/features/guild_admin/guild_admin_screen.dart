@@ -818,8 +818,6 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
                           _guildCtrl.currentGuild?.memberCount ??
                           0,
                       awayMembersCount: _awayMembers.length,
-                      channelName:
-                          _guildCtrl.currentChannel?.name ?? 'general',
                       onSelectSection: (int index) =>
                           _tabController.animateTo(index),
                     ),

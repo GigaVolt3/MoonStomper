@@ -3,11 +3,12 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../../core/api/api_client.dart';
+import '../../core/utils/formatters.dart';
+import '../../state/auth_controller.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/storage/local_storage.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
-import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_error_state.dart';
 import '../../widgets/app_overlay.dart';
@@ -92,9 +93,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
       if (_promptController.text.isEmpty && prompt.isNotEmpty) {
         // The question goes back to the text box, so take its bubble out:
         // trying again would show it twice.
-        if (noAnswer &&
-            _messages.isNotEmpty &&
-            _messages.last.role == 'user') {
+        if (noAnswer && _messages.isNotEmpty && _messages.last.role == 'user') {
           _messages.removeLast();
         }
         _promptController.text = prompt;
@@ -107,7 +106,8 @@ class _AiChatScreenState extends State<AiChatScreen> {
     try {
       final dynamic res =
           await ApiClient.instance.get(ApiEndpoints.userChatHistory);
-      final dynamic rows = res == null ? null : (res['history'] ?? res['messages']);
+      final dynamic rows =
+          res == null ? null : (res['history'] ?? res['messages']);
       if (rows is List<dynamic> && mounted) {
         setState(() {
           _messages.clear();
@@ -217,7 +217,6 @@ class _AiChatScreenState extends State<AiChatScreen> {
                 }
               }
             } catch (_) {
-
               if (_messages.isNotEmpty) {
                 setState(() {
                   final AiChatMessage last = _messages.last;
@@ -276,7 +275,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
         });
       }
     } catch (e) {
-          debugPrint(e.toString());
+      debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Could not clear chat history. Try again.')),
@@ -299,297 +298,292 @@ class _AiChatScreenState extends State<AiChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final bool wide = MediaQuery.sizeOf(context).width >= 720;
     return Container(
       color: AppColors.surface,
       child: Column(
         children: [
-        Container(
-          height: 48,
-          padding: AppSpacing.h12,
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            border: Border(
-              bottom: BorderSide(color: AppColors.border),
-            ),
-          ),
-          child: Row(
-            children: [
-              Icon(Icons.psychology, color: AppColors.gold, size: 18),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  'AI Chat',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.discordTextActive,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
+          Container(
+            height: 48,
+            padding: AppSpacing.h12,
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              border: Border(
+                bottom: BorderSide(color: AppColors.border),
               ),
-              if (wide) ...[
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.psychology, color: AppColors.gold, size: 18),
                 const SizedBox(width: 8),
-                AppBadge(
-                  label: _currentModel ?? 'llama-3.1-8b-instant',
-                  variant: AppBadgeVariant.gold,
+                Expanded(
+                  child: Text(
+                    'Assistant',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.discordTextActive,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                IconButton(
+                  icon: Icon(Icons.delete_outline,
+                      size: 18, color: AppColors.textSecondary),
+                  tooltip: 'Clear chat',
+                  splashRadius: 16,
+                  onPressed: _clearChat,
                 ),
               ],
-              const Spacer(),
-              IconButton(
-                icon: Icon(Icons.delete_outline,
-                    size: 18, color: AppColors.crimson),
-                tooltip: 'Clear Chat',
-                splashRadius: 16,
-                onPressed: _clearChat,
-              ),
-            ],
+            ),
           ),
-        ),
-
-
-        Expanded(
-          child: _loadError != null && _messages.isEmpty
-              ? AppErrorState(
-                  title: 'Could not load chat',
-                  message: 'Check your connection and try again.',
-                  onRetry: _loadHistory,
-                )
-              : _messages.isEmpty
-              ? Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 480),
-                    child: SingleChildScrollView(
-                      child: Padding(
-                        padding: AppSpacing.all20,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              padding: AppSpacing.all16,
-                              decoration: BoxDecoration(
-                                color: AppColors.card,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(Icons.smart_toy,
-                                  size: 36, color: AppColors.gold),
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              'Ask MoonStomper',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.discordTextActive,
-                              ),
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Questions about martial arts inner ways, weapon combos, raid mechanics, and Jianghu lore.',
-                              textAlign: TextAlign.center,
-                              style: AppTypography.body13SecondaryHeight,
-                            ),
-                            const SizedBox(height: 16),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              alignment: WrapAlignment.center,
-                              children: [
-                                _PromptChip(
-                                  text: 'Best weapons for Wudang Sect?',
-                                  onTap: (t) {
-                                    _promptController.text = t;
-                                    _sendPrompt();
-                                  },
-                                ),
-                                _PromptChip(
-                                  text: 'How does Inner Ways synergy work?',
-                                  onTap: (t) {
-                                    _promptController.text = t;
-                                    _sendPrompt();
-                                  },
-                                ),
-                                _PromptChip(
-                                  text: 'Guild War strategies and roles',
-                                  onTap: (t) {
-                                    _promptController.text = t;
-                                    _sendPrompt();
-                                  },
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                )
-              : ListView.builder(
-                  controller: _scrollController,
-                  padding: AppSpacing.h12v8,
-                  itemCount: _messages.length,
-                  itemBuilder: (context, idx) {
-                    final AiChatMessage msg = _messages[idx];
-                    final bool isUser = msg.role == 'user';
-
-                    return Align(
-                      alignment:
-                          isUser ? Alignment.centerRight : Alignment.centerLeft,
-                      child: Container(
-                        margin: AppSpacing.v6,
-                        constraints: const BoxConstraints(maxWidth: 680),
-                        padding: AppSpacing.all12,
-                        decoration: BoxDecoration(
-                          color: isUser
-                              ? AppColors.cardHover
-                              : AppColors.card,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: isUser
-                                ? AppColors.gold.withValues(alpha: 0.4)
-                                : AppColors.border,
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  isUser ? Icons.person : Icons.smart_toy,
-                                  size: 14,
-                                  color:
-                                      isUser ? AppColors.gold : AppColors.jade,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  isUser ? 'You' : 'MoonStomper AI',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: isUser
-                                        ? AppColors.gold
-                                        : AppColors.jade,
+          Expanded(
+            child: _loadError != null && _messages.isEmpty
+                ? AppErrorState(
+                    title: 'Could not load chat',
+                    message: 'Check your connection and try again.',
+                    onRetry: _loadHistory,
+                  )
+                : _messages.isEmpty
+                    ? Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 480),
+                          child: SingleChildScrollView(
+                            child: Padding(
+                              padding: AppSpacing.all20,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    padding: AppSpacing.all16,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.card,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(Icons.smart_toy,
+                                        size: 36, color: AppColors.gold),
                                   ),
-                                ),
-                                if (!isUser && msg.model != null) ...[
-                                  const SizedBox(width: 8),
+                                  const SizedBox(height: 12),
                                   Text(
-                                    msg.model!,
+                                    'Ask MoonStomper',
                                     style: TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.textMuted),
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.discordTextActive,
+                                    ),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Questions about martial arts inner ways, weapon combos, raid mechanics, and Jianghu lore.',
+                                    textAlign: TextAlign.center,
+                                    style: AppTypography.body13SecondaryHeight,
+                                  ),
+                                  const SizedBox(height: 16),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    alignment: WrapAlignment.center,
+                                    children: [
+                                      _PromptChip(
+                                        text: 'Best weapons for Wudang Sect?',
+                                        onTap: (t) {
+                                          _promptController.text = t;
+                                          _sendPrompt();
+                                        },
+                                      ),
+                                      _PromptChip(
+                                        text:
+                                            'How does Inner Ways synergy work?',
+                                        onTap: (t) {
+                                          _promptController.text = t;
+                                          _sendPrompt();
+                                        },
+                                      ),
+                                      _PromptChip(
+                                        text: 'Guild War strategies and roles',
+                                        onTap: (t) {
+                                          _promptController.text = t;
+                                          _sendPrompt();
+                                        },
+                                      ),
+                                    ],
                                   ),
                                 ],
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            if (!isUser)
-                              MarkdownViewer(
-                                markdown: msg.text.isNotEmpty
-                                    ? msg.text
-                                    : (_isGenerating &&
-                                            idx == _messages.length - 1
-                                        ? 'Thinking...'
-                                        : ''),
-                              )
-                            else
-                              SelectableText(
-                                msg.text,
-                                style:
-                                    const TextStyle(fontSize: 14, height: 1.45),
                               ),
-                          ],
+                            ),
+                          ),
                         ),
+                      )
+                    : ListView.builder(
+                        controller: _scrollController,
+                        padding: AppSpacing.h12v8,
+                        itemCount: _messages.length,
+                        itemBuilder: (context, idx) {
+                          final AiChatMessage msg = _messages[idx];
+                          final bool isUser = msg.role == 'user';
+
+                          return Align(
+                            alignment: isUser
+                                ? Alignment.centerRight
+                                : Alignment.centerLeft,
+                            child: Container(
+                              margin: AppSpacing.v6,
+                              constraints: const BoxConstraints(maxWidth: 680),
+                              padding: AppSpacing.all12,
+                              decoration: BoxDecoration(
+                                color: isUser
+                                    ? AppColors.cardHover
+                                    : AppColors.card,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: isUser
+                                      ? AppColors.gold.withValues(alpha: 0.4)
+                                      : AppColors.border,
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        isUser ? Icons.person : Icons.smart_toy,
+                                        size: 14,
+                                        color: isUser
+                                            ? AppColors.gold
+                                            : AppColors.jade,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        isUser ? 'You' : 'MoonStomper AI',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: isUser
+                                              ? AppColors.gold
+                                              : AppColors.jade,
+                                        ),
+                                      ),
+                                      if (!isUser &&
+                                          msg.model != null &&
+                                          (AuthController
+                                                  .instance.user?.isOwner ??
+                                              false)) ...[
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          msg.model!,
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              color: AppColors.textMuted),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  if (!isUser)
+                                    MarkdownViewer(
+                                      markdown: msg.text.isNotEmpty
+                                          ? Formatters.tidyAssistantText(
+                                              msg.text)
+                                          : (_isGenerating &&
+                                                  idx == _messages.length - 1
+                                              ? 'Thinking...'
+                                              : ''),
+                                    )
+                                  else
+                                    SelectableText(
+                                      msg.text,
+                                      style: const TextStyle(
+                                          fontSize: 14, height: 1.45),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                    );
-                  },
-                ),
-        ),
-
-
-        if (_streamError != null)
+          ),
+          if (_streamError != null)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              padding: AppSpacing.h12v8,
+              decoration: BoxDecoration(
+                color: AppColors.card,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _streamError!,
+                      style: TextStyle(fontSize: 14, color: AppColors.text),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  AppButton(
+                    label: 'Retry',
+                    onPressed: () {
+                      if (_promptController.text.trim().isEmpty &&
+                          _lastPrompt.isNotEmpty) {
+                        _promptController.text = _lastPrompt;
+                      }
+                      _sendPrompt();
+                    },
+                  ),
+                ],
+              ),
+            ),
           Container(
-            width: double.infinity,
-            margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            padding: AppSpacing.h12v8,
+            margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              color: AppColors.card,
+              color: AppColors.discordInput,
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: AppColors.border),
             ),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(
-                  child: Text(
-                    _streamError!,
-                    style: TextStyle(fontSize: 14, color: AppColors.text),
+                  child: TextField(
+                    controller: _promptController,
+                    maxLines: 6,
+                    minLines: 1,
+                    keyboardType: TextInputType.multiline,
+                    textInputAction: TextInputAction.newline,
+                    style: TextStyle(
+                        fontSize: 14, color: AppColors.discordTextActive),
+                    decoration: InputDecoration(
+                      hintText: 'Ask MoonStomper about Where Winds Meet...',
+                      hintStyle: TextStyle(
+                          fontSize: 14, color: AppColors.discordTextMuted),
+                      isDense: true,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: EdgeInsets.symmetric(vertical: 10),
+                    ),
+                    onSubmitted: (_) => _sendPrompt(),
                   ),
                 ),
-                const SizedBox(width: 8),
-                AppButton(
-                  label: 'Retry',
-                  onPressed: () {
-                    if (_promptController.text.trim().isEmpty &&
-                        _lastPrompt.isNotEmpty) {
-                      _promptController.text = _lastPrompt;
-                    }
-                    _sendPrompt();
-                  },
+                IconButton(
+                  style: IconButton.styleFrom(
+                    backgroundColor: AppColors.gold,
+                    foregroundColor: AppColors.canvas,
+                  ),
+                  tooltip: _isGenerating ? 'Stop' : 'Send',
+                  icon: _isGenerating
+                      ? const Icon(Icons.stop, size: 20)
+                      : const Icon(Icons.arrow_upward, size: 20),
+                  onPressed: _isGenerating ? _cancelStream : _sendPrompt,
                 ),
               ],
             ),
           ),
-        Container(
-          margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: AppColors.discordInput,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _promptController,
-                  maxLines: 6,
-                  minLines: 1,
-                  keyboardType: TextInputType.multiline,
-                  textInputAction: TextInputAction.newline,
-                  style: TextStyle(
-                      fontSize: 14, color: AppColors.discordTextActive),
-                  decoration: InputDecoration(
-                    hintText: 'Ask MoonStomper about Where Winds Meet...',
-                    hintStyle: TextStyle(
-                        fontSize: 14, color: AppColors.discordTextMuted),
-                    isDense: true,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    contentPadding: EdgeInsets.symmetric(vertical: 10),
-                  ),
-                  onSubmitted: (_) => _sendPrompt(),
-                ),
-              ),
-              IconButton(
-                style: IconButton.styleFrom(
-                  backgroundColor: AppColors.gold,
-                  foregroundColor: AppColors.canvas,
-                ),
-                tooltip: _isGenerating ? 'Stop' : 'Send',
-                icon: _isGenerating
-                    ? const Icon(Icons.stop, size: 20)
-                    : const Icon(Icons.arrow_upward, size: 20),
-                onPressed: _isGenerating ? _cancelStream : _sendPrompt,
-              ),
-            ],
-          ),
-        ),
-      ],
+        ],
       ),
     );
   }

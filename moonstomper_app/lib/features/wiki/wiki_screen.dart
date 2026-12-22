@@ -51,6 +51,10 @@ class _WikiScreenState extends State<WikiScreen> {
   List<WikiCommentModel> _comments = <WikiCommentModel>[];
   String? _selectedCategory;
   WikiPageModel? _selectedPage;
+  /// List and guide sit side by side from this width. Below it one of them
+  /// is shown at a time and the list comes first.
+  static const double _twoPaneWidth = 960;
+
   bool _isPhone = false;
   String? _missingSlug;
   String? _pendingSlug;
@@ -85,7 +89,7 @@ class _WikiScreenState extends State<WikiScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _isPhone = MediaQuery.sizeOf(context).width < 600;
+    _isPhone = MediaQuery.sizeOf(context).width < _twoPaneWidth;
   }
 
   // Opens [slug] when the router hands one in (global search hit). The
@@ -964,7 +968,7 @@ class _WikiScreenState extends State<WikiScreen> {
     // Two-pane (list + detail) needs room for the 360px list plus a comfortable
     // article column. Below this width, show a single pane even when the shell
     // is already in its desktop rail layout.
-    final bool isCompact = MediaQuery.sizeOf(context).width < 960;
+    final bool isCompact = MediaQuery.sizeOf(context).width < _twoPaneWidth;
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
     final Color accent = isDark ? AppColors.goldLight : AppColors.goldOnLight;
 
@@ -1012,7 +1016,7 @@ class _WikiScreenState extends State<WikiScreen> {
     }
 
     final bool phoneGuideOpen =
-        MediaQuery.sizeOf(context).width < 600 && _selectedPage != null;
+        isCompact && _selectedPage != null;
 
     Widget wrapWithBackHandling(Widget child) {
       if (!phoneGuideOpen) return child;

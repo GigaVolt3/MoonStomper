@@ -167,3 +167,16 @@ class RewardSelection {
     return failed;
   }
 }
+
+/// Heading above the reward at [index]. "Choose one" is only said when the
+/// group really offers more than one reward to pick from.
+String rewardGroupTitle(List<RewardChoice> choices, int index) {
+  final RewardChoice c = choices[index];
+  final bool single = choices
+          .where((RewardChoice o) => o.campaignId == c.campaignId)
+          .length <
+      2;
+  return c.multiple || single
+      ? c.campaignTitle
+      : '${c.campaignTitle} (choose one)';
+}

@@ -119,6 +119,22 @@ class RewardsProgress {
   });
 }
 
+/// True when a status row from the rewards API holds a score.
+bool hasGuildScore(Map<dynamic, dynamic>? row) =>
+    (row?['last_week_activity'] ?? row?['weekly_activity_table']) != null;
+
+/// True for a screenshot from the last seven days that is still being read or
+/// checked. Older ones belong to a finished week.
+bool isReportWaiting(dynamic report, DateTime now) {
+  if (report is! Map) return false;
+  const Set<String> waiting = <String>{'queued', 'processing', 'flagged'};
+  if (!waiting.contains(report['status']?.toString())) return false;
+  final int raw = int.tryParse('${report['created_at']}') ?? 0;
+  if (raw <= 0) return false;
+  final int ms = raw < 100000000000 ? raw * 1000 : raw;
+  return now.millisecondsSinceEpoch - ms < const Duration(days: 7).inMilliseconds;
+}
+
 RewardsProgress rewardsProgress({
   bool nameDone = false,
   bool approved = false,
