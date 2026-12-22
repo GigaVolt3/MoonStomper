@@ -1,3 +1,4 @@
+import { LRUCache } from 'lru-cache';
 import {
   getRecentHistory,
   getUserMemoryFormatted,
@@ -131,6 +132,7 @@ export function safeExtractJSON(rawText) {
 
 
 
+/** Returns false when the analysis failed and is worth another try. */
 export async function triggerBackgroundThinking(channelId, userId, username, guildId = 'DM') {
   const userDisplay = typeof username === 'object'
     ? (username.displayName || username.username || 'unknown')
@@ -221,7 +223,7 @@ ${historyText}
     const keysPool = getAPIKeysPool(guildId);
     if (keysPool.length === 0) {
       console.warn('⚠️ [Background Thinking] No Groq API keys available for background analysis.');
-      return;
+      return false;
     }
 
     const modelChain = TEXT_MODEL_CHAIN;
@@ -231,7 +233,7 @@ ${historyText}
     const result = await callGroqAPIWithChain(messages, modelChain, estimatedTokens, 'memory', null, guildId);
     if (!result || !result.content) {
       console.warn('⚠️ [Background Thinking] Empty response from Groq API.');
-      return;
+      return false;
     }
 
     const parsed = safeExtractJSON(result.content);
@@ -285,9 +287,13 @@ ${historyText}
     console.log(`🧠 [Background Thinking] Completed background analysis for channel ${channelId}, user ${userId}.`);
   } catch (err) {
     console.error(`❌ [Background Thinking] Error running background thinker:`, err);
+    return false;
   }
+  return true;
 }
 
+const MAX_TRIES = 3;
+const failedTries = new LRUCache({ max: 500 });
 let isProcessingQueue = false;
 let backgroundThinkingInterval = null;
 
@@ -320,13 +326,14 @@ export async function startBackgroundThinkingScheduler(client) {
       if (pending && pending.length > 0) {
         console.log(`🧠 [Queue Processor] Found ${pending.length} quiet channels requiring background analysis. Processing sequentially...`);
         for (const convo of pending) {
-          try {
-            await triggerBackgroundThinking(convo.channel_id, convo.user_id, convo.username, convo.guild_id);
-          } catch (err) {
-            console.error(`❌ [Queue Processor] Error processing channel ${convo.channel_id}:`, err);
-          } finally {
-            removePendingConversation(convo.channel_id);
+          const done = await triggerBackgroundThinking(convo.channel_id, convo.user_id, convo.username, convo.guild_id);
+          const tries = done ? 0 : (failedTries.get(convo.channel_id) || 0) + 1;
+          if (tries > 0 && tries < MAX_TRIES) {
+            failedTries.set(convo.channel_id, tries);
+            continue;
           }
+          failedTries.delete(convo.channel_id);
+          await removePendingConversation(convo.channel_id, convo.created_at);
         }
       }
     } catch (err) {
@@ -335,4 +342,5 @@ export async function startBackgroundThinkingScheduler(client) {
       isProcessingQueue = false;
     }
   }, 30000);
+  backgroundThinkingInterval.unref?.();
 }

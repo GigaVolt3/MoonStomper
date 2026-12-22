@@ -1,3 +1,4 @@
+import { LRUCache } from 'lru-cache';
 import {
   db,
   getUserMemoryList,
@@ -21,7 +22,7 @@ const CONSOLIDATION_CONCURRENCY = 5;
 
 
 // Facts as they looked after the last run. Unchanged lists are not sent again.
-const lastConsolidated = new Map();
+const lastConsolidated = new LRUCache({ max: 5000 });
 
 /**
  * Checks a consolidated list before it replaces the stored one. Returns null when
