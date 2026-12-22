@@ -131,8 +131,8 @@ void main() {
 
     // Stats remain visible above the grid.
     expect(find.text('Members'), findsWidgets);
-
-    expect(find.text('Online'), findsOneWidget);
+    // The app has no live bot status, so it must not claim one.
+    expect(find.text('Online'), findsNothing);
     expect(find.text('Guild Configuration Status'), findsNothing);
 
     final Finder membersCard =
