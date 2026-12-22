@@ -44,32 +44,32 @@ class SettingsUpdatesTab extends StatelessWidget {
     final int fullBytes = updateService.fullPackageBytes;
     final int savedBytes = updateService.estimatedBytesSaved;
 
-    String statusBadgeLabel = 'UP TO DATE';
+    String statusBadgeLabel = 'Up to date';
     AppBadgeVariant statusBadgeVariant = AppBadgeVariant.jade;
 
     if (status == UpdateStatus.checking) {
       statusBadgeLabel = 'CHECKING...';
       statusBadgeVariant = AppBadgeVariant.azure;
     } else if (status == UpdateStatus.downloading) {
-      statusBadgeLabel = 'DOWNLOADING';
+      statusBadgeLabel = 'Downloading';
       statusBadgeVariant = AppBadgeVariant.gold;
     } else if (status == UpdateStatus.reconstructing) {
-      statusBadgeLabel = 'RECONSTRUCTING';
+      statusBadgeLabel = 'Reconstructing';
       statusBadgeVariant = AppBadgeVariant.cyan;
     } else if (status == UpdateStatus.verifying) {
-      statusBadgeLabel = 'VERIFYING';
+      statusBadgeLabel = 'Verifying';
       statusBadgeVariant = AppBadgeVariant.azure;
     } else if (status == UpdateStatus.readyToInstall) {
-      statusBadgeLabel = 'READY TO INSTALL';
+      statusBadgeLabel = 'Ready to install';
       statusBadgeVariant = AppBadgeVariant.jade;
     } else if (status == UpdateStatus.installing) {
-      statusBadgeLabel = 'INSTALLING';
+      statusBadgeLabel = 'Installing';
       statusBadgeVariant = AppBadgeVariant.gold;
     } else if (status == UpdateStatus.failed) {
-      statusBadgeLabel = 'UPDATE ERROR';
+      statusBadgeLabel = 'Update error';
       statusBadgeVariant = AppBadgeVariant.crimson;
     } else if (isUpdateAvailable) {
-      statusBadgeLabel = isMandatory ? 'REQUIRED UPDATE' : 'UPDATE AVAILABLE';
+      statusBadgeLabel = isMandatory ? 'Required update' : 'Update available';
       statusBadgeVariant = isMandatory ? AppBadgeVariant.crimson : AppBadgeVariant.gold;
     }
 
@@ -644,7 +644,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                               ),
                             ],
                           ),
-                          AppBadge(label: 'CHANGELOG', variant: AppBadgeVariant.gold),
+                          AppBadge(label: 'Changelog', variant: AppBadgeVariant.gold),
                         ],
                       ),
                       const SizedBox(height: 14),
@@ -749,13 +749,13 @@ class SettingsUpdatesTab extends StatelessWidget {
   static String _deliveryBadgeLabel(UpdateDeliveryMode mode) {
     switch (mode) {
       case UpdateDeliveryMode.differential:
-        return 'DELTA PATCH';
+        return 'Delta patch';
       case UpdateDeliveryMode.differentialChain:
-        return 'DELTA CHAIN';
+        return 'Delta chain';
       case UpdateDeliveryMode.migration:
-        return 'MIGRATION';
+        return 'Migration';
       case UpdateDeliveryMode.full:
-        return 'FULL PACKAGE';
+        return 'Full package';
       case UpdateDeliveryMode.none:
         return '';
     }

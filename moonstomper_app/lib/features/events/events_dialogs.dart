@@ -474,7 +474,7 @@ class _EventSheetState extends State<_EventSheet> {
               ),
             ),
             AppBadge(
-              label: eventTypeLabelFor(ev).toUpperCase(),
+              label: Formatters.sentence(eventTypeLabelFor(ev)),
               variant: ev.isTournament
                   ? AppBadgeVariant.crimson
                   : AppBadgeVariant.gold,
@@ -964,7 +964,7 @@ class _EventRosterBodyState extends State<_EventRosterBody> {
                                     fontWeight: FontWeight.w600, fontSize: 14),
                               ),
                               subtitle: Text(
-                                status.toUpperCase(),
+                                Formatters.sentence(status),
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
@@ -984,7 +984,7 @@ class _EventRosterBodyState extends State<_EventRosterBody> {
                                       color: roleColor.withValues(alpha: 0.3)),
                                 ),
                                 child: Text(
-                                  role.toUpperCase(),
+                                  Formatters.sentence(role),
                                   style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w700,

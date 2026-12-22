@@ -1,3 +1,4 @@
+import '../../core/utils/formatters.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
@@ -174,7 +175,7 @@ class _TournamentBracketViewState extends State<TournamentBracketView> {
                                     color: roundColor.withValues(alpha: 0.4)),
                               ),
                               child: Text(
-                                roundLabelFor(round, maxRound).toUpperCase(),
+                                Formatters.sentence(roundLabelFor(round, maxRound)),
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w800,
@@ -445,7 +446,7 @@ class TournamentMatchCard extends StatelessWidget {
     } else if (match.status.toLowerCase() == 'pending') {
       statusLabel = 'Scheduled';
     } else {
-      statusLabel = match.status.toUpperCase();
+      statusLabel = Formatters.sentence(match.status);
     }
 
     final TournamentPlayerModel? p1 =
@@ -1272,14 +1273,14 @@ class TournamentArchiveView extends StatelessWidget {
                         Text(t.title, style: AppTypography.heading15Bold),
                         const SizedBox(height: 4),
                         Text(
-                          '${t.format.toUpperCase()} • ${t.totalParticipants} Contestants • ${t.reward ?? "Grand Jianghu Prize"}',
+                          '${Formatters.sentence(t.format)} • ${t.totalParticipants} players${(t.reward ?? "").isEmpty ? "" : " • ${t.reward}"}',
                           style: AppTypography.caption12Secondary,
                         ),
                       ],
                     ),
                   ),
                   const AppBadge(
-                      label: 'ARCHIVE', variant: AppBadgeVariant.gold),
+                      label: 'Archive', variant: AppBadgeVariant.gold),
                   const SizedBox(width: 8),
                   Icon(Icons.chevron_right, color: AppColors.textSecondary),
                 ],

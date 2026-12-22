@@ -136,7 +136,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text('DECLINED'), findsOneWidget);
+      expect(find.text('Declined'), findsOneWidget);
     });
 
     testWidgets('type list offers Standard/Giveaway/Tournament',

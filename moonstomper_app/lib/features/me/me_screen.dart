@@ -7,14 +7,16 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_badge.dart';
+import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_error_state.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../wwm/models/wwm_models.dart';
 import '../wwm/wwm_controller.dart';
 import '../wwm/widgets/wwm_formatters.dart';
 
-/// M1: Me is a list hub. Profile, My guild, Notifications, Settings,
-/// Advanced and Get the app are separate routes reached from here.
+/// Account hub: everything about the person, plus management for those who
+/// may use it. Guild pages live in the Guild section.
 class MeScreen extends StatefulWidget {
   const MeScreen({super.key});
 
@@ -24,6 +26,7 @@ class MeScreen extends StatefulWidget {
 
 class _MeScreenState extends State<MeScreen> {
   bool _loading = true;
+  String? _error;
   String _ign = '';
   String _uid = '';
   String _avatar = '';
@@ -38,7 +41,10 @@ class _MeScreenState extends State<MeScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final List<dynamic> results =
           await Future.wait<dynamic>(<Future<dynamic>>[
@@ -100,8 +106,12 @@ class _MeScreenState extends State<MeScreen> {
         _inviteCount = inviteCount;
         _loading = false;
       });
-    } catch (_) {
-      if (mounted) setState(() => _loading = false);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e is ApiException ? e.message : 'No answer from the server.';
+      });
     }
   }
 
@@ -109,170 +119,56 @@ class _MeScreenState extends State<MeScreen> {
     required IconData icon,
     required String title,
     String? subtitle,
-    String? badge,
-    VoidCallback? onTap,
-    bool danger = false,
+    int count = 0,
+    required VoidCallback onTap,
   }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: AppCard(
-        onTap: onTap,
-        semanticLabel: title,
-        child: Row(
+    return ListTile(
+      minTileHeight: 56,
+      leading: Icon(icon),
+      title: Text(title),
+      subtitle: subtitle == null ? null : Text(subtitle),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (count > 0) ...<Widget>[
+            AppBadge(label: '$count', variant: AppBadgeVariant.danger),
+            const SizedBox(width: 8),
+          ],
+          const Icon(Icons.chevron_right),
+        ],
+      ),
+      onTap: onTap,
+    );
+  }
+
+  Widget _group(String title, List<Widget> rows) => Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: danger ? AppColors.crimsonGlow : AppColors.cardHover,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon,
-                  size: 18, color: danger ? AppColors.crimson : AppColors.gold),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+              child: Text(title, style: AppTypography.label13SemiBold),
             ),
-            const SizedBox(width: 12),
-            Expanded(
+            Material(
+              color: AppColors.card,
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: AppColors.border),
+              ),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text(title,
-                      style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w600)),
-                  if (subtitle != null) ...<Widget>[
-                    const SizedBox(height: 2),
-                    Text(subtitle,
-                        style: AppTypography.caption12Muted,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis),
+                  for (int i = 0; i < rows.length; i++) ...<Widget>[
+                    if (i > 0) const Divider(indent: 56),
+                    rows[i],
                   ],
                 ],
               ),
             ),
-            if (badge != null && badge.isNotEmpty)
-              AppBadge(label: badge, variant: AppBadgeVariant.danger),
-            const SizedBox(width: 8),
-            Icon(Icons.chevron_right,
-                size: 18, color: AppColors.textMuted),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _wwmRow(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: ListenableBuilder(
-        listenable: WwmController.instance,
-        builder: (BuildContext context, Widget? _) {
-          final WwmController controller = WwmController.instance;
-          final WwmLink? link = controller.link;
-          final List<WwmBuildCard> builds = controller.builds;
-          final bool linked = link != null;
-          final String name = linked
-              ? (link.roleName.isNotEmpty ? link.roleName : 'Wanderer')
-              : '';
-          double? topDps;
-          num? topGear;
-          for (final WwmBuildCard b in builds) {
-            final double? dps = b.dps;
-            if (dps != null && (topDps == null || dps > topDps)) {
-              topDps = dps;
-            }
-            final num? gs = b.gearScore;
-            if (dps == null &&
-                gs != null &&
-                topDps == null &&
-                (topGear == null || gs > topGear)) {
-              topGear = gs;
-            }
-          }
-          final DateTime? updated = controller.lastFetchAt ?? link?.lastFetchAt;
-          final String title = linked ? name : 'Where Winds Meet DPS';
-          final String subtitle;
-          if (linked) {
-            final List<String> parts = <String>[];
-            if (topDps != null) {
-              parts.add('Top DPS ${formatWwmDps(topDps)}');
-            } else if (topGear != null) {
-              parts.add('Gear score ${formatWwmGearScore(topGear)}');
-            } else {
-              parts.add('No builds yet');
-            }
-            if (updated != null) {
-              parts.add('Updated ${formatWwmRelative(updated)}');
-            }
-            subtitle = parts.join(' · ');
-          } else {
-            subtitle = 'Linked character, ranked builds and estimated DPS';
-          }
-          return AppCard(
-            onTap: () => context.push('/me/wwm'),
-            semanticLabel: 'Where Winds Meet DPS',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: AppColors.cardHover,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        Icons.auto_graph_outlined,
-                        size: 18,
-                        color: AppColors.gold,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            title,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          if (linked) ...<Widget>[
-                            const SizedBox(height: 1),
-                            Text(
-                              'Where Winds Meet DPS',
-                              style: AppTypography.caption12Muted,
-                            ),
-                          ],
-                          const SizedBox(height: 2),
-                          Text(
-                            subtitle,
-                            style: AppTypography.caption12Muted,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Icon(
-                      Icons.chevron_right,
-                      size: 18,
-                      color: AppColors.textMuted,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -299,12 +195,14 @@ class _MeScreenState extends State<MeScreen> {
       child: ListView(
         padding: AppSpacing.all16,
         children: <Widget>[
-          const Text('Me',
-              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 4),
-          Text('Your profile, guild, notifications and account settings.',
-              style: AppTypography.body13Secondary),
-          const SizedBox(height: 16),
+          if (_error != null) ...<Widget>[
+            AppErrorState(
+              title: 'Could not load your profile',
+              message: _error!,
+              onRetry: _load,
+            ),
+            const SizedBox(height: 16),
+          ],
           AppCard(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -373,73 +271,84 @@ class _MeScreenState extends State<MeScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          _row(
-            icon: Icons.person_outline,
-            title: 'Profile',
-            subtitle: 'Name, UID, weapons, Inner Ways and nameplate',
-            onTap: () => context.go('/me/profile'),
-          ),
-          _wwmRow(context),
-          _row(
-            icon: Icons.groups_outlined,
-            title: 'My guild and rewards',
-            subtitle: _guildName.isNotEmpty
-                ? '$_guildName - points, roster and rewards'
-                : 'Current guild, points and join requests',
-            onTap: () => context.go('/guild/mine'),
-          ),
-          _row(
-            icon: Icons.notifications_outlined,
-            title: 'Notifications',
-            subtitle: 'Mentions, voice invites and system updates',
-            badge: _unread > 0 ? '$_unread' : null,
-            onTap: () => context.go('/me/notifications'),
-          ),
-          _row(
-            icon: Icons.card_giftcard_outlined,
-            title: 'Invitations',
-            subtitle: 'Partner, disciple and guild invites',
-            badge: _inviteCount > 0 ? '$_inviteCount' : null,
-            onTap: () => context.go('/me/invitations'),
-          ),
-          _row(
-            icon: Icons.settings_outlined,
-            title: 'Settings',
-            subtitle: 'Appearance, offline data, updates and devices',
-            onTap: () => context.go('/me/settings'),
-          ),
-          _row(
-            icon: Icons.auto_awesome_outlined,
-            title: 'Advanced',
-            subtitle: 'AI memories, command activity and API keys',
-            onTap: () => context.go('/me/personal'),
-          ),
-          _row(
-            icon: Icons.download_outlined,
-            title: 'Get the app',
-            subtitle: 'PC, Android and web app for this account',
-            onTap: () => context.go('/me/downloads'),
-          ),
-          if (isAdmin)
+          _group('You', <Widget>[
             _row(
-              icon: Icons.shield_outlined,
-              title: 'Manage',
-              subtitle: 'Guild admins only - events, members and rewards',
-              onTap: () => context.go('/me/guild-admin'),
+              icon: Icons.person_outline,
+              title: 'Profile',
+              subtitle: 'In-game name, UID, weapons and nameplate',
+              onTap: () => context.go('/me/profile'),
             ),
-          if (isOwner)
             _row(
-              icon: Icons.admin_panel_settings_outlined,
-              title: 'Admin',
-              subtitle: 'Owner only - servers, console and storage',
-              onTap: () => context.go('/me/owner'),
+              icon: Icons.notifications_outlined,
+              title: 'Inbox',
+              count: _unread,
+              onTap: () => context.go('/me/notifications'),
             ),
-          _row(
+            _row(
+              icon: Icons.mail_outline,
+              title: 'Invitations',
+              subtitle: 'Partner, disciple and guild invites',
+              count: _inviteCount,
+              onTap: () => context.go('/me/invitations'),
+            ),
+            ListenableBuilder(
+              listenable: WwmController.instance,
+              builder: (BuildContext context, Widget? _) => _row(
+                icon: Icons.auto_graph_outlined,
+                title: 'My builds',
+                subtitle: _buildsText(),
+                onTap: () => context.push('/me/wwm'),
+              ),
+            ),
+          ]),
+          // Left out for people who cannot use them; the owner sees both.
+          if (isAdmin || isOwner)
+            _group('Management', <Widget>[
+              if (isAdmin)
+                _row(
+                  icon: Icons.tune,
+                  title: 'Manage',
+                  subtitle: 'Events, members and rewards of your servers',
+                  onTap: () => context.go('/me/guild-admin'),
+                ),
+              if (isOwner)
+                _row(
+                  icon: Icons.admin_panel_settings_outlined,
+                  title: 'Admin',
+                  subtitle: 'All servers, bot status, console and storage',
+                  onTap: () => context.go('/me/owner'),
+                ),
+            ]),
+          _group('App', <Widget>[
+            _row(
+              icon: Icons.settings_outlined,
+              title: 'Settings',
+              subtitle: 'Theme, alerts, translation and devices',
+              onTap: () => context.go('/me/settings'),
+            ),
+            _row(
+              icon: Icons.redeem_outlined,
+              title: 'Redeem codes',
+              onTap: () => context.go('/home/codes'),
+            ),
+            _row(
+              icon: Icons.key_outlined,
+              title: 'Advanced',
+              subtitle: 'Assistant memory, command history and API keys',
+              onTap: () => context.go('/me/personal'),
+            ),
+            _row(
+              icon: Icons.download_outlined,
+              title: 'Get the app',
+              subtitle: 'For PC, Android and the web',
+              onTap: () => context.go('/me/downloads'),
+            ),
+          ]),
+          AppButton(
+            label: 'Sign out',
             icon: Icons.logout,
-            title: 'Sign out',
-            subtitle: 'Sign out on this device only',
-            danger: true,
-            onTap: () async {
+            variant: AppButtonVariant.outline,
+            onPressed: () async {
               await AuthController.instance.logout();
               if (context.mounted) context.go('/login');
             },
@@ -447,6 +356,19 @@ class _MeScreenState extends State<MeScreen> {
         ],
       ),
     );
+  }
+
+  String _buildsText() {
+    final WwmLink? link = WwmController.instance.link;
+    if (link == null) return 'Link your character to see your DPS';
+    double? top;
+    for (final WwmBuildCard b in WwmController.instance.builds) {
+      final double? dps = b.dps;
+      if (dps != null && (top == null || dps > top)) top = dps;
+    }
+    final String name =
+        link.roleName.isNotEmpty ? link.roleName : 'Character linked';
+    return top == null ? name : '$name · best DPS ${formatWwmDps(top)}';
   }
 
   String _mask(String uid) {

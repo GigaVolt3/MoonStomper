@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_client.dart';
-import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
 import '../../widgets/app_button.dart';
@@ -281,45 +280,14 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      CircleAvatar(
-                        radius: 24,
-                        backgroundColor: AppColors.goldGlow,
-                        child: Text(
-                          (main['name']?.toString() ?? 'G').characters.first.toUpperCase(),
-                          style: TextStyle(
-                              color: AppColors.gold, fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(main['name']?.toString() ?? 'Guild',
-                                style: AppTypography.heading18Bold,
-                                overflow: TextOverflow.ellipsis),
-                            Text(
-                              main['leader'] == true
-                                  ? 'You lead this guild'
-                                  : 'Current guild',
-                              style: AppTypography.caption12Muted,
-                            ),
-                          ],
-                        ),
-                      ),
-                      AppButton(
-                        label: 'Change guild',
-                        icon: Icons.swap_horiz,
-                        variant: AppButtonVariant.secondary,
-                        onPressed: _changeGuild,
-                      ),
-                    ],
-                  ),
+                  Text(main['name']?.toString() ?? 'Guild',
+                      style: AppTypography.heading18Bold),
+                  if (main['leader'] == true)
+                    Text('You lead this guild',
+                        style: AppTypography.body13Secondary),
                   const SizedBox(height: 14),
                   if (points != null)
-                    Text('This week - ${points.toString()} points',
+                    Text('This week: ${points.toString()} points',
                         style: AppTypography.body13Primary),
                   if (rank.isNotEmpty)
                     Text('Rank $rank in the guild',
@@ -334,6 +302,12 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
                         icon: Icons.upload_outlined,
                         variant: AppButtonVariant.secondary,
                         onPressed: () => context.go('/guild/upload'),
+                      ),
+                      AppButton(
+                        label: 'Change guild',
+                        icon: Icons.swap_horiz,
+                        variant: AppButtonVariant.outline,
+                        onPressed: _changeGuild,
                       ),
                     ],
                   ),

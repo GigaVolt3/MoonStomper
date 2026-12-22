@@ -445,11 +445,11 @@ class EventCard extends StatelessWidget {
     Widget statusBadge;
     if (isPaused) {
       statusBadge =
-          const AppBadge(label: 'PAUSED', variant: AppBadgeVariant.crimson);
+          const AppBadge(label: 'Paused', variant: AppBadgeVariant.crimson);
     } else if (isAccepted) {
       if (ev.approvalStatus == 'pending') {
         statusBadge = const AppBadge(
-            label: 'PENDING APPROVAL', variant: AppBadgeVariant.gold);
+            label: 'Pending approval', variant: AppBadgeVariant.gold);
       } else {
         final String roleLabel = ev.myRole != null ? ': ${ev.myRole}' : '';
         statusBadge = AppBadge(
@@ -457,19 +457,19 @@ class EventCard extends StatelessWidget {
       }
     } else if (ev.myStatus == 'waitlist') {
       statusBadge =
-          const AppBadge(label: 'WAITLIST', variant: AppBadgeVariant.gold);
+          const AppBadge(label: 'Waitlist', variant: AppBadgeVariant.gold);
     } else if (ev.myStatus == 'tentative') {
       statusBadge =
-          const AppBadge(label: 'TENTATIVE', variant: AppBadgeVariant.cyan);
+          const AppBadge(label: 'Tentative', variant: AppBadgeVariant.cyan);
     } else if (ev.myStatus == 'declined') {
       statusBadge =
-          const AppBadge(label: 'DECLINED', variant: AppBadgeVariant.muted);
+          const AppBadge(label: 'Declined', variant: AppBadgeVariant.muted);
     } else if (isHistory) {
       statusBadge =
-          const AppBadge(label: 'MISSED EVENT', variant: AppBadgeVariant.gold);
+          const AppBadge(label: 'Missed event', variant: AppBadgeVariant.gold);
     } else {
       statusBadge = const AppBadge(
-          label: 'NOT REGISTERED', variant: AppBadgeVariant.muted);
+          label: 'Not registered', variant: AppBadgeVariant.muted);
     }
 
     final String capacityStr = ev.maxParticipants > 0

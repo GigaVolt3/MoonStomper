@@ -489,7 +489,7 @@ class SettingsNotificationsTab extends StatelessWidget {
                         Text('Quick Notification Controls',
                             style: AppTypography.heading16Bold),
                         AppBadge(
-                            label: 'UNIFIED ENGINE',
+                            label: 'Unified engine',
                             variant: AppBadgeVariant.gold),
                       ],
                     ),
@@ -612,7 +612,7 @@ class SettingsDataBandwidthTab extends StatelessWidget {
                             'Current Cache Footprint: ${Formatters.formatBytes(cacheSizeBytes)}',
                             style: AppTypography.label14SemiBold),
                         AppBadge(
-                            label: 'PERSISTENT', variant: AppBadgeVariant.gold),
+                            label: 'Persistent', variant: AppBadgeVariant.gold),
                       ],
                     ),
                     const SizedBox(height: 16),
