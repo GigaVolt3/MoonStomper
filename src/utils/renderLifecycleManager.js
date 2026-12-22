@@ -90,6 +90,11 @@ const stagingWakeCache = new Set();
 
 
 
+function publicRenderNode(node) {
+  if (!node) return null;
+  return { id: node.id, name: node.name, priority: node.priority, url: node.url };
+}
+
 export function getRenderAccount(idOrPriority) {
   if (typeof idOrPriority === 'number') {
     return RENDER_ACCOUNTS.find(a => a.priority === idOrPriority) || null;
@@ -111,13 +116,13 @@ export async function wakeNextStagingNode(currentPriority = 1) {
   }
 
   if (stagingWakeCache.has(nextNode.id)) {
-    return { awakened: true, node: nextNode, alreadyWoken: true };
+    return { awakened: true, node: publicRenderNode(nextNode), alreadyWoken: true };
   }
 
   if (!nextNode.serviceId || !nextNode.apiKey) {
     const credErr = missingRenderCredentialsError(nextNode);
     console.error(`[RenderLifecycle] Refusing to wake staging node. ${credErr.message}`);
-    return { awakened: false, reason: 'missing_render_credentials', error: credErr.message, node: nextNode };
+    return { awakened: false, reason: 'missing_render_credentials', error: credErr.message, node: publicRenderNode(nextNode) };
   }
 
   stagingWakeCache.add(nextNode.id);
@@ -162,10 +167,10 @@ export async function wakeNextStagingNode(currentPriority = 1) {
       });
     } catch {}
 
-    return { awakened: true, node: nextNode };
+    return { awakened: true, node: publicRenderNode(nextNode) };
   } catch (err) {
     console.error(`[RenderLifecycle] Failed to unsuspend staging node ${nextNode.name}:`, err.message);
-    return { awakened: false, error: err.message, node: nextNode };
+    return { awakened: false, error: err.message, node: publicRenderNode(nextNode) };
   }
 }
 

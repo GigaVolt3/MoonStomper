@@ -74,15 +74,14 @@ async function startWeb() {
   console.log('🚀 Starting MoonStomper Web Dashboard Process...');
 
 
+  await initMemoryDb();
+
   try {
     await syncDatabases();
     console.log('✅ Databases synced for Web Dashboard.');
   } catch (err) {
     console.error('❌ Failed to sync databases for Web Dashboard:', err);
   }
-
-
-  await initMemoryDb();
 
   try {
     const { restoreAppChatDbIfNeeded } = await import('./database/appChatGithubSync.js');

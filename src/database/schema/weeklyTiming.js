@@ -99,10 +99,31 @@ export function migrateWeeklyRewardTiming(handle, { now = new Date() } = {}) {
     if (opensAt != null && opensAt >= closeMs) opensAt = closeMs - 60 * 60 * 1000;
     handle.prepare(`
       UPDATE reward_campaigns
-      SET closes_at = ?, opens_at = COALESCE(opens_at, ?), updated_at = ?
+      SET closes_at = ?,
+          opens_at = CASE
+            WHEN opens_at IS NULL THEN ?
+            WHEN opens_at >= ? THEN ?
+            ELSE opens_at
+          END,
+          updated_at = ?
       WHERE id = ?
-    `).run(closeMs, opensAt, updatedAt, campaign.id);
+    `).run(closeMs, opensAt, closeMs, opensAt, updatedAt, campaign.id);
   }
 
   return { schedules: schedules.length, campaigns: campaigns.length };
+}
+
+// Repair campaigns whose stored opens_at is at/after closes_at (left behind
+// when older migrations kept an existing opens_at while moving closes_at
+// earlier): open them the normal cycle duration before they close.
+export function repairRewardCampaignOpensAt(handle) {
+  const result = handle.prepare(`
+    UPDATE reward_campaigns
+    SET opens_at = closes_at - ?,
+        updated_at = ?
+    WHERE closes_at IS NOT NULL
+      AND opens_at IS NOT NULL
+      AND opens_at >= closes_at
+  `).run(CYCLE_DURATION_HOURS * 60 * 60 * 1000, Date.now());
+  return { campaigns: result?.changes || 0 };
 }

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import Database from 'libsql';
-import { migrateWeeklyRewardTiming } from './schema/weeklyTiming.js';
+import { migrateWeeklyRewardTiming, repairRewardCampaignOpensAt } from './schema/weeklyTiming.js';
 
 function legacyDb() {
   const db = new Database(':memory:');
@@ -113,6 +113,38 @@ describe('weekly reward timing migration', () => {
     expect(first.run_time).toBe('09:00');
     const second = migrateWeeklyRewardTiming(db, { now: new Date('2026-12-14T10:00:00Z') });
     expect(second.schedules).toBe(0);
+    db.close();
+  });
+
+  it('repairs campaigns left with opens_at >= closes_at in a new idempotent pass', () => {
+    const db = legacyDb();
+    const closeMs = Date.parse('2026-12-14T15:00:00Z');
+    const badOpenMs = Date.parse('2026-12-20T18:00:00Z');
+    db.prepare(`
+      INSERT INTO reward_campaigns (id, guild_id, week_key, status, opens_at, closes_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run('bad', 'g1', '2026-W51', 'open', badOpenMs, closeMs, 1);
+
+    const first = repairRewardCampaignOpensAt(db);
+    expect(first.campaigns).toBe(1);
+    const fixed = db.prepare('SELECT opens_at, closes_at FROM reward_campaigns WHERE id = ?').get('bad');
+    expect(fixed.opens_at).toBe(closeMs - 159 * 60 * 60 * 1000);
+    expect(fixed.opens_at).toBeLessThan(fixed.closes_at);
+    expect(repairRewardCampaignOpensAt(db).campaigns).toBe(0);
+
+    const valid = db.prepare('SELECT opens_at FROM reward_campaigns WHERE id = ?').get('c1');
+    expect(valid.opens_at).toBe(Date.parse('2026-12-08T00:00:00Z'));
+    db.close();
+  });
+
+  it('updates an existing opens_at that would sit after the moved closes_at', () => {
+    const db = legacyDb();
+    const badOpenMs = Date.parse('2026-12-20T18:00:00Z');
+    db.prepare('UPDATE reward_campaigns SET opens_at = ? WHERE id = ?').run(badOpenMs, 'c1');
+    migrateWeeklyRewardTiming(db, { now: new Date('2026-12-14T10:00:00Z') });
+    const c = db.prepare('SELECT opens_at, closes_at FROM reward_campaigns WHERE id = ?').get('c1');
+    expect(c.closes_at).toBe(Date.parse('2026-12-14T15:00:00Z'));
+    expect(c.opens_at).toBeLessThan(c.closes_at);
     db.close();
   });
 });

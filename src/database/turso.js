@@ -148,6 +148,17 @@ export async function syncDatabases() {
         }
       }
 
+      let canPush = true;
+      try {
+        const { isBotActive } = await import('../utils/syncManager.js');
+        const { isSelfPrimary } = await import('../utils/instanceRegistry.js');
+        canPush = isBotActive() || isSelfPrimary();
+      } catch {}
+      if (!canPush) {
+        console.log('[GithubDbSync] Standby node: skipping boot push to GitHub (pull-only).');
+        recordMemorySync('success');
+        return;
+      }
       const res = await saveAllGithubTables(localDb);
       if (res && (res.success || res.reason === 'empty_db')) {
         recordMemorySync('success');
@@ -175,11 +186,16 @@ export async function memoryAll(sql, args = [], opts = {}) {
 }
 
 export function parseMutatedTable(sql) {
-  const s = String(sql || '');
-  const m =
-    s.match(/\binto\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i) ||
-    s.match(/\bupdate\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i) ||
-    s.match(/\bdelete\s+from\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i);
+  const s = String(sql || '').trim();
+  // Match the statement verb at the start so values inside string literals
+  // cannot be mistaken for the mutated table.
+  const lead = s.match(/^(?:insert(?:\s+or\s+[a-z]+)?\s+into|replace\s+into|update(?:\s+or\s+[a-z]+)?|delete\s+from|create\s+(?:temp\s+|temporary\s+)?table\s+(?:if\s+not\s+exists\s+)?|alter\s+table|drop\s+table(?:\s+if\s+exists\s+)?)\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i);
+  if (lead) return lead[1];
+  // "WITH ... INSERT" and statements that start with a comment.
+  if (!/^(?:with\b|--|\/\*)/i.test(s)) return null;
+  const m = s.match(/\binto\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i)
+    || s.match(/\bupdate\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i)
+    || s.match(/\bdelete\s+from\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i);
   return m ? m[1] : null;
 }
 
@@ -216,6 +232,10 @@ export async function gameRun(sql, args = [], opts = {}) {
   const db = localGameDb || localMemoryDb || (await import('./memoryDb.js')).rawDb;
   if (!db) throw new Error('Game database not initialized');
   const res = db.prepare(sql).run(...args);
+  if (res && res.changes > 0) {
+    triggerMemorySync().catch(() => null);
+    markDirtyForSql(sql);
+  }
   return { rowsAffected: res.changes, lastInsertRowid: BigInt(res.lastInsertRowid || 0) };
 }
 

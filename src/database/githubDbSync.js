@@ -10,6 +10,24 @@ import { acquireDbLock, releaseDbLock, waitForDb } from '../utils/dbLock.js';
 import { githubFetchWithRetry, GithubRatePausedError } from '../utils/githubRateGuard.js';
 import { memCheckpoint } from '../utils/resourceManager.js';
 
+// Re-entrant wrapper around the single global db lock for nested sync phases.
+let _syncDbLockDepth = 0;
+async function acquireSyncDbLock() {
+  if (_syncDbLockDepth > 0) {
+    _syncDbLockDepth++;
+    return true;
+  }
+  await waitForDb();
+  if (!acquireDbLock()) return false;
+  _syncDbLockDepth = 1;
+  return true;
+}
+function releaseSyncDbLock() {
+  if (_syncDbLockDepth <= 0) return;
+  _syncDbLockDepth--;
+  if (_syncDbLockDepth === 0) releaseDbLock();
+}
+
 
 
 
@@ -40,6 +58,7 @@ export const EXPORT_GUARD = {
 
 
 const _lastExportRowCounts = new Map();
+const _parkedGuards = Object.create(null);
 
 // Set when boot restore fails/empties while GitHub is configured. Blocks all
 // pushes until a successful pull/restore clears it (empty-overwrite hard stop).
@@ -97,6 +116,15 @@ export function getLastExportRowCount(tableName) {
   return _lastExportRowCounts.get(tableName);
 }
 
+export function getParkedGuardTables() {
+  return { ..._parkedGuards };
+}
+
+export function clearExportGuardBaseline(tableName) {
+  _lastExportRowCounts.delete(tableName);
+  delete _parkedGuards[tableName];
+}
+
 
 export function markTablesRestoreFailed(tableNames) {
   _restoreFailedTables = new Set((tableNames || []).filter(Boolean));
@@ -118,6 +146,7 @@ export function getRestoreFailedTables() {
 
 export function resetExportGuardState() {
   _lastExportRowCounts.clear();
+  for (const k of Object.keys(_parkedGuards)) delete _parkedGuards[k];
   _restoreFailedTables = new Set();
   exportBlocked = false;
 }
@@ -137,10 +166,14 @@ export function evaluateExportGuard(tableName, localRowCount, remoteBytes, basel
   }
   if (baselineRowCount != null && baselineRowCount >= EXPORT_GUARD.minRowsForShrinkCheck
       && rows < baselineRowCount * EXPORT_GUARD.maxShrinkRatio) {
-    return {
-      code: 'shrunk',
-      reason: `${tableName}: ${rows} rows vs ${baselineRowCount} at last export (<${Math.round(EXPORT_GUARD.maxShrinkRatio * 100)}%)`
-    };
+    const allowShrink = String(process.env.GHDB_ALLOW_SHRINK_TABLES || '')
+      .split(',').map(s => s.trim()).filter(Boolean);
+    if (!allowShrink.includes(tableName)) {
+      return {
+        code: 'shrunk',
+        reason: `${tableName}: ${rows} rows vs ${baselineRowCount} at last export (<${Math.round(EXPORT_GUARD.maxShrinkRatio * 100)}%)`
+      };
+    }
   }
   return null;
 }
@@ -537,9 +570,10 @@ const MAX_PENDING_ROW_BYTES = 32 * 1048576;
 
 
 
-export function deleteRowsMissingFromSnapshot(activeDb, tableName, pkCols, seenKeys) {
-  if (!Array.isArray(pkCols) || pkCols.length === 0 || !seenKeys || seenKeys.size === 0) return 0;
-  const keyOf = (row) => pkCols.map(c => String(row[c])).join(':::');
+export function deleteRowsMissingFromSnapshot(activeDb, tableName, pkCols, seenKeys, allowEmpty = false) {
+  if (!Array.isArray(pkCols) || pkCols.length === 0 || !seenKeys) return 0;
+  if (seenKeys.size === 0 && !allowEmpty) return 0;
+  const keyOf = (row) => JSON.stringify(pkCols.map(c => String(row[c])));
   const selectCols = pkCols.map(c => sqlIdent(c)).join(', ');
   const existing = activeDb.prepare(`SELECT ${selectCols} FROM ${sqlIdent(tableName)}`).all();
   const stale = existing.filter(r => !seenKeys.has(keyOf(r)));
@@ -550,6 +584,96 @@ export function deleteRowsMissingFromSnapshot(activeDb, tableName, pkCols, seenK
     for (const r of stale) del.run(...pkCols.map(c => r[c]));
   })();
   return stale.length;
+}
+
+// True only when every snapshot file is an explicitly valid JSON empty array
+// ("[]"), never for a blank/truncated file.
+function isExplicitEmptySnapshot(paths) {
+  if (!Array.isArray(paths) || paths.length === 0) return false;
+  try {
+    for (const p of paths) {
+      const text = fs.readFileSync(p, 'utf8');
+      if (!/^\s*\[\s*\]\s*$/.test(text)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Stage one table's restore in a temporary table so the whole table is
+// replaced/swapped inside a single transaction. A failure in any batch/shard
+// leaves the live table untouched.
+const STAGE_PREFIX = '__ghdb_stage_';
+
+function createRestoreStaging(activeDb, tableName, info) {
+  if (!Array.isArray(info) || info.length === 0) return null;
+  const stageName = `${STAGE_PREFIX}${tableName}_${process.pid}_${crypto.randomBytes(4).toString('hex')}`;
+  const pkCols = info.filter(c => c.pk > 0).sort((a, b) => a.pk - b.pk).map(c => c.name);
+  const defs = info.map(c => {
+    const type = c.type ? ` ${c.type}` : '';
+    const dflt = c.dflt_value != null ? ` DEFAULT (${c.dflt_value})` : '';
+    return `${sqlIdent(c.name)}${type}${dflt}`;
+  });
+  if (pkCols.length > 0) defs.push(`PRIMARY KEY (${pkCols.map(c => sqlIdent(c)).join(', ')})`);
+  activeDb.exec(`CREATE TEMP TABLE ${sqlIdent(stageName)} (${defs.join(', ')})`);
+  const cols = new Set(info.map(c => c.name));
+  let stmt = null;
+  let stmtKeys = null;
+  let rowCount = 0;
+
+  const insertBatch = (rowsToWrite, preferLocal) => {
+    if (!rowsToWrite || rowsToWrite.length === 0) return;
+    activeDb.transaction(() => {
+      for (const row of rowsToWrite) {
+        const keys = Object.keys(row);
+        let schemaChanged = false;
+        for (const k of keys) {
+          if (cols.has(k)) continue;
+          activeDb.exec(`ALTER TABLE ${sqlIdent(stageName)} ADD COLUMN ${sqlIdent(k)}`);
+          cols.add(k);
+          schemaChanged = true;
+        }
+        if (schemaChanged) { stmt = null; stmtKeys = null; }
+        if (!stmt || keys.length !== stmtKeys.length || keys.some((k, i) => k !== stmtKeys[i])) {
+          stmtKeys = keys;
+          const colSql = keys.map(k => sqlIdent(k)).join(', ');
+          stmt = activeDb.prepare(`INSERT OR ${preferLocal ? 'IGNORE' : 'REPLACE'} INTO ${sqlIdent(stageName)} (${colSql}) VALUES (${keys.map(() => '?').join(', ')})`);
+        }
+        stmt.run(...stmtKeys.map(k => row[k]));
+        rowCount++;
+      }
+    })();
+  };
+
+  const finalize = ({ reconcile, preferLocal, allowEmpty }) => {
+    const activeCols = [...cols];
+    if (activeCols.length > 0) ensureRestoreColumns(activeDb, tableName, activeCols, new Map());
+    const colSql = activeCols.map(k => sqlIdent(k)).join(', ');
+    let reconciled = 0;
+    activeDb.transaction(() => {
+      if (preferLocal) {
+        activeDb.prepare(`INSERT OR IGNORE INTO ${sqlIdent(tableName)} (${colSql}) SELECT ${colSql} FROM ${sqlIdent(stageName)}`).run();
+        return;
+      }
+      if (reconcile && pkCols.length > 0 && (rowCount > 0 || allowEmpty)) {
+        const cond = pkCols.map(c => `s.${sqlIdent(c)} = ${sqlIdent(tableName)}.${sqlIdent(c)}`).join(' AND ');
+        const countRow = activeDb.prepare(`SELECT COUNT(*) AS c FROM ${sqlIdent(tableName)} WHERE NOT EXISTS (SELECT 1 FROM ${sqlIdent(stageName)} s WHERE ${cond})`).get();
+        reconciled = Number(countRow?.c) || 0;
+        activeDb.prepare(`DELETE FROM ${sqlIdent(tableName)} WHERE NOT EXISTS (SELECT 1 FROM ${sqlIdent(stageName)} s WHERE ${cond})`).run();
+      }
+      if (colSql) {
+        activeDb.prepare(`INSERT OR REPLACE INTO ${sqlIdent(tableName)} (${colSql}) SELECT ${colSql} FROM ${sqlIdent(stageName)}`).run();
+      }
+    })();
+    return reconciled;
+  };
+
+  const drop = () => {
+    try { activeDb.exec(`DROP TABLE IF EXISTS ${sqlIdent(stageName)}`); } catch {}
+  };
+
+  return { pkCols, insertBatch, finalize, drop, get rowCount() { return rowCount; } };
 }
 
 // A stale schema.sql can recreate a table without columns the snapshot rows
@@ -584,26 +708,30 @@ export function streamRestoreTableFiles(activeDb, tableName, filePaths, opts = {
   // edits. Remote-only rows are added, local rows are never replaced or
   // deleted. Needs a primary key, or INSERT OR IGNORE would duplicate rows.
   const preferLocal = Boolean(opts.preferLocal);
+  let tableInfo = null;
+  if (!isBeta) {
+    try {
+      const stmt = activeDb.prepare(`PRAGMA table_info(${sqlIdent(tableName)})`);
+      if (stmt && typeof stmt.all === 'function') {
+        const rows = stmt.all() || [];
+        if (rows.length > 0) tableInfo = rows;
+      }
+    } catch {}
+  }
   if (preferLocal) {
-    let hasPk = false;
-    try { hasPk = activeDb.prepare(`PRAGMA table_info(${sqlIdent(tableName)})`).all().some(c => c.pk > 0); } catch {}
+    const hasPk = tableInfo ? tableInfo.some(c => c.pk > 0) : false;
     if (isBeta || !hasPk) return { rows: 0, batches: 0, skipped: true };
   }
   const reconcile = preferLocal ? false : (opts.reconcileDeletions ?? false);
   let pkCols = [];
-  if (reconcile) {
-    try {
-      const colInfo = activeDb.prepare(`PRAGMA table_info(${sqlIdent(tableName)})`).all();
-      pkCols = colInfo.filter(c => c.pk > 0).sort((a, b) => a.pk - b.pk).map(c => c.name);
-    } catch {}
+  if (reconcile && tableInfo) {
+    pkCols = tableInfo.filter(c => c.pk > 0).sort((a, b) => a.pk - b.pk).map(c => c.name);
   }
   const seenPks = reconcile && pkCols.length > 0 ? new Set() : null;
 
 
   const betaSeenIds = isBeta ? new Set() : null;
-  const knownCols = new Map();
-  let stmt = null;
-  let stmtKeys = null;
+  const stager = isBeta ? null : createRestoreStaging(activeDb, tableName, tableInfo);
   let batch = [];
   let batchBytes = 0;
   let rows = 0;
@@ -618,18 +746,26 @@ export function streamRestoreTableFiles(activeDb, tableName, filePaths, opts = {
       syncBetaTable(rowsToWrite);
       return;
     }
-    activeDb.transaction(() => {
-      for (const row of rowsToWrite) {
-        const keys = Object.keys(row);
-        if (!stmt || keys.length !== stmtKeys.length || keys.some((k, i) => k !== stmtKeys[i])) {
-          stmtKeys = keys;
-          ensureRestoreColumns(activeDb, tableName, keys, knownCols);
-          const cols = keys.map(k => sqlIdent(k)).join(', ');
-          stmt = activeDb.prepare(`INSERT OR ${preferLocal ? 'IGNORE' : 'REPLACE'} INTO ${sqlIdent(tableName)} (${cols}) VALUES (${keys.map(() => '?').join(', ')})`);
+    if (stager) {
+      stager.insertBatch(rowsToWrite, preferLocal);
+    } else {
+      // Handles without PRAGMA table_info (minimal test doubles).
+      let stmt = null;
+      let stmtKeys = null;
+      const colCache = new Map();
+      activeDb.transaction(() => {
+        for (const row of rowsToWrite) {
+          const keys = Object.keys(row);
+          if (!stmt || keys.length !== stmtKeys.length || keys.some((k, i) => k !== stmtKeys[i])) {
+            stmtKeys = keys;
+            ensureRestoreColumns(activeDb, tableName, keys, colCache);
+            const cols = keys.map(k => sqlIdent(k)).join(', ');
+            stmt = activeDb.prepare(`INSERT OR ${preferLocal ? 'IGNORE' : 'REPLACE'} INTO ${sqlIdent(tableName)} (${cols}) VALUES (${keys.map(() => '?').join(', ')})`);
+          }
+          stmt.run(...stmtKeys.map(k => row[k]));
         }
-        stmt.run(...stmtKeys.map(k => row[k]));
-      }
-    })();
+      })();
+    }
 
 
 
@@ -682,7 +818,7 @@ export function streamRestoreTableFiles(activeDb, tableName, filePaths, opts = {
       if (!row || typeof row !== 'object' || Array.isArray(row)) {
         throw new SyntaxError(`unparseable row in ${tableName}.json: expected object`);
       }
-      if (seenPks) seenPks.add(pkCols.map(c => String(row[c])).join(':::'));
+      if (seenPks) seenPks.add(JSON.stringify(pkCols.map(c => String(row[c]))));
       if (betaSeenIds && row.message_id) betaSeenIds.add(String(row.message_id));
       batch.push(row);
       batchBytes += objText.length;
@@ -793,18 +929,19 @@ export function streamRestoreTableFiles(activeDb, tableName, filePaths, opts = {
     }
     flush();
     let reconciled = 0;
-
-
-    if (rows > 0) {
-      if (betaSeenIds) {
-        reconciled = pruneBetaTable(betaSeenIds);
-      } else if (seenPks) {
-        reconciled = deleteRowsMissingFromSnapshot(activeDb, tableName, pkCols, seenPks);
-      }
+    if (isBeta) {
+      if (rows > 0 && betaSeenIds) reconciled = pruneBetaTable(betaSeenIds);
+    } else if (stager) {
+      // Empty deletes are allowed only for an explicitly valid "[]" snapshot
+      // and only on tables whose deletions are reconciled.
+      const allowEmpty = reconcile && rows === 0 && isExplicitEmptySnapshot(paths);
+      reconciled = stager.finalize({ reconcile, preferLocal, allowEmpty });
+    } else if (rows > 0 && seenPks) {
+      reconciled = deleteRowsMissingFromSnapshot(activeDb, tableName, pkCols, seenPks);
     }
     return { rows, batches, reconciled };
   } finally {
-    try { stmt = null; } catch {}
+    try { stager?.drop(); } catch {}
   }
 }
 
@@ -1029,10 +1166,15 @@ function restoreTableFromPaths(activeDb, tableName, filePaths, opts = {}) {
   if (preferLocal) return { rows: 0, batches: 0, skipped: true };
   const isBeta = tableName === BETA_TABLE;
   let pkCols = [];
+  let tableInfo = null;
   if (!isBeta) {
     try {
-      pkCols = activeDb.prepare(`PRAGMA table_info(${sqlIdent(tableName)})`).all()
-        .filter(c => c.pk > 0).sort((a, b) => a.pk - b.pk).map(c => c.name);
+      const stmt = activeDb.prepare(`PRAGMA table_info(${sqlIdent(tableName)})`);
+      if (stmt && typeof stmt.all === 'function') {
+        const rows = stmt.all() || [];
+        if (rows.length > 0) tableInfo = rows;
+        pkCols = rows.filter(c => c.pk > 0).sort((a, b) => a.pk - b.pk).map(c => c.name);
+      }
     } catch {}
   }
   const allRows = [];
@@ -1043,36 +1185,44 @@ function restoreTableFromPaths(activeDb, tableName, filePaths, opts = {}) {
   }
   if (allRows.length === 0) return { rows: 0, batches: 0 };
   const BS = RESTORE_LIMITS.maxRecordsPerBatch;
-  const seenPks = reconcile && pkCols.length > 0 ? new Set() : null;
   const betaSeen = isBeta ? new Set() : null;
+  const seenPks = !isBeta && reconcile && pkCols.length > 0 ? new Set() : null;
+  const stager = isBeta ? null : createRestoreStaging(activeDb, tableName, tableInfo);
   let batches = 0;
-  for (let i = 0; i < allRows.length; i += BS) {
-    const slice = allRows.slice(i, i + BS);
-    batches++;
-    if (isBeta) {
-      syncBetaTable(slice);
-      for (const row of slice) if (row && row.message_id) betaSeen.add(String(row.message_id));
-    } else {
-      let s = null, sk = null;
-      const colCache = new Map();
-      activeDb.transaction(() => {
-        for (const row of slice) {
-          const keys = Object.keys(row);
-          if (!s || keys.length !== sk.length || keys.some((k, j) => k !== sk[j])) {
-            sk = keys;
-            ensureRestoreColumns(activeDb, tableName, keys, colCache);
-            s = activeDb.prepare(`INSERT OR REPLACE INTO ${sqlIdent(tableName)} (${keys.map(k => sqlIdent(k)).join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`);
+  try {
+    for (let i = 0; i < allRows.length; i += BS) {
+      const slice = allRows.slice(i, i + BS);
+      batches++;
+      if (isBeta) {
+        syncBetaTable(slice);
+        for (const row of slice) if (row && row.message_id) betaSeen.add(String(row.message_id));
+      } else if (stager) {
+        stager.insertBatch(slice, false);
+      } else {
+        let s = null, sk = null;
+        const colCache = new Map();
+        activeDb.transaction(() => {
+          for (const row of slice) {
+            const keys = Object.keys(row);
+            if (!s || keys.length !== sk.length || keys.some((k, j) => k !== sk[j])) {
+              sk = keys;
+              ensureRestoreColumns(activeDb, tableName, keys, colCache);
+              s = activeDb.prepare(`INSERT OR REPLACE INTO ${sqlIdent(tableName)} (${keys.map(k => sqlIdent(k)).join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`);
+            }
+            s.run(...sk.map(k => row[k]));
           }
-          s.run(...sk.map(k => row[k]));
-        }
-      })();
+        })();
+      }
+      if (seenPks) for (const row of slice) seenPks.add(JSON.stringify(pkCols.map(c => String(row[c]))));
     }
-    if (seenPks) for (const row of slice) seenPks.add(pkCols.map(c => String(row[c])).join(':::'));
+    let reconciled = 0;
+    if (isBeta) reconciled = pruneBetaTable(betaSeen);
+    else if (stager) reconciled = stager.finalize({ reconcile, preferLocal: false, allowEmpty: false });
+    else if (seenPks) reconciled = deleteRowsMissingFromSnapshot(activeDb, tableName, pkCols, seenPks);
+    return { rows: allRows.length, batches, reconciled };
+  } finally {
+    try { stager?.drop(); } catch {}
   }
-  let reconciled = 0;
-  if (isBeta) reconciled = pruneBetaTable(betaSeen);
-  else if (seenPks) reconciled = deleteRowsMissingFromSnapshot(activeDb, tableName, pkCols, seenPks);
-  return { rows: allRows.length, batches, reconciled };
 }
 
 // Discover table layouts under tables/ (local worktree). Shard dirs with at
@@ -1202,16 +1352,6 @@ export function persistDirtyTablesNow() {
     fs.mkdirSync(LOCAL_STORE_DIR, { recursive: true });
     fs.writeFileSync(dirtyFilePath(), JSON.stringify([...dirtyTables]), 'utf8');
   } catch {}
-}
-
-let _dirtyPersistTimer = null;
-function persistDirtyDebounced() {
-  if (_dirtyPersistTimer) return;
-  _dirtyPersistTimer = setTimeout(() => {
-    _dirtyPersistTimer = null;
-    persistDirtyTablesNow();
-  }, 1000);
-  _dirtyPersistTimer.unref?.();
 }
 
 // Reload persisted sync state (dirty queue + export guard baseline/manifest).
@@ -1575,6 +1715,7 @@ export function getGithubDbSyncStatus() {
     adaptiveSync,
     lastPrioritySyncTime: _lastPrioritySyncTime,
     lastPrioritySyncStatus: _lastPrioritySyncStatus,
+    parkedGuardTables: { ..._parkedGuards },
     lastPullTime: _lastPullTime,
     lastPullStatus: _lastPullStatus,
     lastPullError: _lastPullError,
@@ -1583,10 +1724,24 @@ export function getGithubDbSyncStatus() {
   };
 }
 
-function getAuthenticatedRemoteUrl() {
+function getRemoteUrl() {
   const config = getGithubDbConfig();
   if (!config.configured) return null;
-  return `https://x-access-token:${config.token}@github.com/${config.repo}.git`;
+  return `https://github.com/${config.repo}.git`;
+}
+
+// Pass the GitHub token as a per-command HTTP header instead of embedding it
+// in the remote URL (never persisted in .git/config or error messages).
+function getGitAuthConfig() {
+  const config = getGithubDbConfig();
+  if (!config.configured || !config.token) return [];
+  const header = `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${config.token}`).toString('base64')}`;
+  return [`http.https://github.com/.extraheader=${header}`];
+}
+
+function createGitClient(baseDir = null) {
+  const options = { config: getGitAuthConfig() };
+  return baseDir ? simpleGit(baseDir, options) : simpleGit(options);
 }
 
 
@@ -1594,7 +1749,7 @@ function getAuthenticatedRemoteUrl() {
 
 async function ensureLocalGitRepo() {
   const config = getGithubDbConfig();
-  const remoteUrl = getAuthenticatedRemoteUrl();
+  const remoteUrl = getRemoteUrl();
   if (!remoteUrl) throw new Error('GitHub DB not configured');
 
   if (!fs.existsSync(LOCAL_STORE_DIR)) {
@@ -1605,22 +1760,23 @@ async function ensureLocalGitRepo() {
   if (!fs.existsSync(gitDir)) {
     console.log(`[GithubDbSync] Initializing local git cache from ${config.repo} (${config.branch})...`);
     try {
-      await simpleGit().clone(remoteUrl, LOCAL_STORE_DIR, ['--depth', '1', '--branch', config.branch]);
+      await createGitClient().clone(remoteUrl, LOCAL_STORE_DIR, ['--depth', '1', '--branch', config.branch]);
     } catch (cloneErr) {
       console.log(`[GithubDbSync] Clone failed (fresh repo), initializing fresh repo...`);
-      const git = simpleGit(LOCAL_STORE_DIR);
+      const git = createGitClient(LOCAL_STORE_DIR);
       await git.init();
       await git.addRemote('origin', remoteUrl).catch(() => null);
       await git.checkoutLocalBranch(config.branch).catch(() => null);
     }
   } else {
 
-    const git = simpleGit(LOCAL_STORE_DIR);
+    const git = createGitClient(LOCAL_STORE_DIR);
     const hasRebaseState = () => (
       fs.existsSync(path.join(gitDir, 'rebase-merge')) ||
       fs.existsSync(path.join(gitDir, 'rebase-apply'))
     );
     try {
+      // Also rewrites legacy remotes that still embed credentials in the URL.
       await git.remote(['set-url', 'origin', remoteUrl]).catch(() => null);
       if (hasRebaseState() && typeof git.rebase === 'function') {
         await git.rebase(['--abort']).catch(() => null);
@@ -1642,7 +1798,7 @@ async function ensureLocalGitRepo() {
     }
   }
 
-  const git = simpleGit(LOCAL_STORE_DIR);
+  const git = createGitClient(LOCAL_STORE_DIR);
   await git.addConfig('user.name', 'MoonStomper-Bot', false, 'local').catch(() => null);
   await git.addConfig('user.email', 'bot@moonstomper.internal', false, 'local').catch(() => null);
   return git;
@@ -1758,15 +1914,22 @@ export async function gitBlobShaOfFile(filePath) {
 // but the source file is never read whole and no duplicate string copy of the
 // raw content is held).
 export async function uploadGithubBlobFile(filePath) {
-  const chunks = [];
-  await new Promise((resolve, reject) => {
-    const rs = fs.createReadStream(filePath, { highWaterMark: 64 * 1024 });
-    rs.on('data', (chunk) => chunks.push(chunk));
-    rs.on('end', resolve);
-    rs.on('error', reject);
-  });
-  const content = Buffer.concat(chunks).toString('base64');
-  chunks.length = 0;
+  const size = fs.statSync(filePath).size;
+  if (size > MAX_BLOB_UPLOAD_BYTES) {
+    throw new Error(`File is ${(size / 1048576).toFixed(1)}MB, exceeding the memory-safe blob upload cap (${Math.round(MAX_BLOB_UPLOAD_BYTES / 1048576)}MB)`);
+  }
+  // Encode chunks to base64 as they are read (no full raw Buffer copy).
+  const b64Chunks = [];
+  let remainder = Buffer.alloc(0);
+  for await (const chunk of fs.createReadStream(filePath, { highWaterMark: 64 * 1024 })) {
+    const buf = remainder.length ? Buffer.concat([remainder, chunk]) : chunk;
+    const usable = buf.length - (buf.length % 3);
+    if (usable > 0) b64Chunks.push(buf.subarray(0, usable).toString('base64'));
+    remainder = usable < buf.length ? Buffer.from(buf.subarray(usable)) : Buffer.alloc(0);
+  }
+  if (remainder.length) b64Chunks.push(remainder.toString('base64'));
+  const content = b64Chunks.join('');
+  b64Chunks.length = 0;
   const blobRes = await githubApiRequest('git/blobs', 'POST', {
     content,
     encoding: 'base64'
@@ -2078,13 +2241,15 @@ export async function syncTableToGithub(tableName, dbInstance = null, deps = {})
 
 export function markTableDirty(tableName) {
   if (!isGithubDbConfigured()) return;
+  if (String(tableName).startsWith(STAGE_PREFIX)) return;
   const now = Date.now();
   _dirtyVersions.set(tableName, (_dirtyVersions.get(tableName) || 0) + 1);
   _dirtyLastMarkTimes.set(tableName, now);
   if (!dirtyTables.has(tableName)) {
     dirtyTables.add(tableName);
     _dirtyFirstTimes.set(tableName, now);
-    persistDirtyDebounced();
+    // Persist immediately so a crash in the first second cannot lose the mark.
+    persistDirtyTablesNow();
   }
   if (prioritySyncInProgress) pendingResync = true;
   scheduleAdaptiveFlush();
@@ -2109,6 +2274,7 @@ const REST_COMMIT_BATCH = Math.max(1, parseInt(process.env.GHDB_REST_BATCH ?? '1
 
 
 const REST_MAX_FILE_MB = Math.max(1, parseInt(process.env.GHDB_REST_MAX_MB ?? '30', 10));
+const MAX_BLOB_UPLOAD_BYTES = Math.max(1, parseInt(process.env.GHDB_BLOB_MAX_MB ?? '30', 10)) * 1048576;
 function restFileTooBig(content) {
   return Buffer.byteLength(content, 'utf8') > REST_MAX_FILE_MB * 1048576;
 }
@@ -2213,8 +2379,13 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
       }
     }
     };
-    withReadSnapshot(activeDb, __streamAllTables);
+    await waitForDb();
+    if (!(await acquireSyncDbLock())) {
+      return { success: false, reason: 'db_locked', results: tableNames.map(t => ({ table: t, success: false, error: 'Database is locked' })) };
+    }
+    try { withReadSnapshot(activeDb, __streamAllTables); } finally { releaseSyncDbLock(); }
 
+    // Snapshot generation is the only DB-touching phase; git I/O runs unlocked.
     let committed = false;
     if (stagePaths.size > 0) {
       const commitMsg = `update(db): sync ${changedTables.size || tableNames.length} table(s) (${totalRows} rows) [${new Date().toISOString()}]`;
@@ -2237,6 +2408,9 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
           await git.fetch('origin', config.branch, { '--depth': '2' });
           await git.reset(['hard', `origin/${config.branch}`]);
           stagePaths = new Set();
+          await waitForDb();
+          if (!(await acquireSyncDbLock())) return { success: false, reason: 'db_locked', results };
+          try {
           withReadSnapshot(activeDb, () => {
             for (const tName of [...changedTables]) {
               try {
@@ -2258,6 +2432,7 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
               }
             }
           });
+          } finally { releaseSyncDbLock(); }
           if (stagePaths.size === 0) {
             if (changedTables.size === 0) {
               pushed = true;
@@ -2309,18 +2484,28 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
         const tablesDir = path.join(LOCAL_STORE_DIR, 'tables');
         try {
           const remoteHasTable = remoteTables.has(tableName);
-          const snap = writeTableSnapshotToLocal(activeDb, tableName, tablesDir, {
-            beforeCommit: ({ rowCount, existingBytes }) => {
-              const remoteBytes = remoteHasTable
-                ? Math.max(existingBytes || 0, EXPORT_GUARD.emptyJsonBytes + 1)
-                : existingBytes;
-              const guard = tableName === BETA_TABLE
-                ? evaluateBetaExportGuard(rowCount, remoteBytes, { allowEmpty: true })
-                : evaluateExportGuard(tableName, rowCount, remoteBytes);
-              if (guard) console.warn(`[GithubDbSync] REST skip (${guard.code}): ${guard.reason}`);
-              return guard;
-            }
-          });
+          await waitForDb();
+          if (!(await acquireSyncDbLock())) {
+            restResults.push({ table: tableName, success: false, error: 'Database is locked' });
+            continue;
+          }
+          let snap;
+          try {
+            snap = writeTableSnapshotToLocal(activeDb, tableName, tablesDir, {
+              beforeCommit: ({ rowCount, existingBytes }) => {
+                const remoteBytes = remoteHasTable
+                  ? Math.max(existingBytes || 0, EXPORT_GUARD.emptyJsonBytes + 1)
+                  : existingBytes;
+                const guard = tableName === BETA_TABLE
+                  ? evaluateBetaExportGuard(rowCount, remoteBytes, { allowEmpty: true })
+                  : evaluateExportGuard(tableName, rowCount, remoteBytes);
+                if (guard) console.warn(`[GithubDbSync] REST skip (${guard.code}): ${guard.reason}`);
+                return guard;
+              }
+            });
+          } finally {
+            releaseSyncDbLock();
+          }
           if (snap.guarded) {
             restResults.push({ table: tableName, success: false, guarded: true, code: snap.guarded.code, error: snap.guarded.reason });
             continue;
@@ -2339,6 +2524,7 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
             continue;
           }
           const produced = new Set(snap.files);
+          const tableFiles = [];
           let tableChanged = false;
           for (const rel of snap.files) {
             const abs = path.join(LOCAL_STORE_DIR, rel);
@@ -2347,17 +2533,20 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
             const remoteSha = remoteTree.get(rel);
             if (localSha && remoteSha && localSha === remoteSha) continue;
             const sha = await uploadGithubBlobFile(abs);
-            batch.push({ path: rel, sha });
+            tableFiles.push({ path: rel, sha });
             tableChanged = true;
-            if (batch.length >= REST_COMMIT_BATCH) await flushBatch();
           }
           for (const remotePath of remoteTree.keys()) {
             if (parseTablePath(remotePath) !== tableName) continue;
             if (produced.has(remotePath)) continue;
-            batch.push({ path: remotePath, sha: null, delete: true });
+            tableFiles.push({ path: remotePath, sha: null, delete: true });
             tableChanged = true;
-            if (batch.length >= REST_COMMIT_BATCH) await flushBatch();
           }
+          if (tableFiles.length > 0) {
+            if (batch.length > 0 && batch.length + tableFiles.length > REST_COMMIT_BATCH) await flushBatch();
+            batch.push(...tableFiles);
+          }
+          _lastExportRowCounts.set(tableName, snap.rowCount);
           if (tableChanged) restResults.push({ table: tableName, success: true });
           else restResults.push({ table: tableName, success: true, skipped: true, reason: 'unchanged' });
         } catch (tableRestErr) {
@@ -2457,6 +2646,14 @@ export async function flushDirtyTables(deps = {}) {
           const res = resultByTable.get(table);
           const cleared = Boolean(res && (res.success || isParkedGuardResult(res)));
           if (!cleared) continue;
+          if (isParkedGuardResult(res)) {
+            if (!_parkedGuards[table] || _parkedGuards[table].code !== res.code) {
+              console.warn(`[GithubDbSync] ${table} parked by export guard (${res.code || 'guard'}): ${res.error || 'not exported'}. Remote copy kept; configure GHDB_ALLOW_SHRINK_TABLES=${table} for a deliberate bulk delete.`);
+            }
+            _parkedGuards[table] = { code: res.code || 'guard', reason: res.error || null, parkedAt: Date.now() };
+          } else {
+            delete _parkedGuards[table];
+          }
           const currentVersion = _dirtyVersions.get(table) || 0;
           if (currentVersion !== meta.version) {
             // Marked dirty again while the push was in flight: stay dirty and
@@ -2679,7 +2876,7 @@ export function syncTableDiffSmart(activeDb, tableName, newRows, reconcileDeleti
 
         activeDb.prepare(`DELETE FROM ${sqlIdent(tableName)}`).run();
       } else {
-        const buildCompositeKey = (row) => pkCols.map(c => String(row[c])).join(':::');
+        const buildCompositeKey = (row) => JSON.stringify(pkCols.map(c => String(row[c])));
         const incomingKeys = new Set(newRows.map(buildCompositeKey));
         const selectCols = pkCols.map(c => sqlIdent(c)).join(', ');
         const existingRows = activeDb.prepare(`SELECT ${selectCols} FROM ${sqlIdent(tableName)}`).all();
@@ -2884,7 +3081,13 @@ export async function pullFromGithub() {
     let res;
     if (previousSha && remoteHeadSha && previousSha !== remoteHeadSha) {
       const mod = await import('./memoryDb.js');
-      res = await applyIncrementalGitDiff(git, previousSha, remoteHeadSha, mod.db, dirtyBeforePull);
+      await waitForDb();
+      if (!(await acquireSyncDbLock())) return { success: false, reason: 'db_locked' };
+      try {
+        res = await applyIncrementalGitDiff(git, previousSha, remoteHeadSha, mod.db, dirtyBeforePull);
+      } finally {
+        releaseSyncDbLock();
+      }
     } else {
       res = await restoreFromGithubStructured(null, dirtyBeforePull);
     }
@@ -3023,10 +3226,6 @@ export async function saveAllGithubTables(dbInstance = null) {
   } catch {}
 
   try {
-    await waitForDb();
-    lockHeld = acquireDbLock();
-    if (!lockHeld) return { success: false, reason: 'db_locked' };
-
     let commitSha = null;
     let totalSyncedRows = 0;
     let tablesCount = 0;
@@ -3054,6 +3253,9 @@ export async function saveAllGithubTables(dbInstance = null) {
         return { success: false, reason: 'empty_db' };
       }
       tablesCount = tables.length;
+      // Hold the DB lock only for DB work; git/REST network I/O runs unlocked.
+      lockHeld = await acquireSyncDbLock();
+      if (!lockHeld) return { success: false, reason: 'db_locked' };
       try { pruneHighGrowthTables(activeDb); } catch {}
 
       const schemaRows = activeDb.prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'").all();
@@ -3136,6 +3338,7 @@ export async function saveAllGithubTables(dbInstance = null) {
           console.warn(`[GithubDbSync] Error writing table ${BETA_TABLE}:`, betaErr.message);
         }
       }
+      if (lockHeld) { releaseSyncDbLock(); lockHeld = false; }
 
       const tablePathsWritten = [...writtenPaths].filter(p => p !== 'schema.sql');
       const nothingToPublish = tablePathsWritten.length === 0 && guardedTables.length > 0;
@@ -3169,6 +3372,9 @@ export async function saveAllGithubTables(dbInstance = null) {
 
 
             const retryPaths = new Set(['schema.sql']);
+            lockHeld = await acquireSyncDbLock();
+            if (!lockHeld) throw new Error('Database lock busy during push retry');
+            try {
             withReadSnapshot(activeDb, () => {
               for (const table of tables) {
                 if (guardedSet.has(table)) continue;
@@ -3210,6 +3416,9 @@ export async function saveAllGithubTables(dbInstance = null) {
                 console.warn(`[GithubDbSync] Error re-streaming table ${BETA_TABLE}:`, reErr.message);
               }
             }
+            } finally {
+              if (lockHeld) { releaseSyncDbLock(); lockHeld = false; }
+            }
             const retryTablePaths = [...retryPaths].filter(p => p !== 'schema.sql');
             if (retryTablePaths.length === 0 && guardedTables.length > 0) {
               console.error('[GithubDbSync] Retry export refused: no safe tables remained after re-stream guards — nothing pushed.');
@@ -3230,6 +3439,9 @@ export async function saveAllGithubTables(dbInstance = null) {
       }
 
     } catch (gitErr) {
+      // An error while the tables were written leaves the lock held; the
+      // fallback below would wait for itself.
+      if (lockHeld) { releaseSyncDbLock(); lockHeld = false; }
       if (isRestBackedOff()) {
         console.warn('[GithubDbSync] REST API in backoff; skipping structured sync fallback.');
         return { success: false, error: gitErr.message, reason: 'rest_backoff' };
@@ -3299,19 +3511,27 @@ export async function saveAllGithubTables(dbInstance = null) {
         if (guardedSet.has(table)) continue;
         try {
           const remoteHasTable = existingRemoteTables.has(table);
-          const snap = writeTableSnapshotToLocal(activeDb, table, tablesDirRest, {
-            beforeCommit: ({ rowCount, existingBytes }) => {
-              const remoteBytes = remoteHasTable
-                ? Math.max(existingBytes || 0, EXPORT_GUARD.emptyJsonBytes + 1)
-                : existingBytes;
-              const guard = evaluateExportGuard(table, rowCount, remoteBytes);
-              if (guard) {
-                console.error(`[GithubDbSync] REST EXPORT SKIPPED (${guard.code}): ${guard.reason}`);
-                return guard;
+          await waitForDb();
+          lockHeld = await acquireSyncDbLock();
+          if (!lockHeld) throw new Error('Database lock busy');
+          let snap;
+          try {
+            snap = writeTableSnapshotToLocal(activeDb, table, tablesDirRest, {
+              beforeCommit: ({ rowCount, existingBytes }) => {
+                const remoteBytes = remoteHasTable
+                  ? Math.max(existingBytes || 0, EXPORT_GUARD.emptyJsonBytes + 1)
+                  : existingBytes;
+                const guard = evaluateExportGuard(table, rowCount, remoteBytes);
+                if (guard) {
+                  console.error(`[GithubDbSync] REST EXPORT SKIPPED (${guard.code}): ${guard.reason}`);
+                  return guard;
+                }
+                return null;
               }
-              return null;
-            }
-          });
+            });
+          } finally {
+            if (lockHeld) { releaseSyncDbLock(); lockHeld = false; }
+          }
           if (snap.guarded) {
             guardedTables.push({ table, code: snap.guarded.code, reason: snap.guarded.reason });
             guardedSet.add(table);
@@ -3333,22 +3553,26 @@ export async function saveAllGithubTables(dbInstance = null) {
           const rowCount = snap.rowCount;
           const produced = new Set(snap.files);
           let uploaded = false;
+          const tableFiles = [];
           for (const rel of snap.files) {
             const abs = path.join(LOCAL_STORE_DIR, rel);
             const localSha = await gitBlobShaOfFile(abs);
             if (existingTree.get(rel) !== localSha) {
               const sha = await uploadGithubBlobFile(abs);
-              batch.push({ path: rel, sha });
+              tableFiles.push({ path: rel, sha });
               uploaded = true;
-              if (batch.length >= REST_COMMIT_BATCH) await flushBatch();
             }
           }
           for (const remotePath of existingTree.keys()) {
             if (parseTablePath(remotePath) !== table) continue;
             if (produced.has(remotePath)) continue;
-            batch.push({ path: remotePath, sha: null, delete: true });
-            if (batch.length >= REST_COMMIT_BATCH) await flushBatch();
+            tableFiles.push({ path: remotePath, sha: null, delete: true });
           }
+          if (tableFiles.length > 0) {
+            if (batch.length > 0 && batch.length + tableFiles.length > REST_COMMIT_BATCH) await flushBatch();
+            batch.push(...tableFiles);
+          }
+          _lastExportRowCounts.set(table, rowCount);
           if (uploaded) batchRows += rowCount;
           totalSyncedRows += rowCount;
         } catch (tableErr) {
@@ -3359,14 +3583,22 @@ export async function saveAllGithubTables(dbInstance = null) {
         try {
           const betaDb = getBetaDb();
           const remoteBetaPaths = [...existingTree.keys()].filter(p => parseTablePath(p) === BETA_TABLE);
-          const betaSnap = writeTableSnapshotToLocal(betaDb, BETA_TABLE, tablesDirRest, {
-            beforeCommit: ({ rowCount, existingBytes }) => {
-              const remoteBytes = remoteBetaPaths.length > 0
-                ? Math.max(existingBytes || 0, EXPORT_GUARD.emptyJsonBytes + 1)
-                : existingBytes;
-              return evaluateBetaExportGuard(rowCount, remoteBytes);
-            }
-          });
+          await waitForDb();
+          lockHeld = await acquireSyncDbLock();
+          if (!lockHeld) throw new Error('Database lock busy');
+          let betaSnap;
+          try {
+            betaSnap = writeTableSnapshotToLocal(betaDb, BETA_TABLE, tablesDirRest, {
+              beforeCommit: ({ rowCount, existingBytes }) => {
+                const remoteBytes = remoteBetaPaths.length > 0
+                  ? Math.max(existingBytes || 0, EXPORT_GUARD.emptyJsonBytes + 1)
+                  : existingBytes;
+                return evaluateBetaExportGuard(rowCount, remoteBytes);
+              }
+            });
+          } finally {
+            if (lockHeld) { releaseSyncDbLock(); lockHeld = false; }
+          }
           // REST path cannot see the remote size; a table present in the remote
           // tree counts as previously non-empty, so an empty local table never
           // replaces an existing remote copy.
@@ -3377,21 +3609,26 @@ export async function saveAllGithubTables(dbInstance = null) {
           } else {
             const produced = new Set(betaSnap.files);
             let uploaded = false;
+            const tableFiles = [];
             for (const rel of betaSnap.files) {
               const abs = path.join(LOCAL_STORE_DIR, rel);
               const localSha = await gitBlobShaOfFile(abs);
               if (existingTree.get(rel) !== localSha) {
                 const sha = await uploadGithubBlobFile(abs);
-                batch.push({ path: rel, sha });
+                tableFiles.push({ path: rel, sha });
                 uploaded = true;
               }
             }
             for (const remotePath of remoteBetaPaths) {
               if (produced.has(remotePath)) continue;
-              batch.push({ path: remotePath, sha: null, delete: true });
+              tableFiles.push({ path: remotePath, sha: null, delete: true });
             }
+            if (tableFiles.length > 0) {
+              if (batch.length > 0 && batch.length + tableFiles.length > REST_COMMIT_BATCH) await flushBatch();
+              batch.push(...tableFiles);
+            }
+            _lastExportRowCounts.set(BETA_TABLE, betaSnap.rowCount);
             if (uploaded) batchRows += betaSnap.rowCount;
-            if (batch.length >= REST_COMMIT_BATCH) await flushBatch();
           }
         } catch (betaRestErr) {
           console.warn(`[GithubDbSync] Error reading table ${BETA_TABLE} via REST:`, betaRestErr.message);
@@ -3454,7 +3691,7 @@ export async function saveAllGithubTables(dbInstance = null) {
     try {
       if (fs.existsSync(lockFile)) fs.unlinkSync(lockFile);
     } catch {}
-    if (lockHeld) releaseDbLock();
+    if (lockHeld) { releaseSyncDbLock(); lockHeld = false; }
     isFullSyncing = false;
   }
 }
@@ -3553,10 +3790,6 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
 
   let lockHeld = false;
   try {
-    await waitForDb();
-    lockHeld = acquireDbLock();
-    if (!lockHeld) return { success: false, reason: 'db_locked' };
-
     let schemaSql = null;
     let tableFilesMap = new Map();
     const discoveryFailures = [];
@@ -3633,6 +3866,10 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
     }
 
 
+
+    // DB writes start here; network/discovery above ran without holding the lock.
+    lockHeld = await acquireSyncDbLock();
+    if (!lockHeld) return { success: false, reason: 'db_locked' };
 
     const schemaErrors = [];
     if (schemaSql) {
@@ -3839,7 +4076,7 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
     persistExportManifest();
     return { success: false, error: err.message };
   } finally {
-    if (lockHeld) releaseDbLock();
+    if (lockHeld) releaseSyncDbLock();
     structuredRestoreInFlight = false;
   }
 }
@@ -3885,24 +4122,31 @@ export async function restoreFromGithubIfConfigured(dbPath) {
       return { success: false, reason: 'no_content' };
     }
 
-    const { gunzipSync } = await import('zlib');
-    const decompressed = gunzipSync(gzippedBuffer);
-
-
-
-
-
-
-    fs.writeFileSync(dbPath + '.restore.tmp', decompressed);
-    try {
-      fs.renameSync(dbPath + '.restore.tmp', dbPath);
-    } catch (renameErr) {
-
-      fs.copyFileSync(dbPath + '.restore.tmp', dbPath);
-      try { fs.unlinkSync(dbPath + '.restore.tmp'); } catch {}
+    const { applyDbGzipBuffer } = await import('./p2pSync.js');
+    const activePath = process.env.MEM_DB_PATH
+      ? path.resolve(process.env.MEM_DB_PATH)
+      : path.resolve(__dirname, process.env.IS_WEB === 'true' ? 'memory.web.db' : 'memory.db');
+    let mem = null;
+    let closedActive = false;
+    if (path.resolve(dbPath) === activePath) {
+      try {
+        mem = await import('./memoryDb.js');
+        if (typeof mem.closeMemoryDbForFileReplace === 'function') {
+          mem.closeMemoryDbForFileReplace();
+          closedActive = true;
+        }
+      } catch {}
     }
-    console.log(`✅ [GithubDbSync] Successfully restored binary database from GitHub (${decompressed.length} bytes).`);
-    return { success: true, size: decompressed.length };
+    try {
+      await applyDbGzipBuffer(gzippedBuffer, dbPath);
+    } catch (applyErr) {
+      if (closedActive) { try { mem.reopenMemoryDb(); } catch {} }
+      throw applyErr;
+    }
+    if (closedActive) { try { mem.reopenMemoryDb(); } catch {} }
+    const size = fs.statSync(dbPath).size;
+    console.log(`✅ [GithubDbSync] Successfully restored binary database from GitHub (${size} bytes).`);
+    return { success: true, size };
   } catch (err) {
     console.warn('[GithubDbSync] Binary snapshot restore skipped:', err.message);
     return { success: false, error: err.message };

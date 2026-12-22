@@ -237,7 +237,7 @@ export function getPublishedEvents() {
 export function getEndedEventsWithTempChannels(now) {
   const stmt = db.prepare(`
     SELECT * FROM events
-    WHERE end_time IS NOT NULL AND end_time <= ?
+    WHERE COALESCE(NULLIF(end_time, 0), COALESCE(NULLIF(start_time, 0), timestamp) + 7200000) <= ?
       AND (
         (temp_text_channel_id IS NOT NULL AND temp_text_channel_id != '')
         OR (temp_voice_channel_id IS NOT NULL AND temp_voice_channel_id != '')

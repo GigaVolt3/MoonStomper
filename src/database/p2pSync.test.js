@@ -7,8 +7,10 @@ import {
   createLocalDbGzipBuffer,
   applyDbGzipBuffer,
   getClusterSecret,
-  fetchPeerDatabaseSnapshot
+  fetchPeerDatabaseSnapshot,
+  streamLocalDbGzip
 } from './p2pSync.js';
+import { Writable } from 'stream';
 
 describe('p2pSync — Cross-Render Peer-to-Peer Database Snapshot Sync', () => {
 
@@ -101,5 +103,29 @@ describe('p2pSync — Cross-Render Peer-to-Peer Database Snapshot Sync', () => {
       if (prevCluster !== undefined) process.env.CLUSTER_SYNC_SECRET = prevCluster;
       if (prevJwt !== undefined) process.env.JWT_SECRET = prevJwt;
     }
+  });
+
+  it('streams a gzipped snapshot and rejects a concurrent stream (single-flight)', async () => {
+    const slow = new Writable({
+      write(_chunk, _enc, cb) { setTimeout(cb, 5); }
+    });
+    const p1 = streamLocalDbGzip(testDbPath, slow);
+    const p2 = streamLocalDbGzip(testDbPath, new Writable({ write(_c, _e, cb) { cb(); } }));
+    await expect(p2).rejects.toMatchObject({ code: 'SNAPSHOT_IN_FLIGHT' });
+    await p1;
+  });
+
+  it('shares one in-flight snapshot build for concurrent buffer requests', async () => {
+    const [a, b] = await Promise.all([
+      createLocalDbGzipBuffer(testDbPath),
+      createLocalDbGzipBuffer(testDbPath)
+    ]);
+    expect(Buffer.isBuffer(a)).toBe(true);
+    expect(a.equals(b)).toBe(true);
+    const target = path.join(dir, 'concurrent_target.db');
+    await applyDbGzipBuffer(a, target);
+    const db = new Database(target);
+    expect(db.prepare('SELECT v FROM kv WHERE k = ?').get('row').v).toBe('mock-database-content-bytes');
+    db.close();
   });
 });

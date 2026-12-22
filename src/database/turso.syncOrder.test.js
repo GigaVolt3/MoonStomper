@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('./githubDbSync.js', () => ({
   isGithubDbConfigured: () => true,
@@ -22,14 +22,19 @@ function fakeMemoryDb(tableCount, hasRows = true) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  process.env.INSTANCE_PRIORITY = '1';
   gh.pullFromGithub.mockResolvedValue({ success: true });
   gh.restoreFromGithubStructured.mockResolvedValue({ success: true });
   gh.saveAllGithubTables.mockResolvedValue({ success: true });
 });
 
+afterEach(() => {
+  delete process.env.INSTANCE_PRIORITY;
+});
+
 describe('syncDatabases boot order', () => {
   it('restores an empty/partial replica before publishing anything', async () => {
-    registerLocalDbs(fakeMemoryDb(2), null);
+    registerLocalDbs(fakeMemoryDb(2, false), null);
 
     await syncDatabases();
 
@@ -63,6 +68,16 @@ describe('syncDatabases boot order', () => {
 
   it('does not push when the pull fails, so a stale replica cannot overwrite GitHub', async () => {
     gh.pullFromGithub.mockResolvedValueOnce({ success: false, reason: 'network_timeout' });
+    registerLocalDbs(fakeMemoryDb(70), null);
+
+    await syncDatabases();
+
+    expect(gh.pullFromGithub).toHaveBeenCalledTimes(1);
+    expect(gh.saveAllGithubTables).not.toHaveBeenCalled();
+  });
+
+  it('a standby node pulls but never pushes on boot', async () => {
+    process.env.INSTANCE_PRIORITY = '2';
     registerLocalDbs(fakeMemoryDb(70), null);
 
     await syncDatabases();

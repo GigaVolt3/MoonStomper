@@ -1,3 +1,5 @@
+import { getClusterSecret } from './clusterHosts.js';
+
 export const DEFAULT_DASHBOARD_URL = 'https://moonstomper.onrender.com';
 
 
@@ -166,7 +168,7 @@ async function probeInstance(instance) {
   try {
     const res = await fetch(instance.url + '/health', {
       signal: controller.signal,
-      headers: { Accept: 'application/json' }
+      headers: { Accept: 'application/json', ...(getClusterSecret() ? { 'x-cluster-secret': getClusterSecret() } : {}) }
     });
     let health = null;
     if (res.ok) {

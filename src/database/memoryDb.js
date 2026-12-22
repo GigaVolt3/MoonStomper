@@ -308,6 +308,9 @@ try {
  */
 export function memoryDbHasUserRows(handle = rawDb) {
   try {
+    // The tables with everyday rows are left out on purpose: a host that
+    // started without its data fills them within minutes and must still
+    // restore on the next start.
     // schema_migrations is filled by the migration runner on every init, so
     // it says nothing about whether real data was restored.
     const tables = handle.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('system_stats', 'chat_history', 'welcome_dm_sent', 'profiles', 'guild_config', 'user_personality', 'user_memories', 'server_memories', 'schema_migrations')").all();
@@ -318,6 +321,10 @@ export function memoryDbHasUserRows(handle = rawDb) {
     }
   } catch {}
   return false;
+}
+
+export function restoreChildResultOk(parsed) {
+  return parsed?.success === true && parsed?.partial !== true;
 }
 
 export async function initMemoryDb() {
@@ -359,7 +366,15 @@ export async function initMemoryDb() {
         }
         const m = childOut.stdout.match(/RESULT:(\{[\s\S]*\})/);
         const parsed = m ? (() => { try { return JSON.parse(m[1]); } catch { return null; } })() : null;
-        restored = parsed?.success === true;
+        // The child persisted the manifest in its own process; reload it here
+        // so partial restores keep their failed-table guards in the parent.
+        if (parsed) {
+          try {
+            const gh = await import('./githubDbSync.js');
+            gh.reloadExportManifest();
+          } catch {}
+        }
+        restored = restoreChildResultOk(parsed);
         console.log(parsed ? `[GithubDbSync] restore-child: ${JSON.stringify(parsed)}` : '[GithubDbSync] restore-child: no result');
       } catch (ghErr) {
         console.warn('[GithubDbSync] Initial restore check notice:', ghErr.message);
@@ -680,9 +695,15 @@ function markTableDirtyLazy(table) {
 }
 
 export function parseMutatedTableForDirty(sql) {
-  const s = String(sql || '');
+  const s = String(sql || '').trim();
+  // Match the statement verb at the start first so "update"/"into" inside a
+  // string literal or comment cannot be mistaken for a table name.
+  const lead = s.match(/^(?:insert(?:\s+or\s+[a-z]+)?\s+into|replace\s+into|update(?:\s+or\s+[a-z]+)?|delete\s+from|create\s+(?:temp\s+|temporary\s+)?table\s+(?:if\s+not\s+exists\s+)?|alter\s+table|drop\s+table(?:\s+if\s+exists\s+)?)\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i);
+  if (lead) return lead[1];
   const create = s.match(/\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?["'`]?([A-Za-z_][A-Za-z0-9_]*)/i);
   if (create) return create[1];
+  const alter = s.match(/\balter\s+table\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i);
+  if (alter) return alter[1];
   const m =
     s.match(/\binto\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i) ||
     s.match(/\bupdate\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i) ||
@@ -1445,6 +1466,7 @@ export function saveUserMemory(userId, facts) {
       updated_at = excluded.updated_at
   `);
   stmt.run(userId, facts, Date.now());
+  markTableDirtyLazy('user_memories');
 
   if (onMemoryChangeCallback) {
     try {
@@ -1737,6 +1759,7 @@ export function saveServerMemory(guildId, facts) {
       updated_at = excluded.updated_at
   `);
   stmt.run(guildId, facts, Date.now());
+  markTableDirtyLazy('server_memories');
 }
 
 
@@ -2043,6 +2066,7 @@ export function saveChannelSummary(channelId, summary) {
       updated_at = excluded.updated_at
   `);
   stmt.run(channelId, summary, Date.now());
+  markTableDirtyLazy('channel_summaries');
 }
 
 export function getLastKeyPromptTime(userId) {
@@ -2058,6 +2082,7 @@ export function markKeyPromptSent(userId, timestamp = Date.now()) {
     ON CONFLICT(user_id) DO UPDATE SET timestamp = excluded.timestamp
   `);
   stmt.run(userId, timestamp);
+  markTableDirtyLazy('key_prompt_sent');
 }
 
 export function getLastGuildKeyPromptTime(guildId) {
@@ -2073,6 +2098,7 @@ export function markGuildKeyPromptSent(guildId, timestamp = Date.now()) {
     ON CONFLICT(guild_id) DO UPDATE SET timestamp = excluded.timestamp
   `);
   stmt.run(guildId, timestamp);
+  markTableDirtyLazy('guild_key_prompt_sent');
 }
 
 
@@ -2102,6 +2128,7 @@ export function addContributedKey(ownerId, ownerUsername, apiKey, provider = 'gr
     VALUES (?, ?, ?, ?, ?, ?, 0, ?)
   `);
   insertStmt.run(keyId, ownerId, ownerUsername, encryptedKey, provider, 'ACTIVE', Date.now());
+  markTableDirtyLazy('contributed_keys');
   clearKeysCache();
   return keyId;
 }
@@ -2190,6 +2217,7 @@ export function updateKeyStatus(keyId, userId, newStatus) {
   `);
   const result = stmt.run(newStatus, keyId, userId);
   if (result.changes > 0) {
+    markTableDirtyLazy('contributed_keys');
     clearKeysCache();
   }
   return result.changes > 0;
@@ -2202,6 +2230,7 @@ export function disableKeyAutomatically(keyId) {
     WHERE key_id = ?
   `);
   stmt.run(keyId);
+  markTableDirtyLazy('contributed_keys');
   clearKeysCache();
 }
 
@@ -2212,6 +2241,7 @@ export function deleteKey(keyId, userId) {
   `);
   const result = stmt.run(keyId, userId);
   if (result.changes > 0) {
+    markTableDirtyLazy('contributed_keys');
     clearKeysCache();
   }
   return result.changes > 0;
@@ -2224,6 +2254,7 @@ export function incrementKeyUsage(keyId) {
     WHERE key_id = ?
   `);
   stmt.run(keyId);
+  markTableDirtyLazy('contributed_keys');
 }
 
 export function incrementRequestsServed() {
@@ -2239,6 +2270,7 @@ export function incrementRequestsServed() {
     WHERE stat_key = 'total_requests_served'
   `);
   stmt.run();
+  markTableDirtyLazy('system_stats');
 }
 
 export function getRequestsServedCount() {
@@ -2274,6 +2306,7 @@ export function incrementDailyModelUsage(model) {
   } catch (err) {
     console.error("⚠️ [Daily Stats Pruning Error]:", err.message);
   }
+  markTableDirtyLazy('system_stats');
 }
 
 export function getDailyModelUsage(model) {
@@ -2302,6 +2335,7 @@ export function incrementKeyTokens(keyId, tokens) {
     WHERE key_id = ?
   `);
   stmt.run(tokens, keyId);
+  markTableDirtyLazy('contributed_keys');
 }
 
 export function getModelPerformanceScores(category) {
@@ -2324,6 +2358,7 @@ export function updateModelScore(modelName, category, delta) {
       requests_served = requests_served + 1
   `);
   upsertStmt.run(modelName, category, initialScore, deltaPercent);
+  markTableDirtyLazy('model_performance');
 }
 
 export function getModelSkills(modelName) {
@@ -2345,6 +2380,7 @@ export function decayModelPerformanceScores() {
       SET score = MAX(10.0, MIN(100.0, score + (80.0 - score) * 0.05))
     `);
     const result = stmt.run();
+    if (result.changes > 0) markTableDirtyLazy('model_performance');
     console.log(`📉 [Model Decay] Successfully decayed model scores. Rows affected: ${result.changes}`);
     return result.changes;
   } catch (err) {
@@ -2464,6 +2500,13 @@ export async function closeDb() {
   }
 }
 
+export function closeMemoryDbForFileReplace() {
+  try {
+    clearStmtCache(rawDb);
+    rawDb.close();
+  } catch {}
+}
+
 export function reopenMemoryDb() {
 
 
@@ -2546,10 +2589,22 @@ export function checkpointMemoryDb() {
 
 
 export const getUserPersonality = (userId) => _getUserPersonality(db, userId);
-export const saveUserPersonality = (userId, data) => _saveUserPersonality(db, userId, data);
+export const saveUserPersonality = (userId, data) => {
+  const result = _saveUserPersonality(db, userId, data);
+  markTableDirtyLazy('user_personality');
+  return result;
+};
 export const getPersonalityTier = _getPersonalityTier;
-export const incrementPersonalityMessageCount = (userId) => _incrementPersonalityMessageCount(db, userId);
-export const applyPersonalityPatch = (userId, patch) => _applyPersonalityPatch(db, userId, patch);
+export const incrementPersonalityMessageCount = (userId) => {
+  const result = _incrementPersonalityMessageCount(db, userId);
+  markTableDirtyLazy('user_personality');
+  return result;
+};
+export const applyPersonalityPatch = (userId, patch) => {
+  const result = _applyPersonalityPatch(db, userId, patch);
+  markTableDirtyLazy('user_personality');
+  return result;
+};
 export const formatPersonalityForPrompt = (userId, ignSeed) => _formatPersonalityForPrompt(db, userId, ignSeed);
 
 
@@ -2573,6 +2628,7 @@ export function saveImageDescription(imageKey, description) {
       created_at = excluded.created_at
   `);
   stmt.run(imageKey, description, Date.now());
+  markTableDirtyLazy('image_descriptions');
 }
 
 export async function addPendingConversation(channelId, userId, username, guildId) {
@@ -2587,6 +2643,7 @@ export async function addPendingConversation(channelId, userId, username, guildI
         VALUES (?, ?, ?, ?, ?)
       `);
       stmt.run(channelId, userId, usernameStr, guildId, Date.now());
+      markTableDirtyLazy('pending_conversations');
       break;
     } catch (e) {
       if (e.message.includes('WalConflict') || e.message.includes('database is locked') || e.code === 'SQLITE_BUSY' || e.message.includes('atomic rename') || e.message.includes('PermissionDenied')) {
@@ -2611,6 +2668,7 @@ export async function removePendingConversation(channelId, createdAt = Date.now(
     try {
       const stmt = db.prepare('DELETE FROM pending_conversations WHERE channel_id = ? AND created_at <= ?');
       stmt.run(channelId, createdAt);
+      markTableDirtyLazy('pending_conversations');
       break;
     } catch (e) {
       if (e.message.includes('WalConflict') || e.message.includes('database is locked') || e.code === 'SQLITE_BUSY' || e.message.includes('atomic rename') || e.message.includes('PermissionDenied')) {
