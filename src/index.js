@@ -97,10 +97,17 @@ if (PROFILE_RANK >= 1) {
 // that could later overwrite the remote snapshot.
 if (PROFILE_RANK >= 1) {
   try {
-    const { isGithubDbConfigured, isGithubExportBlocked } = await import('./database/githubDbSync.js');
+    const { isGithubDbConfigured, isGithubExportBlocked, reloadExportManifest } = await import('./database/githubDbSync.js');
+    reloadExportManifest();
     if (isGithubDbConfigured() && isGithubExportBlocked()) {
-      console.error('[Startup] GitHub DB configured but boot restore failed (exports blocked) — exiting so the platform restarts instead of serving empty/stale state.');
-      process.exit(1);
+      const { db, memoryDbHasUserRows } = await import('./database/memoryDb.js');
+      let hasRows = false;
+      try { hasRows = memoryDbHasUserRows(db); } catch {}
+      if (!hasRows) {
+        console.error('[Startup] GitHub DB configured but boot restore failed (exports blocked) — exiting so the platform restarts instead of serving empty/stale state.');
+        process.exit(1);
+      }
+      console.warn('[Startup] Boot GitHub restore failed, but local database has user rows (e.g. from peer restore) — serving with GitHub exports blocked until a GitHub pull succeeds.');
     }
     // Same rule for app accounts (app-chat.db): if its snapshot could not be
     // restored, logins would fail for every user and new signups would never
@@ -294,7 +301,7 @@ scheduler.addPhase('DiscordLogin', [
     const { handleMessageCreate } = await import('./events/messageCreate.js');
     const { handleInteractionCreate } = await import('./events/interactionCreate.js');
     const { registerGuildEvents, sendPendingWelcomeDMs, sendPendingGameUsernameDMs } = await import('./events/guildEvents.js');
-    const { recordPresence, primeFromClient, startPresenceRefreshScheduler } = await import('./services/discordPresence.js');
+    const { recordPresence, recordGameActivity, primeFromClient, startPresenceRefreshScheduler } = await import('./services/discordPresence.js');
     const { setClient } = await import('./utils/clientInstance.js');
     const { registerCommands } = await import('./register-commands.js');
     const { startEventScheduler } = await import('./services/eventSyncService.js');
@@ -309,6 +316,7 @@ scheduler.addPhase('DiscordLogin', [
     client.on('presenceUpdate', (_old, newP) => {
       const uid = newP?.userId ?? newP?.member?.id;
       if (uid) recordPresence(uid, newP.status);
+      if (uid) recordGameActivity(uid, newP.activities);
     });
     registerGuildEvents(client);
 
@@ -600,6 +608,10 @@ async function handleShutdown(signal) {
   try {
     const { stopSyncManager } = await import('./utils/syncManager.js');
     stopSyncManager();
+  } catch {}
+  try {
+    const { stopGithubDbPullScheduler } = await import('./database/githubDbSync.js');
+    stopGithubDbPullScheduler();
   } catch {}
   try {
     const { stopWelcomeDmCacheCleanup } = await import('./database/db.js');

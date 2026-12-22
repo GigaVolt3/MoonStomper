@@ -301,6 +301,7 @@ export function getCachedStatus() {
       url: instance.url || null,
       webTarget: isWebTarget(instance),
       alive: s ? s.alive : false,
+      depleting: s ? Boolean(s.depleting) : false,
       lastChecked: s ? s.lastChecked : 0,
       lastOkAt: s ? s.lastOkAt : null,
       latencyMs: s ? s.latencyMs : null,
@@ -309,9 +310,13 @@ export function getCachedStatus() {
     };
   });
   const aliveTargets = targets.filter(t => t.webTarget && t.alive);
+  const aliveNonDepleting = aliveTargets.filter(t => !t.depleting);
+  const primaryUrl = aliveNonDepleting.length > 0
+    ? aliveNonDepleting[0].url
+    : (aliveTargets.length > 0 ? aliveTargets[0].url : getPrimaryConfiguredUrl());
   return {
     self: getSelf(),
-    primaryUrl: aliveTargets.length > 0 ? aliveTargets[0].url : getPrimaryConfiguredUrl(),
+    primaryUrl,
     primaryAlive: aliveTargets.length > 0,
     targets,
     timestamp: Date.now()

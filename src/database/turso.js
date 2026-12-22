@@ -72,8 +72,14 @@ let _memorySyncDb = null;
 let _gameSyncDb = null;
 
 export function registerSyncDbs(memDb, gameDb) {
-  if (memDb) { _memorySyncDb = memDb; localMemoryDb = memDb; }
-  if (gameDb) { _gameSyncDb = gameDb; localGameDb = gameDb; }
+  if (memDb) {
+    _memorySyncDb = memDb;
+    if (!localMemoryDb) localMemoryDb = memDb;
+  }
+  if (gameDb) {
+    _gameSyncDb = gameDb;
+    if (!localGameDb) localGameDb = gameDb;
+  }
 }
 
 const syncStatus = {
@@ -105,7 +111,12 @@ export async function syncDatabases() {
     const { isGithubDbConfigured, pullFromGithub, restoreFromGithubStructured, saveAllGithubTables, getGithubDbSyncStatus } = await import('./githubDbSync.js');
     if (isGithubDbConfigured()) {
       const status = getGithubDbSyncStatus();
-      if (status && status.lastSyncTime && (Date.now() - status.lastSyncTime < 45000)) {
+      if (
+        status &&
+        status.lastSyncStatus === 'success' &&
+        status.lastSyncTime &&
+        (Date.now() - status.lastSyncTime < 45000)
+      ) {
         recordMemorySync('success');
         return;
       }
@@ -217,7 +228,11 @@ export async function memoryBatch(statements, opts = {}) {
       if (typeof stmt === 'string') {
         db.prepare(stmt).run();
       } else if (stmt && stmt.sql) {
-        db.prepare(stmt.sql).run(...(stmt.args || []));
+        const info = db.prepare(stmt.sql).run(...(stmt.args || []));
+        // mustChange undoes the whole batch when the row was not in the expected state.
+        if (stmt.mustChange && info.changes === 0) {
+          throw Object.assign(new Error('The record changed in the meantime'), { code: 'NOTHING_CHANGED' });
+        }
       }
     }
   });

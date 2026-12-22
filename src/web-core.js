@@ -91,10 +91,17 @@ async function startWeb() {
 
 
   try {
-    const { isGithubDbConfigured, isGithubExportBlocked } = await import('./database/githubDbSync.js');
+    const { isGithubDbConfigured, isGithubExportBlocked, reloadExportManifest } = await import('./database/githubDbSync.js');
+    reloadExportManifest();
     if (isGithubDbConfigured() && isGithubExportBlocked()) {
-      console.error('[Startup] GitHub DB configured but boot restore failed (exports blocked) — exiting so the platform restarts instead of serving empty/stale state.');
-      process.exit(1);
+      const { db, memoryDbHasUserRows } = await import('./database/memoryDb.js');
+      let hasRows = false;
+      try { hasRows = memoryDbHasUserRows(db); } catch {}
+      if (!hasRows) {
+        console.error('[Startup] GitHub DB configured but boot restore failed (exports blocked) — exiting so the platform restarts instead of serving empty/stale state.');
+        process.exit(1);
+      }
+      console.warn('[Startup] Boot GitHub restore failed, but local database has user rows (e.g. from peer restore) — serving with GitHub exports blocked until a GitHub pull succeeds.');
     }
     // Same rule for app accounts (app-chat.db): if its snapshot could not be
     // restored, logins would fail for every user and new signups would never

@@ -524,6 +524,17 @@ export function parseStandbyAck(content) {
   return match ? match[1] : null;
 }
 
+// Negative means A outranks B (PRIMARY < SECONDARY < TERTIARY, then instance id).
+function compareHostRank(aRole, aId, bRole, bId) {
+  const aPri = ROLE_PRIORITY[aRole] ?? 99;
+  const bPri = ROLE_PRIORITY[bRole] ?? 99;
+  if (aPri !== bPri) return aPri - bPri;
+  const aName = String(aId || aRole || '');
+  const bName = String(bId || bRole || '');
+  if (aName === bName) return 0;
+  return aName < bName ? -1 : 1;
+}
+
 async function sendOwnHeartbeat() {
   if (!syncChannel) return;
 
@@ -647,6 +658,7 @@ async function monitorFailover() {
 
     let anyOtherFresh = false;
     let freshFrom = null;
+    let bestFresh = null;
     let anyOtherSeen = false;
     let newestOtherTs = null;
     let releasedAckTs = null;
@@ -666,10 +678,12 @@ async function monitorFailover() {
         if (heartbeatTs > lastHeartbeatTime) lastHeartbeatTime = heartbeatTs;
         const timeDiff = Date.now() - heartbeatTs;
         if (newestOtherTs === null || heartbeatTs > newestOtherTs) newestOtherTs = heartbeatTs;
-        if (timeDiff > 0 && timeDiff < 90000) {
+        if (timeDiff >= -60000 && timeDiff < 90000) {
           anyOtherFresh = true;
-          freshFrom = hb.instanceId || hb.role;
-          break;
+          if (!bestFresh || compareHostRank(hb.role, hb.instanceId || hb.role, bestFresh.role, bestFresh.instanceId || bestFresh.role) < 0) {
+            bestFresh = hb;
+            freshFrom = hb.instanceId || hb.role;
+          }
         }
       } else {
         const ackId = parseStandbyAck(msg.content);
@@ -680,21 +694,30 @@ async function monitorFailover() {
     }
 
     if (anyOtherFresh) {
-      if (botState !== 'STANDBY') {
-        const wasActive = botState === 'ACTIVE';
-        botState = 'STANDBY';
-        if (BOT_ROLE !== 'PRIMARY' && wasActive) {
-          stopRenderWakeupProbe();
-          stopWorkerPrewarmLoop();
-          await syncChannel.send(`BACKUP_STATUS: STANDBY:${INSTANCE_ID}: (${freshFrom} is online)`).catch(() => null);
-          await notifyOwner('FAILOVER_RESTORED', { role: BOT_ROLE, onlineRole: freshFrom });
-        } else if (wasActive) {
-          stopWorkerPrewarmLoop();
+      const shouldStepDown = botState !== 'ACTIVE' || compareHostRank(
+        bestFresh.role,
+        bestFresh.instanceId || bestFresh.role,
+        BOT_ROLE,
+        INSTANCE_ID
+      ) < 0;
+      if (shouldStepDown) {
+        if (botState !== 'STANDBY') {
+          const wasActive = botState === 'ACTIVE';
+          botState = 'STANDBY';
+          if (BOT_ROLE !== 'PRIMARY' && wasActive) {
+            stopRenderWakeupProbe();
+            stopWorkerPrewarmLoop();
+            await syncChannel.send(`BACKUP_STATUS: STANDBY:${INSTANCE_ID}: (${freshFrom} is online)`).catch(() => null);
+            await notifyOwner('FAILOVER_RESTORED', { role: BOT_ROLE, onlineRole: freshFrom });
+          } else if (wasActive) {
+            stopWorkerPrewarmLoop();
+          }
+          stopDbSyncSchedulers();
+          console.log(`[SyncManager] ${freshFrom} is ACTIVE (fresh heartbeat seen). ${BOT_ROLE} stepping to STANDBY to prevent double-handling.`);
         }
-        stopDbSyncSchedulers();
-        console.log(`[SyncManager] ${freshFrom} is ACTIVE (fresh heartbeat seen). ${BOT_ROLE} stepping to STANDBY to prevent double-handling.`);
+        return;
       }
-      return;
+      console.log(`[SyncManager] Lower-ranked fresh heartbeat from ${freshFrom} ignored; ${INSTANCE_ID} (${BOT_ROLE}) remains ACTIVE.`);
     }
 
 
@@ -766,16 +789,14 @@ async function monitorFailover() {
           }
         }
         botState = 'ACTIVE';
-        startWorkerPrewarmLoop();
-        await startDbSyncSchedulers();
-
-
         try {
           const { restoreFromGithubStructured, getDirtyTables } = await import('../database/githubDbSync.js');
           await restoreFromGithubStructured(null, getDirtyTables());
         } catch (err) {
           console.warn('[SyncManager] Pre-activation GitHub restore failed (continuing with local data):', err.message);
         }
+        startWorkerPrewarmLoop();
+        await startDbSyncSchedulers();
         if (BOT_ROLE !== 'PRIMARY') {
           console.log(`[SyncManager] Higher-priority heartbeats lost. ${BOT_ROLE} activating.`);
           startRenderWakeupProbe();
@@ -841,21 +862,42 @@ export async function handleSyncCommand(message) {
 const SHUTDOWN_IDLE_WAIT_MS = 6000;
 
 export async function executeShutdownBackup() {
+  const customPath = process.env.MEM_DB_PATH ? path.resolve(process.env.MEM_DB_PATH) : null;
   const memoryPath = path.resolve(__dirname, '../database/memory.db');
   const webMemoryPath = path.resolve(__dirname, '../database/memory.web.db');
-  if (!fs.existsSync(memoryPath) && !fs.existsSync(webMemoryPath)) return;
+  const hasDb = customPath
+    ? fs.existsSync(customPath)
+    : (fs.existsSync(memoryPath) || fs.existsSync(webMemoryPath));
+  if (!hasDb) return;
 
   try {
-    const { saveAllGithubTables, flushDirtyTables, waitForSyncIdle } = await import('../database/githubDbSync.js');
+    try {
+      const mem = await import('../database/memoryDb.js');
+      if (typeof mem.flushChatHistory === 'function') {
+        mem.flushChatHistory();
+        await new Promise((r) => setImmediate(r));
+      }
+    } catch {}
+    const { saveAllGithubTables, flushDirtyTables, waitForSyncIdle, getDirtyTables } = await import('../database/githubDbSync.js');
     // Never snapshot over (or into) an in-flight periodic sync: wait for it
-    // to finish, then flush dirty tables, then take the final snapshot.
+    // to finish, then flush dirty tables. Only the active host pushes a full snapshot.
     if (typeof waitForSyncIdle === 'function') {
       await waitForSyncIdle(SHUTDOWN_IDLE_WAIT_MS).catch(() => null);
     }
-    let flushed = await flushDirtyTables().catch(() => null);
-    if (flushed && !Array.isArray(flushed) && flushed.reason === 'already_syncing') {
-      if (typeof waitForSyncIdle === 'function') await waitForSyncIdle(SHUTDOWN_IDLE_WAIT_MS).catch(() => null);
+    const active = isBotActive();
+    let flushed = null;
+    if (active || (typeof getDirtyTables === 'function' && getDirtyTables().length > 0)) {
       flushed = await flushDirtyTables().catch(() => null);
+      if (flushed && !Array.isArray(flushed) && flushed.reason === 'already_syncing') {
+        if (typeof waitForSyncIdle === 'function') await waitForSyncIdle(SHUTDOWN_IDLE_WAIT_MS).catch(() => null);
+        flushed = await flushDirtyTables().catch(() => null);
+      }
+    }
+    if (!active) {
+      if (Array.isArray(flushed) && flushed.some(r => r && r.success === false)) {
+        console.warn('[SyncManager] Standby shutdown dirty flush incomplete.');
+      }
+      return;
     }
     let saved = await saveAllGithubTables().catch(() => null);
     if (saved && saved.reason === 'already_syncing') {
@@ -964,8 +1006,10 @@ async function checkForGitUpdates() {
 
 
 
-      await executeShutdownBackup().catch(() => null);
+      const { beginShutdown, flushAllBeforeExit } = await import('./shutdown.js');
+      if (!beginShutdown()) return;
       globalThis.__setExitReason?.('git-update-restart');
+      await flushAllBeforeExit('git-update-restart').catch(() => null);
       process.exit(0);
     }
     gitUpdateFailCount = 0;

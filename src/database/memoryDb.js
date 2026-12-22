@@ -1145,7 +1145,7 @@ export function registerCacheManager() {
 const pendingChatHistory = [];
 const channelsToPrune = new Set();
 
-function flushChatHistory() {
+export function flushChatHistory() {
   if (pendingChatHistory.length === 0 && channelsToPrune.size === 0) return;
 
 
