@@ -6,6 +6,7 @@ import 'package:moonstomper_app/core/router/app_router.dart';
 import 'package:moonstomper_app/core/theme/app_theme.dart';
 import 'package:moonstomper_app/models/user_model.dart';
 import 'package:moonstomper_app/state/auth_controller.dart';
+import 'package:moonstomper_app/widgets/app_page.dart';
 import 'package:moonstomper_app/widgets/app_shell_scaffold.dart';
 import 'package:moonstomper_app/widgets/shell_pages.dart';
 
@@ -260,5 +261,86 @@ void main() {
     // Screens start delayed requests; let them run out before the test ends.
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 30));
+  });
+
+  for (final (String device, Size size) in <(String, Size)>[
+    ('phone', _phone),
+    ('tablet', _tablet),
+    ('PC', _pc),
+  ]) {
+    testWidgets('$device: every page width uses the same wrapper',
+        (WidgetTester tester) async {
+      // Wrapping only some pages moved the whole page tree on the way to
+      // Chat and could end in "Duplicate GlobalKeys".
+      final GoRouter router =
+          await _pump(tester, size, _user('user'), '/events');
+      final Element before = tester.element(find.byType(AppPage));
+      for (final String path in <String>['/chat', '/me/settings', '/events']) {
+        router.go(path);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(tester.element(find.byType(AppPage)), same(before));
+      }
+    });
+  }
+
+  testWidgets('Back and Esc close what is open in the page first',
+      (WidgetTester tester) async {
+    AuthController.instance.setLoadingForTesting(false);
+    AuthController.instance.setUserForTesting(_user('user'));
+    tester.view.physicalSize = _phone;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final ValueNotifier<bool> open = ValueNotifier<bool>(true);
+    addTearDown(open.dispose);
+    final GoRouter router = GoRouter(
+      initialLocation: '/chat',
+      routes: <RouteBase>[
+        StatefulShellRoute.indexedStack(
+          builder: (_, GoRouterState s, StatefulNavigationShell shell) =>
+              AppShellScaffold(navigationShell: shell, currentPath: s.uri.path),
+          branches: <StatefulShellBranch>[
+            for (final String path in <String>[
+              '/home', '/events', '/guild', '/wiki', '/chat', '/me' //
+            ])
+              StatefulShellBranch(routes: <RouteBase>[
+                GoRoute(
+                  path: path,
+                  builder: (_, __) => ValueListenableBuilder<bool>(
+                    valueListenable: open,
+                    builder: (_, bool isOpen, __) => PopScope(
+                      canPop: !(path == '/chat' && isOpen),
+                      onPopInvokedWithResult: (bool didPop, Object? _) {
+                        if (!didPop) open.value = false;
+                      },
+                      child: Text('page $path'),
+                    ),
+                  ),
+                ),
+              ]),
+          ],
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(
+        theme: AppTheme.darkTheme, routerConfig: router));
+    await tester.pumpAndSettle();
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(open.value, isFalse);
+    expect(find.text('page /chat'), findsOneWidget);
+
+    open.value = true;
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(open.value, isFalse);
+    expect(find.text('page /chat'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('page /home'), findsOneWidget);
   });
 }

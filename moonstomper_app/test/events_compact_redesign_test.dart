@@ -83,7 +83,7 @@ void main() {
       await tester.pump();
       expect(find.text('Raid Night'), findsOneWidget);
       expect(find.text('Bring snacks'), findsOneWidget);
-      expect(find.text('2026-12-25'), findsNWidgets(2));
+      expect(find.text('25 Dec 2026'), findsNWidgets(2));
       expect(find.text('20:00'), findsOneWidget);
       expect(find.text('22:30'), findsOneWidget);
       expect(find.text('Gold Crown'), findsOneWidget);

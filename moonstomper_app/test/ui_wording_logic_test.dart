@@ -82,7 +82,7 @@ void main() {
     await tester.tap(find.byTooltip('Event options'));
     await tester.pumpAndSettle();
     expect(find.text('Edit event'), findsOneWidget);
-    expect(find.text('Delete event'), findsOneWidget);
+    expect(find.text('Cancel event'), findsOneWidget);
   });
 
   test('Home counts a score or a fresh screenshot as uploaded', () {

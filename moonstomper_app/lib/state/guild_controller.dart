@@ -45,6 +45,9 @@ class GuildController extends ChangeNotifier {
   Future<void> fetchGuilds() async {
     final int epoch = _epoch;
     _isLoading = true;
+    // Pages call this while they are being built; tell them just after.
+    await Future<void>.value();
+    if (epoch != _epoch) return;
     notifyListeners();
 
     try {

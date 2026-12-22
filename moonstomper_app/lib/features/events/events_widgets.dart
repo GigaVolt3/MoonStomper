@@ -541,7 +541,7 @@ class EventCard extends StatelessWidget {
                           ),
                           PopupMenuItem<String>(
                             value: 'delete',
-                            child: Text('Delete event',
+                            child: Text('Cancel event',
                                 style: TextStyle(color: AppColors.crimson)),
                           ),
                         ],

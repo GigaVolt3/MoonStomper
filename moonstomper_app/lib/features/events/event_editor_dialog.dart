@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
@@ -451,6 +452,8 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
     }
   }
 
+  static String _dateLabel(DateTime d) => DateFormat('d MMM y').format(d);
+
   @override
   Widget build(BuildContext context) {
     final bool isEdit = widget.editEvent != null;
@@ -464,7 +467,10 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
             ? 'Weekly 3v3 Cup'
             : 'e.g. Weekly Server Raid / Community Night');
 
+    final bool phone = MediaQuery.sizeOf(context).width < 600;
     return Dialog(
+      // On a phone the form uses almost the whole screen.
+      insetPadding: phone ? const EdgeInsets.all(8) : null,
       backgroundColor: AppColors.canvas,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
@@ -473,7 +479,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 820, maxHeight: 860),
         child: Padding(
-          padding: AppSpacing.all24,
+          padding: phone ? AppSpacing.all16 : AppSpacing.all24,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -736,16 +742,18 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                             Row(
                               children: [
                                 Expanded(
+                                  flex: 3,
                                   child: OutlinedButton.icon(
                                     icon: const Icon(Icons.calendar_today,
                                         size: 16),
                                     label: Text(
-                                        '${_startDate.year}-${_startDate.month.toString().padLeft(2, '0')}-${_startDate.day.toString().padLeft(2, '0')}'),
+                                        _dateLabel(_startDate)),
                                     onPressed: () => _pickDate(true),
                                   ),
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
+                                  flex: 2,
                                   child: OutlinedButton.icon(
                                     icon:
                                         const Icon(Icons.access_time, size: 16),
@@ -760,18 +768,20 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                             Row(
                               children: [
                                 Expanded(
+                                  flex: 3,
                                   child: OutlinedButton.icon(
                                     icon: const Icon(
                                         Icons.event_available_outlined,
                                         size: 16),
                                     label: Text(_endDate == null
-                                        ? 'End date (optional)'
-                                        : '${_endDate!.year}-${_endDate!.month.toString().padLeft(2, '0')}-${_endDate!.day.toString().padLeft(2, '0')}'),
+                                        ? 'End date'
+                                        : _dateLabel(_endDate!)),
                                     onPressed: () => _pickDate(false),
                                   ),
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
+                                  flex: 2,
                                   child: OutlinedButton.icon(
                                     icon: const Icon(Icons.timer_outlined,
                                         size: 16),
@@ -1005,7 +1015,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                   AppButton(
                     label: _isSaving
                         ? 'Saving...'
-                        : (isEdit ? 'Update Event' : 'Create & Publish'),
+                        : (isEdit ? 'Save changes' : 'Publish'),
                     icon: isEdit ? Icons.save : Icons.send,
                     isLoading: _isSaving,
                     variant: AppButtonVariant.primary,

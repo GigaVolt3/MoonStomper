@@ -136,7 +136,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
     _selectedCategory = p?.category ??
         (widget.categories.isNotEmpty
             ? widget.categories.first.name
-            : 'Combat guides');
+            : 'Combat Guides');
     _selectedStatus = p?.status ?? 'published';
     _selectedPageType = p?.pageType ?? 'guide';
 
@@ -1200,7 +1200,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
         }
       } catch (e) {
         setState(
-            () => _dialogError = 'Malformed JSON in Raw Blocks editor: $e');
+            () => _dialogError = 'This JSON is not valid: $e');
         return;
       }
     }
@@ -1363,21 +1363,28 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final bool phone = MediaQuery.sizeOf(context).width < 600;
+    // While someone types on a phone, the title and the guide get the room.
+    final bool typing = phone && MediaQuery.viewInsetsOf(context).bottom > 0;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (bool didPop, Object? result) {
         if (!didPop) _requestClose();
       },
       child: Dialog(
+      insetPadding: phone ? EdgeInsets.zero : null,
       backgroundColor: AppColors.canvas,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(phone ? 0 : 16),
         side: BorderSide(color: AppColors.border),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1060, maxHeight: 840),
+        constraints: BoxConstraints(
+            maxWidth: 1060, maxHeight: phone ? double.infinity : 840),
         child: Padding(
-          padding: const EdgeInsets.all(22.0),
+          padding: phone
+              ? MediaQuery.paddingOf(context) + const EdgeInsets.all(12)
+              : const EdgeInsets.all(22),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1429,9 +1436,9 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 onStatusChanged: (val) =>
                     setState(() => _selectedStatus = val),
               ),
-              const SizedBox(height: 12),
+              SizedBox(height: phone ? 4 : 12),
 
-
+              if (!typing) ...<Widget>[
               WikiEditorTabBar(
                 activeTab: _activeTab,
                 blockCount: _blocks.length,
@@ -1449,9 +1456,11 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 },
               ),
               const SizedBox(height: 10),
-
+              ],
 
               Expanded(
+                // Keeps the text box and its focus when the bars hide.
+                key: const ValueKey<String>('guide-body'),
                 child: WikiEditorActiveTabBody(
                   activeTab: _activeTab,
                   blocks: _blocks,
@@ -1464,11 +1473,10 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 ),
               ),
 
+              if (!typing) ...<Widget>[
               const SizedBox(height: 12),
               Divider(height: 1, color: AppColors.border),
               const SizedBox(height: 12),
-
-
               WikiEditorFooter(
                 isSaving: _isSaving,
                 isNew: widget.editPage == null,
@@ -1478,6 +1486,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 onCancel: _requestClose,
                 onSave: _handleSave,
               ),
+              ],
             ],
           ),
         ),

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:moonstomper_app/core/api/api_client.dart';
+import 'package:moonstomper_app/core/router/app_router.dart';
 import 'package:moonstomper_app/features/messages/messages_controller.dart';
 import 'package:moonstomper_app/features/messages/messages_models.dart';
 import 'package:moonstomper_app/main.dart' as app;
@@ -44,6 +45,20 @@ void main() {
     expect(guilds.guilds, isEmpty);
     expect(guilds.hasLoaded, isFalse);
     expect(messages.conversations, isEmpty);
+  });
+
+  test('a new role gives pages a new key', () {
+    UserModel as(String role, [List<String> guilds = const <String>[]]) =>
+        UserModel(
+            userId: 'a',
+            username: 'a',
+            avatar: '',
+            role: role,
+            managedGuilds: guilds);
+    final String member = AppRouter.accountViewKey(as('user'));
+    expect(AppRouter.accountViewKey(as('server_admin')), isNot(member));
+    expect(AppRouter.accountViewKey(as('user', <String>['g1'])), isNot(member));
+    expect(AppRouter.accountViewKey(as('user')), member);
   });
 
   test('signing out clears servers and private messages', () {

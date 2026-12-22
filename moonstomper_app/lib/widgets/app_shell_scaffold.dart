@@ -198,11 +198,16 @@ class AppShellScaffold extends StatelessWidget {
 
   Widget _content(BuildContext context) {
     final List<AppSectionTab>? tabs = _page.tabs;
-    final Widget body = switch (_page.width) {
-      ShellWidth.full => navigationShell,
-      ShellWidth.list => AppPage(child: navigationShell),
-      ShellWidth.form => AppPage.form(child: navigationShell),
-    };
+    // One wrapper for every width. Wrapping only some pages would move the
+    // whole page tree when going from a column page to Chat.
+    final Widget body = AppPage(
+      maxWidth: switch (_page.width) {
+        ShellWidth.full => double.infinity,
+        ShellWidth.list => AppPage.listWidth,
+        ShellWidth.form => AppPage.formWidth,
+      },
+      child: navigationShell,
+    );
     return Column(
       children: <Widget>[
         if (tabs != null && AuthController.instance.isAuthenticated)
@@ -491,6 +496,17 @@ class AppShellScaffold extends StatelessWidget {
     );
   }
 
+  /// Lets the open page close something of its own first: an open chat or an
+  /// open guide goes back to its list. The router only asks the outer page.
+  Future<bool> _pageHandlesBack() async {
+    final NavigatorState? page = navigationShell
+        .route
+        .branches[navigationShell.currentIndex]
+        .navigatorKey
+        .currentState;
+    return page != null && await page.maybePop();
+  }
+
   Widget _buildShell(BuildContext context) {
     final List<_ShellDest> dests = _dests;
     const List<LogicalKeyboardKey> digits = <LogicalKeyboardKey>[
@@ -502,19 +518,20 @@ class AppShellScaffold extends StatelessWidget {
     ];
     return PopScope(
       canPop: ShellPage.backTarget(currentPath) == null,
-      onPopInvokedWithResult: (bool didPop, Object? _) {
-        if (didPop) return;
+      onPopInvokedWithResult: (bool didPop, Object? _) async {
+        if (didPop || await _pageHandlesBack()) return;
         final String? target = ShellPage.backTarget(currentPath);
-        if (target != null) context.go(target);
+        if (target != null && context.mounted) context.go(target);
       },
       child: CallbackShortcuts(
         bindings: <ShortcutActivator, VoidCallback>{
           for (int i = 0; i < dests.length; i++)
             SingleActivator(digits[i], control: true): () =>
                 _select(context, dests[i]),
-          if (_page.parent != null)
-            const SingleActivator(LogicalKeyboardKey.escape): () =>
-                _back(context),
+          const SingleActivator(LogicalKeyboardKey.escape): () async {
+            if (await _pageHandlesBack()) return;
+            if (_page.parent != null && context.mounted) _back(context);
+          },
         },
         child: Focus(
           autofocus: true,

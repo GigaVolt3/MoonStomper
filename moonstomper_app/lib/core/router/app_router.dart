@@ -30,6 +30,7 @@ import '../../features/wiki/wiki_admin_screen.dart';
 import '../../features/wiki/wiki_screen.dart';
 import '../../features/wwm/wwm_builds_screen.dart';
 import '../../features/wwm/wwm_link_screen.dart';
+import '../../models/user_model.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_shell_scaffold.dart';
 import '../../widgets/shell_pages.dart';
@@ -135,10 +136,20 @@ class AppRouter {
   /// Section roots stay alive in the background. Keying them on the account
   /// makes them load again after signing in or switching accounts, instead
   /// of showing the previous person's data.
+  /// Who is signed in and what they may do. A new role shows or hides
+  /// buttons at once instead of after the next reload.
+  static String accountViewKey(UserModel? user) => user == null
+      ? 'guest'
+      : <String>[
+          user.userId,
+          user.role,
+          ...(List<String>.of(user.managedGuilds)..sort()),
+        ].join('|');
+
   static Widget _forUser(Widget child) => ListenableBuilder(
         listenable: AuthController.instance,
         builder: (BuildContext context, Widget? _) => KeyedSubtree(
-          key: ValueKey<String?>(AuthController.instance.user?.userId),
+          key: ValueKey<String>(accountViewKey(AuthController.instance.user)),
           child: child,
         ),
       );

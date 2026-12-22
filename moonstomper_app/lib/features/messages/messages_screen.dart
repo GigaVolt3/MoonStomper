@@ -260,11 +260,16 @@ class _MessagesScreenState extends State<MessagesScreen> {
     // conversation list, not pop the whole screen/app. The on-screen
     // arrow already calls clearActiveConversation; PopScope gives the
     // system gesture/button the same behavior.
-    return PopScope(
-      canPop: _ctrl.activeId == null,
-      onPopInvokedWithResult: (bool didPop, Object? result) {
-        if (!didPop) _ctrl.clearActiveConversation();
-      },
+    // It listens to the controller, so it knows when a chat was opened.
+    return ListenableBuilder(
+      listenable: _ctrl,
+      builder: (BuildContext context, Widget? page) => PopScope(
+        canPop: _ctrl.activeId == null,
+        onPopInvokedWithResult: (bool didPop, Object? result) {
+          if (!didPop) _ctrl.clearActiveConversation();
+        },
+        child: page!,
+      ),
       child: AnimatedBuilder(
         animation: _ctrl,
         builder: (BuildContext context, _) {

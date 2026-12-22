@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moonstomper_app/features/guild_admin/guild_admin_settings_tabs.dart';
 import 'package:moonstomper_app/features/owner/owner_tab_widgets.dart';
 import 'package:moonstomper_app/features/tournaments/tournament_header_widgets.dart';
+import 'package:moonstomper_app/features/wiki/wiki_block_editor_dialog.dart';
 import 'package:moonstomper_app/models/tournament_model.dart';
+import 'package:moonstomper_app/models/wiki_model.dart';
 import 'package:moonstomper_app/widgets/app_snackbar.dart';
 
 /// A small phone (320 wide) with the text size turned up to 1.6.
@@ -12,13 +14,13 @@ Future<void> pumpSmallPhone(WidgetTester tester, Widget child) async {
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(MaterialApp(
-    home: Builder(
-      builder: (BuildContext context) => MediaQuery(
-        data: MediaQuery.of(context)
-            .copyWith(textScaler: const TextScaler.linear(1.6)),
-        child: Scaffold(body: child),
-      ),
+    // Around the navigator, so dialogs get the large text too.
+    builder: (BuildContext context, Widget? app) => MediaQuery(
+      data: MediaQuery.of(context)
+          .copyWith(textScaler: const TextScaler.linear(1.6)),
+      child: app!,
     ),
+    home: Scaffold(body: child),
   ));
   await tester.pump();
 }
@@ -119,5 +121,44 @@ void main() {
     await tester.pump(const Duration(seconds: 9));
     await tester.pumpAndSettle();
     expect(find.text('Undo'), findsNothing);
+  });
+
+  testWidgets('guide editor gives the guide the full width on a phone',
+      (WidgetTester tester) async {
+    await pumpSmallPhone(
+      tester,
+      Builder(
+        builder: (BuildContext context) => TextButton(
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (_) => WikiBlockEditorDialog(
+                categories: const <WikiCategoryModel>[], onSaved: () {}),
+          ),
+          child: const Text('Open'),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Add block'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Heading').last);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Block options'), findsWidgets);
+
+    await tester.tap(find.text('Category, tags and summary'));
+    await tester.pumpAndSettle();
+    expect(find.text('Guide details'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+
+    // With the keyboard open the title and the guide keep the room.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+    await tester.pumpAndSettle();
+    expect(find.text('Preview'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }

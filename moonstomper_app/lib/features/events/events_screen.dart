@@ -96,9 +96,9 @@ class _EventsScreenState extends State<EventsScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.card,
-        title: const Text('Cancel or delete event?'),
+        title: const Text('Cancel this event?'),
         content: Text(
-            'Are you sure you want to cancel "${ev.title}"? This will archive the event from active signups.'),
+            '${ev.title} moves to History and nobody can sign up any more.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -122,7 +122,7 @@ class _EventsScreenState extends State<EventsScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-                content: Text('Event cancelled and archived.'),
+                content: Text('Event cancelled.'),
                 backgroundColor: AppColors.jade),
           );
         }

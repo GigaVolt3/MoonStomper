@@ -4,14 +4,14 @@ Names, grouping, colors and type come from the redesigned web dashboard. Layout 
 
 ## Most common tasks
 
-| Task | Before (taps from Home) | Target |
+| Task | Before (taps from Home) | Now |
 |---|---|---|
 | Copy a redeem code | 1 | 1 |
-| Sign up for the next event | 2, then the form | 1, then the form |
-| Upload the weekly screenshot | 3 | 2 |
-| Open a wiki guide | 2 (opens the wrong guide first) | 1 from Home, 2 from the list |
+| Open signup for the next event | 2 | 1 |
+| Open the weekly screenshot upload | 3 | 1 |
+| Open a wiki guide | 2 (opens the wrong guide first) | 1 for a new guide, 2 from the list |
 | Read messages | 2 | 2 |
-| Manager: approve a join request | 4 | 2 |
+| Manager: reach join requests | 4 | 2 on PC, 3 on phone |
 
 ## Navigation
 
@@ -47,6 +47,12 @@ The route guard and the server still check access. Hiding is only for clarity.
 - The top bar always names the current page. Pages under a section have one back arrow.
 - Every old address and notification link keeps working.
 - Section pages use one tab row under the title, 48 dp high.
+
+- Tasks that fail to load show an error with Retry, never invented data.
+- A message with a button, such as Undo, goes away by itself.
+- Signing out or switching account clears everything that belongs to the last person.
+- The wiki shows the list first below 960 px wide, on phones and in narrow PC windows.
+- Every page must fit a 320 dp phone with text at 1.6x (`test/large_text_layout_test.dart`).
 
 ## Theme
 

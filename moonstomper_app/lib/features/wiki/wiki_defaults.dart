@@ -62,7 +62,7 @@ Allegiance with specific factions unlocks unique martial art scripture scrolls a
 ];
 
 const List<WikiCategoryModel> wikiDefaultCategories = <WikiCategoryModel>[
-  WikiCategoryModel(id: 'combat', name: 'Combat guides', pageCount: 1),
+  WikiCategoryModel(id: 'combat', name: 'Combat Guides', pageCount: 1),
   WikiCategoryModel(id: 'exploration', name: 'Exploration', pageCount: 1),
-  WikiCategoryModel(id: 'lore', name: 'Lore & sects', pageCount: 1),
+  WikiCategoryModel(id: 'lore', name: 'Lore & Sects', pageCount: 1),
 ];

@@ -102,6 +102,74 @@ class WikiEditorMetadataBar extends StatelessWidget {
       availableCats.add(selectedCategory);
     }
 
+    final Widget title = AppTextField(
+      controller: titleCtrl,
+      hint: 'Guide title',
+    );
+    final Widget category = _select(
+      label: 'Category',
+      value: selectedCategory,
+      items: <String, String>{for (final String c in availableCats) c: c},
+      onChanged: onCategoryChanged,
+    );
+    final Widget status = _select(
+      label: 'Status',
+      value: selectedStatus,
+      items: const <String, String>{'published': 'Published', 'draft': 'Draft'},
+      onChanged: onStatusChanged,
+    );
+    final Widget version = AppTextField(
+        controller: gameVerCtrl, hint: 'Game version, like 1.0.3');
+    final Widget summary =
+        AppTextField(controller: summaryCtrl, hint: 'Short summary');
+    final Widget tags = AppTextField(
+        controller: tagsCtrl, hint: 'Tags, separated by commas');
+
+    if (MediaQuery.sizeOf(context).width < 600) {
+      // Six fields do not fit above the guide on a phone. The title stays,
+      // the rest opens in its own dialog.
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          title,
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.tune, size: 18),
+              label: const Text('Category, tags and summary'),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (BuildContext ctx) => AlertDialog(
+                  title: const Text('Guide details'),
+                  content: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        const SizedBox(height: 8),
+                        for (final Widget field in <Widget>[
+                          category,
+                          status,
+                          version,
+                          summary,
+                          tags,
+                        ]) ...<Widget>[field, const SizedBox(height: 12)],
+                      ],
+                    ),
+                  ),
+                  actions: <Widget>[
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Done'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
     return Container(
       padding: AppSpacing.all12,
       decoration: BoxDecoration(
@@ -110,104 +178,61 @@ class WikiEditorMetadataBar extends StatelessWidget {
         border: Border.all(color: AppColors.border),
       ),
       child: Column(
-        children: [
+        children: <Widget>[
           Row(
-            children: [
-              Expanded(
-                flex: 4,
-                child: AppTextField(
-                  controller: titleCtrl,
-                  hint:
-                      'Enter Guide Title (e.g. Master Sword Deflection Timing)',
-                ),
-              ),
+            children: <Widget>[
+              Expanded(flex: 4, child: title),
               const SizedBox(width: 8),
-              Expanded(
-                flex: 2,
-                child: DropdownButtonFormField<String>(isExpanded: true, 
-                  initialValue: selectedCategory,
-                  dropdownColor: AppColors.surface,
-                  decoration: InputDecoration(
-                    contentPadding:
-                        AppSpacing.h10v8,
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8)),
-                    filled: true,
-                    fillColor: AppColors.surface,
-                  ),
-                  items: availableCats
-                      .map((cat) => DropdownMenuItem(
-                          value: cat,
-                          child: Text(cat,
-                              style: AppTypography.body125)))
-                      .toList(),
-                  onChanged: (val) {
-                    if (val != null) onCategoryChanged(val);
-                  },
-                ),
-              ),
+              Expanded(flex: 2, child: category),
               const SizedBox(width: 8),
-              Expanded(
-                flex: 2,
-                child: DropdownButtonFormField<String>(isExpanded: true, 
-                  initialValue: selectedStatus,
-                  dropdownColor: AppColors.surface,
-                  decoration: InputDecoration(
-                    contentPadding:
-                        AppSpacing.h10v8,
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8)),
-                    filled: true,
-                    fillColor: AppColors.surface,
-                  ),
-                  items: const [
-                    DropdownMenuItem(
-                        value: 'published',
-                        child: Text('Published',
-                            style: AppTypography.body125)),
-                    DropdownMenuItem(
-                        value: 'draft',
-                        child: Text('Draft', style: AppTypography.body125)),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) onStatusChanged(val);
-                  },
-                ),
-              ),
+              Expanded(flex: 2, child: status),
             ],
           ),
           const SizedBox(height: 8),
           Row(
-            children: [
-              Expanded(
-                flex: 2,
-                child: AppTextField(
-                  controller: gameVerCtrl,
-                  hint: 'Game Version (v1.0.3)',
-                ),
-              ),
+            children: <Widget>[
+              Expanded(flex: 2, child: version),
               const SizedBox(width: 8),
-              Expanded(
-                flex: 3,
-                child: AppTextField(
-                  controller: summaryCtrl,
-                  hint: 'Brief summary / excerpt for search cards...',
-                ),
-              ),
+              Expanded(flex: 3, child: summary),
               const SizedBox(width: 8),
-              Expanded(
-                flex: 3,
-                child: AppTextField(
-                  controller: tagsCtrl,
-                  hint: 'Tags (e.g. combat, parry, boss)',
-                ),
-              ),
+              Expanded(flex: 3, child: tags),
             ],
           ),
         ],
       ),
     );
   }
+
+  Widget _select({
+    required String label,
+    required String value,
+    required Map<String, String> items,
+    required ValueChanged<String> onChanged,
+  }) =>
+      DropdownButtonFormField<String>(
+        isExpanded: true,
+        initialValue: value,
+        dropdownColor: AppColors.surface,
+        decoration: InputDecoration(
+          labelText: label,
+          contentPadding: AppSpacing.h10v8,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+          filled: true,
+          fillColor: AppColors.surface,
+        ),
+        items: <DropdownMenuItem<String>>[
+          for (final MapEntry<String, String> e in items.entries)
+            DropdownMenuItem<String>(
+              value: e.key,
+              child: Text(e.value,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.body125),
+            ),
+        ],
+        onChanged: (String? v) {
+          if (v != null) onChanged(v);
+        },
+      );
 }
 
 class WikiEditorTabBar extends StatelessWidget {
@@ -232,11 +257,11 @@ class WikiEditorTabBar extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           _buildTabButton(
-              0, Icons.view_stream, 'Block Canvas ($blockCount)'),
+              0, Icons.view_stream, 'Edit ($blockCount)'),
           const SizedBox(width: 8),
-          _buildTabButton(1, Icons.visibility, 'Live Preview'),
+          _buildTabButton(1, Icons.visibility, 'Preview'),
           const SizedBox(width: 8),
-          _buildTabButton(2, Icons.code, 'Raw Blocks JSON'),
+          _buildTabButton(2, Icons.code, 'JSON'),
           const SizedBox(width: 8),
 
           TextButton.icon(

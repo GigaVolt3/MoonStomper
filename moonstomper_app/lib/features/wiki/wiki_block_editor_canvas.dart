@@ -73,11 +73,25 @@ class WikiEditorActiveTabBody extends StatelessWidget {
         return LayoutBuilder(
           builder: (context, canvasConstraints) {
             final bool narrowCanvas = canvasConstraints.maxWidth < 600;
+            if (narrowCanvas) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Expanded(child: _blockList('Tap Add block to start.')),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Add block'),
+                    onPressed: () => _pickBlock(context),
+                  ),
+                ],
+              );
+            }
             return Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Container(
-                  width: narrowCanvas ? 132 : 176,
+                  width: 176,
                   padding: AppSpacing.all10,
                   decoration: BoxDecoration(
                     color: AppColors.surface,
@@ -105,48 +119,71 @@ class WikiEditorActiveTabBody extends StatelessWidget {
                     ),
                   ),
                 ),
-                SizedBox(width: narrowCanvas ? 8 : 12),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: Container(
-                    padding: AppSpacing.all8,
-                    decoration: BoxDecoration(
-                      color: AppColors.card,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: blocks.isEmpty
-                        ? Center(
-                            child: Text(
-                              'No blocks in this article yet.\nChoose a block from the palette on the left to begin authoring.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                  color: AppColors.textMuted, fontSize: 14),
-                            ),
-                          )
-                        : ListView.separated(
-                            itemCount: blocks.length,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(height: 10),
-                            itemBuilder: (context, index) {
-                              return _EditorBlockCard(
-                                block: blocks[index],
-                                index: index,
-                                canMoveUp: index > 0,
-                                canMoveDown: index < blocks.length - 1,
-                                onMove: (delta) => onMoveBlock(index, delta),
-                                onEdit: () => onEditBlock(index),
-                                onDuplicate: () => onDuplicateBlock(index),
-                                onRemove: () => onRemoveBlock(index),
-                              );
-                            },
-                          ),
-                  ),
+                  child: _blockList('Choose a block on the left to start.'),
                 ),
               ],
             );
           },
         );
     }
+  }
+
+  Widget _blockList(String emptyText) => Container(
+        padding: AppSpacing.all8,
+        decoration: BoxDecoration(
+          color: AppColors.card,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: blocks.isEmpty
+            ? Center(
+                child: Text(
+                  emptyText,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 14),
+                ),
+              )
+            : ListView.separated(
+                itemCount: blocks.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 10),
+                itemBuilder: (BuildContext context, int index) =>
+                    _EditorBlockCard(
+                  block: blocks[index],
+                  index: index,
+                  canMoveUp: index > 0,
+                  canMoveDown: index < blocks.length - 1,
+                  onMove: (int delta) => onMoveBlock(index, delta),
+                  onEdit: () => onEditBlock(index),
+                  onDuplicate: () => onDuplicateBlock(index),
+                  onRemove: () => onRemoveBlock(index),
+                ),
+              ),
+      );
+
+  /// On a phone the block types open in a sheet, so the guide keeps the
+  /// full width.
+  void _pickBlock(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (BuildContext ctx) => ListView(
+        shrinkWrap: true,
+        children: <Widget>[
+          for (final entry in kWikiEditorBlockTypes)
+            ListTile(
+              leading: Icon(entry.icon, color: AppColors.goldLight),
+              title: Text(entry.label),
+              onTap: () {
+                Navigator.pop(ctx);
+                onAddBlock(wikiCreateEditorBlock(entry.type));
+              },
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _buildPaletteBtn(IconData icon, String label, VoidCallback onTap) {
