@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../models/wiki_model.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
@@ -34,18 +35,6 @@ class HomeScreen extends StatefulWidget {
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
-}
-
-class _WikiHighlight {
-  final String title;
-  final String slug;
-  final DateTime? updatedAt;
-
-  const _WikiHighlight({
-    required this.title,
-    required this.slug,
-    this.updatedAt,
-  });
 }
 
 class _RewardsSummary {
@@ -95,7 +84,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _codesOffline = false;
 
   bool _wikiLoading = true;
-  List<_WikiHighlight> _wiki = <_WikiHighlight>[];
+  List<WikiPageModel> _wiki = <WikiPageModel>[];
   String? _wikiError;
   bool _wikiOffline = false;
 
@@ -337,25 +326,10 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     try {
       final dynamic res = await ApiClient.instance.get(ApiEndpoints.wikiPages);
-      final List<_WikiHighlight> pages = res is List<dynamic>
-          ? res
-              .whereType<Map<dynamic, dynamic>>()
-              .map((Map<dynamic, dynamic> p) {
-              return _WikiHighlight(
-                title: p['title']?.toString() ?? 'Guide',
-                slug: p['slug']?.toString() ?? '',
-                updatedAt: DateTime.tryParse(p['updated_at']?.toString() ?? ''),
-              );
-            }).toList()
-          : <_WikiHighlight>[];
-      pages.sort((_WikiHighlight a, _WikiHighlight b) {
-        if (a.updatedAt == null) return 1;
-        if (b.updatedAt == null) return -1;
-        return b.updatedAt!.compareTo(a.updatedAt!);
-      });
+      final List<WikiPageModel> guides = newestGuides(res);
       if (!mounted) return;
       setState(() {
-        _wiki = pages.take(3).toList();
+        _wiki = guides;
         _wikiLoading = false;
       });
     } catch (e) {
@@ -1109,7 +1083,7 @@ class _HomeScreenState extends State<HomeScreen> {
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          ..._wiki.map((_WikiHighlight page) => AppListRow(
+          ..._wiki.map((WikiPageModel page) => AppListRow(
                 title: page.title,
                 subtitle: page.updatedAt == null
                     ? 'Recently updated'
