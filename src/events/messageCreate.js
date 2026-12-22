@@ -705,7 +705,8 @@ export async function handleMessageCreate(client, message) {
                     entityName: 'Where Winds Meet Gear',
                     fieldName: parts[0]?.trim() || 'Stat',
                     observedValue: parts[1]?.trim() || f.trim(),
-                    confidence: 0.94,
+                    // Read by an AI from a picture: needs a second person to agree.
+                    confidence: 0.8,
                     rawReason: `Extracted from screenshot uploaded by @${username}`
                   };
                 });

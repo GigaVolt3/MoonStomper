@@ -4,6 +4,22 @@ import { Readable } from 'stream';
 import { memCheckpoint } from '../utils/resourceManager.js';
 import { PermissionFlagsBits } from '../utils/discordConstants.js';
 import { isBotOwner } from '../utils/constants.js';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+
+// Per-process secret for the loopback bridge. server.js (which owns the only
+// legitimate client connection) appends ?bridgeToken=<getBridgeToken()> when
+// it dials us; unauthenticated local processes are rejected at upgrade time.
+const BRIDGE_TOKEN = randomBytes(32).toString('hex');
+export function getBridgeToken() {
+  return BRIDGE_TOKEN;
+}
+
+export function bridgeTokenMatches(candidate) {
+  if (!candidate || typeof candidate !== 'string') return false;
+  const a = Buffer.from(candidate);
+  const b = Buffer.from(BRIDGE_TOKEN);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 
 
@@ -479,7 +495,16 @@ function broadcastSessionGone() {
 export function startBridgeServer() {
   if (bridgeWss) return;
   try {
-    bridgeWss = new WebSocketServer({ host: '127.0.0.1', port: BRIDGE_PORT });
+    bridgeWss = new WebSocketServer({
+      host: '127.0.0.1',
+      port: BRIDGE_PORT,
+      verifyClient: (info, cb) => {
+        let token = '';
+        try { token = new URL(info.req?.url || '', 'http://127.0.0.1').searchParams.get('bridgeToken') || ''; } catch {}
+        if (bridgeTokenMatches(token)) cb(true);
+        else cb(false, 401, 'Unauthorized');
+      },
+    });
   } catch (err) {
     console.error('[VoiceBridge] WS server start failed:', err.message);
     bridgeWss = null;

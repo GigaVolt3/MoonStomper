@@ -491,8 +491,9 @@ describe('event and tournament authorization & validation routes', () => {
     h.turso.memoryGet.mockResolvedValue({ id: 'st-2', guild_id: 'guild-a', uploaded_by: 'member-1', storage: 'disk', image_url: '../../secret.txt' });
     expect((await api('/api/stickers/st-2/file')).status).toBe(400);
     expect((await api('/api/stickers/st-2', { method: 'DELETE', token: memberToken() })).status).toBe(403);
-    // Another admin may not delete it either; the uploader may, but only while still an admin.
-    expect((await api('/api/stickers/st-2', { method: 'DELETE', token: adminAToken() })).status).toBe(403);
+    // A current guild admin may delete another admin's upload in their guild;
+    // the uploader may too, but only while still an admin.
+    expect((await api('/api/stickers/st-2', { method: 'DELETE', token: adminAToken() })).status).toBe(200);
     h.turso.memoryGet.mockResolvedValue({ id: 'st-2', guild_id: 'guild-a', uploaded_by: jwt.decode(adminAToken()).userId, storage: 'disk', image_url: '/uploads/none.png' });
     expect((await api('/api/stickers/st-2', { method: 'DELETE', token: adminAToken() })).status).toBe(200);
   });

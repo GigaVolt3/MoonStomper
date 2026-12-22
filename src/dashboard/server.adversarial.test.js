@@ -1,3 +1,4 @@
+import { getClusterSecret } from '../utils/clusterHosts.js';
 import { createHash } from 'node:crypto';
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import jwt from 'jsonwebtoken';
@@ -1398,8 +1399,8 @@ describe('cluster info disclosure (/health, /api/instance)', () => {
     expect(body.redacted).toBe(true);
   });
 
-  it('serves the full /health payload to same-origin requests', async () => {
-    const res = await fetch(`${baseUrl}/health`, { headers: { origin: baseUrl } });
+  it('serves the full /health payload to cluster peers', async () => {
+    const res = await fetch(`${baseUrl}/health`, { headers: { origin: baseUrl, 'x-cluster-secret': getClusterSecret() } });
     expect(res.status).toBe(200);
     expect(res.headers.get('access-control-allow-origin')).toBe(baseUrl);
     const body = await res.json();
@@ -1441,8 +1442,9 @@ describe('cluster info disclosure (/health, /api/instance)', () => {
     expect(body.bandwidth).toBeUndefined();
   });
 
-  it('serves the full /api/instance payload to same-origin requests', async () => {
-    const res = await fetch(`${baseUrl}/api/instance`, { headers: { origin: baseUrl } });
+  it('serves the full /api/instance payload to cluster peers only', async () => {
+    expect((await (await fetch(`${baseUrl}/api/instance`, { headers: { origin: baseUrl } })).json()).redacted).toBe(true);
+    const res = await fetch(`${baseUrl}/api/instance`, { headers: { 'x-cluster-secret': getClusterSecret() } });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.cluster).toBeDefined();

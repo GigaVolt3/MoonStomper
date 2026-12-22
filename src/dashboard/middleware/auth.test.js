@@ -372,7 +372,7 @@ describe('requireGuildAccess — live verification and TTL cache', () => {
   });
 });
 
-describe('requireWikiRole — server_admin uses the same live check', () => {
+describe('requireWikiRole - only the bot owner is a wiki admin by default', () => {
   const wikiAdminToken = () => sign({
     userId: 'admin-1',
     username: 'Admin',
@@ -382,85 +382,38 @@ describe('requireWikiRole — server_admin uses the same live check', () => {
   });
   const wikiUserToken = () => sign({ userId: 'user-1', role: 'user', managedGuilds: [], sharedGuilds: [] });
 
-  it('denies with 503 when no Discord client is attached (server_admin)', async () => {
-    const memoryGet = vi.fn();
-    const { requireWikiRole } = build({ client: null, memoryGet });
-    const { res, next } = await run(
-      requireWikiRole('admin'),
-      makeReq(wikiAdminToken(), { guildId: 'guild-1' })
-    );
-    expect(res.statusCode).toBe(503);
-    expect(next).not.toHaveBeenCalled();
-
-    expect(memoryGet).not.toHaveBeenCalled();
-  });
-
-  it('denies with 503 for a dummy standby client (server_admin)', async () => {
-    const { requireWikiRole } = build({ client: makeClient({}, { dummy: true }) });
-    const { res, next } = await run(requireWikiRole('admin'), makeReq(wikiAdminToken()));
-    expect(res.statusCode).toBe(503);
-    expect(next).not.toHaveBeenCalled();
-  });
-
-  it('allows unverified server_admin only with the hatch, warning per request', async () => {
-    process.env.DISCORD_ADMIN_AUTH = 'allow-unverified';
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { requireWikiRole } = build({ client: null });
-    const { res, next } = await run(requireWikiRole('admin'), makeReq(wikiAdminToken()));
-    expect(next).toHaveBeenCalledTimes(1);
-    expect(res.statusCode).toBe(200);
-    expect(warn.mock.calls.some(([msg]) => String(msg).includes('granting wiki admin access without a live Discord verification'))).toBe(true);
-  });
-
-  it('allows a live administrator and caches a verifiedAt entry', async () => {
-    const cache = makeCache();
+  it('gives a server_admin no wiki role beyond their row (default contributor)', async () => {
+    const memoryGet = vi.fn(async () => null);
     const client = makeClient({ 'guild-1': async () => administrator });
-    const { requireWikiRole } = build({ client, cache });
-    const { res, next } = await run(requireWikiRole('admin'), makeReq(wikiAdminToken()));
+    const { requireWikiRole } = build({ client, memoryGet });
 
-    expect(next).toHaveBeenCalledTimes(1);
-    expect(res.statusCode).toBe(200);
-    expect(cache.map.get('admin-1_guild-1')).toEqual({ verifiedAt: expect.any(Number) });
-  });
+    let result = await run(requireWikiRole('admin'), makeReq(wikiAdminToken()));
+    expect(result.res.statusCode).toBe(403);
+    expect(result.next).not.toHaveBeenCalled();
 
-  it('denies a live client that reports the user is no longer an administrator', async () => {
-    const client = makeClient({ 'guild-1': async () => plainMember });
-    const { requireWikiRole } = build({ client });
-    const { res, next } = await run(requireWikiRole('admin'), makeReq(wikiAdminToken()));
-    expect(res.statusCode).toBe(403);
-    expect(next).not.toHaveBeenCalled();
-  });
-
-  it('fails closed with 503 when the live lookup errors', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const client = makeClient({
-      'guild-1': async () => { throw new Error('Discord unavailable'); }
-    });
-    const { requireWikiRole } = build({ client });
-    const { res, next } = await run(requireWikiRole('admin'), makeReq(wikiAdminToken()));
-    expect(res.statusCode).toBe(503);
-    expect(next).not.toHaveBeenCalled();
-  });
-
-  it('uses a fresh cache hit without calling Discord, and re-verifies a stale one', async () => {
-    const freshCache = makeCache({ 'admin-1_guild-1': { verifiedAt: Date.now() - 1000 } });
-    const freshClient = makeClient({ 'guild-1': async () => administrator });
-    let result = await run(
-      build({ client: freshClient, cache: freshCache }).requireWikiRole('admin'),
-      makeReq(wikiAdminToken())
-    );
+    result = await run(requireWikiRole('contributor'), makeReq(wikiAdminToken()));
     expect(result.next).toHaveBeenCalledTimes(1);
-    expect(freshClient.guilds.cache.get('guild-1').members.fetch).not.toHaveBeenCalled();
 
-    const staleCache = makeCache({ 'admin-1_guild-1': { verifiedAt: Date.now() - TTL_MS - 1000 } });
-    const staleClient = makeClient({ 'guild-1': async () => administrator });
-    result = await run(
-      build({ client: staleClient, cache: staleCache }).requireWikiRole('admin'),
-      makeReq(wikiAdminToken())
-    );
+    expect(client.guilds.cache.get('guild-1').members.fetch).not.toHaveBeenCalled();
+  });
+
+  it('honours an explicit wiki role row for a server_admin', async () => {
+    const memoryGet = vi.fn(async () => ({ wiki_role: 'moderator' }));
+    const { requireWikiRole } = build({ client: null, memoryGet });
+
+    let result = await run(requireWikiRole('moderator'), makeReq(wikiAdminToken()));
     expect(result.next).toHaveBeenCalledTimes(1);
-    expect(staleClient.guilds.cache.get('guild-1').members.fetch).toHaveBeenCalledTimes(1);
-    expect(staleCache.map.get('admin-1_guild-1').verifiedAt).toBeGreaterThan(Date.now() - TTL_MS);
+
+    result = await run(requireWikiRole('admin'), makeReq(wikiAdminToken()));
+    expect(result.res.statusCode).toBe(403);
+    expect(result.next).not.toHaveBeenCalled();
+  });
+
+  it('allows a server_admin whose row grants admin', async () => {
+    const memoryGet = vi.fn(async () => ({ wiki_role: 'admin' }));
+    const { requireWikiRole } = build({ client: null, memoryGet });
+    const result = await run(requireWikiRole('admin'), makeReq(wikiAdminToken()));
+    expect(result.next).toHaveBeenCalledTimes(1);
   });
 
   it('allows the owner with no client', async () => {
@@ -470,12 +423,15 @@ describe('requireWikiRole — server_admin uses the same live check', () => {
     expect(res.statusCode).toBe(200);
   });
 
-  it('keeps DEV_MODE=true working with no client', async () => {
+  it('DEV_MODE does not grant wiki admin to a server_admin without a row', async () => {
     process.env.DEV_MODE = 'true';
-    const { requireWikiRole } = build({ client: null });
-    const { next } = await run(requireWikiRole('admin'), makeReq(wikiAdminToken()));
-    expect(next).toHaveBeenCalledTimes(1);
+    const memoryGet = vi.fn(async () => null);
+    const { requireWikiRole } = build({ client: null, memoryGet });
+    const result = await run(requireWikiRole('admin'), makeReq(wikiAdminToken()));
+    expect(result.res.statusCode).toBe(403);
+    expect(result.next).not.toHaveBeenCalled();
   });
+
 
   it('still authorizes a non-admin token from its wiki role row at the right level', async () => {
     const memoryGet = vi.fn(async () => ({ wiki_role: 'moderator' }));
@@ -506,5 +462,20 @@ describe('requireWikiRole — server_admin uses the same live check', () => {
     result = await run(requireWikiRole('trusted_editor'), makeReq(wikiUserToken()));
     expect(result.next).not.toHaveBeenCalled();
     expect(result.res.statusCode).toBe(403);
+  });
+});
+
+describe('token selection - invalid Bearer falls back to the session cookie', () => {
+  it('accepts a valid jwt_token cookie when the Bearer token is expired', async () => {
+    const { requireAuth } = build({ client: null });
+    const cookieToken = sign({ userId: 'user-9', role: 'user', managedGuilds: [], sharedGuilds: [] });
+    const req = {
+      headers: { authorization: 'Bearer not-a-real-token' },
+      cookies: { jwt_token: cookieToken },
+      params: {}
+    };
+    const { next } = await run(requireAuth, req);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(req.user.userId).toBe('user-9');
   });
 });

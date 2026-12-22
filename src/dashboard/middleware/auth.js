@@ -173,7 +173,14 @@ export function createAuthMiddleware(deps) {
   function getToken(req) {
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
-      return authHeader.slice(7).trim();
+      const bearer = authHeader.slice(7).trim();
+      // A stale Bearer header must not shadow a valid session cookie.
+      try {
+        verifyToken(bearer);
+        return bearer;
+      } catch {
+        return (req.cookies ? req.cookies.jwt_token : null) || bearer;
+      }
     }
     return req.cookies ? req.cookies.jwt_token : null;
   }
@@ -190,7 +197,7 @@ export function createAuthMiddleware(deps) {
 
   function verifyToken(token) {
     const decoded = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID || undefined });
-    if (isSessionRevoked(decoded)) {
+    if (isSessionRevoked(decoded, token)) {
       const err = new Error('Your session has been revoked. Sign in again.');
       err.code = 'SESSION_REVOKED';
       throw err;
@@ -362,17 +369,10 @@ export function createAuthMiddleware(deps) {
 
 
 
+        // Only the bot owner is a wiki admin by default. Being a server admin
+        // of some guild grants nothing here: everyone else gets their
+        // wiki_user_roles row, else contributor (drafts only).
         if (decoded.role === 'owner') return next();
-
-        if (decoded.role === 'server_admin') {
-          if (process.env.DEV_MODE === 'true') return next();
-          const verdict = await verifyServerAdminLive(decoded, 'wiki admin access');
-          if (verdict === 'unverifiable') return replyUnverifiable(res);
-          if (verdict === 'denied') {
-            return res.status(403).json({ error: 'You do not have permission to do that. Sign in again if your permissions changed.' });
-          }
-          return next();
-        }
 
 
 

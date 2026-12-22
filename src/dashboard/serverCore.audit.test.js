@@ -7,6 +7,7 @@ import jwt from 'jsonwebtoken';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ms-core-'));
 process.env.MEM_DB_PATH = path.join(dir, 'memory.db');
 process.env.ENCRYPTION_SECRET = 'ab'.repeat(32);
+process.env.CLUSTER_SYNC_SECRET = 'warmup-secret';
 delete process.env.GITHUB_DB_TOKEN;
 delete process.env.GROQ_API_KEY;
 
@@ -142,30 +143,45 @@ describe('vacation clear', () => {
 });
 
 describe('sign in', () => {
-  const login = async () => {
-    const res = await call('/auth/login?next=/wiki');
-    return new URL(res.headers.get('location')).searchParams.get('state');
+  const login = async (query = '?next=/wiki') => {
+    const res = await call(`/auth/login${query}`);
+    const state = new URL(res.headers.get('location')).searchParams.get('state');
+    const setCookie = typeof res.headers.getSetCookie === 'function'
+      ? res.headers.getSetCookie().join(', ')
+      : (res.headers.get('set-cookie') || '');
+    const cookie = setCookie.match(/oauth_state=([^;,]+)/)?.[1] || '';
+    return { state, cookie: `oauth_state=${cookie}` };
   };
   it('rejects a state that was used before or is too old', async () => {
     globalThis.fetch = vi.fn(async () => new Response('{}', { status: 400 }));
     try {
-      const state = await login();
+      const { state, cookie } = await login();
       const url = `/auth/callback?code=x&state=${encodeURIComponent(state)}`;
-      expect((await call(url)).status).toBe(500);
-      expect((await call(url)).status).toBe(403);
+      expect((await call(url, { headers: { cookie } })).status).toBe(500);
+      expect((await call(url, { headers: { cookie } })).status).toBe(403);
+      // The same state without its cookie is also rejected.
+      const fresh = await login();
+      expect((await call(`/auth/callback?code=x&state=${encodeURIComponent(fresh.state)}`)).status).toBe(403);
       const later = await login();
       const now = Date.now;
       Date.now = () => now() + 11 * 60 * 1000;
       try {
-        expect((await call(`/auth/callback?code=x&state=${encodeURIComponent(later)}`)).status).toBe(403);
+        expect((await call(`/auth/callback?code=x&state=${encodeURIComponent(later.state)}`, { headers: { cookie: later.cookie } })).status).toBe(403);
       } finally { Date.now = now; }
+    } finally { globalThis.fetch = realFetch; }
+  });
+  it('accepts a sign-in that returns to another page', async () => {
+    globalThis.fetch = vi.fn(async () => new Response('{}', { status: 400 }));
+    try {
+      const { state, cookie } = await login('?next=%2Fwiki%2F%3Fpage%3Dx');
+      expect((await call(`/auth/callback?code=x&state=${encodeURIComponent(state)}`, { headers: { cookie } })).status).toBe(500);
     } finally { globalThis.fetch = realFetch; }
   });
   it('answers 502 when Discord refuses the server list', async () => {
     globalThis.fetch = vi.fn(async (url) => new Response(JSON.stringify(String(url).endsWith('/token') ? { access_token: 't' } : { message: 'rate limited' }), { status: String(url).endsWith('/token') ? 200 : 429 }));
     try {
-      const state = await login();
-      expect((await call(`/auth/callback?code=x&state=${encodeURIComponent(state)}`)).status).toBe(502);
+      const { state, cookie } = await login();
+      expect((await call(`/auth/callback?code=x&state=${encodeURIComponent(state)}`, { headers: { cookie } })).status).toBe(502);
     } finally { globalThis.fetch = realFetch; }
   });
   it('accepts a device code once, also for parallel requests', async () => {
@@ -182,9 +198,13 @@ describe('limits and warm-up', () => {
     for (let i = 0; i < 3; i++) insert.run(GUILD, i);
     expect((await call(`/api/guild/${GUILD}/commands?limit=-1`, { token: admin() })).json.history).toHaveLength(1);
   });
-  it('a public warm-up request pulls once and never pushes', async () => {
+  it('a warm-up request needs the cluster secret, pulls once, and never pushes', async () => {
     pull.calls = 0; pull.pushes = 0;
-    await call('/health?warmup=1'); await call('/health?warmup=1');
+    await call('/health?warmup=1');
+    await new Promise((r) => setTimeout(r, 100));
+    expect(pull).toEqual({ calls: 0, pushes: 0 });
+    await call('/health?warmup=1', { headers: { 'x-cluster-secret': 'warmup-secret' } });
+    await call('/health?warmup=1', { headers: { 'x-cluster-secret': 'warmup-secret' } });
     await new Promise((r) => setTimeout(r, 100));
     expect(pull).toEqual({ calls: 1, pushes: 0 });
   });

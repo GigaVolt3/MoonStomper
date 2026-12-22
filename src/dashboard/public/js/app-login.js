@@ -32,13 +32,14 @@
     });
   }
 
-  if (port) {
+  // The desktop app listens on 127.0.0.1 and expects a top-level visit to
+  // /callback?code=... A fetch to loopback is blocked by the page CSP
+  // (connect-src 'self'), so navigate instead. Only for the port range the
+  // app asks for; the manual copy/deep-link fallback below stays.
+  if (port && port >= 1025 && port <= 65534) {
     try {
-      fetch('http://127.0.0.1:' + port + '/callback?code=' + encodeURIComponent(code), { mode: 'no-cors' })
-        .then(function () {
-          if (st) st.textContent = 'Connected to MoonStomper app!';
-        })
-        .catch(function () {});
+      if (st) st.textContent = 'Connected to MoonStomper app!';
+      window.location.replace('http://127.0.0.1:' + port + '/callback?code=' + encodeURIComponent(code));
     } catch {}
   }
   try {

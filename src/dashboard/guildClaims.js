@@ -1,6 +1,7 @@
 // Shared guild-claim resolution for every authentication path (web OAuth and
-// app password/OTP). Approved-guild membership is the gate; admin capability
-// comes from Discord owner / Administrator / ManageGuild.
+// app password/OTP). Approved-guild membership is the gate; a managed guild
+// needs Discord owner / Administrator (the web's live checks ask for
+// Administrator, so ManageGuild alone must not grant server_admin here).
 
 export const PERM_ADMINISTRATOR = 0x8n;
 export const PERM_MANAGE_GUILD = 0x20n;
@@ -23,7 +24,7 @@ export function computeGuildClaims({ userId, ownerId, memberships = [], approved
     const guildId = String(guild.id || '');
     if (!guildId || !approved.has(guildId)) continue;
     sharedGuilds.push(guildId);
-    if (guild.owner || guild.admin || guild.manageGuild) managedGuilds.push(guildId);
+    if (guild.owner || guild.admin) managedGuilds.push(guildId);
   }
 
   const isOwner = Boolean(ownerId) && String(userId) === String(ownerId);

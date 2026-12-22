@@ -413,7 +413,7 @@ async function loadEventForGuild(req, res) {
 import { isBotActive, getBotState, getBotRole, getLastHeartbeatTime } from '../utils/syncManager.js';
 import { clearDbCaches } from '../database/db.js';
 import { getCachedPrimaryUrl, getCachedStatus, getSelf, getClusterStatus, getClusterConfig, startClusterMonitor, isSelfPrimary } from '../utils/instanceRegistry.js';
-import { isLocalRequestHost, requestHostMatchesPrimary, isClusterInfoRequestAllowed } from '../utils/clusterHosts.js';
+import { isValidClusterSecret, isLocalRequestHost, requestHostMatchesPrimary, isClusterInfoRequestAllowed } from '../utils/clusterHosts.js';
 import { INNER_WAYS_DB, WEAPONS_LIST, SECTS_LIST, findInnerWay } from '../utils/innerWays.js';
 import { wwmCatalogue } from '../wwm/catalogue.js';
 import { isSafeRedirectTarget } from '../utils/dashboardLinks.js';
@@ -449,6 +449,115 @@ if (!process.env.BOT_OWNER_ID || !process.env.BOT_OWNER_ID.trim()) {
 }
 const OWNER_ID = process.env.BOT_OWNER_ID.trim();
 let clientInstance = null;
+
+// --- OAuth state (SA-06): the cookie holds the exact state sent to Discord,
+// including the encoded next-target segment. The callback requires that
+// cookie to match (every login flow runs in a real browser), the embedded
+// issue time bounds its life, and each state is consumed once.
+export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+
+export function createOAuthState(safeNext = '', now = Date.now()) {
+  const raw = now.toString(16).padStart(12, '0') + crypto.randomBytes(10).toString('hex');
+  const sig = crypto.createHmac('sha256', JWT_SECRET).update(raw + '|' + safeNext).digest('hex').slice(0, 32);
+  const base = `${raw}.${sig}`;
+  return safeNext ? `${base}.${Buffer.from(safeNext, 'utf8').toString('base64url')}` : base;
+}
+
+export function checkOAuthState(state, storedState, usedStates, now = Date.now()) {
+  const fail = { ok: false, next: '' };
+  if (typeof state !== 'string' || !state || typeof storedState !== 'string' || !storedState) return fail;
+  const parts = state.split('.');
+  const stateId = parts.slice(0, 2).join('.');
+  const fresh = /^[0-9a-f]{32}\./.test(stateId)
+    && Math.abs(now - parseInt(stateId.slice(0, 12), 16)) <= OAUTH_STATE_TTL_MS
+    && !(usedStates && usedStates.has(stateId));
+  if (!fresh) return fail;
+  if (usedStates) usedStates.set(stateId, true);
+  const a = Buffer.from(state);
+  const b = Buffer.from(storedState);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return fail;
+  let next = '';
+  if (parts.length > 2) {
+    try {
+      const decoded = Buffer.from(parts.slice(2).join('.'), 'base64url').toString('utf8');
+      if (decoded && isSafeRedirectTarget(decoded)) next = decoded;
+    } catch {}
+  }
+  const expect = crypto.createHmac('sha256', JWT_SECRET).update((parts[0] || '') + '|' + next).digest('hex').slice(0, 32);
+  const sig = parts[1] || '';
+  if (sig.length !== expect.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expect))) return fail;
+  return { ok: true, next };
+}
+
+export function hasValidClusterSecret(req) {
+  return isValidClusterSecret(req?.headers?.['x-cluster-secret']);
+}
+
+export function requireSignedIn(req, res, next) {
+  if (req.user) return next();
+  return res.status(401).json({ error: 'Sign in required.' });
+}
+
+// Naive event times are wall-clock times in the client's zone (timeZone or
+// utcOffsetMinutes when sent) and otherwise UTC - never the host timezone.
+export function parseEventTimeValue(val, opts = {}) {
+  if (val === null || val === undefined || val === '') return null;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : null;
+  if (val instanceof Date) return val.getTime();
+  const str = String(val).trim();
+  if (!str) return null;
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
+  if (dateOnly) {
+    const [, y, mo, d] = dateOnly.map(Number);
+    if (mo < 1 || mo > 12 || d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate()) return null;
+    return Date.UTC(y, mo - 1, d);
+  }
+  const naive = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(str);
+  if (naive) {
+    const y = Number(naive[1]); const mo = Number(naive[2]); const d = Number(naive[3]);
+    const h = Number(naive[4]); const mi = Number(naive[5]);
+    const s = naive[6] ? Number(naive[6]) : 0;
+    const ms = naive[7] ? Number(naive[7].padEnd(3, '0')) : 0;
+    if (mo < 1 || mo > 12 || d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate() || h > 23 || mi > 59 || s > 59) return null;
+    const wallUtc = Date.UTC(y, mo - 1, d, h, mi, s, ms);
+    const offsetMin = Number(opts.utcOffsetMinutes);
+    if (opts.utcOffsetMinutes !== undefined && opts.utcOffsetMinutes !== null && opts.utcOffsetMinutes !== ''
+      && Number.isFinite(offsetMin) && offsetMin >= -720 && offsetMin <= 840) {
+      return wallUtc - offsetMin * 60000;
+    }
+    if (typeof opts.timeZone === 'string' && opts.timeZone) {
+      try {
+        const offsetAt = (utcMs) => {
+          const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: opts.timeZone, hourCycle: 'h23',
+            year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit', second: '2-digit'
+          }).formatToParts(new Date(utcMs));
+          const get = (t) => Number(parts.find((p) => p.type === t)?.value);
+          return Date.UTC(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'), get('second'))
+            - Math.floor(utcMs / 1000) * 1000;
+        };
+        let utc = wallUtc - offsetAt(wallUtc);
+        utc = wallUtc - offsetAt(utc);
+        return utc;
+      } catch { return null; }
+    }
+    return wallUtc;
+  }
+  const parsed = new Date(str).getTime();
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+const assetTextCache = new LRUCache({ max: 200, maxSize: 8 * 1024 * 1024, maxEntrySize: 2 * 1024 * 1024, sizeCalculation: (entry) => entry.text.length + 1 });
+
+export async function readCachedTextFile(filePath) {
+  const st = await fs.promises.stat(filePath);
+  const hit = assetTextCache.get(filePath);
+  if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.text;
+  const text = await fs.promises.readFile(filePath, 'utf8');
+  assetTextCache.set(filePath, { mtimeMs: st.mtimeMs, size: st.size, text });
+  return text;
+}
 
 let APP_CACHE_VERSION = Date.now();
 
@@ -695,6 +804,14 @@ export function startDashboardServer(clientInstanceParam) {
   }
   isServerStarted = true;
   const PORT = getPort();
+
+  // Encrypt any legacy plaintext Groq keys once the databases are up.
+  // Readers accept both forms, so this is cleanup, not a migration gate.
+  import('../services/guildService.js').then((m) => {
+    let guildIds = null;
+    try { guildIds = memoryDb.prepare('SELECT guild_id FROM guild_config').all().map((r) => r.guild_id); } catch {}
+    return m.migratePlaintextGroqKeys(guildIds || undefined);
+  }).catch(() => null);
 
 
 
@@ -949,10 +1066,12 @@ export function startDashboardServer(clientInstanceParam) {
 
 
   const chatRateLimitKey = (req, res) => {
-    const token = req.headers.authorization?.startsWith('Bearer ')
-      ? req.headers.authorization.slice(7).trim()
-      : req.cookies?.jwt_token;
-    if (token) {
+    // Try Bearer first, then the session cookie: a stale Bearer header must
+    // not shadow a valid cookie session.
+    const candidates = [];
+    if (req.headers.authorization?.startsWith('Bearer ')) candidates.push(req.headers.authorization.slice(7).trim());
+    if (req.cookies?.jwt_token) candidates.push(req.cookies.jwt_token);
+    for (const token of candidates) {
       try {
         const decoded = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
         if (decoded?.userId) return `user:${decoded.userId}`;
@@ -975,7 +1094,7 @@ export function startDashboardServer(clientInstanceParam) {
   // limit per address.
   app.use('/api/user/chat', rateLimit({
     windowMs: 15 * 60 * 1000,
-    limit: 60,
+    limit: 30,
     standardHeaders: false,
     legacyHeaders: false,
     keyGenerator: rateLimitKey,
@@ -1161,11 +1280,16 @@ export function startDashboardServer(clientInstanceParam) {
 
 
 
+      let bridgeToken = '';
+
+
+
       try {
-        const { startBridgeServer } = await import('../services/voiceBridge.js');
+        const { startBridgeServer, getBridgeToken } = await import('../services/voiceBridge.js');
         startBridgeServer();
+        bridgeToken = getBridgeToken();
       } catch {}
-      const upstream = new WebSocket(`ws://127.0.0.1:${VOICE_BRIDGE_PORT}/?guildId=${encodeURIComponent(targetGuildId)}&userId=${encodeURIComponent(decoded.userId)}&canSpeak=${verdict.canSpeak ? '1' : '0'}`);
+      const upstream = new WebSocket(`ws://127.0.0.1:${VOICE_BRIDGE_PORT}/?guildId=${encodeURIComponent(targetGuildId)}&userId=${encodeURIComponent(decoded.userId)}&canSpeak=${verdict.canSpeak ? '1' : '0'}&bridgeToken=${encodeURIComponent(bridgeToken)}`);
       let upstreamOpened = false;
 
       const dialTimer = setTimeout(() => {
@@ -1263,8 +1387,10 @@ export function startDashboardServer(clientInstanceParam) {
   wsHeartbeat.unref?.();
 
 
+  let telemetryRunning = false;
   const telemetryTimer = setInterval(async () => {
-    if (wss.clients.size === 0) return;
+    if (telemetryRunning || wss.clients.size === 0) return;
+    telemetryRunning = true;
 
     let memDbLatency = 0;
     try {
@@ -1289,6 +1415,7 @@ export function startDashboardServer(clientInstanceParam) {
           cpu: performanceHistory.cpu[performanceHistory.cpu.length - 1] || 0
         }
       });
+      telemetryRunning = false;
     }, 0);
   }, 3000);
   telemetryTimer.unref?.();
@@ -1305,10 +1432,10 @@ export function startDashboardServer(clientInstanceParam) {
 
   app.use('/api/user/chat', (req, res, next) => {
     if (req.method !== 'POST' || (req.path !== '/' && req.path !== '')) return next();
-    const token = req.headers.authorization?.startsWith('Bearer ')
-      ? req.headers.authorization.slice(7).trim()
-      : req.cookies?.jwt_token;
-    if (token) {
+    const candidates = [];
+    if (req.headers.authorization?.startsWith('Bearer ')) candidates.push(req.headers.authorization.slice(7).trim());
+    if (req.cookies?.jwt_token) candidates.push(req.cookies.jwt_token);
+    for (const token of candidates) {
       try {
         req.user = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
         return next();
@@ -1341,14 +1468,9 @@ export function startDashboardServer(clientInstanceParam) {
     res.status(err.status || 500).json({ error: 'Internal server error' });
   });
 
-  const getOAuth2URI = (hostURI, state, safeNext) => {
-
-
-    const stateFull = safeNext
-      ? `${state}.${Buffer.from(safeNext, 'utf8').toString('base64url')}`
-      : state;
+  const getOAuth2URI = (hostURI, state) => {
     const redirectURI = `${hostURI}/auth/callback`;
-    return `https://discord.com/oauth2/authorize?client_id=${process.env.DISCORD_CLIENT_ID}&redirect_uri=${encodeURIComponent(redirectURI)}&response_type=code&scope=identify%20guilds%20guilds.join&state=${stateFull}`;
+    return `https://discord.com/oauth2/authorize?client_id=${process.env.DISCORD_CLIENT_ID}&redirect_uri=${encodeURIComponent(redirectURI)}&response_type=code&scope=identify%20guilds%20guilds.join&state=${encodeURIComponent(state)}`;
   };
 
 
@@ -1363,11 +1485,10 @@ export function startDashboardServer(clientInstanceParam) {
 
     const next = typeof req.query.next === 'string' ? req.query.next : '';
     const safeNext = next && isSafeRedirectTarget(next) ? next : '';
-    // The issue time is part of the signed value, so a leaked state expires.
-    const stateRaw = Date.now().toString(16).padStart(12, '0') + crypto.randomBytes(10).toString('hex');
-    const stateSig = crypto.createHmac('sha256', JWT_SECRET).update(stateRaw + '|' + safeNext).digest('hex').slice(0, 32);
-    const state = `${stateRaw}.${stateSig}`;
-    res.cookie('oauth_state', state, { maxAge: 1000 * 60 * 10, httpOnly: true, secure: protocol === 'https', sameSite: 'lax' });
+    // The cookie holds the exact state sent to Discord (including any
+    // encoded next segment), so the callback can require an exact match.
+    const state = createOAuthState(safeNext);
+    res.cookie('oauth_state', state, { maxAge: OAUTH_STATE_TTL_MS, httpOnly: true, secure: protocol === 'https', sameSite: 'lax' });
 
 
 
@@ -1378,10 +1499,9 @@ export function startDashboardServer(clientInstanceParam) {
       res.clearCookie('oauth_next');
     }
     const prompt = req.query.prompt === 'consent' ? '&prompt=consent' : '';
-    res.redirect(getOAuth2URI(hostURI, state, safeNext) + prompt);
+    res.redirect(getOAuth2URI(hostURI, state) + prompt);
   });
 
-  const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
   const usedOauthStates = new LRUCache({ max: 5000, ttl: OAUTH_STATE_TTL_MS });
 
   app.get('/auth/callback', async (req, res) => {
@@ -1393,35 +1513,13 @@ export function startDashboardServer(clientInstanceParam) {
     console.log('[OAuth] callback cookie-state:', storedState ? 'present' : 'MISSING',
       '| param-state:', state ? 'present' : 'MISSING',
       '| ua:', String(req.headers['user-agent'] || '').slice(0, 90));
-    const stateId = typeof state === 'string' ? state.split('.').slice(0, 2).join('.') : '';
-    const stateFresh = /^[0-9a-f]{32}\./.test(stateId)
-      && Math.abs(Date.now() - parseInt(stateId.slice(0, 12), 16)) <= OAUTH_STATE_TTL_MS
-      && !usedOauthStates.has(stateId);
-    if (stateFresh) usedOauthStates.set(stateId, true);
-    let stateOk = stateFresh && state === storedState;
-
-    let stateNext = '';
-    if (!stateOk && stateFresh) {
-
-
-
-      const parts = state.split('.');
-      const raw = parts[0] || '';
-      const sig = parts[1] || '';
-      let next = '';
-      if (parts.length > 2) {
-        try {
-          const decoded = Buffer.from(parts.slice(2).join('.'), 'base64url').toString('utf8');
-          if (decoded && isSafeRedirectTarget(decoded)) next = decoded;
-        } catch {}
-      }
-      if (/^[0-9a-f]{32}$/.test(raw) && /^[0-9a-f]{32}$/.test(sig)) {
-        const expect = crypto.createHmac('sha256', JWT_SECRET).update(raw + '|' + next).digest('hex').slice(0, 32);
-        stateOk = sig.length === expect.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expect));
-        if (stateOk) stateNext = next;
-      }
-    }
-    console.log('[OAuth] state check:', stateOk ? 'HMAC-or-cookie OK' : 'FAIL',
+    // Every login flow runs in a browser that carries the oauth_state
+    // cookie, so a missing or mismatched cookie is rejected - there is no
+    // stateless fallback.
+    const checked = checkOAuthState(state, storedState, usedOauthStates);
+    const stateOk = checked.ok;
+    const stateNext = checked.next;
+    console.log('[OAuth] state check:', stateOk ? 'cookie OK' : 'FAIL',
       '| return-to:', stateNext || '(cookie-or-root)');
     if (!stateOk) {
       return res.status(403).send('Invalid state parameter (CSRF attempt detected). Please try logging in again.');
@@ -1640,8 +1738,18 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.get('/auth/logout', (req, res) => {
+  app.get('/auth/logout', async (req, res) => {
+    const token = req.cookies?.jwt_token;
     res.clearCookie('jwt_token');
+    try {
+      const claims = token ? verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID }) : null;
+      if (claims) {
+        const { revokeSessionToken } = await import('../database/appChatDb.js');
+        await revokeSessionToken(token, claims);
+        const { closeSessionConnections } = await import('../services/messagingHub.js');
+        closeSessionConnections(claims, token);
+      }
+    } catch { /* an expired or invalid token needs no sign-out */ }
 
 
     const next = typeof req.query.next === 'string' ? req.query.next : '';
@@ -1758,6 +1866,21 @@ a:hover{background:#2ea043}
 
 
 
+  async function lookupAppLinkCode(code) {
+    let row = null;
+    try {
+      row = await memoryGet('SELECT * FROM app_link_codes WHERE code = ?', [code]);
+    } catch {}
+    if (!row || Date.now() - Number(row.created_at || 0) > 60 * 1000) return null;
+    return row;
+  }
+
+  function deviceSameOrigin(req) {
+    const origin = req.headers.origin || req.headers.referer;
+    if (!origin) return false;
+    try { return new URL(origin).host === String(req.headers.host || ''); } catch { return false; }
+  }
+
   app.get('/auth/device', async (req, res) => {
     await ensureAppLinkSchema();
     const fail = (why) => {
@@ -1770,12 +1893,20 @@ a:hover{background:#2ea043}
     if (deviceRateLimited(req)) return fail('rate-limited');
     const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
     if (!code || code.length > 80) return fail('missing');
-    let row = null;
-    try {
-      row = await memoryGet('SELECT * FROM app_link_codes WHERE code = ?', [code]);
-    } catch {}
-    if (!row || Date.now() - Number(row.created_at || 0) > 60 * 1000) {
+    const row = await lookupAppLinkCode(code);
+    if (!row) {
       return fail('used/expired');
+    }
+    const wantsJson = req.headers.accept?.includes('application/json') || req.query.format === 'json';
+    if (!wantsJson) {
+      // Browser visit: do not sign in from a bare link (login CSRF). Show
+      // who this code belongs to and let the same-origin POST finish it.
+      const safeName = String(row.username || 'Member').replace(/[<>&"]/g, '');
+      const safeNext = typeof req.query.next === 'string' && isSafeRedirectTarget(req.query.next) ? req.query.next : '/';
+      const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+      return res.send(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirm sign-in</title>
+<style>*{margin:0;box-sizing:border-box}body{font-family:'Segoe UI',system-ui,sans-serif;background:#0d1117;color:#e6edf3;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px}.box{text-align:center;padding:2rem;border:1px solid #30363d;border-radius:16px;background:#161b22;max-width:420px;width:100%}h1{margin-bottom:.75rem;font-size:1.3rem}p{color:#8b949e;margin-bottom:1.25rem}button{padding:.7rem 1.4rem;border-radius:10px;font-weight:700;border:0;width:100%;background:#5865F2;color:#fff;font-size:1rem;cursor:pointer}</style></head>
+<body><div class="box"><h1>Sign in to MoonStomper?</h1><p>This code signs this browser in as <b>${safeName}</b>. Only confirm if you just asked for it.</p><form method="POST" action="/auth/device/confirm"><input type="hidden" name="code" value="${esc(code)}"><input type="hidden" name="next" value="${esc(safeNext)}"><button type="submit">Sign in as ${safeName}</button></form></div></body></html>`);
     }
     // The row this request deleted is the one it may use, so two requests with
     // the same code cannot both sign in.
@@ -1822,7 +1953,43 @@ a:hover{background:#2ea043}
     res.redirect(isSafeRedirectTarget(next) ? next : '/');
   });
 
-
+  app.post('/auth/device/confirm', async (req, res) => {
+    await ensureAppLinkSchema();
+    if (!deviceSameOrigin(req)) {
+      return res.status(403).send('This sign-in must be confirmed on the MoonStomper site.');
+    }
+    if (deviceRateLimited(req)) return res.redirect('/?login=expired');
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    if (!code || code.length > 80) return res.redirect('/?login=expired');
+    const row = await lookupAppLinkCode(code);
+    if (!row) return res.redirect('/?login=expired');
+    const spent = await memoryRun('DELETE FROM app_link_codes WHERE code = ?', [code]).catch(() => null);
+    if (!spent?.rowsAffected) return res.redirect('/?login=expired');
+    let managed = [], shared = [];
+    try { managed = JSON.parse(row.managed || '[]'); } catch {}
+    try { shared = JSON.parse(row.shared || '[]'); } catch {}
+    const devicePayload = {
+      userId: row.user_id,
+      username: row.username,
+      avatar: row.avatar || 'https://cdn.discordapp.com/embed/avatars/0.png',
+      role: row.role || 'user',
+      managedGuilds: managed,
+      sharedGuilds: shared
+    };
+    try {
+      const { ensureAccountForSession } = await import('../services/appAccounts.js');
+      await ensureAccountForSession(devicePayload);
+    } catch {}
+    const token = signAuthToken(devicePayload, { expiresIn: '7d', secret: JWT_SECRET });
+    res.cookie('jwt_token', token, {
+      httpOnly: true,
+      secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
+      sameSite: 'lax',
+      maxAge: 7 * 24 * 60 * 60 * 1000
+    });
+    const next = typeof req.body?.next === 'string' ? req.body.next : '/';
+    return res.redirect(isSafeRedirectTarget(next) ? next : '/');
+  });
 
 
 
@@ -1916,9 +2083,10 @@ a:hover{background:#2ea043}
       const selfNode = getSelf() || { id: 'self', priority: 99, url: null };
 
 
-      // Anyone can call this route. A warm-up may only pull the newest data, not
-      // push this host's copy, and only once in a while.
-      const wantsWarmup = req.query.warmup === '1' || /Staging|Prewarm/.test(req.get('user-agent') || '');
+      // /health stays public, but a warm-up pull needs the cluster secret:
+      // anyone can call this route, and a pull still costs GitHub quota.
+      const wantsWarmup = (req.query.warmup === '1' || /Staging|Prewarm/.test(req.get('user-agent') || ''))
+        && hasValidClusterSecret(req);
       if (wantsWarmup && Date.now() - lastWarmupPull > 5 * 60 * 1000) {
         lastWarmupPull = Date.now();
         import('../database/githubDbSync.js').then(m => m.pullFromGithub()).catch(() => null);
@@ -2461,7 +2629,8 @@ a:hover{background:#2ea043}
                   entityName: 'Where Winds Meet Gear',
                   fieldName: parts[0]?.trim() || 'Stat',
                   observedValue: parts[1]?.trim() || f.trim(),
-                  confidence: 0.92,
+                  // Read by an AI from a picture: needs a second person to agree.
+                  confidence: 0.8,
                   rawReason: `Discovered from web chat screenshot by @${username}`
                 };
               });
@@ -3104,7 +3273,7 @@ a:hover{background:#2ea043}
           return res.status(503).json({ error: 'API keys cannot be saved right now because encryption is not set up on this server.' });
         }
         const { updateGuildSettings } = await import('../services/guildService.js');
-        updateGuildSettings(guildId, config);
+        await updateGuildSettings(guildId, config);
       }
       guildCache.delete(`overview_${guildId}`);
       res.json({ success: true, message: 'Settings saved successfully!' });
@@ -3114,11 +3283,14 @@ a:hover{background:#2ea043}
     }
   });
 
+  const MODULE_REQUEST_LABELS = { ai: 'AI chat', nameplate: 'Profiles' };
+
   app.post('/api/guild/:guildId/request-module', requireGuildAccess, async (req, res) => {
     const { guildId } = req.params;
     const moduleKey = typeof req.body?.moduleKey === 'string' ? req.body.moduleKey.trim() : '';
-    if (!/^[A-Za-z0-9_-]{1,40}$/.test(moduleKey)) return res.status(400).json({ error: 'Unknown module.' });
-    const moduleLabel = String(req.body?.moduleLabel || moduleKey).slice(0, 60);
+    if (!Object.prototype.hasOwnProperty.call(MODULE_REQUEST_LABELS, moduleKey)) return res.status(400).json({ error: 'Unknown module.' });
+    // Label comes from the server allowlist, never from the request body.
+    const moduleLabel = MODULE_REQUEST_LABELS[moduleKey];
     try {
       const guild = clientInstance?.guilds?.cache?.get(guildId);
 
@@ -3183,7 +3355,7 @@ a:hover{background:#2ea043}
 
 
       const approval = await memoryGet('SELECT * FROM guild_approval WHERE guild_id = ?', [guildId]);
-      if (approval) {
+      if (approval && Object.prototype.hasOwnProperty.call(MODULE_REQUEST_LABELS, moduleKey)) {
         const modules = JSON.parse(approval.modules);
         modules[moduleKey] = approve;
         guildCache.delete(`overview_${guildId}`);
@@ -3443,6 +3615,8 @@ a:hover{background:#2ea043}
     res.json({ dbType: 'SQLite / Turso sync replica', connection: 'connected', memory: { size: memorySize, tables: memoryTables } });
   });
 
+  const quoteIdent = (name) => `"${String(name).replace(/"/g, '""')}"`;
+
   app.get('/api/database/tables/:dbType/:tableName', requireOwner, async (req, res) => {
     const { dbType, tableName } = req.params;
     if (dbType !== 'memory') return res.status(400).json({ error: 'Invalid database' });
@@ -3451,23 +3625,23 @@ a:hover{background:#2ea043}
     try {
       const tables = activeDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(t => t.name);
       if (!tables.includes(tableName)) return res.status(400).json({ error: 'Invalid table name' });
-      const columns = activeDb.pragma(`table_info(${tableName})`).map(c => c.name);
+      const columns = activeDb.pragma(`table_info(${quoteIdent(tableName)})`).map(c => c.name);
       const page = Math.max(1, parseInt(req.query.page) || 1);
       const limit = Math.max(1, Math.min(100, parseInt(req.query.limit) || 10));
       const offset = (page - 1) * limit;
       const search = req.query.search || '';
       const sortBy = req.query.sortBy || '';
       const sortOrder = req.query.sortOrder === 'desc' ? 'DESC' : 'ASC';
-      let query = `SELECT * FROM ${tableName}`;
-      let countQuery = `SELECT COUNT(*) as cnt FROM ${tableName}`;
+      let query = `SELECT * FROM ${quoteIdent(tableName)}`;
+      let countQuery = `SELECT COUNT(*) as cnt FROM ${quoteIdent(tableName)}`;
       const params = [];
       if (search && columns.length > 0) {
-        const likeClauses = columns.map(col => `${col} LIKE ?`).join(' OR ');
+        const likeClauses = columns.map(col => `${quoteIdent(col)} LIKE ?`).join(' OR ');
         query += ` WHERE ${likeClauses}`;
         countQuery += ` WHERE ${likeClauses}`;
         for (let i = 0; i < columns.length; i++) params.push(`%${search}%`);
       }
-      if (sortBy && columns.includes(sortBy)) query += ` ORDER BY ${sortBy} ${sortOrder}`;
+      if (sortBy && columns.includes(sortBy)) query += ` ORDER BY ${quoteIdent(sortBy)} ${sortOrder}`;
       query += ` LIMIT ${limit} OFFSET ${offset}`;
       const rows = activeDb.prepare(query).all(...params);
       const countResult = activeDb.prepare(countQuery).get(...params);
@@ -3493,26 +3667,37 @@ a:hover{background:#2ea043}
     try {
       const tables = activeDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(t => t.name);
       if (!tables.includes(tableName)) return res.status(400).send('Invalid table');
+      // Stop work as soon as the client goes away; yields between batches
+      // keep the event loop (and the close event) moving on large tables.
+      let clientGone = false;
+      req.on('close', () => { clientGone = true; });
+      const yieldToLoop = () => new Promise((resolve) => setImmediate(resolve));
       if (format === 'json') {
         res.setHeader('Content-disposition', `attachment; filename=${tableName}_export_${Date.now()}.json`);
         res.setHeader('Content-type', 'application/json');
-        const stmt = activeDb.prepare(`SELECT * FROM ${tableName}`);
+        const stmt = activeDb.prepare(`SELECT * FROM ${quoteIdent(tableName)}`);
         res.write('[\n');
         let first = true;
+        let batch = 0;
         for (const row of stmt.iterate()) {
+          if (clientGone) return res.end();
           if (!first) res.write(',\n');
           res.write('  ' + JSON.stringify(row));
           first = false;
+          if (++batch >= 100) { batch = 0; await yieldToLoop(); }
         }
+        if (clientGone) return res.end();
         res.write('\n]');
         return res.end();
       }
       res.setHeader('Content-disposition', `attachment; filename=${tableName}_export_${Date.now()}.csv`);
       res.setHeader('Content-type', 'text/csv');
-      const columns = activeDb.pragma(`table_info(${tableName})`).map(c => c.name);
-      res.write(columns.join(',') + '\n');
-      const stmt = activeDb.prepare(`SELECT * FROM ${tableName}`);
+      const columns = activeDb.pragma(`table_info(${quoteIdent(tableName)})`).map(c => c.name);
+      res.write(columns.map((c) => csvCell(c)).join(',') + '\n');
+      const stmt = activeDb.prepare(`SELECT * FROM ${quoteIdent(tableName)}`);
+      let batch = 0;
       for (const row of stmt.iterate()) {
+        if (clientGone) return res.end();
         const line = columns.map(col => {
           const val = row[col];
           if (val === null || val === undefined) return '';
@@ -3520,10 +3705,12 @@ a:hover{background:#2ea043}
           return csvCell(strVal);
         }).join(',') + '\n';
         res.write(line);
+        if (++batch >= 100) { batch = 0; await yieldToLoop(); }
       }
       return res.end();
     } catch (e) {
-      res.status(500).send('Export failed');
+      if (!res.headersSent) res.status(500).send('Export failed');
+      else { try { res.end(); } catch {} }
     }
   });
 
@@ -3735,6 +3922,8 @@ a:hover{background:#2ea043}
     return path.resolve(__dirname, '../../beta/mobile/MoonStomperChat-v0.1.34 (webpage based).apk');
   }
 
+  let downloadsInfoCache = null;
+
   app.get('/api/downloads/info', (req, res) => {
     const o = req.headers.origin;
     if (o && /^(https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?|capacitor:\/\/localhost|ionic:\/\/localhost)$/.test(o)) {
@@ -3744,6 +3933,11 @@ a:hover{background:#2ea043}
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
+    // Version files and asset stats change rarely; a short server-side
+    // cache keeps bursts of this endpoint off the synchronous filesystem.
+    if (downloadsInfoCache && Date.now() - downloadsInfoCache.at < 60000) {
+      return res.json(downloadsInfoCache.info);
+    }
     let versions = {};
     try {
       versions = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../beta/version.json'), 'utf8'));
@@ -3780,6 +3974,7 @@ a:hover{background:#2ea043}
       pc: statSafe(pcFile, 'MoonStomper-Setup.exe', versions.pc || '1.0.0'),
       mobile: statSafe(mobileFile, 'MoonStomper.apk', versions.mobile || '0.1.34')
     };
+    downloadsInfoCache = { at: Date.now(), info };
 
     res.json(info);
   });
@@ -3924,7 +4119,7 @@ a:hover{background:#2ea043}
 
   async function sendIndexHtml(res, req = null) {
     const htmlPath = path.join(__dirname, 'public', 'index.html');
-    let html = fs.readFileSync(htmlPath, 'utf8');
+    let html = await readCachedTextFile(htmlPath);
     html = bustAssetCache(html);
     const adsEnabled = await getAdsEnabled();
     html = injectAdsenseScript(html, {
@@ -4146,7 +4341,7 @@ a:hover{background:#2ea043}
     }
     let src;
     try {
-      src = fs.readFileSync(filePath, 'utf8');
+      src = await readCachedTextFile(filePath);
     } catch {
       return next();
     }
@@ -4224,7 +4419,12 @@ a:hover{background:#2ea043}
 
       res.setHeader('X-Content-Type-Options', 'nosniff');
       const uploadsRoot = path.join(__dirname, 'public', 'uploads') + path.sep;
-      if (filePath.startsWith(uploadsRoot)) {
+      // On case-insensitive filesystems the casing in the URL/path can
+      // differ from the on-disk root; compare lowercased there.
+      const isUpload = process.platform === 'win32'
+        ? filePath.toLowerCase().startsWith(uploadsRoot.toLowerCase())
+        : filePath.startsWith(uploadsRoot);
+      if (isUpload) {
         const { mime, inline } = safeServingType({ filename: filePath });
         res.setHeader('Content-Type', mime === 'text/plain' ? 'text/plain; charset=utf-8' : mime);
         res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${path.basename(filePath)}"`);
@@ -4550,7 +4750,7 @@ a:hover{background:#2ea043}
       }
       const storedBaseVersion = statedBase !== null ? statedBase : page.version;
 
-      const lastEdit = await memoryGet('SELECT MAX(created_at) as last FROM guide_changes WHERE user_id = ? AND status = \'PENDING\'', [req.user.userId]);
+      const lastEdit = await memoryGet('SELECT MAX(created_at) as last FROM guide_changes WHERE user_id = ?', [req.user.userId]);
       if (lastEdit?.last && (Date.now() - lastEdit.last) < 30000) {
         return res.status(429).json({error: 'Please wait 30 seconds between edit requests.'});
       }
@@ -4856,12 +5056,14 @@ a:hover{background:#2ea043}
         if (ownerUser) {
           const baseUrl = getCachedPrimaryUrl().replace(/\/+$/, '');
           const wikiUrl = baseUrl ? `${baseUrl}/wiki/?page=${encodeURIComponent(page.slug)}` : 'the dashboard wiki';
+          const dmText = (v) => String(v ?? '').replace(/[`*_~|>\\]/g, '').replace(/[\r\n]+/g, ' ').slice(0, 120);
           await ownerUser.send({
             content: `📝 **Wiki Approval Requested**\n\n` +
-              `**Page:** ${page.title}\n` +
-              `**Author:** <@${req.user.userId}> (${req.user.username || 'Unknown'})\n` +
-              `**Category:** ${page.category || 'General'}\n\n` +
-              `➡️ Review: ${wikiUrl}`
+              `**Page:** ${dmText(page.title)}\n` +
+              `**Author:** <@${req.user.userId}> (${dmText(req.user.username || 'Unknown')})\n` +
+              `**Category:** ${dmText(page.category || 'General')}\n\n` +
+              `➡️ Review: ${wikiUrl}`,
+            allowedMentions: { parse: [] }
           }).catch(() => {});
         }
       }
@@ -5087,11 +5289,13 @@ a:hover{background:#2ea043}
     try {
       const customRole = await memoryGet('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ? ORDER BY granted_at DESC LIMIT 1', [req.user.userId]);
       const isOwner = req.user.role === 'owner';
-      const isServerAdmin = req.user.role === 'server_admin';
-      const defaultRole = (isOwner || isServerAdmin) ? 'admin' : 'contributor';
+      // Effective role, matching requireWikiRole: bot owner is admin, every
+      // other user (including server admins) gets their row or contributor.
+      const effectiveRole = isOwner ? 'admin' : (customRole?.wiki_role || 'contributor');
       res.json({
-        role: customRole?.wiki_role || defaultRole,
-        isOwner: isOwner || isServerAdmin
+        role: effectiveRole,
+        isOwner,
+        isBotOwner: isOwner
       });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
@@ -5313,10 +5517,35 @@ a:hover{background:#2ea043}
     }
   }).single('file');
 
-  app.post('/api/wiki/media/upload', requireAuth, requireWikiRole('contributor'), async (req, res) => {
+  const wikiUploadLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 100,
+    standardHeaders: false,
+    legacyHeaders: false,
+    keyGenerator: (req) => `wiki-upload:${req.user?.userId || getClientIp(req)}`,
+    message: { error: 'Too many uploads. Please wait before uploading more media.' }
+  });
+  // Uploads are compressed in memory, so two run at a time. The others wait:
+  // the editor sends the pictures of a gallery all at once.
+  let wikiUploadsInFlight = 0;
+  async function waitForUploadSlot(res) {
+    for (let i = 0; i < 240 && wikiUploadsInFlight >= 2 && !res.destroyed; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    if (wikiUploadsInFlight >= 2 || res.destroyed) return false;
+    wikiUploadsInFlight++;
+    return true;
+  }
+
+  app.post('/api/wiki/media/upload', requireAuth, requireWikiRole('contributor'), wikiUploadLimiter, async (req, res) => {
     uploadMiddleware(req, res, async function (err) {
       if (err instanceof multer.MulterError) return res.status(400).json({ error: 'Upload failed' });
       else if (err) return res.status(400).json({ error: 'Upload failed' });
+      if (!(await waitForUploadSlot(res))) {
+        if (req.file?.path) fs.promises.unlink(req.file.path).catch(() => {});
+        if (!res.destroyed) res.status(429).json({ error: 'Uploads are busy right now. Please try again in a moment.' });
+        return;
+      }
 
 
 
@@ -5408,12 +5637,10 @@ a:hover{background:#2ea043}
           }
         }
 
-        const id = req.file
-          ? path.basename(req.file.filename, path.extname(req.file.filename))
+        const id = resolved.diskPath
+          ? path.basename(resolved.diskPath, path.extname(resolved.diskPath))
           : crypto.randomBytes(8).toString('hex');
-        const url = req.file
-          ? '/uploads/' + req.file.filename
-          : '/uploads/' + path.basename(resolved.diskPath || (id + resolved.ext));
+        const url = '/uploads/' + path.basename(resolved.diskPath || (id + resolved.ext));
         const finalUrl = await persistMedia({
           id, filename: resolved.originalName, url,
           mimeType: resolved.mimeType, buffer: resolved.buffer,
@@ -5425,6 +5652,8 @@ a:hover{background:#2ea043}
         if (req.file && req.file.path && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
         console.error('❌ Wiki media upload error:', e);
         res.status(500).json({ error: 'Operation failed' });
+      } finally {
+        wikiUploadsInFlight--;
       }
     });
   });
@@ -5546,8 +5775,7 @@ a:hover{background:#2ea043}
 
 
       const isUploader = String(media.uploaded_by || '') === String(req.user.userId);
-      const isPrivileged = req.user.role === 'owner'
-        || (req.user.role === 'server_admin' && await hasWikiRole(req, 'admin'));
+      const isPrivileged = req.user.role === 'owner' || await hasWikiRole(req, 'admin');
       if (!isUploader && !isPrivileged) {
         return res.status(403).json({ error: 'Not allowed to delete this media' });
       }
@@ -6075,7 +6303,7 @@ a:hover{background:#2ea043}
       const signupNote = String(note ?? '').slice(0, 500);
 
 
-      const VALID_STATUSES = ['accepted', 'waitlist', 'tentative', 'declined', 'absent'];
+      const VALID_STATUSES = ['accepted', 'waitlist', 'tentative', 'declined', 'absent', 'late'];
       if (!VALID_STATUSES.includes(status)) {
         return res.status(400).json({ error: `Invalid status. Must be one of: ${VALID_STATUSES.join(', ')}` });
       }
@@ -6480,13 +6708,7 @@ a:hover{background:#2ea043}
       const { randomUUID } = await import('crypto');
       const eventId = randomUUID();
 
-      const parseEventTime = (val) => {
-        if (!val) return null;
-        if (typeof val === 'number') return val;
-        const str = String(val).trim();
-        const parsed = new Date(str).getTime();
-        return isNaN(parsed) ? null : parsed;
-      };
+      const parseEventTime = (val) => parseEventTimeValue(val, req.body);
 
       // Events and tournaments go live immediately; drafts are not supported.
       const requestedStatus = req.body.status === undefined ? 'published' : req.body.status;
@@ -6623,13 +6845,7 @@ a:hover{background:#2ea043}
         }
       }
 
-      const parseEventTime = (val) => {
-        if (!val) return null;
-        if (typeof val === 'number') return val;
-        const str = String(val).trim();
-        const parsed = new Date(str).getTime();
-        return isNaN(parsed) ? null : parsed;
-      };
+      const parseEventTime = (val) => parseEventTimeValue(val, req.body);
 
       const terminalStatuses = ['completed', 'cancelled', 'deleted'];
       const terminalMsg = 'This event is completed or cancelled and can no longer be edited.';
@@ -7364,16 +7580,23 @@ a:hover{background:#2ea043}
       // Uploading needs admin rights, so removing one's own upload does too: a
       // former admin must not be able to delete the server's emojis.
       let mayDelete = isOwner;
-      if (!isOwner && String(sticker.uploaded_by) === String(req.user.userId)) {
+      if (!isOwner) {
         const guildBound = sticker.guild_id && sticker.guild_id !== 'global';
-        const verdict = guildBound ? await verifyGuildAdminLive(req.user, String(sticker.guild_id)) : 'ok';
-        if (verdict === 'unverifiable') {
-          return res.status(503).json({ error: 'Could not verify Discord permissions. Please try again.' });
+        const isUploader = String(sticker.uploaded_by) === String(req.user.userId);
+        // A current guild admin may remove any upload in their guild; an
+        // uploader may only remove their own, and only while still admin.
+        if (guildBound) {
+          const verdict = await verifyGuildAdminLive(req.user, String(sticker.guild_id));
+          if (verdict === 'unverifiable') {
+            return res.status(503).json({ error: 'Could not verify Discord permissions. Please try again.' });
+          }
+          mayDelete = verdict === 'ok';
+        } else {
+          mayDelete = isUploader;
         }
-        mayDelete = verdict === 'ok';
       }
       if (!mayDelete) {
-        return res.status(403).json({ error: 'Permission denied: Only the uploader (while a server admin) or the Bot Owner can delete this sticker.' });
+        return res.status(403).json({ error: 'Permission denied: Only a current admin of this server, the uploader while still an admin, or the Bot Owner can delete this sticker.' });
       }
 
 
@@ -7929,12 +8152,14 @@ a:hover{background:#2ea043}
         const display = ign !== p.username ? `${ign} (${p.username})` : p.username;
         const uid = (cached?.game_uid || '').trim();
         const stats = pStats.get(String(p.user_id)) || { wins: 0, losses: 0 };
+        // Game UID is personal: only event staff and the player themself see it.
+        const maySeeUid = canManage || (viewerId && String(p.user_id) === String(viewerId));
         return {
           user_id: p.user_id,
           username: p.username,
           ign,
           display,
-          uid: /^\d{10}$/.test(uid) ? uid : null,
+          uid: maySeeUid && /^\d{10}$/.test(uid) ? uid : null,
           status: p.status,
           approval_status: p.approval_status || 'approved',
           is_healer: effectiveHealerFlag(p),
@@ -8044,7 +8269,7 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.post('/api/tournament/:eventId/3v3/confirm-roles', optionalAuth, async (req, res) => {
+  app.post('/api/tournament/:eventId/3v3/confirm-roles', optionalAuth, requireSignedIn, async (req, res) => {
     try {
       const { getTournamentJudges, getParticipants, upsertParticipant, logRoleChange, getRoleAuditLogs } = await loadEventsDb();
       const event = await getEventWithPullRecovery(req.params.eventId);
@@ -8100,7 +8325,7 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.post('/api/tournament/:eventId/3v3/generate-teams', optionalAuth, async (req, res) => {
+  app.post('/api/tournament/:eventId/3v3/generate-teams', optionalAuth, requireSignedIn, async (req, res) => {
     try {
       const { getTournamentJudges, getParticipants, getTournamentMatches, updateParticipantStatus, updateEvent, clearTournamentMatches, createTournamentMatch } = await loadEventsDb();
       const event = await getEventWithPullRecovery(req.params.eventId);
@@ -8195,7 +8420,7 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.post('/api/tournament/:eventId/generate-matches', optionalAuth, async (req, res) => {
+  app.post('/api/tournament/:eventId/generate-matches', optionalAuth, requireSignedIn, async (req, res) => {
     try {
       const { getTournamentJudges } = await loadEventsDb();
       const event = await getEventWithPullRecovery(req.params.eventId);
@@ -8217,7 +8442,7 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.post('/api/tournament/:eventId/declare-winner', optionalAuth, async (req, res) => {
+  app.post('/api/tournament/:eventId/declare-winner', optionalAuth, requireSignedIn, async (req, res) => {
     const _t0 = Date.now();
     try {
       const { matchId, skipCooldown } = req.body || {};
@@ -8270,7 +8495,7 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.post('/api/tournament/:eventId/skip-cooldown', optionalAuth, async (req, res) => {
+  app.post('/api/tournament/:eventId/skip-cooldown', optionalAuth, requireSignedIn, async (req, res) => {
     try {
       const { matchId } = req.body || {};
       if (!matchId) return res.status(400).json({ error: 'matchId required' });
@@ -8302,7 +8527,7 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.post('/api/tournament/:eventId/cancel-match', optionalAuth, async (req, res) => {
+  app.post('/api/tournament/:eventId/cancel-match', optionalAuth, requireSignedIn, async (req, res) => {
     try {
       const { matchId } = req.body || {};
       if (!matchId) return res.status(400).json({ error: 'matchId required' });
@@ -8335,7 +8560,7 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.post('/api/tournament/:eventId/end', optionalAuth, async (req, res) => {
+  app.post('/api/tournament/:eventId/end', optionalAuth, requireSignedIn, async (req, res) => {
     try {
       const { getTournamentJudges, logEventAction } = await loadEventsDb();
       const event = await getEventWithPullRecovery(req.params.eventId);
@@ -8363,7 +8588,7 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.post('/api/tournament/:eventId/restart', optionalAuth, async (req, res) => {
+  app.post('/api/tournament/:eventId/restart', optionalAuth, requireSignedIn, async (req, res) => {
     try {
       const { targetRound = 'all' } = req.body || {};
       const { getTournamentJudges, logEventAction } = await loadEventsDb();
@@ -8395,7 +8620,7 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.post('/api/tournament/:eventId/reopen-match', optionalAuth, async (req, res) => {
+  app.post('/api/tournament/:eventId/reopen-match', optionalAuth, requireSignedIn, async (req, res) => {
     try {
       const { matchId, newWinnerId } = req.body || {};
       if (!matchId) return res.status(400).json({ error: 'matchId required' });
@@ -8428,7 +8653,7 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.post('/api/tournament/:eventId/judges', optionalAuth, async (req, res) => {
+  app.post('/api/tournament/:eventId/judges', optionalAuth, requireSignedIn, async (req, res) => {
     try {
       const { targetUserId } = req.body || {};
       const cleanUserId = String(targetUserId || '').replace(/[^0-9]/g, '');
@@ -8455,7 +8680,7 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.delete('/api/tournament/:eventId/judges/:judgeUserId', optionalAuth, async (req, res) => {
+  app.delete('/api/tournament/:eventId/judges/:judgeUserId', optionalAuth, requireSignedIn, async (req, res) => {
     try {
       const { judgeUserId } = req.params;
       const { getEvent, getTournamentJudges, removeTournamentJudge } = await loadEventsDb();
@@ -8479,7 +8704,7 @@ a:hover{background:#2ea043}
   });
 
 
-  app.get('/api/system/sync-status', optionalAuth, async (req, res) => {
+  app.get('/api/system/sync-status', optionalAuth, requireSignedIn, async (req, res) => {
     try {
       const userId = req.user ? String(req.user.userId) : null;
       const isOwner = userId && (userId === String(OWNER_ID) || req.user.role === 'owner');
@@ -8504,7 +8729,7 @@ a:hover{background:#2ea043}
     res.json({ version: BUILD_VERSION, adsEnabled, timestamp: Date.now() });
   });
 
-  app.post('/api/system/bump-cache-version', optionalAuth, (req, res) => {
+  app.post('/api/system/bump-cache-version', optionalAuth, requireSignedIn, (req, res) => {
     try {
       const userId = req.user ? String(req.user.userId) : null;
       const isOwner = userId && (userId === String(OWNER_ID) || req.user.role === 'owner');
@@ -8525,7 +8750,7 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.get('/api/admin/db-health', optionalAuth, async (req, res) => {
+  app.get('/api/admin/db-health', optionalAuth, requireSignedIn, async (req, res) => {
     try {
       const userId = req.user ? req.user.userId : null;
       const isOwner = userId && (req.user.role === 'owner' || String(userId) === String(OWNER_ID));
@@ -8675,6 +8900,8 @@ a:hover{background:#2ea043}
     if (_shuttingDown) { if (!embedded) process.exit(0); return; }
     _shuttingDown = true;
     console.log(`[Dashboard] Received ${signal} — closing HTTP server...`);
+    try { clearInterval(telemetryTimer); } catch {}
+    try { clearInterval(wsHeartbeat); } catch {}
     try { wss?.close(); } catch {}
     try { closeBetaStreams(); } catch {}
     shutdownVoice().catch(() => {});

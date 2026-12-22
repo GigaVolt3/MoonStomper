@@ -21,7 +21,7 @@ describe('computeGuildClaims', () => {
     });
   });
 
-  it('counts owner, Administrator, and ManageGuild as admin', () => {
+  it('counts only owner and Administrator as managed (ManageGuild stays a plain member)', () => {
     const claims = computeGuildClaims({
       userId: 'u1',
       ownerId: 'owner-1',
@@ -33,7 +33,8 @@ describe('computeGuildClaims', () => {
       ],
     });
     expect(claims.role).toBe('server_admin');
-    expect(claims.managedGuilds).toEqual(['g1', 'g2', 'g3']);
+    expect(claims.managedGuilds).toEqual(['g1', 'g2']);
+    expect(claims.sharedGuilds).toEqual(['g1', 'g2', 'g3']);
     expect(claims.allowed).toBe(true);
   });
 

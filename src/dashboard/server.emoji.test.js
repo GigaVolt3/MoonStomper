@@ -333,7 +333,7 @@ describe('DELETE /api/stickers/:stickerId', () => {
     expect(h.rest.delete).toHaveBeenCalledWith('/guilds/123456789012345678/stickers/st9');
   });
 
-  it('forbids deleting a row uploaded by someone else (non-owner)', async () => {
+  it('forbids deleting a row uploaded by someone else when no longer an admin', async () => {
     h.turso.memoryGet.mockResolvedValue({
       id: 'st3', guild_id: '123456789012345678', uploaded_by: 'someone-else', name: 'ms_tank',
       image_url: 'https://cdn.discordapp.com/emojis/x.png',
@@ -341,7 +341,7 @@ describe('DELETE /api/stickers/:stickerId', () => {
     });
 
     const res = await fetch(`${baseUrl}/api/stickers/st3`, {
-      method: 'DELETE', headers: { authorization: `Bearer ${strangerToken}` }
+      method: 'DELETE', headers: { authorization: `Bearer ${demotedToken}` }
     });
 
     expect(res.status).toBe(403);

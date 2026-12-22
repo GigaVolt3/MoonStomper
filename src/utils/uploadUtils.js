@@ -134,20 +134,56 @@ const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.s
 
 function isPlainText(buffer) {
   if (!buffer || buffer.length === 0) return false;
-  const sample = buffer.subarray(0, 8192);
-  if (sample.includes(0)) return false;
-  let printable = 0;
-  for (const byte of sample) {
-    if (byte === 0x09 || byte === 0x0a || byte === 0x0d) printable++;
-    else if (byte >= 0x20 && byte !== 0x7f) printable++;
+  if (buffer.includes(0)) return false;
+  // Sample both ends so binary tails are not missed on large files.
+  const samples = [buffer.subarray(0, 8192)];
+  if (buffer.length > 16384) samples.push(buffer.subarray(-8192));
+  for (const sample of samples) {
+    let printable = 0;
+    for (const byte of sample) {
+      if (byte === 0x09 || byte === 0x0a || byte === 0x0d) printable++;
+      else if (byte >= 0x20 && byte !== 0x7f) printable++;
+    }
+    if (printable / sample.length < 0.9) return false;
   }
-  return printable / sample.length >= 0.9;
+  return true;
 }
 
 
 function zipOfficeMime(buffer) {
-  if (buffer.indexOf('word/') !== -1) return DOCX_MIME;
-  if (buffer.indexOf('xl/') !== -1) return XLSX_MIME;
+  // Entry names come from the central directory (local headers only as a
+  // fallback for truncated archives). Raw file contents mentioning "word/"
+  // must not reclassify a plain zip as an Office document.
+  const names = [];
+  let eocd = -1;
+  for (let i = buffer.length - 22; i >= 0; i--) {
+    if (buffer.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd >= 0) {
+    const cdCount = buffer.readUInt16LE(eocd + 10);
+    let off = buffer.readUInt32LE(eocd + 16);
+    for (let n = 0; n < cdCount && off + 46 <= buffer.length; n++) {
+      if (buffer.readUInt32LE(off) !== 0x02014b50) break;
+      const nameLen = buffer.readUInt16LE(off + 28);
+      const extraLen = buffer.readUInt16LE(off + 30);
+      const commentLen = buffer.readUInt16LE(off + 32);
+      names.push(buffer.toString('utf8', off + 46, off + 46 + nameLen));
+      off += 46 + nameLen + extraLen + commentLen;
+    }
+  } else {
+    let off = 0;
+    for (let n = 0; n < 100 && off + 30 <= buffer.length; n++) {
+      if (buffer.readUInt32LE(off) !== 0x04034b50) break;
+      const nameLen = buffer.readUInt16LE(off + 26);
+      const extraLen = buffer.readUInt16LE(off + 28);
+      names.push(buffer.toString('utf8', off + 30, off + 30 + nameLen));
+      const compSize = buffer.readUInt32LE(off + 18);
+      if (compSize === 0xffffffff) break;
+      off += 30 + nameLen + extraLen + compSize;
+    }
+  }
+  if (names.some((n) => n.startsWith('word/'))) return DOCX_MIME;
+  if (names.some((n) => n.startsWith('xl/'))) return XLSX_MIME;
   return 'application/zip';
 }
 
@@ -337,7 +373,7 @@ export async function resolveUploadedFile({
     if (file) {
       ext = allowedExtension(file.originalname, allowedExts);
       if (!ext) throw new UploadValidationError('File type not allowed: ' + (file.originalname || 'unknown'));
-      buffer = fs.readFileSync(file.path);
+      buffer = await fs.promises.readFile(file.path);
       if (buffer.length > maxBytes) throw new UploadValidationError(`File too large. ${label} files are limited to ${Math.round(maxBytes / 1024 / 1024)} MB.`, 413);
       diskPath = file.path;
       originalName = file.originalname;
@@ -402,6 +438,20 @@ export async function resolveUploadedFile({
         mimeType = comp.mimeType;
         if (comp.width && comp.height) {
           meta = { ...meta, width: comp.width, height: comp.height, format: comp.format };
+        }
+        // The stored bytes are now WebP: name and disk path must say so too,
+        // or the file is later served/recorded under the old extension.
+        if (mimeType === 'image/webp') {
+          ext = '.webp';
+          originalName = `${originalName.replace(/\.[^.]*$/, '')}.webp`;
+          if (diskPath) {
+            const newPath = path.join(path.dirname(diskPath), randomFilename('.webp'));
+            if (file) {
+              await fs.promises.writeFile(newPath, buffer);
+              await fs.promises.unlink(diskPath).catch(() => {});
+            }
+            diskPath = newPath;
+          }
         }
       }
     }
@@ -651,6 +701,9 @@ function jpegDimensions(buf) {
   while (off + 9 < buf.length) {
     if (buf[off] !== 0xff) { off++; continue; }
     const marker = buf[off + 1];
+    // 0x00 is a stuffed byte and 0xff is fill padding: neither carries a
+    // length field, so stepping by a bogus length would skip the SOF segment.
+    if (marker === 0x00 || marker === 0xff) { off += 1; continue; }
     if (marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) { off += 2; continue; }
     const len = buf.readUInt16BE(off + 2);
     if (len < 2) break;
