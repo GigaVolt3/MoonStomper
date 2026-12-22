@@ -2,6 +2,8 @@ import { joinVoiceChannel, getVoiceConnection, VoiceConnectionStatus, VoiceConne
 import { WebSocketServer } from 'ws';
 import { Readable } from 'stream';
 import { memCheckpoint } from '../utils/resourceManager.js';
+import { PermissionFlagsBits } from '../utils/discordConstants.js';
+import { isBotOwner } from '../utils/constants.js';
 
 
 
@@ -360,6 +362,103 @@ function hasBridgeClients() {
   return false;
 }
 
+const SPEAK_MEMBER_TTL_MS = 60000;
+const SPEAK_MEMBER_CACHE_MAX = 200;
+
+function hasLeaderRole(member) {
+  try {
+    const roles = member?.roles?.cache;
+    if (!roles) return false;
+    const list = typeof roles.values === 'function' ? [...roles.values()] : [];
+    return list.some((r) => String(r?.name || '').toLowerCase() === 'leader');
+  } catch {
+    return false;
+  }
+}
+
+function isPrivilegedSpeaker(guild, member, uid, perms) {
+  if (isBotOwner(uid)) return true;
+  if (String(guild?.ownerId || '') === uid) return true;
+  if (!member) return false;
+  try {
+    if (member.permissions?.has?.(PermissionFlagsBits.Administrator)) return true;
+  } catch {}
+  try {
+    if (perms?.has?.(PermissionFlagsBits.Administrator)) return true;
+  } catch {}
+  return hasLeaderRole(member);
+}
+
+function lookupSpeakMember(binding, guild, uid) {
+  const cached = guild.members?.cache?.get?.(uid) || null;
+  if (cached) return { member: cached, known: true };
+  const local = binding?._speakMembers?.get?.(uid);
+  if (local && Date.now() - local.at < SPEAK_MEMBER_TTL_MS) {
+    return { member: local.member, known: true };
+  }
+  return { member: null, known: false };
+}
+
+function scheduleSpeakMemberFetch(binding, guild, uid) {
+  if (typeof guild.members?.fetch !== 'function') return;
+  const pending = binding._speakMemberFetches || (binding._speakMemberFetches = new Map());
+  if (pending.has(uid)) return;
+  const p = Promise.resolve()
+    .then(() => guild.members.fetch(uid))
+    .then((member) => {
+      const store = binding._speakMembers || (binding._speakMembers = new Map());
+      store.delete(uid);
+      store.set(uid, { member: member || null, at: Date.now() });
+      while (store.size > SPEAK_MEMBER_CACHE_MAX) store.delete(store.keys().next().value);
+    })
+    .catch(() => {})
+    .finally(() => {
+      pending.delete(uid);
+      if (!pending.size && binding._speakMemberFetches === pending) delete binding._speakMemberFetches;
+    });
+  pending.set(uid, p);
+  while (pending.size > SPEAK_MEMBER_CACHE_MAX) pending.delete(pending.keys().next().value);
+}
+
+// Members outside the small member cache are fetched once in the background.
+// Until that answer is there, `atConnect` counts: the server checked the Speak
+// permission when this person connected.
+function canMemberSpeak(binding, userId, atConnect = false) {
+  const guild = binding?.channelObj?.guild;
+  if (!guild) return true;
+  const uid = String(userId || '');
+  if (!uid) return false;
+  if (isPrivilegedSpeaker(guild, null, uid, null)) return true;
+  const { member, known } = lookupSpeakMember(binding, guild, uid);
+  if (!member) {
+    if (known) return false;
+    scheduleSpeakMemberFetch(binding, guild, uid);
+    return Boolean(atConnect);
+  }
+  let perms = null;
+  try {
+    perms = binding.channelObj?.permissionsFor?.(member);
+  } catch {}
+  if (isPrivilegedSpeaker(guild, member, uid, perms)) return true;
+  try {
+    return Boolean(perms?.has?.(PermissionFlagsBits.Speak));
+  } catch {
+    return false;
+  }
+}
+
+// Audio arrives about 50 times a second; permissions are looked up again every
+// few seconds, not for every packet.
+const SPEAK_RECHECK_MS = 5000;
+function socketMaySpeak(ws, binding, now = Date.now()) {
+  if (ws.speakCheckedAt === undefined || now - ws.speakCheckedAt >= SPEAK_RECHECK_MS || ws.speakChannelId !== binding.channelId) {
+    ws.speakCheckedAt = now;
+    ws.speakChannelId = binding.channelId;
+    ws.speakAllowed = canMemberSpeak(binding, ws.userId, ws.canSpeak);
+  }
+  return ws.speakAllowed;
+}
+
 function sendDiscordFrame(packet, guildId) {
   if (!anchorWs || anchorWs.readyState !== 1) return;
   if (anchorWs.guildId && guildId && anchorWs.guildId !== guildId) return;
@@ -390,6 +489,7 @@ export function startBridgeServer() {
     const u = new URL(request?.url || '', 'http://127.0.0.1');
     ws.guildId = u.searchParams.get('guildId') || null;
     ws.userId = u.searchParams.get('userId') || null;
+    ws.canSpeak = u.searchParams.get('canSpeak') === '1';
     ws.isAnchor = false;
     ws.helloDone = false;
     ws.on('message', (data, isBinary) => {
@@ -397,6 +497,7 @@ export function startBridgeServer() {
         if (!ws.isAnchor) return;
         const binding = findSessionBinding(ws.guildId);
         if (!binding?.connection) return;
+        if (!socketMaySpeak(ws, binding)) return;
         const conn = binding.connection;
         if (conn.state?.status !== VoiceConnectionStatus.Ready) return;
         const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
@@ -808,6 +909,23 @@ export function unbindVoiceChannel(guildId) {
   return true;
 }
 
+export function shutdownVoiceBridge() {
+  for (const guildId of [...pendingDisconnects.keys()]) cancelPendingDisconnect(guildId);
+  for (const guildId of [...bindings.keys()]) unbindVoiceChannel(guildId);
+  anchorWs = null;
+  for (const ws of [...standbyWs]) {
+    try { ws.terminate?.(); } catch {}
+  }
+  standbyWs.clear();
+  if (bridgeWss) {
+    for (const ws of [...(bridgeWss.clients || [])]) {
+      try { ws.terminate(); } catch {}
+    }
+    try { bridgeWss.close(); } catch {}
+    bridgeWss = null;
+  }
+}
+
 export function handleVoiceStateUpdate(oldState, newState) {
   const guild = newState.guild || oldState.guild;
   if (!guild) return;
@@ -872,6 +990,8 @@ export const _test = {
   cancelPendingDisconnect,
   armEmptyTimer,
   hasBridgeClients,
+  canMemberSpeak,
+  socketMaySpeak,
   setBridgeClients({ anchor = null, standby = [] } = {}) {
     anchorWs = anchor;
     standbyWs.clear();

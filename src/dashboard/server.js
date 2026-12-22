@@ -26,8 +26,8 @@ import { AD_CSP_EXTRAS, injectAdsenseScript, isAppEmbedQuery } from './adsConfig
 import { SERVER_PAGE_REDIRECTS, querySuffix } from './public/js/route-redirects.js';
 import { registerClusterRoutes } from './routes/cluster.js';
 import { registerOwnerRoutes } from './routes/owner.js';
-import { registerBetaRoutes } from './routes/beta.js';
-import { registerBetaVoiceRoutes, closeVoiceSignaling, authorizeVoiceBridge } from './routes/betaVoice.js';
+import { registerBetaRoutes, closeBetaStreams } from './routes/beta.js';
+import { registerBetaVoiceRoutes, shutdownVoice, authorizeVoiceBridge } from './routes/betaVoice.js';
 import { rejectUpgrade } from './routes/voiceUpgrade.js';
 import { registerNotificationRoutes } from './routes/notifications.js';
 import { registerInvitationRoutes } from './routes/invitations.js';
@@ -536,7 +536,7 @@ const performanceHistory = {
 let startCpuUsage = process.cpuUsage();
 let startCpuTime = process.hrtime();
 
-setInterval(() => {
+const performanceTimer = setInterval(() => {
   const elapUsage = process.cpuUsage(startCpuUsage);
   const elapTime = process.hrtime(startCpuTime);
   startCpuUsage = process.cpuUsage();
@@ -558,6 +558,7 @@ setInterval(() => {
     performanceHistory.timestamps.shift();
   }
 }, 5000);
+performanceTimer.unref?.();
 
 
 
@@ -1149,7 +1150,8 @@ export function startDashboardServer(clientInstanceParam) {
       const botClient = getClientInstance() || clientInstance;
       const verdict = await authorizeVoiceBridge(botClient, targetGuildId, decoded, { ownerId: OWNER_ID });
       if (!verdict.ok) {
-        const statusText = verdict.status === 404 ? 'Not Found'
+        const statusText = verdict.status === 401 ? 'Unauthorized'
+          : verdict.status === 404 ? 'Not Found'
           : verdict.status === 403 ? 'Forbidden'
             : 'Service Unavailable';
         socket.write(`HTTP/1.1 ${verdict.status} ${statusText}\r\n\r\n${verdict.error || ''}`);
@@ -1163,7 +1165,7 @@ export function startDashboardServer(clientInstanceParam) {
         const { startBridgeServer } = await import('../services/voiceBridge.js');
         startBridgeServer();
       } catch {}
-      const upstream = new WebSocket(`ws://127.0.0.1:${VOICE_BRIDGE_PORT}/?guildId=${encodeURIComponent(targetGuildId)}&userId=${encodeURIComponent(decoded.userId)}`);
+      const upstream = new WebSocket(`ws://127.0.0.1:${VOICE_BRIDGE_PORT}/?guildId=${encodeURIComponent(targetGuildId)}&userId=${encodeURIComponent(decoded.userId)}&canSpeak=${verdict.canSpeak ? '1' : '0'}`);
       let upstreamOpened = false;
 
       const dialTimer = setTimeout(() => {
@@ -4947,6 +4949,7 @@ a:hover{background:#2ea043}
       const deleteStatements = [
         { sql: 'DELETE FROM wiki_comments WHERE page_id = ?', args: [page.id] },
         { sql: 'DELETE FROM wiki_page_reactions WHERE page_id = ?', args: [page.id] },
+        { sql: 'DELETE FROM wiki_knowledge_proposals WHERE page_id = ?', args: [page.id] },
         { sql: 'DELETE FROM guide_versions WHERE guide_id = ?', args: [page.id] },
         { sql: 'DELETE FROM guide_contributors WHERE page_id = ?', args: [page.id] },
         { sql: 'DELETE FROM guide_changes WHERE guide_id = ?', args: [page.id] },
@@ -8673,7 +8676,8 @@ a:hover{background:#2ea043}
     _shuttingDown = true;
     console.log(`[Dashboard] Received ${signal} — closing HTTP server...`);
     try { wss?.close(); } catch {}
-    try { closeVoiceSignaling(); } catch {}
+    try { closeBetaStreams(); } catch {}
+    shutdownVoice().catch(() => {});
     try { closeMessagingHub(); } catch {}
 
     // No new requests from here on. Those already running get 3 seconds before

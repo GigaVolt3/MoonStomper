@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Database from 'libsql';
 import jwt from 'jsonwebtoken';
-import { registerBetaRoutes, bus, evictChannelWebhook, extractMediaUrls, storeDiscordMessage, resetBetaRateLimits } from './beta.js';
+import { registerBetaRoutes, bus, evictChannelWebhook, extractMediaUrls, storeDiscordMessage, resetBetaRateLimits, resetBetaBackfill } from './beta.js';
 import { resetMemberCache } from './betaAuth.js';
 import { isUserActive, resetPresenceForTests } from '../../services/discordPresence.js';
 import { ensureBetaSchema } from '../../database/betaChatDb.js';
@@ -30,6 +30,7 @@ beforeEach(() => {
   resetBetaRateLimits();
   resetRateLimiter();
   resetMemberCache();
+  resetBetaBackfill();
 });
 
 
@@ -318,6 +319,7 @@ describe('beta discord mirror', () => {
     await runLast(routes.get['/api/beta/servers/:guildId/:channelId/messages'], baseReq({
       params: { guildId: 'g1', channelId: 'c1' },
     }));
+    resetBetaBackfill();
     ch.messages.fetch = async () => new Map([
       ['m-old', { id: 'm-old', content: 'old', createdTimestamp: now - 60000, reference: null, member: null, author: { id: 'u2', username: 'Other' } }],
     ]);

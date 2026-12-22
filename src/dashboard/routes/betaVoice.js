@@ -3,6 +3,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { rejectUpgrade } from './voiceUpgrade.js';
 import { applyBetaCors } from './betaCors.js';
 import { deny, denyInternal } from './routeHelpers.js';
+import { isSessionRevoked } from '../../database/appChatDb.js';
 let _vb = null; async function vb() { return _vb ??= await import('../../services/voiceBridge.js'); }
 
 const ROOM_RE = /^[a-z0-9-]{1,32}$/;
@@ -12,6 +13,9 @@ const ROOM_RE = /^[a-z0-9-]{1,32}$/;
 const LOBBY_ROOM = 'vc-beta';
 const CHANNEL_ROOM_PREFIX = 'vc-';
 const MAX_PEERS = 32;
+const MAX_PEERS_PER_USER = 3;
+const MAX_STREAMS_PER_PEER = 4;
+const ACCESS_RECHECK_MS = 60000;
 const MAX_CHILDREN = 3;
 const MAX_HOPS = 4;
 const PEER_TTL_MS = 30000;
@@ -52,7 +56,68 @@ function turnEntriesFromEnv() {
 
 
 
+function isTransientDiscordError(err) {
+  if (!err) return false;
+  const status = Number(err.status);
+  if (status === 429 || status >= 500) return true;
+  const code = Number(err.code ?? err.status);
+  if (code === 429) return true;
+  if ([10003, 10004, 10007, 50001, 50013].includes(code)) return false;
+  if (err.code === 'ENOTFOUND' || err.code === 'ECONNRESET' || err.code === 'ETIMEDOUT') return true;
+  return !err.status || status >= 500;
+}
+
+function accessIsTemporary(access) {
+  const status = Number(access?.status);
+  return Boolean(access?.temporary) || status === 429 || status >= 500;
+}
+
+function hasLeaderRole(member) {
+  try {
+    const roles = member?.roles?.cache;
+    if (!roles) return false;
+    const list = typeof roles.values === 'function' ? [...roles.values()] : [];
+    return list.some((r) => String(r?.name || '').toLowerCase() === 'leader');
+  } catch {
+    return false;
+  }
+}
+
+function isGuildManager(guild, member, user) {
+  if (user?.role === 'owner') return true;
+  if (!member) return false;
+  try {
+    if (String(guild?.ownerId || '') === String(member.id || user?.userId)) return true;
+  } catch {}
+  try {
+    if (member.permissions?.has?.(PermissionFlagsBits.Administrator)) return true;
+  } catch {}
+  return hasLeaderRole(member);
+}
+
+function memberInBridge(guild, binding, userId) {
+  if (!binding) return false;
+  const uid = String(userId || '');
+  if (!uid) return false;
+  try {
+    if (String(binding.channelObj?.guild?.id || guild?.id || '') !== String(guild?.id || binding.channelObj?.guild?.id || '')) {
+      return false;
+    }
+    if (binding.channelObj?.members?.has?.(uid)) return true;
+  } catch {}
+  try {
+    if (guild?.voiceStates?.cache?.get?.(uid)?.channelId === binding.channelId) return true;
+  } catch {}
+  try {
+    if (guild?.members?.cache?.get?.(uid)?.voice?.channelId === binding.channelId) return true;
+  } catch {}
+  return false;
+}
+
 export async function authorizeVoiceBridge(client, guildId, user, { ownerId = '' } = {}) {
+  if (isSessionRevoked(user)) {
+    return { ok: false, status: 401, error: 'Your session has been revoked. Sign in again.' };
+  }
   if (!client || client.isDummy || !client.guilds?.cache) {
     return { ok: false, status: 503, error: 'Bot offline — try again shortly.' };
   }
@@ -95,22 +160,23 @@ export async function authorizeVoiceBridge(client, guildId, user, { ownerId = ''
   }
   if (!channel) return { ok: false, status: 503, error: 'Voice channel not ready' };
 
+  let canSpeak = isOwner;
   if (!isOwner) {
     let canConnect = false;
     try {
-      canConnect = Boolean(
-        channel.permissionsFor?.(member)?.has?.([
-          PermissionFlagsBits.ViewChannel,
-          PermissionFlagsBits.Connect,
-        ])
-      );
+      const perms = channel.permissionsFor?.(member);
+      canConnect = Boolean(perms?.has?.([
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.Connect,
+      ]));
+      canSpeak = Boolean(perms?.has?.(PermissionFlagsBits.Speak));
     } catch {}
     if (!canConnect) {
       return { ok: false, status: 403, error: 'No access to this voice channel' };
     }
   }
 
-  return { ok: true, guild, member, isOwner, channelId };
+  return { ok: true, guild, member, isOwner, channelId, canSpeak };
 }
 
 
@@ -231,17 +297,18 @@ function rateLimited(key, max = 300) {
   const fresh = b.filter((t) => now - t < 60000);
   fresh.push(now);
   buckets.set(key, fresh);
-  if (buckets.size > 2000) buckets.clear();
+  while (buckets.size > 2000) buckets.delete(buckets.keys().next().value);
   return fresh.length > max;
 }
-setInterval(() => {
+const bucketCleanupTimer = setInterval(() => {
   const now = Date.now();
   for (const [k, v] of buckets) {
     const fresh = v.filter((t) => now - t < 60000);
     if (!fresh.length) buckets.delete(k);
     else buckets.set(k, fresh);
   }
-}, 60000).unref?.();
+}, 60000);
+bucketCleanupTimer.unref?.();
 
 
 const rooms = new Map();
@@ -344,7 +411,7 @@ export function handleVoiceSignalUpgrade(request, socket, head) {
   );
   let user = null;
   try { user = verifyToken(cookies.jwt_token || ''); } catch {  }
-  if (!user?.userId) {
+  if (!user?.userId || isSessionRevoked(user)) {
     rejectUpgrade(socket, '401 Unauthorized');
     return;
   }
@@ -362,11 +429,40 @@ function attachVoiceSocket(ws, user) {
     alive: true,
     misses: 0,
     heartbeat: null,
+    lastAccessCheck: Date.now(),
+    checkingAccess: false,
   };
   wsSessions.set(ws, session);
   ws.on('pong', () => { session.alive = true; session.misses = 0; });
   ws.on('error', () => { try { ws.terminate(); } catch {  } });
 
+  const recheckSessionAccess = () => {
+    if (session.checkingAccess || !routeContext) return;
+    session.checkingAccess = true;
+    (async () => {
+      try {
+        for (const [roomId, peerId] of [...session.memberships]) {
+          const room = rooms.get(roomId);
+          const peer = room?.peers.get(peerId);
+          if (!room || !peer || !peerOwnedBy(peer, session.userId)) continue;
+          const meta = room.meta || {};
+          const access = await routeContext.authorizeVoiceRoom(
+            { user: session, headers: {} },
+            roomId,
+            { guildId: meta.guildId, channelId: meta.channelId },
+          );
+          if (access?.error && !accessIsTemporary(access)) {
+            session.memberships.delete(roomId);
+            purgePeer(roomId, peerId);
+          }
+        }
+      } catch {
+        // Keep peers when access cannot be checked because Discord is unavailable.
+      } finally {
+        session.checkingAccess = false;
+      }
+    })();
+  };
 
   const heartbeatMs = Math.max(5000, Number(process.env.VOICE_SIGNAL_HEARTBEAT_MS) || 25000);
   const beat = () => {
@@ -380,6 +476,22 @@ function attachVoiceSocket(ws, user) {
     } else {
       session.alive = false;
       try { ws.ping(); } catch {  }
+    }
+    if (session.memberships.size) {
+      const now = Date.now();
+      for (const [roomId, peerId] of [...session.memberships]) {
+        const room = rooms.get(roomId);
+        const peer = room?.peers.get(peerId);
+        if (!peer || !peerOwnedBy(peer, session.userId)) {
+          session.memberships.delete(roomId);
+          continue;
+        }
+        peer.lastSeen = now;
+      }
+      if (now - session.lastAccessCheck >= ACCESS_RECHECK_MS) {
+        session.lastAccessCheck = now;
+        recheckSessionAccess();
+      }
     }
   };
   session.tick = beat;
@@ -399,8 +511,17 @@ function attachVoiceSocket(ws, user) {
   ws.on('message', (raw) => {
     let msg;
     try { msg = JSON.parse(String(raw)); } catch { return; }
-    void handleVoiceMessage(ws, session, msg).catch((e) => {
-      wsSend(ws, { event: 'error', data: { error: e?.message || 'signaling failed' } });
+    if (rateLimited(`ws:${session.userId}`, 600)) {
+      wsSend(ws, { event: 'error', data: { error: 'Slow down — rate limited.' } });
+      return;
+    }
+    session.queue = (session.queue || Promise.resolve()).then(async () => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      try {
+        await handleVoiceMessage(ws, session, msg);
+      } catch (e) {
+        wsSend(ws, { event: 'error', data: { error: e?.message || 'signaling failed' } });
+      }
     });
   });
 }
@@ -411,11 +532,27 @@ export function closeVoiceSignaling() {
     try { clearInterval(session.heartbeat); } catch {  }
     try { ws.terminate(); } catch {  }
   }
+  closeAllSseStreams();
   wsSessions.clear();
   wsRooms.clear();
   voiceMembers.clear();
+  rooms.clear();
+  sseRooms.clear();
+  parentOverrides.clear();
+  peerMetrics.clear();
+  buckets.clear();
+  try { clearInterval(sweepTimer); } catch {  }
+  try { clearInterval(bucketCleanupTimer); } catch {  }
   try { voiceSignalWss?.close(); } catch {  }
   voiceSignalWss = null;
+}
+
+export async function shutdownVoice() {
+  closeVoiceSignaling();
+  try {
+    const mod = await vb();
+    mod.shutdownVoiceBridge?.();
+  } catch {}
 }
 
 
@@ -443,6 +580,10 @@ async function handleVoiceMessage(ws, session, msg) {
 
   if (event === 'voice:join') {
     if (!routeContext) return;
+    if (rateLimited(`wsjoin:${session.userId}:${roomId}`, 60)) {
+      wsSend(ws, { event: 'error', data: { error: 'Slow down — rate limited.' } });
+      return;
+    }
     const access = await routeContext.authorizeVoiceRoom({ user: session, headers: {} }, roomId, data);
     if (access.error) {
       wsSend(ws, { event: 'error', data: { error: access.error } });
@@ -498,6 +639,10 @@ async function handleVoiceMessage(ws, session, msg) {
   }
 
   if (event === 'voice:signal') {
+    if (rateLimited(`wssig:${session.userId}:${roomId}`, 300)) {
+      wsSend(ws, { event: 'error', data: { error: 'Slow down — rate limited.' } });
+      return;
+    }
     const to = String(data.to || '');
     const room = rooms.get(roomId);
     if (!room?.peers.has(to)) return;
@@ -551,9 +696,22 @@ function sseWrite(roomName, peerId, payload) {
     try {
 
 
-      if (write(frame) === false) subs.delete(write);
-    } catch { subs.delete(write); }
+      if (write(frame) === false) { subs.delete(write); write.close?.(); }
+    } catch { subs.delete(write); write.close?.(); }
   }
+}
+
+function closeAllSseStreams() {
+  for (const byPeer of [...sseRooms.values()]) {
+    for (const subs of [...byPeer.values()]) {
+      for (const write of [...subs]) {
+        try { write.close?.(); } catch {}
+      }
+      subs.clear();
+    }
+    byPeer.clear();
+  }
+  sseRooms.clear();
 }
 
 
@@ -616,6 +774,13 @@ function peerList(room) {
 function dropPeerSubscriptions(roomName, peerId) {
   const byPeer = sseRooms.get(roomName);
   if (!byPeer) return;
+  const subs = byPeer.get(peerId);
+  if (subs) {
+    for (const write of [...subs]) {
+      try { write.close?.(); } catch {}
+    }
+    subs.clear();
+  }
   byPeer.delete(peerId);
   if (!byPeer.size) sseRooms.delete(roomName);
 }
@@ -635,6 +800,9 @@ function purgePeer(roomName, peerId, now = Date.now()) {
   parentOverrides.get(roomName)?.delete(peerId);
   for (const [k, v] of [...(parentOverrides.get(roomName) || [])]) {
     if (v === peerId) parentOverrides.get(roomName).delete(k);
+  }
+  if (parentOverrides.get(roomName) && !parentOverrides.get(roomName).size) {
+    parentOverrides.delete(roomName);
   }
   const bye = {
     id: ++signalSeq,
@@ -668,7 +836,6 @@ function addPeerToRoom(roomName, user, body, opts = {}) {
   }
 
 
-  if (room.peers.size >= MAX_PEERS) return { status: 429, error: 'Voice room is full.' };
   room.meta = { guildId: body.guildId || null, channelId: body.channelId || null };
   const now = Date.now();
 
@@ -681,6 +848,13 @@ function addPeerToRoom(roomName, user, body, opts = {}) {
     if (resume || multiDeviceGhost || (sameDevice && peerOwnedBy(p, user.userId)) || stale) {
       purgePeer(roomName, existingId, now);
     }
+  }
+  const owned = [...room.peers.entries()]
+    .filter(([, p]) => peerOwnedBy(p, user.userId))
+    .sort((a, b) => a[1].joinedAt - b[1].joinedAt);
+  while (owned.length >= MAX_PEERS_PER_USER) {
+    const [oldestId] = owned.shift();
+    purgePeer(roomName, oldestId, now);
   }
   if (room.peers.size >= MAX_PEERS) return { status: 429, error: 'Voice room is full.' };
   const peerId = newPeerId();
@@ -742,9 +916,10 @@ function sweep(roomName) {
     sseRooms.delete(roomName);
   }
 }
-setInterval(() => {
+const sweepTimer = setInterval(() => {
   for (const name of [...rooms.keys()]) sweep(name);
-}, 15000).unref?.();
+}, 15000);
+sweepTimer.unref?.();
 
 function newPeerId() {
   return (
@@ -771,10 +946,30 @@ export function registerBetaVoiceRoutes(app, ctx) {
 
   async function guildContext(req, guildId) {
     const client = botClient();
-    if (!client) return { status: 503, error: 'Bot offline — try again shortly.' };
-    const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
+    if (!client) return { status: 503, error: 'Bot offline — try again shortly.', temporary: true };
+    let guild = client.guilds.cache.get(guildId) || null;
+    if (!guild) {
+      try {
+        guild = await client.guilds.fetch(guildId);
+      } catch (e) {
+        if (isTransientDiscordError(e)) {
+          return { status: 503, error: 'Discord is temporarily unavailable.', temporary: true };
+        }
+        guild = null;
+      }
+    }
     if (!guild) return { status: 404, error: 'Server not found' };
-    const member = guild.members.cache.get(req.user.userId) || await guild.members.fetch(req.user.userId).catch(() => null);
+    let member = guild.members.cache.get(req.user.userId) || null;
+    if (!member) {
+      try {
+        member = await guild.members.fetch(req.user.userId);
+      } catch (e) {
+        if (isTransientDiscordError(e)) {
+          return { status: 503, error: 'Discord is temporarily unavailable.', temporary: true };
+        }
+        member = null;
+      }
+    }
     if (!member && req.user.role !== 'owner') return { status: 403, error: 'No access to this server' };
     return { client, guild, member };
   }
@@ -814,9 +1009,11 @@ export function registerBetaVoiceRoutes(app, ctx) {
           channelName: details?.conversation?.title || 'Private Voice',
         };
       } catch (e) {
+        const status = e?.status || 403;
         return {
-          status: e?.status || 403,
+          status,
           error: e?.message || 'No access to this conversation.',
+          temporary: !e?.status || Number(e.status) >= 500 || Number(e.status) === 429,
         };
       }
     }
@@ -841,9 +1038,17 @@ export function registerBetaVoiceRoutes(app, ctx) {
     }
     const auth = await guildContext(req, guildId);
     if (auth.error) return auth;
-    const channel =
-      auth.guild.channels.cache.get(channelId) ||
-      (await auth.guild.channels.fetch(channelId).catch(() => null));
+    let channel = auth.guild.channels.cache.get(channelId) || null;
+    if (!channel && typeof auth.guild.channels.fetch === 'function') {
+      try {
+        channel = await auth.guild.channels.fetch(channelId);
+      } catch (e) {
+        if (isTransientDiscordError(e)) {
+          return { status: 503, error: 'Discord is temporarily unavailable.', temporary: true };
+        }
+        channel = null;
+      }
+    }
     if (!channel) return { status: 404, error: 'Voice channel not found' };
     const voiceTypes = new Set([ChannelType.GuildVoice, ChannelType.GuildStageVoice]);
     const voiceBased =
@@ -857,6 +1062,9 @@ export function registerBetaVoiceRoutes(app, ctx) {
         PermissionFlagsBits.Connect,
       ]);
       if (!ok) return { status: 403, error: 'No access to this voice channel.' };
+      if (!isGuildManager(auth.guild, auth.member, req.user) && !perms?.has?.(PermissionFlagsBits.Speak)) {
+        return { status: 403, error: 'You need the Speak permission to join this voice channel.' };
+      }
     }
     return { guildId, channelId, channelName: channel.name || channelId };
   }
@@ -933,6 +1141,17 @@ export function registerBetaVoiceRoutes(app, ctx) {
       if (!member && req.user.role !== 'owner') return deny(res, 403, 'No access to this server');
       const channel = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
       if (!channel) return res.status(404).json({ error: 'Voice channel not found' });
+      const voiceTypes = new Set([ChannelType.GuildVoice, ChannelType.GuildStageVoice]);
+      const voiceBased =
+        voiceTypes.has(channel.type) ||
+        (typeof channel.isVoiceBased === 'function' && channel.isVoiceBased());
+      if (!voiceBased) return res.status(400).json({ error: 'Not a voice channel.' });
+      if (!isGuildManager(guild, member, req.user)) {
+        const perms = channel.permissionsFor?.(member);
+        if (!perms?.has?.([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect])) {
+          return deny(res, 403, 'You do not have permission to move the bot to this voice channel.');
+        }
+      }
       const bot = guild.members.me || guild.members.cache.get(client.user?.id);
       if (bot && !channel.permissionsFor(bot)?.has([PermissionFlagsBits.Connect, PermissionFlagsBits.Speak])) {
         return deny(res, 403, `Bot lacks Connect or Speak permissions in #${channel.name}`);
@@ -957,6 +1176,11 @@ export function registerBetaVoiceRoutes(app, ctx) {
 
       const auth = await guildContext(req, guildId);
       if (auth.error) return res.status(auth.status).json({ error: auth.error });
+      const binding = (await vb()).getBinding(guildId);
+      const inBridge = memberInBridge(auth.guild, binding, req.user.userId);
+      if (!inBridge && !isGuildManager(auth.guild, auth.member, req.user)) {
+        return deny(res, 403, 'You do not have permission to disconnect the bot.');
+      }
       console.log(`[VoiceBridge] Disconnect requested by user ${req.user.userId} for guild ${guildId} (10s grace)`);
       const ok = (await vb()).scheduleVoiceDisconnect(guildId);
       res.json({ success: true, disconnected: ok, graceMs: 10000 });
@@ -1041,15 +1265,14 @@ export function registerBetaVoiceRoutes(app, ctx) {
     const roomName = String(req.params.room || '').toLowerCase();
     if (!ROOM_RE.test(roomName))
       return res.status(400).json({ error: 'Bad room name.' });
-    const clientKey = `${req.user.userId}:${req.body?.peerId || 'anon'}`;
-    if (rateLimited(clientKey, 300))
-      return res.status(429).json({ error: 'Slow down — rate limited.' });
     const { peerId, to, type, payload } = req.body || {};
     const room = rooms.get(roomName);
     if (!room || !peerId || !room.peers.has(peerId))
       return res.status(404).json({ error: 'Not in room. Re-join.' });
     if (!peerOwnedBy(room.peers.get(peerId), req.user.userId))
       return deny(res, 403, 'Peer does not belong to you.');
+    if (rateLimited(`${req.user.userId}:signal:${roomName}`, 300))
+      return res.status(429).json({ error: 'Slow down — rate limited.' });
     if (!to || !SIGNAL_TYPES.has(type))
       return res.status(400).json({ error: 'to + valid type required.' });
     if (to !== '*' && !room.peers.has(to)) {
@@ -1113,7 +1336,11 @@ export function registerBetaVoiceRoutes(app, ctx) {
       return res.status(404).json({ error: 'Not in room. Re-join.' });
     if (!peerOwnedBy(room.peers.get(peerId), req.user.userId))
       return deny(res, 403, 'Peer does not belong to you.');
+    if (rateLimited(`${req.user.userId}:events`, 60))
+      return res.status(429).json({ error: 'Slow down — rate limited.' });
     const me = room.peers.get(peerId);
+    if ((me.streams || 0) >= MAX_STREAMS_PER_PEER)
+      return res.status(429).json({ error: 'Too many voice streams.' });
     me.lastSeen = Date.now();
 
     res.setHeader('Content-Type', 'text/event-stream');
@@ -1124,6 +1351,7 @@ export function registerBetaVoiceRoutes(app, ctx) {
 
     let closed = false;
     let backpressured = false;
+    let hb = null;
     const destroyConsumer = () => {
       backpressured = true;
       try { res.destroy(); } catch {  }
@@ -1151,27 +1379,10 @@ export function registerBetaVoiceRoutes(app, ctx) {
     subs.add(write);
     me.streams = (me.streams || 0) + 1;
 
-
-    write(`data: ${JSON.stringify({
-      type: 'snapshot',
-      peers: peerList(room),
-      tree: computeTree(room, roomOverrides(roomName)),
-      now: Date.now(),
-    })}\n\n`);
-
-    const hb = setInterval(() => {
-      if (closed || res.writableEnded) return;
-
-
-      me.lastSeen = Date.now();
-      write(': ping\n\n');
-    }, 15000);
-    hb.unref?.();
-
     const cleanup = () => {
       if (closed) return;
       closed = true;
-      clearInterval(hb);
+      if (hb) clearInterval(hb);
       try { subs.delete(write); } catch {}
       me.streams = Math.max(0, (me.streams || 1) - 1);
       if (me.streams === 0) {
@@ -1184,6 +1395,60 @@ export function registerBetaVoiceRoutes(app, ctx) {
       if (!subs.size) byPeer.delete(peerId);
       if (!byPeer.size) sseRooms.delete(roomName);
     };
+    write.close = () => {
+      if (closed) return;
+      try { res.end?.(); } catch {}
+      cleanup();
+    };
+
+    write(`data: ${JSON.stringify({
+      type: 'snapshot',
+      peers: peerList(room),
+      tree: computeTree(room, roomOverrides(roomName)),
+      now: Date.now(),
+    })}\n\n`);
+
+    let lastAccessCheck = Date.now();
+    let checkingAccess = false;
+    const recheckAccess = async () => {
+      if (checkingAccess || closed) return;
+      checkingAccess = true;
+      try {
+        const meta = rooms.get(roomName)?.meta || {};
+        const access = await authorizeVoiceRoom(
+          {
+            user: { userId: req.user.userId, username: req.user.username, role: req.user.role },
+            headers: {},
+          },
+          roomName,
+          { guildId: meta.guildId, channelId: meta.channelId },
+        );
+        if (closed) return;
+        if (access?.error) {
+          if (!accessIsTemporary(access)) {
+            if (!purgePeer(roomName, peerId)) write.close?.();
+            return;
+          }
+        }
+        me.lastSeen = Date.now();
+      } catch {
+        // Keep the peer when access cannot be checked because Discord is unavailable.
+      } finally {
+        checkingAccess = false;
+      }
+    };
+
+    hb = setInterval(() => {
+      if (closed || res.writableEnded) return;
+      if (Date.now() - lastAccessCheck >= ACCESS_RECHECK_MS) {
+        lastAccessCheck = Date.now();
+        void recheckAccess();
+      }
+      me.lastSeen = Date.now();
+      write(': ping\n\n');
+    }, 15000);
+    hb.unref?.();
+
     req.on('close', cleanup);
     res.on('close', cleanup);
 
@@ -1369,6 +1634,7 @@ function computeProposals(roomName, room, tree) {
 export const __testOnly = {
   rooms, sweep, computeTree, computeProposals, scoreRelay, peerMetrics,
   buckets, sseRooms, sseSignal, wsRooms, voiceMembers, wsSessions,
+  parentOverrides,
   heartbeatVoiceSockets: () => { for (const s of wsSessions.values()) s.tick?.(); },
-  MAX_PEERS, MAX_CHILDREN, MAX_HOPS,
+  MAX_PEERS, MAX_PEERS_PER_USER, MAX_CHILDREN, MAX_HOPS, MAX_STREAMS_PER_PEER,
 };
