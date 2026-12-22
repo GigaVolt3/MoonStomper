@@ -70,7 +70,7 @@ class WwmGearAuditPanel extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: <Widget>[
                 Text(
-                  'UPGRADE TESTS',
+                  'Upgrade tests',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,

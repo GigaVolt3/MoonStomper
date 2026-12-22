@@ -127,15 +127,6 @@ class _WwmLinkScreenState extends State<WwmLinkScreen> {
     final ThemeData theme = Theme.of(context);
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: const Text('Link Where Winds Meet'),
-        actions: <Widget>[
-          TextButton(
-            onPressed: _linking ? null : _cancel,
-            child: const Text('Cancel'),
-          ),
-        ],
-      ),
       body: Column(
         children: <Widget>[
           Padding(
@@ -207,9 +198,9 @@ class _WwmLinkScreenState extends State<WwmLinkScreen> {
                   },
                 ),
                 if (_pageLoading || _linking)
-                  const Positioned.fill(
+                  Positioned.fill(
                     child: ColoredBox(
-                      color: Color(0x66000000),
+                      color: Colors.black.withValues(alpha: 0.4),
                       child: Center(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,

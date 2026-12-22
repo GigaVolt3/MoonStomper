@@ -59,6 +59,78 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
   bool _isLoadingMeta = true;
   bool _isSaving = false;
   String? _dialogError;
+  bool _allowPop = false;
+
+  late String _initIgn;
+  late String _initUid;
+  late String _initBio;
+  late String _initSect;
+  late String _initPrimary;
+  late String _initSecondary;
+  late String _initAvatar;
+  late List<String> _initSlots;
+  late List<String> _initPartners;
+  late List<String> _initDisciples;
+
+  void _takeSnapshot() {
+    _initIgn = _ignCtrl.text;
+    _initUid = _uidCtrl.text;
+    _initBio = _bioCtrl.text;
+    _initSect = _selectedSect;
+    _initPrimary = _selectedPrimary;
+    _initSecondary = _selectedSecondary;
+    _initAvatar = _avatarSource;
+    _initSlots = <String>[_slot1Name, _slot1Tier, _slot2Name, _slot2Tier, _slot3Name, _slot3Tier, _slot4Name, _slot4Tier];
+    _initPartners = List<String>.from(_partners);
+    _initDisciples = List<String>.from(_disciples);
+  }
+
+  bool get _isDirty {
+    bool eq(List<String> a, List<String> b) {
+      if (a.length != b.length) return false;
+      for (int i = 0; i < a.length; i++) {
+        if (a[i] != b[i]) return false;
+      }
+      return true;
+    }
+
+    return _ignCtrl.text != _initIgn ||
+        _uidCtrl.text != _initUid ||
+        _bioCtrl.text != _initBio ||
+        _selectedSect != _initSect ||
+        _selectedPrimary != _initPrimary ||
+        _selectedSecondary != _initSecondary ||
+        _avatarSource != _initAvatar ||
+        !eq(<String>[_slot1Name, _slot1Tier, _slot2Name, _slot2Tier, _slot3Name, _slot3Tier, _slot4Name, _slot4Tier], _initSlots) ||
+        !eq(_partners, _initPartners) ||
+        !eq(_disciples, _initDisciples);
+  }
+
+  Future<void> _requestClose() async {
+    if (!_isDirty) {
+      Navigator.pop(context);
+      return;
+    }
+    final bool discard = await showDialog<bool>(
+          context: context,
+          builder: (BuildContext ctx) => AlertDialog(
+            title: const Text('Discard changes?'),
+            content: const Text('You have unsaved changes. Discard them?'),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Keep editing'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Discard'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+    if (discard && mounted) Navigator.pop(context);
+  }
 
   @override
   void initState() {
@@ -96,6 +168,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
     _partners = List<String>.from(p.partners);
     _disciples = List<String>.from(p.disciples);
 
+    _takeSnapshot();
     _fetchMetadata();
   }
 
@@ -126,7 +199,9 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
             _sectsList =
                 (res['sects'] as List).map((e) => e.toString()).toList();
           }
+          final bool wasClean = !_isDirty;
           _matchSelectionsToLists();
+          if (wasClean) _takeSnapshot();
           _metaVersion++;
           if (res['users'] is List) {
             _registeredUsers = parseRegisteredUsers(res['users'] as List);
@@ -214,6 +289,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                 content: Text('Profile saved.'),
                 backgroundColor: AppColors.jade),
           );
+          _allowPop = true;
           widget.onSaved();
           Navigator.pop(context);
         }
@@ -349,7 +425,14 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
   Widget build(BuildContext context) {
     final double screenHeight = MediaQuery.sizeOf(context).height -
         MediaQuery.viewInsetsOf(context).bottom;
-    return Dialog(
+    return PopScope(
+      canPop: _allowPop,
+      onPopInvokedWithResult: (bool didPop, Object? result) async {
+        if (didPop) return;
+        await _requestClose();
+      },
+      child: Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       backgroundColor: AppColors.canvas,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
@@ -375,7 +458,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                   ),
                   IconButton(
                     icon: const Icon(Icons.close, size: 20),
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: _requestClose,
                   ),
                 ],
               ),
@@ -881,7 +964,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   TextButton(
-                    onPressed: _isSaving ? null : () => Navigator.pop(context),
+                    onPressed: _isSaving ? null : _requestClose,
                     child: const Text('Cancel'),
                   ),
                   const SizedBox(width: 12),
@@ -897,6 +980,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

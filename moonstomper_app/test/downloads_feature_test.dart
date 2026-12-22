@@ -69,7 +69,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Get the app'), findsOneWidget);
+    expect(find.text('Get the app'), findsNothing);
+    expect(find.text('Not available yet'), findsWidgets);
+    expect(find.text('Download Android APK (.apk)'), findsNothing);
     expect(find.text('PC Client'), findsOneWidget);
     expect(find.text('Mobile App'), findsOneWidget);
     expect(find.text('Use the web app'), findsOneWidget);

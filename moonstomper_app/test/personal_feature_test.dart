@@ -151,7 +151,6 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Advanced'), findsOneWidget);
       expect(find.text('API Keys'), findsWidgets);
       expect(find.text('groq (System Env)'), findsOneWidget);
       expect(find.text('ID: key-42'), findsOneWidget);

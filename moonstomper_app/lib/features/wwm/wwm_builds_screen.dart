@@ -263,13 +263,6 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
   Widget build(BuildContext context) {
 
     return Scaffold(
-
-      appBar: AppBar(
-
-        title: const Text('Where Winds Meet'),
-
-      ),
-
       body: ListenableBuilder(
 
         listenable: _controller,
@@ -424,7 +417,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
                 decoration: BoxDecoration(
 
-                  color: AppColors.goldGlow,
+                  color: AppColors.gold.withValues(alpha: 0.12),
 
                   shape: BoxShape.circle,
 
@@ -630,7 +623,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
       decoration: BoxDecoration(
 
-        color: AppColors.crimsonGlow,
+        color: AppColors.crimson.withValues(alpha: 0.12),
 
         borderRadius: BorderRadius.circular(12),
 
@@ -1156,7 +1149,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
         Text(
 
-          'MARTIAL ART',
+          'Martial art',
 
           style: TextStyle(
 
@@ -1616,13 +1609,18 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
         items: <DropdownMenuItem<String?>>[
           const DropdownMenuItem<String?>(
             value: null,
-            child: Text('Site default'),
+            child: Text('Site default', maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
           for (final WwmSetupChoice c in choices)
             DropdownMenuItem<String?>(
               value: c.value,
-              child: Text(c.label, overflow: TextOverflow.ellipsis),
+              child: Text(c.label, maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
+        ],
+        selectedItemBuilder: (BuildContext context) => <Widget>[
+          const Text('Site default', maxLines: 1, overflow: TextOverflow.ellipsis),
+          for (final WwmSetupChoice c in choices)
+            Text(c.label, maxLines: 1, overflow: TextOverflow.ellipsis),
         ],
         onChanged: (String? v) => onChanged(v),
       ),
@@ -1694,8 +1692,12 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
                 for (final String n in available)
                   DropdownMenuItem<String>(
                     value: n,
-                    child: Text(n, overflow: TextOverflow.ellipsis),
+                    child: Text(n, maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
+              ],
+              selectedItemBuilder: (BuildContext context) => <Widget>[
+                for (final String n in available)
+                  Text(n, maxLines: 1, overflow: TextOverflow.ellipsis),
               ],
               onChanged: (String? v) {
                 if (v == null) return;
@@ -1774,7 +1776,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Text(
-          'DPS OPTIONS BY MARTIAL ART',
+          'DPS options by martial art',
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w700,
@@ -1838,7 +1840,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
                   items: <DropdownMenuItem<String>>[
                     const DropdownMenuItem<String>(
                       value: null,
-                      child: Text('Site default (19)'),
+                      child: Text('Site default (19)', maxLines: 1, overflow: TextOverflow.ellipsis),
                     ),
                     for (final String level in kWwmBreakthroughs)
                       DropdownMenuItem<String>(
@@ -1847,7 +1849,20 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
                           level == kWwmHighestBreakthrough
                               ? '$level (highest)'
                               : level,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
+                      ),
+                  ],
+                  selectedItemBuilder: (BuildContext context) => <Widget>[
+                    const Text('Site default (19)', maxLines: 1, overflow: TextOverflow.ellipsis),
+                    for (final String level in kWwmBreakthroughs)
+                      Text(
+                        level == kWwmHighestBreakthrough
+                            ? '$level (highest)'
+                            : level,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                   ],
                   onChanged: (String? v) {
@@ -2001,7 +2016,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
         Text(
 
-          'SETTINGS',
+          'Settings',
 
           style: TextStyle(
 

@@ -270,11 +270,7 @@ void main() {
       },
     );
 
-    final List<FlutterErrorDetails> errors = <FlutterErrorDetails>[];
-    final void Function(FlutterErrorDetails)? oldHandler = FlutterError.onError;
-    FlutterError.onError = (FlutterErrorDetails details) => errors.add(details);
-    addTearDown(() => FlutterError.onError = oldHandler);
-
+    addTearDown(tester.view.reset);
     for (final Size vp in const <Size>[Size(1280, 800), Size(800, 600), Size(360, 640)]) {
       tester.view.physicalSize = vp;
       tester.view.devicePixelRatio = 1.0;
@@ -286,14 +282,17 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
 
       expect(find.text('YM4HTEP6H8'), findsAtLeastNWidgets(1));
       expect(find.text('Uncopied 1 of 2'), findsOneWidget);
       expect(find.text('You used 0 of 2'), findsOneWidget);
-      expect(find.text('Mark used'), findsNWidgets(2));
+      // Cards are built as they come near the screen, so scroll to one.
+      await tester.scrollUntilVisible(find.text('Mark used').first, 200,
+          scrollable: find.byType(Scrollable).first);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Mark used'), findsAtLeastNWidgets(1));
     }
-
-    expect(errors, isEmpty);
   });
 
   testWidgets('report sheet sends the picked reason and marks the code Reported',
@@ -490,7 +489,7 @@ void main() {
     expect(second.nextCode, isNull);
     expect(ctrl.carouselCode, isNull);
     expect(ctrl.carouselEntry, isNull);
-    expect(ctrl.carouselPositionLabel, 'All Done!');
+    expect(ctrl.carouselPositionLabel, 'All done');
     expect(copiedValues, <String>['YM4HTEP6H8', 'WEJQM7HX8P']);
     expect(postedUsed, <String>[
       '/api/codes/YM4HTEP6H8/used',

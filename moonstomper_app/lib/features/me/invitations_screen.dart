@@ -9,6 +9,7 @@ import '../../core/theme/app_typography.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_error_state.dart';
 import '../../widgets/app_overlay.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/skeleton_loader.dart';
@@ -197,26 +198,16 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
 
   Widget _header() {
     final int waiting = int.tryParse(_counts()['total']?.toString() ?? '') ?? 0;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Wrap(
+      spacing: 12,
+      runSpacing: 12,
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            const Expanded(
-              child: Text('Invitations',
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
-            ),
-            AppBadge(
-              label: waiting > 0 ? '$waiting waiting' : 'All caught up',
-              variant: waiting > 0
-                  ? AppBadgeVariant.danger
-                  : AppBadgeVariant.success,
-            ),
-          ],
+        AppBadge(
+          label: waiting > 0 ? '$waiting waiting' : 'All caught up',
+          variant: waiting > 0
+              ? AppBadgeVariant.danger
+              : AppBadgeVariant.success,
         ),
-        const SizedBox(height: 4),
-        Text('Partner, disciple and guild invites waiting for your answer.',
-            style: AppTypography.body13Secondary),
       ],
     );
   }
@@ -317,6 +308,7 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
                   children: <Widget>[
                     AppButton(
                       label: 'Accept',
+                      variant: AppButtonVariant.secondary,
                       isLoading: _busy.contains('/api/invitations/$id/accept'),
                       onPressed: busy ? null : () => _accept(invite),
                     ),
@@ -482,17 +474,10 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
       );
     }
     if (_failed) {
-      return ListView(
-        padding: AppSpacing.all16,
-        children: <Widget>[
-          EmptyState(
-            icon: Icons.error_outline,
-            title: 'Could not load invitations',
-            message: 'The server did not answer. Nothing was accepted or declined.',
-            actionLabel: 'Retry',
-            onAction: _load,
-          ),
-        ],
+      return AppErrorState(
+        title: 'Could not load invitations',
+        message: 'The server did not answer. Nothing was accepted or declined.',
+        onRetry: _load,
       );
     }
 
@@ -618,7 +603,7 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
                     style: AppTypography.heading15Bold),
                 const SizedBox(height: 6),
                 Text(
-                  'You can have 1 partner (Velvet Shade members can have up to 5 when every partner is also Velvet Shade) and up to 5 disciples. Invites expire after 7 days. Accepting links both profile cards; either player can remove the link later from Profile.',
+                  'You can have 1 partner and up to 5 disciples. Velvet Shade members can have up to 5 partners if every partner is also in Velvet Shade. Invites last 7 days. Accepting links both profiles. Either player can remove the link later from Profile.',
                   style: AppTypography.caption12Muted,
                 ),
                 const SizedBox(height: 12),

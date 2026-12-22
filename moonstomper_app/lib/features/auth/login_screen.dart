@@ -482,7 +482,8 @@ class _LoginScreenState extends State<LoginScreen> {
       backgroundColor: canvas,
       body: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 28.0),
+          padding: EdgeInsets.fromLTRB(
+              20, 28, 20, 28 + MediaQuery.viewInsetsOf(context).bottom),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
             child: AnimatedBuilder(
@@ -521,7 +522,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Codes, events, wiki and chat for Jade Lotus and friends.',
+                      'Sign in to use codes, events, wiki and chat.',
                       style: TextStyle(
                         fontSize: 14,
                         color: secondaryText,
@@ -569,7 +570,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         padding: AppSpacing.h16v12,
                         margin: AppSpacing.bottom20,
                         decoration: BoxDecoration(
-                          color: AppColors.crimsonGlow,
+                          color: AppColors.crimson.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: AppColors.crimson.withValues(alpha: 0.6),
@@ -604,13 +605,6 @@ class _LoginScreenState extends State<LoginScreen> {
                         color: surface,
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(color: border),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.3),
-                            blurRadius: 24,
-                            offset: const Offset(0, 8),
-                          ),
-                        ],
                       ),
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
@@ -835,7 +829,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: AppColors.violetGlow,
+                  color: AppColors.violet.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
@@ -850,8 +844,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   children: [
                     Text(
                       isReset
-                          ? 'Reset Your Password'
-                          : 'Check Your Discord DMs',
+                          ? 'Reset password'
+                          : 'Check your Discord messages',
                       style: AppTypography.heading15Bold,
                     ),
                     Text(
@@ -871,7 +865,7 @@ class _LoginScreenState extends State<LoginScreen> {
               padding: AppSpacing.all12,
               margin: const EdgeInsets.only(bottom: 14),
               decoration: BoxDecoration(
-                color: AppColors.crimsonGlow,
+                color: AppColors.crimson.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(
                   color: AppColors.crimson.withValues(alpha: 0.55),
@@ -881,7 +875,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Discord DM Could Not Be Delivered',
+                    'Message not delivered',
                     style: TextStyle(
                       color: AppColors.crimson,
                       fontWeight: FontWeight.w700,
@@ -909,7 +903,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       _dmInviteUrl!.startsWith('http')) ...[
                     const SizedBox(height: 10),
                     AppButton(
-                      label: 'Join Discord Server to Receive OTP',
+                      label: 'Join the Discord server',
                       icon: Icons.open_in_new,
                       variant: AppButtonVariant.secondary,
                       onPressed: () => _openInviteUrl(_dmInviteUrl!),

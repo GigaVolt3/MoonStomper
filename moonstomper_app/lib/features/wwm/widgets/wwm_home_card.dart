@@ -79,7 +79,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Text(
-                'WHERE WINDS MEET',
+                'Where Winds Meet',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,

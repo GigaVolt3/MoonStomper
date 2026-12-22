@@ -9,6 +9,7 @@ import '../../models/notification_model.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_error_state.dart';
 import '../../widgets/empty_state.dart';
 import 'date_sort.dart';
 import 'notification_settings_logic.dart';
@@ -22,10 +23,12 @@ class NotificationsInboxTab extends StatefulWidget {
     required this.onRefresh,
     required this.onNotificationTap,
     required this.onMarkRead,
+    this.loadError,
     this.onOpenSettings,
   });
 
   final bool isLoading;
+  final String? loadError;
   final List<NotificationModel> notifications;
   final Future<void> Function() onRefresh;
   final ValueChanged<NotificationModel> onNotificationTap;
@@ -75,17 +78,29 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
       date: (NotificationModel n) => n.createdAt,
       id: (NotificationModel n) => n.id,
     );
+    if (widget.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (widget.loadError != null && widget.notifications.isEmpty) {
+      return AppErrorState(
+        title: 'Could not load notifications',
+        message: widget.loadError!,
+        onRetry: widget.onRefresh,
+      );
+    }
     return RefreshIndicator(
       onRefresh: widget.onRefresh,
-      child: SingleChildScrollView(
-        padding: AppSpacing.all24,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 820),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Wrap(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 820),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: <Widget>[
@@ -98,7 +113,7 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                       ChoiceChip(
                         label: Text(option[1]),
                         selected: _filter == option[0],
-                        selectedColor: AppColors.goldGlow,
+                        selectedColor: AppColors.gold.withValues(alpha: 0.15),
                         labelStyle: TextStyle(
                           color: _filter == option[0]
                               ? AppColors.gold
@@ -108,37 +123,49 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                         onSelected: (_) =>
                             setState(() => _filter = option[0]),
                       ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                if (widget.isLoading) ...[
-                  const Center(child: CircularProgressIndicator()),
-                ] else if (filtered.isEmpty) ...[
-                  EmptyState(
-                    icon: Icons.notifications_none,
-                    title: _emptyTitle,
-                    message: _filter == 'all'
-                        ? 'You are completely caught up! New guild mentions and announcements will appear here.'
-                        : 'Nothing in this filter yet. Quiet categories may be filtering alerts; check Notification settings from Me.',
-                    actionLabel: 'Notification settings',
-                    onAction: widget.onOpenSettings,
+                    ],
                   ),
-                ] else ...[
-                  ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Expanded(
+            child: filtered.isEmpty
+                ? ListView(
+                    padding: AppSpacing.all24,
+                    children: <Widget>[
+                      Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 820),
+                          child: EmptyState(
+                            icon: Icons.notifications_none,
+                            title: _emptyTitle,
+                            message: _filter == 'all'
+                                ? 'You are all caught up. New mentions and announcements will appear here.'
+                                : 'Nothing here yet. Check your notification settings.',
+                            actionLabel: 'Notification settings',
+                            onAction: widget.onOpenSettings,
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : ListView.builder(
+                    padding: AppSpacing.all24,
                     itemCount: filtered.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
                     itemBuilder: (context, idx) {
                       final NotificationModel notif = filtered[idx];
-                      return InkWell(
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: InkWell(
                         onTap: () => widget.onNotificationTap(notif),
                         borderRadius: BorderRadius.circular(8),
                         child: AppCard(
                           borderColor: notif.isRead ? null : AppColors.gold,
                           backgroundColor: notif.isRead
                               ? null
-                              : AppColors.goldGlow.withValues(alpha: 0.08),
+                              : AppColors.gold.withValues(alpha: 0.08),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
@@ -147,7 +174,7 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                                 decoration: BoxDecoration(
                                   color: notif.isRead
                                       ? AppColors.cardHover
-                                      : AppColors.goldGlow,
+                                      : AppColors.gold.withValues(alpha: 0.15),
                                   shape: BoxShape.circle,
                                 ),
                                 child: Icon(
@@ -222,14 +249,11 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                             ],
                           ),
                         ),
-                      );
+                        ));
                     },
                   ),
-                ],
-              ],
-            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -520,7 +544,7 @@ class NotificationsSettingsTab extends StatelessWidget {
                     SwitchListTile(
                       title: const Text('Enable All Notifications'),
                       subtitle: const Text(
-                          'Global master killswitch for all push, in-app, and audio alerts.'),
+                          'Turn all push, in-app and sound alerts on or off.'),
                       value: masterEnabled,
                       activeThumbColor: AppColors.gold,
                       onChanged: onMasterChanged,

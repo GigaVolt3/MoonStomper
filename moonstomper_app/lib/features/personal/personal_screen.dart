@@ -6,6 +6,8 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_error_state.dart';
+import '../../widgets/app_overlay.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../widgets/app_text_field.dart';
 import 'personal_repository.dart';
@@ -185,27 +187,12 @@ class _PersonalScreenState extends State<PersonalScreen> {
     required String message,
     required bool destructive,
   }) async {
-    final bool? result = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext context) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            style: destructive
-                ? TextButton.styleFrom(foregroundColor: AppColors.crimson)
-                : null,
-            child: Text(destructive ? 'Delete' : 'Confirm'),
-          ),
-        ],
-      ),
+    return showDestructiveConfirm(
+      context,
+      title: title,
+      message: message,
+      confirmLabel: destructive ? 'Delete' : 'Confirm',
     );
-    return result ?? false;
   }
 
   void _toast(String message, {bool isError = false}) {
@@ -227,15 +214,6 @@ class _PersonalScreenState extends State<PersonalScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Padding(
-              padding: AppSpacing.sectionHeader,
-              child: Text(
-                'Advanced',
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-              ),
-            ),
             const TabBar(
               isScrollable: true,
               tabs: <Widget>[
@@ -278,7 +256,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'Free from the Groq Console. Enable all models so the AI cascade works correctly.',
+                'Free from the Groq Console. Turn on all models so the AI works correctly.',
               ),
               const SizedBox(height: 16),
               AppTextField(
@@ -600,22 +578,25 @@ class _PersonalScreenState extends State<PersonalScreen> {
             ),
           ],
         );
-        final Widget history = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            const SizedBox(height: 16),
-            Text('Recent Activity (Last 50)',
-                style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            if (overview.history.isEmpty)
-              const AppCard(child: Text('No activity yet.'))
-            else
-              ListView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: overview.history.length,
-                  itemBuilder: (BuildContext context, int index) {
-                    final CommandEntry entry = overview.history[index];
+        return ListView.builder(
+          padding: AppSpacing.all16,
+          itemCount: overview.history.length + 1,
+          itemBuilder: (BuildContext context, int index) {
+            if (index == 0) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  stats,
+                  const SizedBox(height: 16),
+                  Text('Recent activity (last 50)',
+                      style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 8),
+                  if (overview.history.isEmpty)
+                    const AppCard(child: Text('No activity yet.')),
+                ],
+              );
+            }
+            final CommandEntry entry = overview.history[index - 1];
                     return Padding(
                       padding: AppSpacing.bottom8,
                       child: AppCard(
@@ -644,16 +625,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
                         ),
                       ),
                     );
-                  },
-                ),
-          ],
-        );
-        return SingleChildScrollView(
-          padding: AppSpacing.all16,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[stats, history],
-          ),
+          },
         );
       },
     );
@@ -704,26 +676,6 @@ class _PersonalScreenState extends State<PersonalScreen> {
   }
 
   Widget _retry(String title, String error, Future<void> Function() retry) {
-    return Center(
-      child: Padding(
-        padding: AppSpacing.all24,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(Icons.error_outline, size: 44, color: AppColors.crimson),
-            const SizedBox(height: 12),
-            Text(title, style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 6),
-            Text(error, textAlign: TextAlign.center),
-            const SizedBox(height: 16),
-            AppButton(
-              label: 'Retry',
-              icon: Icons.refresh,
-              onPressed: retry,
-            ),
-          ],
-        ),
-      ),
-    );
+    return AppErrorState(title: title, message: error, onRetry: retry);
   }
 }

@@ -360,23 +360,39 @@ class CodesQuickCopyCarousel extends StatelessWidget {
                 ),
                 child: Column(
                   children: <Widget>[
-                    Text(
-                      isDone
-                          ? (hasActiveCodes ? 'All Done ✓' : 'No active codes')
-                          : current!.code,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.1,
-                        color: isDone
-                            ? AppColors.jade
-                            : (isDark
-                                ? AppColors.textPrimaryDark
-                                : AppColors.textPrimaryLight),
+                    if (isDone && hasActiveCodes)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: <Widget>[
+                          Icon(Icons.check, size: 20, color: AppColors.jade),
+                          const SizedBox(width: 8),
+                          Text(
+                            'All done',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.jade,
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Text(
+                        isDone ? 'No active codes' : current!.code,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.1,
+                          color: isDone
+                              ? AppColors.jade
+                              : (isDark
+                                  ? AppColors.textPrimaryDark
+                                  : AppColors.textPrimaryLight),
+                        ),
                       ),
-                    ),
                     const SizedBox(height: 6),
                     Text(
                       isDone

@@ -47,25 +47,9 @@ class WuxiaNameplateCard extends StatelessWidget {
         color: AppColors.wuxiaPlateBg,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: tierColor.withValues(alpha: 0.6), width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: tierColor.withValues(alpha: 0.15),
-            blurRadius: 20,
-            spreadRadius: 2,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Stack(
         children: [
-          Positioned(
-              top: 6, left: 6, child: _buildCornerOrnament(tierColor, 0)),
-          Positioned(
-              top: 6, right: 6, child: _buildCornerOrnament(tierColor, 1)),
-          Positioned(
-              bottom: 6, left: 6, child: _buildCornerOrnament(tierColor, 2)),
-          Positioned(
-              bottom: 6, right: 6, child: _buildCornerOrnament(tierColor, 3)),
           Padding(
             padding: AppSpacing.all24,
             child: Column(
@@ -82,13 +66,6 @@ class WuxiaNameplateCard extends StatelessWidget {
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         border: Border.all(color: tierColor, width: 2.5),
-                        boxShadow: [
-                          BoxShadow(
-                            color: tierColor.withValues(alpha: 0.4),
-                            blurRadius: 10,
-                            spreadRadius: 1,
-                          ),
-                        ],
                       ),
                       child: ClipOval(
                         child: profile.avatar.isNotEmpty
@@ -106,7 +83,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'WANDERER REGISTER',
+                          'Profile',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w800,
@@ -129,7 +106,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                               child: Text(
                                 profile.gameUsername.isNotEmpty
                                     ? profile.gameUsername
-                                    : 'Unregistered IGN',
+                                    : 'No in-game name set',
                                 style: TextStyle(
                                   fontSize: 20,
                                   fontWeight: FontWeight.bold,
@@ -141,12 +118,13 @@ class WuxiaNameplateCard extends StatelessWidget {
                             ),
                             if (isSelf && onEdit != null) ...[
                               const SizedBox(width: 8),
-                              InkWell(
-                                onTap: onEdit,
-                                borderRadius: BorderRadius.circular(4),
-                                child: Padding(
-                                  padding: EdgeInsets.all(4.0),
-                                  child: Icon(Icons.edit_note,
+                              SizedBox(
+                                width: 48,
+                                height: 48,
+                                child: IconButton(
+                                  onPressed: onEdit,
+                                  tooltip: 'Edit profile',
+                                  icon: Icon(Icons.edit_note,
                                       size: 18, color: AppColors.goldLight),
                                 ),
                               ),
@@ -626,29 +604,6 @@ class WuxiaNameplateCard extends StatelessWidget {
             fontWeight: FontWeight.bold,
             fontSize: 24,
             color: AppColors.goldLight),
-      ),
-    );
-  }
-
-  Widget _buildCornerOrnament(Color color, int corner) {
-    return Container(
-      width: 14,
-      height: 14,
-      decoration: BoxDecoration(
-        border: Border(
-          top: (corner == 0 || corner == 1)
-              ? BorderSide(color: color, width: 2)
-              : BorderSide.none,
-          bottom: (corner == 2 || corner == 3)
-              ? BorderSide(color: color, width: 2)
-              : BorderSide.none,
-          left: (corner == 0 || corner == 2)
-              ? BorderSide(color: color, width: 2)
-              : BorderSide.none,
-          right: (corner == 1 || corner == 3)
-              ? BorderSide(color: color, width: 2)
-              : BorderSide.none,
-        ),
       ),
     );
   }

@@ -8,6 +8,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_error_state.dart';
 import 'downloads_repository.dart';
 import '../../core/theme/app_typography.dart';
 
@@ -85,13 +86,6 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Text(
-              'Get the app',
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-            ),
-            const SizedBox(height: 4),
             Text(
               'Same account everywhere. Pick your device, or use the web app with no install.',
               style: AppTypography.secondaryText,
@@ -247,28 +241,40 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                 build.isWebpageBased ? 'Webpage Shell' : 'Native App',
                 badgeColor,
               ),
-              if (build.missing) _chip('Not published', AppColors.crimson),
+              if (build.missing || build.file.isEmpty)
+                _chip('Not available yet', AppColors.crimson),
             ],
           ),
           const SizedBox(height: 12),
           Text(description),
           const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: AppButton(
-              label: actionLabel,
-              icon: Icons.download,
-              variant: variant,
-              onPressed: () => _open(url, title),
+          if (build.missing || build.file.isEmpty) ...<Widget>[
+            Text(
+              'Not available yet',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary,
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
-          ...steps.map(
-            (String step) => Padding(
-              padding: AppSpacing.bottom4,
-              child: Text('• $step', style: AppTypography.caption12),
+          ] else ...<Widget>[
+            SizedBox(
+              width: double.infinity,
+              child: AppButton(
+                label: actionLabel,
+                icon: Icons.download,
+                variant: variant,
+                onPressed: () => _open(url, title),
+              ),
             ),
-          ),
+            const SizedBox(height: 12),
+            ...steps.map(
+              (String step) => Padding(
+                padding: AppSpacing.bottom4,
+                child: Text(step, style: AppTypography.caption12),
+              ),
+            ),
+          ],
           if (legacyFile != null && legacyFile.isNotEmpty) ...<Widget>[
             const Divider(height: 20),
             TextButton(
@@ -333,18 +339,10 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   }
 
   Widget _errorState() {
-    return AppCard(
-      child: Column(
-        children: <Widget>[
-          Icon(Icons.cloud_off, size: 44, color: AppColors.crimson),
-          const SizedBox(height: 10),
-          const Text('Could not reach update server.'),
-          const SizedBox(height: 4),
-          Text(_error ?? '', textAlign: TextAlign.center),
-          const SizedBox(height: 16),
-          AppButton(label: 'Retry', icon: Icons.refresh, onPressed: _load),
-        ],
-      ),
+    return AppErrorState(
+      title: 'Could not load downloads',
+      message: _error ?? 'Check your connection and try again.',
+      onRetry: _load,
     );
   }
 }

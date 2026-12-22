@@ -108,16 +108,9 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Link this device'),
-        leading: IconButton(
-          tooltip: 'Back',
-          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const Icon(Icons.arrow_back),
-        ),
-      ),
       body: SingleChildScrollView(
-        padding: AppSpacing.all16,
+        padding: EdgeInsets.fromLTRB(
+            16, 16, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 520),
@@ -169,7 +162,7 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Paste works. Paste a full 12-digit code and we fill it for you. A complete code is checked automatically.',
+            'Paste the full 12-digit code. We fill it for you and check it automatically.',
             style: TextStyle(fontSize: 14, height: 1.4),
           ),
           const SizedBox(height: 14),

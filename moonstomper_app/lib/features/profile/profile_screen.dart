@@ -10,6 +10,7 @@ import '../../models/profile_model.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_error_state.dart';
 import '../../widgets/app_text_field.dart';
 import '../../widgets/skeleton_loader.dart';
 import 'edit_nameplate_dialog.dart';
@@ -92,11 +93,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
             }
           });
         }
+      } else if (mounted) {
+        setState(() {
+          _errorMessage = 'Check your connection and try again.';
+          _isLoading = false;
+        });
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() {
-          _errorMessage = e.toString();
+          _errorMessage = 'Check your connection and try again.';
           _isLoading = false;
         });
       }
@@ -117,8 +123,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _myGuilds = guilds;
         _resolvedMainGuildId = res['resolvedMainGuildId']?.toString();
       });
-    } catch (e) {
-      debugPrint(e.toString());
+    } catch (_) {
+      if (mounted) {
+        setState(() => _errorMessage = 'Could not load your guilds.');
+      }
     }
   }
 
@@ -705,16 +713,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
 
     final AuthController auth = AuthController.instance;
-    final ProfileModel profile = _profile ??
-        ProfileModel(
-          userId: auth.user?.userId ?? '',
-          gameUsername: auth.user?.username ?? 'Celestial Wanderer',
-          sect: 'Wanderer',
-          level: 60,
-          primaryWeapon: 'Sword',
-          secondaryWeapon: 'Mo Blade',
-          bio: 'Wanderer roaming the martial realms of Where Winds Meet.',
-        );
+    if (_profile == null) {
+      return AppErrorState(
+        title: 'Could not load profile',
+        message: _errorMessage ?? 'Check your connection and try again.',
+        onRetry: _fetchProfile,
+      );
+    }
+    final ProfileModel profile = _profile!;
 
     final VacationStatus vac = profile.vacation;
     final LeaveStatus leave = profile.leave;
@@ -740,7 +746,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           padding: AppSpacing.h14v10,
                           margin: AppSpacing.bottom16,
                           decoration: BoxDecoration(
-                            color: AppColors.goldGlow,
+                            color: AppColors.gold.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
                                 color: AppColors.gold.withValues(alpha: 0.5)),
@@ -752,14 +758,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  'Using cached local profile. Connect to server to sync cloud changes.',
+                                  _errorMessage!,
                                   style: TextStyle(
                                       fontSize: 14, color: AppColors.gold),
                                 ),
                               ),
                               TextButton(
                                 onPressed: _fetchProfile,
-                                child: const Text('Retry Sync',
+                                child: const Text('Retry',
                                     style: AppTypography.caption12),
                               ),
                             ],
@@ -802,7 +808,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               Container(
                                 padding: AppSpacing.all16,
                                 decoration: BoxDecoration(
-                                  color: AppColors.crimsonGlow,
+                                  color: AppColors.crimson.withValues(alpha: 0.12),
                                   borderRadius: BorderRadius.circular(10),
                                   border: Border.all(
                                       color: AppColors.crimson
@@ -884,7 +890,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               Container(
                                 padding: AppSpacing.all16,
                                 decoration: BoxDecoration(
-                                  color: AppColors.azureGlow,
+                                  color: AppColors.azure.withValues(alpha: 0.12),
                                   borderRadius: BorderRadius.circular(10),
                                   border: Border.all(
                                       color: AppColors.azure

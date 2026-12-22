@@ -222,43 +222,55 @@ class _RedeemCodesScreenState extends State<RedeemCodesScreen> {
       child: SafeArea(
         child: RefreshIndicator(
           onRefresh: () => _controller.load(forceRefresh: true),
-          child: SingleChildScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: AppSpacing.all16,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1120),
-                child: _buildContent(),
-              ),
-            ),
-          ),
+          child: _buildContent(),
         ),
       ),
     );
   }
 
+  Widget _scrollBox(Widget child) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: AppSpacing.all16,
+      children: <Widget>[
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1120),
+            child: child,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildContent() {
     if (_controller.loading) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 48),
-        child: Center(child: CircularProgressIndicator()),
+      return _scrollBox(
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 48),
+          child: Center(child: CircularProgressIndicator()),
+        ),
       );
     }
 
     if (_controller.isUnavailable) {
-      return const CodesStatePanel(
-        icon: Icons.block,
-        title: 'Redeem codes are currently unavailable',
-        message: 'This feature is temporarily turned off. Check back later.',
+      return _scrollBox(
+        const CodesStatePanel(
+          icon: Icons.block,
+          title: 'Redeem codes are currently unavailable',
+          message: 'This feature is temporarily turned off. Check back later.',
+        ),
       );
     }
 
     if (_controller.error != null && _controller.codes.isEmpty) {
-      return CodesStatePanel(
-        icon: Icons.error_outline,
-        title: 'Could not load redeem codes',
-        message: _controller.error!,
-        onRetry: () => _controller.load(forceRefresh: true),
+      return _scrollBox(
+        CodesStatePanel(
+          icon: Icons.error_outline,
+          title: 'Could not load redeem codes',
+          message: _controller.error!,
+          onRetry: () => _controller.load(forceRefresh: true),
+        ),
       );
     }
 
@@ -269,142 +281,211 @@ class _RedeemCodesScreenState extends State<RedeemCodesScreen> {
         _controller.searchQuery.isEmpty &&
         _controller.activeTab == CodeFilterTab.all;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        CodesHeaderCard(
-          usedCount: _controller.usedActiveCount,
-          totalCount: _controller.activeTotalCount,
-          aggregateUsersUsed: _controller.stats.aggregateUsersUsed,
-          isGuest: _controller.isGuest,
-          isOffline: _controller.isOffline,
-          isStale: _controller.isStale,
-          pendingQueueCount: _controller.pendingActions.length,
-          updatedAt: _controller.updatedAt,
-          savedAt: _controller.savedAt,
-          refreshing: _controller.refreshing,
-          onRefresh: () => _controller.load(forceRefresh: true),
-          onSignIn: _openSignIn,
-        ),
-        const SizedBox(height: AppSpacing.md),
-        CodesQuickCopyCarousel(
-          entry: _controller.carouselEntry,
-          lastCopiedEntry: _controller.lastCopiedEntry,
-          positionLabel: _controller.carouselPositionLabel,
-          isNew: _controller.carouselEntry != null &&
-              _controller.isNewCode(_controller.carouselEntry!),
-          isDone: _controller.carouselEntry == null,
-          hasActiveCodes: _controller.allActiveCodes.isNotEmpty,
-          canPrevious: _controller.canCarouselPrevious,
-          canNext: _controller.canCarouselNext,
-          isBusy: _controller.carouselEntry != null &&
-              _controller.isCodeBusy(_controller.carouselEntry!.code),
-          onCopyAndAdvance: _copyCarousel,
-          onPrevious: () =>
-              _controller.moveCarousel(-1, preferUnused: false),
-          onNext: () => _controller.moveCarousel(1, preferUnused: true),
-          onReportLast: _controller.lastCopiedCode == null
-              ? null
-              : () => _reportCode(_controller.lastCopiedCode!),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        CodesFilterBar(
-          activeTab: _controller.activeTab,
-          allCount: _controller.activeTotalCount,
-          newCount: _controller.newActiveCount,
-          unusedCount: _controller.unusedActiveCount,
-          usedCount: _controller.usedActiveCount,
-          reportedCount: _controller.reportedActiveCount,
-          activeSort: _controller.sort,
-          searchController: _searchController,
-          searchQuery: _controller.searchQuery,
-          onTabChanged: _controller.setTab,
-          onSortChanged: _controller.setSort,
-          onSearchChanged: _controller.setSearchQuery,
-        ),
-        const SizedBox(height: AppSpacing.md),
-        if (_controller.activeTab != CodeFilterTab.expired) ...<Widget>[
-          if (activeList.isEmpty &&
-              (_controller.activeTab != CodeFilterTab.all ||
-                  expiredList.isEmpty))
-            CodesStatePanel(
-              icon: nothingAtAll
-                  ? Icons.confirmation_number_outlined
-                  : (_controller.searchQuery.isNotEmpty
-                      ? Icons.search_off
-                      : Icons.filter_list_off),
-              title: nothingAtAll
-                  ? 'No codes yet'
-                  : (_controller.searchQuery.isNotEmpty
-                      ? 'No codes match this search'
-                      : 'No codes in this filter'),
-              message: nothingAtAll
-                  ? 'New codes appear here when events and rewards are posted. You can read the wiki in the meantime, or check back after the next event.'
-                  : (_controller.searchQuery.isNotEmpty
-                      ? 'Try clearing your search, or switch to All to see every code.'
-                      : 'You have no codes here yet. Try All, or refresh to check for new event codes.'),
-              onRetry: nothingAtAll
-                  ? () => _controller.load(forceRefresh: true)
-                  : null,
-            )
-          else if (activeList.isNotEmpty)
-            _buildCardGrid(
-              activeList,
-              isExpiredSection: false,
-            ),
-        ],
-        if ((_controller.activeTab == CodeFilterTab.all ||
-                _controller.activeTab == CodeFilterTab.expired) &&
-            expiredList.isNotEmpty) ...<Widget>[
-          const SizedBox(height: AppSpacing.md),
-          _buildExpiredSection(expiredList),
-        ] else if (_controller.activeTab == CodeFilterTab.expired &&
-            expiredList.isEmpty)
-          const CodesStatePanel(
-            icon: Icons.history,
-            title: 'No expired codes',
-            message: 'No archived codes match your search.',
+    Widget box(Widget child) => Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1120),
+            child: child,
           ),
-        const SizedBox(height: AppSpacing.lg),
-        Text(
-          'Codes mirrored from yar.gg (codes.yar.gg)',
-          textAlign: TextAlign.center,
-          style: AppTypography.secondaryText.copyWith(fontSize: 12),
-        ),
-      ],
+        );
+
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double inner = constraints.maxWidth - 32 < 1120
+            ? constraints.maxWidth - 32
+            : 1120;
+        final int cols = inner >= 920 ? 2 : 1;
+        return CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: <Widget>[
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                child: box(
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      CodesHeaderCard(
+                        usedCount: _controller.usedActiveCount,
+                        totalCount: _controller.activeTotalCount,
+                        aggregateUsersUsed: _controller.stats.aggregateUsersUsed,
+                        isGuest: _controller.isGuest,
+                        isOffline: _controller.isOffline,
+                        isStale: _controller.isStale,
+                        pendingQueueCount: _controller.pendingActions.length,
+                        updatedAt: _controller.updatedAt,
+                        savedAt: _controller.savedAt,
+                        refreshing: _controller.refreshing,
+                        onRefresh: () => _controller.load(forceRefresh: true),
+                        onSignIn: _openSignIn,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      CodesQuickCopyCarousel(
+                        entry: _controller.carouselEntry,
+                        lastCopiedEntry: _controller.lastCopiedEntry,
+                        positionLabel: _controller.carouselPositionLabel,
+                        isNew: _controller.carouselEntry != null &&
+                            _controller.isNewCode(_controller.carouselEntry!),
+                        isDone: _controller.carouselEntry == null,
+                        hasActiveCodes: _controller.allActiveCodes.isNotEmpty,
+                        canPrevious: _controller.canCarouselPrevious,
+                        canNext: _controller.canCarouselNext,
+                        isBusy: _controller.carouselEntry != null &&
+                            _controller.isCodeBusy(_controller.carouselEntry!.code),
+                        onCopyAndAdvance: _copyCarousel,
+                        onPrevious: () =>
+                            _controller.moveCarousel(-1, preferUnused: false),
+                        onNext: () => _controller.moveCarousel(1, preferUnused: true),
+                        onReportLast: _controller.lastCopiedCode == null
+                            ? null
+                            : () => _reportCode(_controller.lastCopiedCode!),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      CodesFilterBar(
+                        activeTab: _controller.activeTab,
+                        allCount: _controller.activeTotalCount,
+                        newCount: _controller.newActiveCount,
+                        unusedCount: _controller.unusedActiveCount,
+                        usedCount: _controller.usedActiveCount,
+                        reportedCount: _controller.reportedActiveCount,
+                        activeSort: _controller.sort,
+                        searchController: _searchController,
+                        searchQuery: _controller.searchQuery,
+                        onTabChanged: _controller.setTab,
+                        onSortChanged: _controller.setSort,
+                        onSearchChanged: _controller.setSearchQuery,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.md)),
+            if (_controller.activeTab != CodeFilterTab.expired) ...<Widget>[
+              if (activeList.isEmpty &&
+                  (_controller.activeTab != CodeFilterTab.all ||
+                      expiredList.isEmpty))
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: box(
+                      CodesStatePanel(
+                        icon: nothingAtAll
+                            ? Icons.confirmation_number_outlined
+                            : (_controller.searchQuery.isNotEmpty
+                                ? Icons.search_off
+                                : Icons.filter_list_off),
+                        title: nothingAtAll
+                            ? 'No codes yet'
+                            : (_controller.searchQuery.isNotEmpty
+                                ? 'No codes match this search'
+                                : 'No codes in this filter'),
+                        message: nothingAtAll
+                            ? 'New codes appear here when events and rewards are posted. You can read the wiki in the meantime, or check back after the next event.'
+                            : (_controller.searchQuery.isNotEmpty
+                                ? 'Try clearing your search, or switch to All to see every code.'
+                                : 'You have no codes here yet. Try All, or refresh to check for new event codes.'),
+                        onRetry: nothingAtAll
+                            ? () => _controller.load(forceRefresh: true)
+                            : null,
+                      ),
+                    ),
+                  ),
+                )
+              else if (activeList.isNotEmpty)
+                _sliverCards(activeList, isExpiredSection: false, cols: cols),
+            ],
+            if (_controller.activeTab == CodeFilterTab.all &&
+                expiredList.isNotEmpty) ...<Widget>[
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: box(
+                    InkWell(
+                      onTap: () => _controller.setExpiredExpanded(
+                          !_controller.expiredExpanded),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: Text('Expired codes (${expiredList.length})'),
+                            ),
+                            Icon(_controller.expiredExpanded
+                                ? Icons.expand_less
+                                : Icons.expand_more),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (_controller.expiredExpanded)
+                _sliverCards(expiredList, isExpiredSection: true, cols: cols),
+            ] else if (_controller.activeTab == CodeFilterTab.expired &&
+                expiredList.isNotEmpty)
+              _sliverCards(expiredList, isExpiredSection: true, cols: cols)
+            else if (_controller.activeTab == CodeFilterTab.expired &&
+                expiredList.isEmpty)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16),
+                  child: CodesStatePanel(
+                    icon: Icons.history,
+                    title: 'No expired codes',
+                    message: 'No archived codes match your search.',
+                  ),
+                ),
+              ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: AppSpacing.all16,
+                child: Text(
+                  'Codes mirrored from yar.gg (codes.yar.gg)',
+                  textAlign: TextAlign.center,
+                  style: AppTypography.secondaryText.copyWith(fontSize: 12),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
-  Widget _buildCardGrid(
+  Widget _sliverCards(
     List<RedeemCodeEntry> items, {
     required bool isExpiredSection,
+    required int cols,
   }) {
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        final int cols = constraints.maxWidth >= 920
-            ? 2
-            : 1;
-        if (cols == 1) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: items.map((RedeemCodeEntry item) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                child: _buildItemCard(item, isExpiredSection),
-              );
-            }).toList(),
-          );
-        }
-        final double width = (constraints.maxWidth - AppSpacing.md) / 2;
-        return Wrap(
-          spacing: AppSpacing.md,
-          runSpacing: AppSpacing.sm,
-          children: items.map((RedeemCodeEntry item) {
-            return SizedBox(
-              width: width,
-              child: _buildItemCard(item, isExpiredSection),
-            );
-          }).toList(),
+    final int rows = (items.length + cols - 1) ~/ cols;
+    return SliverList.builder(
+      itemCount: rows,
+      itemBuilder: (BuildContext context, int row) {
+        final int start = row * cols;
+        final int end = (start + cols).clamp(0, items.length);
+        final List<RedeemCodeEntry> chunk = items.sublist(start, end);
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, AppSpacing.sm),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1120),
+              child: cols == 1
+                  ? _buildItemCard(chunk.first, isExpiredSection)
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Expanded(child: _buildItemCard(chunk[0], isExpiredSection)),
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(
+                          child: chunk.length > 1
+                              ? _buildItemCard(chunk[1], isExpiredSection)
+                              : const SizedBox(),
+                        ),
+                      ],
+                    ),
+            ),
+          ),
         );
       },
     );
@@ -427,20 +508,6 @@ class _RedeemCodesScreenState extends State<RedeemCodesScreen> {
     );
   }
 
-  Widget _buildExpiredSection(List<RedeemCodeEntry> expiredList) {
-    if (_controller.activeTab == CodeFilterTab.expired) {
-      return _buildCardGrid(expiredList, isExpiredSection: true);
-    }
-    return ExpansionTile(
-      initiallyExpanded: _controller.expiredExpanded,
-      onExpansionChanged: _controller.setExpiredExpanded,
-      title: Text('Expired codes (${expiredList.length})'),
-      childrenPadding: const EdgeInsets.only(top: AppSpacing.sm),
-      children: <Widget>[
-        _buildCardGrid(expiredList, isExpiredSection: true),
-      ],
-    );
-  }
 }
 
 /// One report sheet: plain reasons in a radiogroup, then a gold Send report.

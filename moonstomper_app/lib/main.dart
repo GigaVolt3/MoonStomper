@@ -19,6 +19,7 @@ import 'core/theme/app_theme.dart';
 import 'core/theme/theme_tokens.dart';
 import 'core/updates/update_service.dart';
 import 'core/services/voice_call_service.dart';
+import 'features/notifications/notification_payload_route.dart';
 import 'features/messages/messages_controller.dart';
 import 'features/wwm/wwm_controller.dart';
 import 'state/auth_controller.dart';
@@ -183,23 +184,8 @@ class MoonStomperApp extends StatefulWidget {
 class _MoonStomperAppState extends State<MoonStomperApp> {
   late final GoRouter _router;
 
-  void _routeFromNotificationPayload(Map<String, dynamic> payload) {
-    final String? channelId = payload['channelId']?.toString();
-    final String? eventId = payload['eventId']?.toString();
-    final String? pageSlug = payload['pageSlug']?.toString();
-    final String? conversationId = payload['conversationId']?.toString();
-    if (conversationId != null && conversationId.isNotEmpty) {
-      _router.go('/community-chat?dm=1&conversationId=$conversationId');
-    } else if (channelId != null && channelId.isNotEmpty) {
-      _router.go('/community-chat');
-    } else if (eventId != null && eventId.isNotEmpty) {
-      _router.go('/tournaments?eventId=$eventId');
-    } else if (pageSlug != null && pageSlug.isNotEmpty) {
-      _router.go('/wiki');
-    } else {
-      _router.go('/notifications');
-    }
-  }
+  void _routeFromNotificationPayload(Map<String, dynamic> payload) =>
+      _router.go(routeForNotificationPayload(payload));
 
   @override
   void initState() {

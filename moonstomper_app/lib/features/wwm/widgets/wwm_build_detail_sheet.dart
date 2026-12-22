@@ -1,3 +1,4 @@
+import '../../../core/utils/formatters.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -737,7 +738,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
   Widget _sectionTitle(String text, Color color) {
     return Text(
-      text.toUpperCase(),
+      Formatters.sentence(text),
       style: TextStyle(
         fontSize: 12,
         fontWeight: FontWeight.w700,
