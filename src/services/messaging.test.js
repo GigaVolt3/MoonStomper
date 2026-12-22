@@ -185,6 +185,12 @@ describe('messaging groups and media', () => {
     const group = await messaging.createGroupConversation(alice.id, { name: 'Media', memberIds: [bob.id] });
     const attachmentId = crypto.randomUUID();
 
+    await db.appRun(
+      `INSERT INTO chat_uploads (id, stored_name, filename, mime_type, size_bytes, uploader_id, created_at)
+       VALUES (?, 'moon.png', 'moon.png', 'image/png', 2048, ?, ?)`,
+      [attachmentId, alice.id, Date.now()]
+    );
+
     const sent = await messaging.sendMessage(dm.conversation.id, alice.id, {
       content: '',
       attachments: [{

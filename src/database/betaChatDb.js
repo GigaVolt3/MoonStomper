@@ -51,7 +51,8 @@ export function ensureBetaSchema(d) {
 export function getBetaDb() {
   if (!db) {
     const file = getBetaChatFile();
-    if (!fs.existsSync(BETA_CHAT_DIR)) fs.mkdirSync(BETA_CHAT_DIR, { recursive: true });
+    const dir = path.dirname(file);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     db = new Database(file);
     try { db.pragma('journal_mode = WAL'); } catch {}
     try { db.pragma('synchronous = NORMAL'); } catch {}

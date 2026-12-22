@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { appGet, appAll, appRun, markAppChatDirty } from '../database/appChatDb.js';
+import { appGet, appAll, appRun, appTransaction, markAppChatDirty } from '../database/appChatDb.js';
 
 export const MAX_MESSAGE_LENGTH = 4000;
 export const MAX_GROUP_MEMBERS = 50;
@@ -139,7 +139,7 @@ function conversationSummary(conversation, members, unreadCount, viewerId) {
     memberCount: members.length,
     members: members.map(m => ({ ...m, avatar: m.avatar })),
     unreadCount,
-    inviteCode: conversation.invite_code || null,
+    inviteCode: conversation.my_role === 'admin' ? (conversation.invite_code || null) : null,
     createdAt: conversation.created_at,
     updatedAt: conversation.updated_at,
     lastMessage: conversation.last_id ? {
@@ -210,6 +210,22 @@ export async function getConversationDetails(conversationId, userId) {
   const memberRows = await getMemberRows(conversationId);
   const members = memberRows.map(memberSummary);
   const { title, avatar, otherUser } = conversationTitle(conversation, members, userId);
+  const uid = String(userId);
+  const lastRow = await appGet(
+    `SELECT m.id, m.sender_id, m.content, m.kind, m.created_at
+     FROM messages m
+     WHERE m.conversation_id = ? AND m.deleted_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM message_hides h WHERE h.message_id = m.id AND h.user_id = ?)
+     ORDER BY m.id DESC LIMIT 1`,
+    [String(conversationId), uid]
+  );
+  const unreadRow = await appGet(
+    `SELECT COUNT(*) AS unread FROM messages m
+     WHERE m.conversation_id = ? AND m.deleted_at IS NULL AND m.sender_id <> ?
+       AND m.id > ?
+       AND NOT EXISTS (SELECT 1 FROM message_hides h WHERE h.message_id = m.id AND h.user_id = ?)`,
+    [String(conversationId), uid, Number(membership.last_read_message_id) || 0, uid]
+  );
   return {
     conversation: {
       id: conversation.id,
@@ -219,7 +235,16 @@ export async function getConversationDetails(conversationId, userId) {
       name: conversation.name || null,
       otherUser,
       memberCount: members.length,
+      unreadCount: Number(unreadRow?.unread) || 0,
       inviteCode: membership.role === 'admin' ? conversation.invite_code : null,
+      lastMessage: lastRow ? {
+        id: Number(lastRow.id),
+        content: lastRow.content || '',
+        kind: lastRow.kind,
+        senderId: lastRow.sender_id,
+        createdAt: lastRow.created_at,
+        deleted: false
+      } : null,
       createdAt: conversation.created_at,
       updatedAt: conversation.updated_at
     },
@@ -390,8 +415,18 @@ export async function leaveGroup(conversationId, userId) {
 
   const remaining = await getMemberRows(conversationId);
   if (!remaining.length) {
-    await appRun('DELETE FROM conversations WHERE id = ?', [String(conversationId)]);
-    return { left: true, deleted: true, conversationId: String(conversationId), newAdminId: null };
+    const cid = String(conversationId);
+    await appTransaction((tx) => {
+      tx.prepare('DELETE FROM message_hides WHERE message_id IN (SELECT id FROM messages WHERE conversation_id = ?)').run(cid);
+      tx.prepare('DELETE FROM message_receipts WHERE message_id IN (SELECT id FROM messages WHERE conversation_id = ?)').run(cid);
+      tx.prepare('DELETE FROM message_reactions WHERE message_id IN (SELECT id FROM messages WHERE conversation_id = ?)').run(cid);
+      tx.prepare('DELETE FROM message_pins WHERE conversation_id = ? OR message_id IN (SELECT id FROM messages WHERE conversation_id = ?)').run(cid, cid);
+      tx.prepare('DELETE FROM message_attachments WHERE message_id IN (SELECT id FROM messages WHERE conversation_id = ?)').run(cid);
+      tx.prepare('DELETE FROM messages WHERE conversation_id = ?').run(cid);
+      tx.prepare('DELETE FROM conversation_members WHERE conversation_id = ?').run(cid);
+      tx.prepare('DELETE FROM conversations WHERE id = ?').run(cid);
+    });
+    return { left: true, deleted: true, conversationId: cid, newAdminId: null };
   }
 
   let newAdminId = null;
@@ -457,6 +492,7 @@ async function attachmentsFor(messageIds) {
     if (!map.has(row.message_id)) map.set(row.message_id, []);
     map.get(row.message_id).push({
       id: row.id,
+      uploadId: row.upload_id || row.id,
       filename: row.filename,
       mimeType: row.mime_type,
       sizeBytes: row.size_bytes,
@@ -486,6 +522,11 @@ async function reactionsFor(messageIds, viewerId) {
     map.get(row.message_id).push({ emoji: row.emoji, count: Number(row.count), mine: Boolean(row.mine) });
   }
   return map;
+}
+
+export async function reactionsForMessage(messageId, viewerId) {
+  const map = await reactionsFor([Number(messageId)], viewerId);
+  return map.get(Number(messageId)) || [];
 }
 
 async function receiptsFor(messageIds) {
@@ -637,47 +678,61 @@ function deriveKind(content, attachments) {
   return content ? 'mixed' : base;
 }
 
-function normalizeAttachments(attachments) {
+// The client only names its uploads. Everything stored with the message comes
+// from the upload record, and only from uploads this person may use.
+async function loadAttachments(attachments, userId) {
   if (!Array.isArray(attachments)) return [];
   if (attachments.length > MAX_ATTACHMENTS) fail(`You can attach up to ${MAX_ATTACHMENTS} files.`, 'TOO_MANY_ATTACHMENTS');
-  return attachments.map((att) => {
-    const id = String(att?.id || '');
-    const url = String(att?.url || '');
-    if (!/^[a-f0-9-]{16,64}$/i.test(id) || !url.startsWith('/api/messages/attachments/')) {
-      fail('Invalid attachment.', 'INVALID_ATTACHMENT');
-    }
-    return {
-      id,
-      filename: String(att.filename || 'file').slice(0, 180),
-      mimeType: String(att.mimeType || 'application/octet-stream').slice(0, 100),
-      sizeBytes: Number(att.sizeBytes) || 0,
-      width: att.width != null ? Number(att.width) : null,
-      height: att.height != null ? Number(att.height) : null,
-      durationMs: att.durationMs != null ? Number(att.durationMs) : null,
-      url,
-      storage: 'disk'
-    };
-  });
-}
-
-async function insertAttachments(messageId, attachments) {
-  const now = Date.now();
+  const files = [];
   for (const att of attachments) {
-    await appRun(
-      `INSERT INTO message_attachments
-        (id, message_id, filename, mime_type, size_bytes, width, height, duration_ms, url, storage, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [att.id, Number(messageId), att.filename, att.mimeType, att.sizeBytes,
-        att.width, att.height, att.durationMs, att.url, att.storage, now]
-    );
+    const uploadId = String(att?.uploadId || att?.id || '');
+    const upload = /^[a-f0-9-]{16,64}$/i.test(uploadId)
+      ? await appGet('SELECT * FROM chat_uploads WHERE id = ?', [uploadId])
+      : null;
+    if (!upload || !(await canUseUpload(upload, userId))) fail('Invalid attachment.', 'INVALID_ATTACHMENT');
+    files.push({
+      uploadId,
+      filename: upload.filename,
+      mimeType: upload.mime_type,
+      sizeBytes: Number(upload.size_bytes) || 0,
+      width: upload.width,
+      height: upload.height,
+      durationMs: upload.duration_ms,
+      url: `/api/messages/attachments/${uploadId}/file`
+    });
   }
+  return files;
 }
 
-export async function sendMessage(conversationId, userId, { content = '', replyToId = null, attachments = [], forwardedFrom = null } = {}) {
+/** The uploader, and everyone in a chat where the file was posted. */
+export async function canUseUpload(upload, userId) {
+  if (String(upload.uploader_id) === String(userId)) return true;
+  const shared = await appGet(
+    `SELECT 1 AS ok FROM message_attachments a
+     JOIN messages m ON m.id = a.message_id AND m.deleted_at IS NULL
+     JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
+     WHERE a.upload_id = ? LIMIT 1`,
+    [String(userId), String(upload.id)]
+  );
+  return Boolean(shared);
+}
+
+export async function sendMessage(conversationId, userId, { content = '', replyToId = null, attachments = [], forwardedFrom = null, clientId = null } = {}) {
   await requireMembership(conversationId, userId);
+  const sendId = clientId ? String(clientId).slice(0, 64) : null;
+  const alreadySent = async () => {
+    const row = sendId && await appGet(
+      'SELECT id FROM messages WHERE conversation_id = ? AND sender_id = ? AND client_id = ?',
+      [String(conversationId), String(userId), sendId]
+    );
+    return row ? { ...(await getMessageForUser(row.id, userId)), repeated: true } : null;
+  };
+  const earlier = await alreadySent();
+  if (earlier) return earlier;
+
   const text = String(content || '').trim();
   if (text.length > MAX_MESSAGE_LENGTH) fail(`Messages are limited to ${MAX_MESSAGE_LENGTH} characters.`, 'MESSAGE_TOO_LONG');
-  const files = normalizeAttachments(attachments);
+  const files = await loadAttachments(attachments, userId);
   if (!text && !files.length) fail('Write a message or attach a file.', 'EMPTY_MESSAGE');
 
   let replyId = null;
@@ -692,14 +747,34 @@ export async function sendMessage(conversationId, userId, { content = '', replyT
 
   const now = Date.now();
   const kind = deriveKind(text, files);
-  const result = await appRun(
-    `INSERT INTO messages (conversation_id, sender_id, content, kind, reply_to_id, forwarded_from, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [String(conversationId), String(userId), text, kind, replyId, forwardedFrom, now]
-  );
-  const messageId = Number(result.lastInsertRowid);
-  if (files.length) await insertAttachments(messageId, files);
-  await appRun('UPDATE conversations SET updated_at = ? WHERE id = ?', [now, String(conversationId)]);
+  let messageId;
+  try {
+    messageId = await appTransaction((tx) => {
+      const result = tx.prepare(
+        `INSERT INTO messages (conversation_id, sender_id, content, kind, reply_to_id, forwarded_from, client_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(String(conversationId), String(userId), text, kind, replyId, forwardedFrom, sendId, now);
+      const id = Number(result.lastInsertRowid);
+      const addFile = tx.prepare(
+        `INSERT INTO message_attachments
+          (id, upload_id, message_id, filename, mime_type, size_bytes, width, height, duration_ms, url, storage, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'disk', ?)`
+      );
+      const known = tx.prepare('SELECT 1 FROM message_attachments WHERE id = ?');
+      for (const file of files) {
+        const rowId = known.get(file.uploadId) ? crypto.randomUUID() : file.uploadId;
+        addFile.run(rowId, file.uploadId, id, file.filename, file.mimeType, file.sizeBytes,
+          file.width, file.height, file.durationMs, file.url, now);
+      }
+      tx.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(now, String(conversationId));
+      return id;
+    });
+  } catch (err) {
+    // Two copies of the same request arrived together; the other one was saved.
+    const twin = await alreadySent();
+    if (twin) return twin;
+    throw err;
+  }
   // Priority: coalesced 2-3min backup instead of the 15-25min regular
   // window, so a crash/restart cannot roll back just-sent messages.
   markAppChatDirty({ priority: true });
@@ -738,14 +813,13 @@ export async function deleteMessage(messageId, userId, scope = 'everyone') {
   if (!canDelete) fail('You cannot delete this message for everyone.', 'NOT_ALLOWED', 403);
 
   const now = Date.now();
-  await appRun(
-    "UPDATE messages SET deleted_at = ?, content = '', kind = 'deleted' WHERE id = ?",
-    [now, Number(messageId)]
-  );
-  await appRun('DELETE FROM message_reactions WHERE message_id = ?', [Number(messageId)]);
-  await appRun('DELETE FROM message_pins WHERE message_id = ?', [Number(messageId)]);
-  await appRun('DELETE FROM message_attachments WHERE message_id = ?', [Number(messageId)]);
-  await appRun('UPDATE conversations SET updated_at = ? WHERE id = ?', [now, row.conversation_id]);
+  await appTransaction((tx) => {
+    tx.prepare("UPDATE messages SET deleted_at = ?, content = '', kind = 'deleted' WHERE id = ?").run(now, Number(messageId));
+    tx.prepare('DELETE FROM message_reactions WHERE message_id = ?').run(Number(messageId));
+    tx.prepare('DELETE FROM message_pins WHERE message_id = ?').run(Number(messageId));
+    tx.prepare('DELETE FROM message_attachments WHERE message_id = ?').run(Number(messageId));
+    tx.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(now, row.conversation_id);
+  });
   return { scope: 'everyone', messageId: Number(messageId), conversationId: row.conversation_id, deletedAt: now };
 }
 
@@ -759,13 +833,13 @@ export async function forwardMessage(messageId, userId, conversationIds = []) {
 
   const sourceAttachments = (await attachmentsFor([Number(messageId)])).get(Number(messageId)) || [];
   const forwardedFrom = row.sender_display_name || row.sender_discord_username || row.sender_username || 'a user';
+  // All targets are checked first, so a refused one does not leave half of them sent.
+  for (const target of targets) await requireMembership(target, userId);
   const sent = [];
   for (const target of targets) {
-    await requireMembership(target, userId);
-    const attachments = sourceAttachments.map(att => ({ ...att, id: crypto.randomUUID() }));
     sent.push(await sendMessage(target, userId, {
       content: row.content || '',
-      attachments,
+      attachments: sourceAttachments,
       forwardedFrom
     }));
   }
@@ -823,8 +897,9 @@ export async function listPinnedMessages(conversationId, userId) {
     `${MESSAGE_SELECT}
      JOIN message_pins p ON p.message_id = m.id AND p.conversation_id = ?
      WHERE m.deleted_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM message_hides h WHERE h.message_id = m.id AND h.user_id = ?)
      ORDER BY p.pinned_at DESC LIMIT 50`,
-    [String(conversationId)]
+    [String(conversationId), String(userId)]
   );
   return hydrate(rows, userId, conversationId);
 }
@@ -859,31 +934,38 @@ export async function markConversationRead(conversationId, userId, messageId) {
   return { conversationId: String(conversationId), lastReadMessageId: next, seenAt: now };
 }
 
+/** Marks everything waiting for this user as delivered and returns what was new. */
 export async function markDelivered(userId) {
-  const now = Date.now();
-  const memberships = await appAll(
-    'SELECT conversation_id, last_read_message_id FROM conversation_members WHERE user_id = ?',
-    [String(userId)]
+  const uid = String(userId);
+  const waiting = await appAll(
+    `SELECT m.id, m.conversation_id, m.sender_id FROM messages m
+     JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
+     WHERE m.sender_id <> ? AND m.deleted_at IS NULL AND m.id > COALESCE(cm.last_read_message_id, 0)
+       AND NOT EXISTS (SELECT 1 FROM message_receipts r WHERE r.message_id = m.id AND r.user_id = ?)`,
+    [uid, uid, uid]
   );
-  for (const membership of memberships) {
-    await appRun(
-      `INSERT OR IGNORE INTO message_receipts (message_id, user_id, delivered_at)
-       SELECT m.id, ?, ? FROM messages m
-       WHERE m.conversation_id = ? AND m.sender_id <> ? AND m.deleted_at IS NULL AND m.id > ?`,
-      [String(userId), now, membership.conversation_id, String(userId), Number(membership.last_read_message_id) || 0]
-    );
-  }
-  return memberships.length;
+  if (!waiting.length) return [];
+  const now = Date.now();
+  await appTransaction((tx) => {
+    const add = tx.prepare('INSERT OR IGNORE INTO message_receipts (message_id, user_id, delivered_at) VALUES (?, ?, ?)');
+    for (const row of waiting) add.run(row.id, uid, now);
+  });
+  return waiting.map(row => ({
+    messageId: Number(row.id), conversationId: String(row.conversation_id), senderId: String(row.sender_id)
+  }));
 }
 
 export async function searchUsers(userId, query, limit = 20) {
   const q = String(query || '').trim();
   const size = clampLimit(limit, 20, 50);
+  // Without a search text only people you already chat with are listed.
   if (!q) {
     const rows = await appAll(
-      `SELECT discord_user_id, username, discord_username, display_name, avatar, last_seen_at FROM app_users
-       WHERE discord_user_id <> ? ORDER BY last_seen_at DESC, created_at DESC LIMIT ?`,
-      [String(userId), size]
+      `SELECT DISTINCT u.discord_user_id, u.username, u.discord_username, u.display_name, u.avatar, u.last_seen_at FROM app_users u
+       JOIN conversation_members other ON other.user_id = u.discord_user_id
+       JOIN conversation_members mine ON mine.conversation_id = other.conversation_id AND mine.user_id = ?
+       WHERE u.discord_user_id <> ? ORDER BY u.last_seen_at DESC LIMIT ?`,
+      [String(userId), String(userId), size]
     );
     return rows.map(userSummary);
   }
@@ -923,8 +1005,9 @@ export async function listConversationMedia(conversationId, userId, limit = 60) 
      JOIN messages m ON m.id = a.message_id AND m.deleted_at IS NULL
      LEFT JOIN app_users u ON u.discord_user_id = m.sender_id
      WHERE m.conversation_id = ?
+       AND NOT EXISTS (SELECT 1 FROM message_hides h WHERE h.message_id = m.id AND h.user_id = ?)
      ORDER BY a.created_at DESC LIMIT ?`,
-    [String(conversationId), clampLimit(limit, 60, 200)]
+    [String(conversationId), String(userId), clampLimit(limit, 60, 200)]
   );
   return rows.map(row => ({
     id: row.id,

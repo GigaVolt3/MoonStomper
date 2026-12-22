@@ -1497,6 +1497,11 @@ async function sendMessage() {
     attachments: composerPayload()
   };
   const tempId = 'tmp-' + Date.now() + '-' + Math.random().toString(16).slice(2, 6);
+  // Sending the same thing again after an error reuses its ID, so the server can
+  // tell a repeat from a new message.
+  const sendKey = JSON.stringify([targetConversationId, payload]);
+  payload.clientId = state.failedSend && state.failedSend.key === sendKey ? state.failedSend.clientId : tempId;
+  state.failedSend = { key: sendKey, clientId: payload.clientId };
   const optimistic = {
     id: tempId,
     conversationId: targetConversationId,
@@ -1537,6 +1542,7 @@ async function sendMessage() {
       body: JSON.stringify(payload)
     });
     const message = data.message;
+    state.failedSend = null;
     state.messages = state.messages.filter(item => String(item.id) !== tempId);
     if (message && !state.messages.some(item => Number(item.id) === Number(message.id))) {
       state.messages.push(message);

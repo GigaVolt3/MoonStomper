@@ -375,11 +375,16 @@ function gunzipSnapshot(payload) {
   return raw;
 }
 
-export function decryptAndDecompressSnapshot(encryptedPayload, key = resolveBackupKey()) {
+/**
+ * encrypted: true when the file name ends in .enc. Such a file must pass the
+ * authentication check; only files from before a key was set may be plain gzip.
+ */
+export function decryptAndDecompressSnapshot(encryptedPayload, key = resolveBackupKey(), { encrypted = false } = {}) {
   if (!Buffer.isBuffer(encryptedPayload) || encryptedPayload.length < IV_LENGTH + AUTH_TAG_LENGTH + 1) {
     throw new Error('Encrypted snapshot payload is missing or truncated');
   }
   if (!key) {
+    if (encrypted) throw new Error('Snapshot is encrypted but APP_CHAT_BACKUP_KEY is not set');
     return gunzipSnapshot(encryptedPayload);
   }
   try {
@@ -392,6 +397,7 @@ export function decryptAndDecompressSnapshot(encryptedPayload, key = resolveBack
     const compressed = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
     return gunzipSnapshot(compressed);
   } catch (err) {
+    if (encrypted) throw err;
     // Snapshot may have been uploaded as plain gzip before a key was set.
     try {
       return gunzipSnapshot(encryptedPayload);
@@ -693,6 +699,40 @@ async function downloadReleaseAsset(fetchImpl, config, asset, signal = null) {
   throw new Error(`Too many redirects downloading asset ${asset.name}`);
 }
 
+// Time in the name of the newest snapshot this process restored or uploaded.
+let _knownSnapshotAt = null;
+const SET_ASIDE_PREFIX = 'kept-';
+const SET_ASIDE_MS = 14 * 24 * 60 * 60 * 1000;
+
+/**
+ * Another host uploaded a snapshot after the one this process started from, so
+ * it may hold messages missing here. Our upload would make it "old" and pruning
+ * would delete it for good. Renaming keeps it out of pruning and restore for 14
+ * days, so that its content can still be recovered by hand.
+ */
+async function setAsideUnseenSnapshots(fetchImpl, config, release, signal = null) {
+  const assets = Array.isArray(release?.assets) ? release.assets : [];
+  const rename = async (asset, name) => {
+    const res = await githubApiFetch(fetchImpl, config.repo, config.token, `releases/assets/${asset.id}`, { method: 'PATCH', body: { name }, signal });
+    if (!res.ok) throw new Error(`Could not set aside snapshot ${asset.name} (HTTP ${res.status})`);
+    asset.name = name;
+  };
+  if (_knownSnapshotAt !== null) {
+    for (const asset of sortSnapshotAssetsNewestFirst(assets)) {
+      if (parseAssetTimestamp(asset) <= _knownSnapshotAt) break;
+      console.error(`[AppChatSync] ${asset.name} was uploaded by another host after this one started. Keeping it as ${SET_ASIDE_PREFIX}${asset.name}.`);
+      await rename(asset, `${SET_ASIDE_PREFIX}${asset.name}`);
+    }
+  }
+  for (const asset of assets) {
+    if (!String(asset.name).startsWith(SET_ASIDE_PREFIX)) continue;
+    const at = parseAssetTimestamp({ ...asset, name: asset.name.slice(SET_ASIDE_PREFIX.length) });
+    if (at && Date.now() - at > SET_ASIDE_MS) {
+      await githubApiFetch(fetchImpl, config.repo, config.token, `releases/assets/${asset.id}`, { method: 'DELETE', signal }).catch(() => null);
+    }
+  }
+}
+
 async function pruneOldSnapshotAssets(fetchImpl, config, release, uploadedAsset, keepCount, signal = null) {
   // The release object returned by GET /releases/tags/<tag> already includes
   // its assets array (complete while under 30 entries). Reuse it instead of
@@ -835,7 +875,7 @@ export async function restoreAppChatDbIfNeeded(opts = {}) {
     for (const candidate of sortedAssets.slice(0, 3)) {
       try {
         const encryptedBuf = await downloadReleaseAsset(fetchImpl, config, candidate, opts.signal || null);
-        const raw = decryptAndDecompressSnapshot(encryptedBuf, config.key);
+        const raw = decryptAndDecompressSnapshot(encryptedBuf, config.key, { encrypted: /\.enc$/.test(String(candidate.name || '')) });
         // The SQLite header check alone accepted snapshots without the
         // accounts table; open the candidate and require app_users.
         cleanupTempFile(tmpPath);
@@ -880,6 +920,7 @@ export async function restoreAppChatDbIfNeeded(opts = {}) {
     }
 
     _bootRestoreFailed = false;
+    _knownSnapshotAt = parseAssetTimestamp(usedAsset);
     console.log(`✅ [AppChatSync] Restored app-chat.db from ${usedAsset.name} (${restoredRaw.length} bytes).`);
     _lastRestoreResult = {
       restored: true,
@@ -1087,10 +1128,12 @@ export async function syncAppChatBackupNow(opts = {}) {
 
       const encryptedPayload = compressSnapshot(rawSnapshot, config.key);
       const release = await ensureSnapshotRelease(fetchImpl, config, signal);
+      await setAsideUnseenSnapshots(fetchImpl, config, release, signal);
       const assetName = nextSnapshotAssetName(Boolean(config.key));
       _lastUploadStartedAt = Date.now();
       const uploadedAsset = await uploadReleaseAsset(fetchImpl, config, release, assetName, encryptedPayload, signal);
       recordUploadedHash(dbFilePath, snapshotHash);
+      _knownSnapshotAt = parseAssetTimestamp({ name: assetName });
       const deletedCount = await pruneOldSnapshotAssets(fetchImpl, config, release, uploadedAsset, keepAssets, signal);
 
       if (_dirtyVersion === dirtyVersionBeforeSync) {

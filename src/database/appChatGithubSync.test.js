@@ -668,7 +668,7 @@ describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () 
     expect(webDashPos).toBeGreaterThan(webRestorePos);
     expect(webCoreSrc).toMatch(/flushAppChatOnShutdown/);
 
-    const accountSrc = fs.readFileSync(path.join(ROOT, 'src/dashboard/routes/account.js'), 'utf8');
+    const accountSrc = fs.readFileSync(path.join(ROOT, 'src/services/appAccounts.js'), 'utf8');
     // Password verify must trigger the immediate priority backup path
     // (which internally marks priority dirty) instead of waiting out the
     // 2-3 minute debounce — a restart in that window loses the password.
@@ -724,6 +724,7 @@ describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () 
       await accounts.createOtpRecord({
         discordUserId: '100000000000000777',
         purpose: 'password_reset',
+        flow: 'set',
         payload: { action: 'password_set', passwordHash: await accounts.hashPassword('Starlight9') },
       }).then((rec) => otpByUser.set('100000000000000777:password_reset', rec.otp));
 

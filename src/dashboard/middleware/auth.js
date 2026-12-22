@@ -1,4 +1,5 @@
 import { verifyAuthToken } from '../authTokens.js';
+import { isSessionRevoked } from '../../database/appChatDb.js';
 
 export function createAuthMiddleware(deps) {
   const { JWT_SECRET, memoryDb, discordAuthCache, getClientInstance } = deps;
@@ -188,7 +189,13 @@ export function createAuthMiddleware(deps) {
 
 
   function verifyToken(token) {
-    return verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID || undefined });
+    const decoded = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID || undefined });
+    if (isSessionRevoked(decoded)) {
+      const err = new Error('Your session has been revoked. Sign in again.');
+      err.code = 'SESSION_REVOKED';
+      throw err;
+    }
+    return decoded;
   }
 
 
@@ -336,9 +343,15 @@ export function createAuthMiddleware(deps) {
     return async (req, res, next) => {
       const token = getToken(req);
       if (!token) return res.status(401).json({ error: 'Sign in required.' });
+      let decoded;
       try {
-        const decoded = verifyToken(token);
-        req.user = decoded;
+        decoded = verifyToken(token);
+      } catch {
+        res.clearCookie('jwt_token');
+        return res.status(401).json({ error: 'Your session has expired. Sign in again.' });
+      }
+      req.user = decoded;
+      try {
 
 
 
@@ -378,8 +391,9 @@ export function createAuthMiddleware(deps) {
         if (userLevel >= requiredLevel) return next();
         return res.status(403).json({ error: 'You do not have permission to do that.' });
       } catch (e) {
-        res.clearCookie('jwt_token');
-        return res.status(401).json({ error: 'Your session has expired. Sign in again.' });
+        // A database problem is not a bad session, so nobody is signed out here.
+        console.error('[Auth] Wiki role check failed:', e.message);
+        return res.status(503).json({ error: 'Could not check your permissions. Please try again.' });
       }
     };
   }

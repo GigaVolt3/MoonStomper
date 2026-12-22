@@ -27,7 +27,8 @@ export const APP_SCHEMA_SQL = `
     last_seen_at INTEGER,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    last_login_at INTEGER
+    last_login_at INTEGER,
+    sessions_valid_after INTEGER
   );
   CREATE INDEX IF NOT EXISTS idx_app_users_username ON app_users (username COLLATE NOCASE);
 
@@ -36,6 +37,7 @@ export const APP_SCHEMA_SQL = `
     discord_user_id TEXT NOT NULL,
     otp_hash TEXT NOT NULL,
     purpose TEXT NOT NULL CHECK (purpose IN ('signup', 'password_reset')),
+    flow TEXT NOT NULL DEFAULT '',
     expires_at INTEGER NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0,
     max_attempts INTEGER NOT NULL DEFAULT 5,
@@ -68,7 +70,8 @@ export const APP_SCHEMA_SQL = `
     joined_at INTEGER NOT NULL,
     last_read_message_id INTEGER NOT NULL DEFAULT 0,
     muted INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (conversation_id, user_id)
+    PRIMARY KEY (conversation_id, user_id),
+    FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
   );
   CREATE INDEX IF NOT EXISTS idx_members_user ON conversation_members (user_id);
   CREATE INDEX IF NOT EXISTS idx_members_conversation ON conversation_members (conversation_id);
@@ -81,15 +84,18 @@ export const APP_SCHEMA_SQL = `
     kind TEXT NOT NULL DEFAULT 'text',
     reply_to_id INTEGER,
     forwarded_from TEXT,
+    client_id TEXT,
     edited_at INTEGER,
     deleted_at INTEGER,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
   );
   CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages (conversation_id, id DESC);
   CREATE INDEX IF NOT EXISTS idx_messages_sender ON messages (sender_id);
 
   CREATE TABLE IF NOT EXISTS message_attachments (
     id TEXT PRIMARY KEY,
+    upload_id TEXT,
     message_id INTEGER NOT NULL,
     filename TEXT NOT NULL,
     mime_type TEXT NOT NULL,
@@ -99,7 +105,8 @@ export const APP_SCHEMA_SQL = `
     duration_ms INTEGER,
     url TEXT NOT NULL,
     storage TEXT NOT NULL DEFAULT 'disk',
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE
   );
   CREATE INDEX IF NOT EXISTS idx_attachments_message ON message_attachments (message_id);
 
@@ -108,7 +115,8 @@ export const APP_SCHEMA_SQL = `
     user_id TEXT NOT NULL,
     emoji TEXT NOT NULL,
     created_at INTEGER NOT NULL,
-    PRIMARY KEY (message_id, user_id, emoji)
+    PRIMARY KEY (message_id, user_id, emoji),
+    FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE
   );
 
   CREATE TABLE IF NOT EXISTS message_pins (
@@ -116,14 +124,17 @@ export const APP_SCHEMA_SQL = `
     message_id INTEGER NOT NULL,
     pinned_by TEXT NOT NULL,
     pinned_at INTEGER NOT NULL,
-    PRIMARY KEY (conversation_id, message_id)
+    PRIMARY KEY (conversation_id, message_id),
+    FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE,
+    FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE
   );
 
   CREATE TABLE IF NOT EXISTS message_hides (
     message_id INTEGER NOT NULL,
     user_id TEXT NOT NULL,
     hidden_at INTEGER NOT NULL,
-    PRIMARY KEY (message_id, user_id)
+    PRIMARY KEY (message_id, user_id),
+    FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE
   );
 
   CREATE TABLE IF NOT EXISTS message_receipts (
@@ -131,7 +142,8 @@ export const APP_SCHEMA_SQL = `
     user_id TEXT NOT NULL,
     delivered_at INTEGER,
     seen_at INTEGER,
-    PRIMARY KEY (message_id, user_id)
+    PRIMARY KEY (message_id, user_id),
+    FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE
   );
 
   CREATE TABLE IF NOT EXISTS chat_uploads (
@@ -197,8 +209,87 @@ export function isAppDbOpen() {
   return Boolean(db);
 }
 
+const sessionCutoffCache = new Map();
+const SESSION_CUTOFF_CACHE_MAX = 5000;
+
+export function getSessionValidAfter(userId) {
+  const uid = String(userId || '').trim();
+  if (!uid) return null;
+  if (sessionCutoffCache.has(uid)) return sessionCutoffCache.get(uid);
+  if (!db && !fs.existsSync(getAppChatFile())) return null;
+  let value = null;
+  try {
+    const row = getAppDb()
+      .prepare('SELECT sessions_valid_after FROM app_users WHERE discord_user_id = ?')
+      .get(uid);
+    const num = row?.sessions_valid_after;
+    value = Number.isFinite(num) && num > 0 ? Number(num) : null;
+  } catch {
+    return null;
+  }
+  if (sessionCutoffCache.size >= SESSION_CUTOFF_CACHE_MAX) {
+    sessionCutoffCache.delete(sessionCutoffCache.keys().next().value);
+  }
+  sessionCutoffCache.set(uid, value);
+  return value;
+}
+
+export function setSessionValidAfterCache(userId, validAfterSec) {
+  const uid = String(userId || '').trim();
+  if (!uid) return;
+  const num = Number(validAfterSec);
+  const value = Number.isFinite(num) && num > 0 ? num : null;
+  if (sessionCutoffCache.has(uid)) sessionCutoffCache.delete(uid);
+  else if (sessionCutoffCache.size >= SESSION_CUTOFF_CACHE_MAX) {
+    sessionCutoffCache.delete(sessionCutoffCache.keys().next().value);
+  }
+  sessionCutoffCache.set(uid, value);
+}
+
+export function isSessionRevoked(claims) {
+  if (!claims?.userId) return false;
+  const cutoff = getSessionValidAfter(claims.userId);
+  if (cutoff == null) return false;
+  if (!Number.isFinite(claims.iat)) return true;
+  return claims.iat < cutoff;
+}
+
+export function clearSessionCutoffCache() {
+  sessionCutoffCache.clear();
+}
+
+function tableHasColumn(handle, table, column) {
+  try {
+    const cols = handle.prepare(`PRAGMA table_info(${table})`).all();
+    return cols.some((c) => c.name === column);
+  } catch {
+    return true;
+  }
+}
+
 export function ensureAppSchema(handle) {
   handle.exec(APP_SCHEMA_SQL);
+  if (!tableHasColumn(handle, 'app_users', 'sessions_valid_after')) {
+    handle.exec('ALTER TABLE app_users ADD COLUMN sessions_valid_after INTEGER');
+  }
+  if (!tableHasColumn(handle, 'messages', 'client_id')) {
+    handle.exec('ALTER TABLE messages ADD COLUMN client_id TEXT');
+  }
+  handle.exec(
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_id ON messages (conversation_id, sender_id, client_id) WHERE client_id IS NOT NULL'
+  );
+  if (!tableHasColumn(handle, 'message_attachments', 'upload_id')) {
+    handle.exec('ALTER TABLE message_attachments ADD COLUMN upload_id TEXT');
+    // A forwarded file has its own row ID; the upload is the one in its address.
+    handle.exec(`UPDATE message_attachments SET upload_id = CASE
+      WHEN url LIKE '/api/messages/attachments/%/file'
+        THEN substr(url, length('/api/messages/attachments/') + 1, length(url) - length('/api/messages/attachments/') - length('/file'))
+      ELSE id END WHERE upload_id IS NULL`);
+  }
+  handle.exec('CREATE INDEX IF NOT EXISTS idx_attachments_upload ON message_attachments (upload_id)');
+  if (!tableHasColumn(handle, 'otp_verifications', 'flow')) {
+    handle.exec("ALTER TABLE otp_verifications ADD COLUMN flow TEXT NOT NULL DEFAULT ''");
+  }
   return handle;
 }
 
@@ -227,6 +318,7 @@ export function getAppDb() {
 
 export function closeAppDb() {
   stopPragmaOptimizeInterval();
+  clearSessionCutoffCache();
   if (!db) return;
   try { runPragmaOptimize(db); } catch {}
   try { db.close(); } catch {}

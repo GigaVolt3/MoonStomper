@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
-import { appGet, appAll, appRun } from '../database/appChatDb.js';
+import { appGet, appAll, appRun, setSessionValidAfterCache } from '../database/appChatDb.js';
 import { markAppChatDirty, requestPrioritySyncNow } from '../database/appChatGithubSync.js';
 import { getProfile, hasProfile, saveProfile } from '../database/db.js';
 
@@ -184,7 +184,7 @@ export async function countRecentOtpRequests({ discordUserId, ip }) {
   return { byUser, byIp, max: OTP_MAX_REQUESTS };
 }
 
-export async function createOtpRecord({ discordUserId, purpose, payload = null, ip = '' }) {
+export async function createOtpRecord({ discordUserId, purpose, flow = '', payload = null, ip = '' }) {
   const uid = String(discordUserId);
   const limits = await countRecentOtpRequests({ discordUserId: uid, ip });
   if (limits.byUser >= OTP_MAX_REQUESTS || limits.byIp >= OTP_MAX_REQUESTS) {
@@ -198,8 +198,8 @@ export async function createOtpRecord({ discordUserId, purpose, payload = null, 
   );
 
   await appRun(
-    'UPDATE otp_verifications SET consumed_at = ? WHERE discord_user_id = ? AND purpose = ? AND consumed_at IS NULL',
-    [now, uid, purpose]
+    'UPDATE otp_verifications SET consumed_at = ? WHERE discord_user_id = ? AND purpose = ? AND flow = ? AND consumed_at IS NULL',
+    [now, uid, purpose, String(flow || '')]
   );
 
   const otp = generateOtp();
@@ -207,43 +207,58 @@ export async function createOtpRecord({ discordUserId, purpose, payload = null, 
   const expiresAt = now + OTP_TTL_MS;
   await appRun(
     `INSERT INTO otp_verifications
-      (id, discord_user_id, otp_hash, purpose, expires_at, attempts, max_attempts, payload, request_ip, created_at)
-     VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
-    [id, uid, hashOtp(otp, uid), purpose, expiresAt, OTP_MAX_ATTEMPTS,
+      (id, discord_user_id, otp_hash, purpose, flow, expires_at, attempts, max_attempts, payload, request_ip, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+    [id, uid, hashOtp(otp, uid), purpose, String(flow || ''), expiresAt, OTP_MAX_ATTEMPTS,
       payload ? JSON.stringify(payload) : null, String(ip || ''), now]
   );
 
   return { ok: true, id, otp, expiresAt, cooldownMs: RESEND_COOLDOWN_MS };
 }
 
-export async function verifyOtpRecord({ discordUserId, purpose, otp }) {
+export async function verifyOtpRecord({ discordUserId, purpose, flow = '', otp }) {
   const uid = String(discordUserId || '');
   const row = await appGet(
     `SELECT * FROM otp_verifications
-     WHERE discord_user_id = ? AND purpose = ? AND consumed_at IS NULL
+     WHERE discord_user_id = ? AND purpose = ? AND flow = ? AND consumed_at IS NULL
      ORDER BY created_at DESC LIMIT 1`,
-    [uid, purpose]
+    [uid, purpose, String(flow || '')]
   );
   if (!row) return { ok: false, code: 'OTP_MISSING', error: 'No active code. Please request a new one.' };
   if (Number(row.expires_at) <= Date.now()) {
-    await appRun('UPDATE otp_verifications SET consumed_at = ? WHERE id = ?', [Date.now(), row.id]);
+    await appRun('UPDATE otp_verifications SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL', [Date.now(), row.id]);
     return { ok: false, code: 'OTP_EXPIRED', error: 'That code has expired. Request a new one.' };
   }
   if (Number(row.attempts) >= Number(row.max_attempts)) {
     return { ok: false, code: 'OTP_LOCKED', error: 'Too many incorrect attempts. Request a new code.' };
   }
 
-  const attempts = Number(row.attempts) + 1;
+  const claim = await appGet(
+    `UPDATE otp_verifications
+     SET attempts = attempts + 1
+     WHERE id = ? AND consumed_at IS NULL AND attempts < max_attempts
+     RETURNING attempts, max_attempts`,
+    [row.id]
+  );
+  if (!claim) {
+    const latest = await appGet('SELECT consumed_at FROM otp_verifications WHERE id = ?', [row.id]);
+    if (latest?.consumed_at) {
+      return { ok: false, code: 'OTP_USED', error: 'That code was already used. Request a new one.' };
+    }
+    return { ok: false, code: 'OTP_LOCKED', error: 'Too many incorrect attempts. Request a new code.' };
+  }
+
+  const attempts = Number(claim.attempts);
+  const maxAttempts = Number(claim.max_attempts);
   if (!safeEqualHex(row.otp_hash, hashOtp(otp, uid))) {
-    await appRun('UPDATE otp_verifications SET attempts = ? WHERE id = ?', [attempts, row.id]);
-    if (attempts >= Number(row.max_attempts)) {
+    if (attempts >= maxAttempts) {
       return { ok: false, code: 'OTP_LOCKED', error: 'Too many incorrect attempts. Request a new code.' };
     }
     return {
       ok: false,
       code: 'OTP_INVALID',
-      error: `Incorrect code. ${Number(row.max_attempts) - attempts} attempt(s) left.`,
-      attemptsLeft: Number(row.max_attempts) - attempts
+      error: `Incorrect code. ${maxAttempts - attempts} attempt(s) left.`,
+      attemptsLeft: maxAttempts - attempts
     };
   }
 
@@ -421,17 +436,31 @@ export async function authenticateAppUser(identifier, password) {
   return null;
 }
 
-export async function updateAppUserPassword(discordUserId, passwordHash) {
+export async function setAppUserPassword(discordUserId, { passwordHash, username = null } = {}) {
+  const uid = String(discordUserId);
   const now = Date.now();
-  const result = await appRun(
-    'UPDATE app_users SET password_hash = ?, updated_at = ? WHERE discord_user_id = ?',
-    [passwordHash, now, String(discordUserId)]
-  );
+  const validAfter = Math.floor(now / 1000);
+  const result = username
+    ? await appRun(
+      `UPDATE app_users SET username = ?, password_hash = ?, updated_at = ?, sessions_valid_after = ?
+       WHERE discord_user_id = ?`,
+      [username, passwordHash, now, validAfter, uid]
+    )
+    : await appRun(
+      `UPDATE app_users SET password_hash = ?, updated_at = ?, sessions_valid_after = ?
+       WHERE discord_user_id = ?`,
+      [passwordHash, now, validAfter, uid]
+    );
   if (result?.changes) {
+    setSessionValidAfterCache(uid, validAfter);
     await requestPrioritySyncNow().catch(() => null);
     return true;
   }
   return false;
+}
+
+export async function updateAppUserPassword(discordUserId, passwordHash) {
+  return setAppUserPassword(discordUserId, { passwordHash });
 }
 
 export async function updateAppUserProfile(discordUserId, { displayName, bio, avatar, theme } = {}) {

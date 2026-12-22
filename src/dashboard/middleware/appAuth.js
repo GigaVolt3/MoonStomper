@@ -1,4 +1,5 @@
 import { verifyAuthToken } from '../authTokens.js';
+import { isSessionRevoked } from '../../database/appChatDb.js';
 import { ensureAccountForSession } from '../../services/appAccounts.js';
 
 export function tokenFromRequest(req) {
@@ -16,6 +17,9 @@ export function createAppAuthMiddleware({ JWT_SECRET, OWNER_ID } = {}) {
     try {
       decoded = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
     } catch {
+      return res.status(401).json({ error: 'Your session has expired. Sign in again.', code: 'INVALID_SESSION' });
+    }
+    if (isSessionRevoked(decoded)) {
       return res.status(401).json({ error: 'Your session has expired. Sign in again.', code: 'INVALID_SESSION' });
     }
     if (decoded?.isTestUser) {
@@ -48,7 +52,7 @@ export function createAppAuthMiddleware({ JWT_SECRET, OWNER_ID } = {}) {
       req.appUser = null;
       return next();
     }
-    if (!decoded || decoded.isTestUser) {
+    if (!decoded || decoded.isTestUser || isSessionRevoked(decoded)) {
       req.appUser = null;
       return next();
     }

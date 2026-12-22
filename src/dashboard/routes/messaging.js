@@ -3,6 +3,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import multer from 'multer';
+import { LRUCache } from 'lru-cache';
 import { appGet, appRun } from '../../database/appChatDb.js';
 import { getGithubDbConfig } from '../../database/githubDbSync.js';
 import { ALLOWED_MEDIA_EXTS, allowedExtension, randomFilename, sniffContentType } from '../../utils/uploadUtils.js';
@@ -10,6 +11,7 @@ import { getMessagingHub } from '../../services/messagingHub.js';
 import {
   MessagingError,
   addGroupMember,
+  canUseUpload,
   conversationMemberIds,
   createDirectConversation,
   createGroupConversation,
@@ -18,6 +20,7 @@ import {
   forwardMessage,
   getConversationDetails,
   getInvitePreview,
+  getMessageForUser,
   getUnreadTotal,
   joinByInviteCode,
   leaveGroup,
@@ -27,6 +30,7 @@ import {
   listPinnedMessages,
   markConversationRead,
   pinMessage,
+  reactionsForMessage,
   removeGroupMember,
   rotateInviteCode,
   searchMessages,
@@ -170,7 +174,25 @@ function hub() {
 }
 
 function emitConversation(conversationId, event) {
-  hub()?.emitToConversation(conversationId, event);
+  Promise.resolve(hub()?.emitToConversation(conversationId, event))
+    .catch(err => console.warn('[Messages] live update failed:', err.message));
+}
+
+// "mine" depends on who looks at the message, so every member gets their own copy.
+function emitNewMessage(message) {
+  emitConversation(message.conversationId, (userId) => ({
+    type: 'message.created',
+    conversationId: String(message.conversationId),
+    message: { ...message, mine: String(message.sender?.id) === userId }
+  }));
+}
+
+// Title, invite code and unread count of a chat also differ per member.
+function emitConversationState(conversationId, type) {
+  emitConversation(conversationId, async (userId) => ({
+    type,
+    conversation: (await getConversationDetails(conversationId, userId)).conversation
+  }));
 }
 
 function emitUser(userId, event) {
@@ -251,7 +273,7 @@ export function registerMessagingRoutes(app, deps = {}) {
     }
   }
 
-  const callNotifyAt = new Map();
+  const callNotifyAt = new LRUCache({ max: 2000, ttl: 30000 });
   async function notifyPrivateCall(conversation, caller, callerName) {
     if (!engine || typeof engine.dispatchNotification !== 'function') return 0;
     const conversationId = String(conversation.id);
@@ -394,16 +416,7 @@ export function registerMessagingRoutes(app, deps = {}) {
       if (!record) return res.status(404).json({ error: 'File not found.' });
 
       const userId = String(req.appUser.discord_user_id);
-      const attachmentRow = await appGet('SELECT message_id FROM message_attachments WHERE id = ?', [id]);
-      const linked = attachmentRow
-        ? await appGet(
-          `SELECT 1 AS ok FROM messages m
-           JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
-           WHERE m.id = ? LIMIT 1`,
-          [userId, Number(attachmentRow.message_id)]
-        )
-        : null;
-      if (!linked && record.uploader_id !== userId) {
+      if (!(await canUseUpload(record, userId))) {
         return res.status(403).json({ error: 'You do not have access to this file.' });
       }
 
@@ -436,8 +449,7 @@ export function registerMessagingRoutes(app, deps = {}) {
   app.post('/api/messages/conversations/dm', requireAppAccount, asyncHandler(async (req, res) => {
     const userId = req.appUser.discord_user_id;
     const details = await createDirectConversation(userId, req.body?.userId);
-    const event = { type: 'conversation.created', conversation: details.conversation };
-    for (const member of details.members) emitUser(member.id, event);
+    emitConversationState(details.conversation.id, 'conversation.created');
     res.json(details);
   }));
 
@@ -449,8 +461,7 @@ export function registerMessagingRoutes(app, deps = {}) {
       avatar: req.body?.avatar,
       allowEmpty: Boolean(req.body?.allowEmpty)
     });
-    const event = { type: 'conversation.created', conversation: details.conversation };
-    for (const member of details.members) emitUser(member.id, event);
+    emitConversationState(details.conversation.id, 'conversation.created');
     res.json(details);
   }));
 
@@ -465,36 +476,30 @@ export function registerMessagingRoutes(app, deps = {}) {
       name: req.body?.name,
       avatar: req.body?.avatar
     });
-    emitConversation(req.params.id, { type: 'conversation.updated', conversation: details.conversation });
+    emitConversationState(req.params.id, 'conversation.updated');
     res.json(details);
   }));
 
   app.post('/api/messages/conversations/:id/members', requireAppAccount, asyncHandler(async (req, res) => {
     const userId = req.appUser.discord_user_id;
     const details = await addGroupMember(req.params.id, userId, req.body?.userId);
-    const event = { type: 'conversation.updated', conversation: details.conversation };
-    for (const member of details.members) emitUser(member.id, event);
+    emitConversationState(req.params.id, 'conversation.updated');
     res.json(details);
   }));
 
   app.delete('/api/messages/conversations/:id/members/:userId', requireAppAccount, asyncHandler(async (req, res) => {
     const userId = req.appUser.discord_user_id;
     const removedId = String(req.params.userId);
-    const before = await conversationMemberIds(req.params.id);
     const details = await removeGroupMember(req.params.id, userId, removedId);
     emitUser(removedId, { type: 'conversation.removed', conversationId: String(req.params.id) });
-    const event = { type: 'conversation.updated', conversation: details.conversation };
-    for (const memberId of before) {
-      if (memberId !== removedId) emitUser(memberId, event);
-    }
+    emitConversationState(req.params.id, 'conversation.updated');
     res.json(details);
   }));
 
   app.patch('/api/messages/conversations/:id/members/:userId', requireAppAccount, asyncHandler(async (req, res) => {
     const userId = req.appUser.discord_user_id;
     const details = await setGroupMemberRole(req.params.id, userId, req.params.userId, req.body?.role);
-    const event = { type: 'conversation.updated', conversation: details.conversation };
-    for (const member of details.members) emitUser(member.id, event);
+    emitConversationState(req.params.id, 'conversation.updated');
     res.json(details);
   }));
 
@@ -512,8 +517,7 @@ export function registerMessagingRoutes(app, deps = {}) {
 
   app.post('/api/messages/conversations/:id/invite', requireAppAccount, asyncHandler(async (req, res) => {
     const result = await rotateInviteCode(req.params.id, req.appUser.discord_user_id);
-    const details = await getConversationDetails(req.params.id, req.appUser.discord_user_id);
-    emitConversation(req.params.id, { type: 'conversation.updated', conversation: details.conversation });
+    emitConversationState(req.params.id, 'conversation.updated');
     res.json(result);
   }));
 
@@ -525,8 +529,7 @@ export function registerMessagingRoutes(app, deps = {}) {
   app.post('/api/messages/invites/:code/join', requireAppAccount, asyncHandler(async (req, res) => {
     const userId = req.appUser.discord_user_id;
     const details = await joinByInviteCode(userId, req.params.code);
-    const event = { type: 'conversation.created', conversation: details.conversation };
-    for (const member of details.members) emitUser(member.id, event);
+    emitConversationState(details.conversation.id, 'conversation.created');
     emitConversation(details.conversation.id, { type: 'conversation.members', conversationId: details.conversation.id });
     res.json(details);
   }));
@@ -544,11 +547,15 @@ export function registerMessagingRoutes(app, deps = {}) {
     const message = await sendMessage(req.params.id, userId, {
       content: req.body?.content,
       replyToId: req.body?.replyToId,
-      attachments: req.body?.attachments
+      attachments: req.body?.attachments,
+      clientId: req.body?.clientId
     });
-    emitConversation(req.params.id, { type: 'message.created', conversationId: String(req.params.id), message });
-    notifyDirectMessage(message).catch(() => {});
-    res.status(201).json({ message });
+    const { repeated, ...saved } = message;
+    if (!repeated) {
+      emitNewMessage(saved);
+      notifyDirectMessage(saved).catch(() => {});
+    }
+    res.status(repeated ? 200 : 201).json({ message: saved });
   }));
 
   app.get('/api/messages/conversations/:id/messages/search', requireAppAccount, asyncHandler(async (req, res) => {
@@ -592,7 +599,10 @@ export function registerMessagingRoutes(app, deps = {}) {
 
   app.patch('/api/messages/messages/:id', requireAppAccount, asyncHandler(async (req, res) => {
     const message = await editMessage(req.params.id, req.appUser.discord_user_id, req.body?.content);
-    emitConversation(message.conversationId, { type: 'message.updated', message });
+    emitConversation(message.conversationId, async (userId) => ({
+      type: 'message.updated',
+      message: await getMessageForUser(message.id, userId)
+    }));
     res.json({ message });
   }));
 
@@ -608,11 +618,7 @@ export function registerMessagingRoutes(app, deps = {}) {
   app.post('/api/messages/messages/:id/forward', requireAppAccount, asyncHandler(async (req, res) => {
     const messages = await forwardMessage(req.params.id, req.appUser.discord_user_id, req.body?.conversationIds);
     for (const message of messages) {
-      emitConversation(message.conversationId, {
-        type: 'message.created',
-        conversationId: message.conversationId,
-        message
-      });
+      emitNewMessage(message);
       notifyDirectMessage(message).catch(() => {});
     }
     res.json({ messages });
@@ -620,7 +626,11 @@ export function registerMessagingRoutes(app, deps = {}) {
 
   app.post('/api/messages/messages/:id/reactions', requireAppAccount, asyncHandler(async (req, res) => {
     const result = await toggleReaction(req.params.id, req.appUser.discord_user_id, req.body?.emoji);
-    emitConversation(result.conversationId, { type: 'message.reactions', ...result });
+    emitConversation(result.conversationId, async (userId) => ({
+      type: 'message.reactions',
+      ...result,
+      reactions: await reactionsForMessage(result.messageId, userId)
+    }));
     res.json(result);
   }));
 

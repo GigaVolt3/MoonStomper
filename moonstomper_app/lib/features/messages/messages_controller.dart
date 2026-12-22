@@ -203,6 +203,9 @@ class MessagesController extends ChangeNotifier {
     });
   }
 
+  String? _failedSendKey;
+  String? _failedSendId;
+
   void _upsertConversation(ConversationItem conv) {
     final int idx =
         _conversations.indexWhere((ConversationItem c) => c.id == conv.id);
@@ -384,8 +387,7 @@ class MessagesController extends ChangeNotifier {
           ..clear()
           ..addAll(map.values);
       }
-      _messages.sort((DirectMessageItem a, DirectMessageItem b) =>
-          a.numericId.compareTo(b.numericId));
+      _messages.sort(DirectMessageItem.compareInChat);
       _hasMore = res['hasMore'] == true;
       notifyListeners();
     }
@@ -508,6 +510,19 @@ class MessagesController extends ChangeNotifier {
           : null,
     );
 
+    // Sending the same text again after an error reuses its ID, so the server
+    // can tell a repeat from a new message.
+    final String sendKey = <String>[
+      id,
+      content,
+      replySnapshot?.id ?? '',
+      ...attSnapshot.map((MessageAttachmentItem a) => a.id),
+    ].join('|');
+    final String clientId =
+        _failedSendKey == sendKey ? _failedSendId! : tempId;
+    _failedSendKey = sendKey;
+    _failedSendId = clientId;
+
     _messages.add(optimistic);
     _pendingAttachments.clear();
     _replyTo = null;
@@ -519,11 +534,14 @@ class MessagesController extends ChangeNotifier {
         ApiEndpoints.messagesList(id),
         body: <String, dynamic>{
           'content': content,
+          'clientId': clientId,
           if (replySnapshot != null && replySnapshot.numericId > 0)
             'replyToId': replySnapshot.numericId,
           'attachments': attSnapshot.map((a) => a.toJson()).toList(),
         },
       );
+      _failedSendKey = null;
+      _failedSendId = null;
       _messages.removeWhere((DirectMessageItem m) => m.id == tempId);
       if (res is Map<String, dynamic> &&
           res['message'] is Map<String, dynamic>) {
@@ -532,8 +550,7 @@ class MessagesController extends ChangeNotifier {
         if (_activeId == id &&
             !_messages.any((DirectMessageItem m) => m.id == saved.id)) {
           _messages.add(saved);
-          _messages.sort((DirectMessageItem a, DirectMessageItem b) =>
-              a.numericId.compareTo(b.numericId));
+          _messages.sort(DirectMessageItem.compareInChat);
         }
         _updateConversationLastMessage(saved);
       }
@@ -995,7 +1012,7 @@ class MessagesController extends ChangeNotifier {
       lastReadMessageId: lastRead,
       messageIds: ids.isEmpty ? null : ids,
       seen: seen,
-      marker: seen ? reader : (currentUserId ?? reader),
+      marker: reader,
       deliveredTo: deliveredTo,
       seenBy: seenBy,
     );
@@ -1054,8 +1071,7 @@ class MessagesController extends ChangeNotifier {
           if (msg.conversationId == _activeId &&
               !_messages.any((DirectMessageItem m) => m.id == msg.id)) {
             _messages.add(msg);
-            _messages.sort((DirectMessageItem a, DirectMessageItem b) =>
-                a.numericId.compareTo(b.numericId));
+            _messages.sort(DirectMessageItem.compareInChat);
             markRead();
           }
           _updateConversationLastMessage(msg);

@@ -152,6 +152,15 @@ class DirectMessageItem {
 
   int get numericId => int.tryParse(id) ?? 0;
 
+  /// Saved messages by number; unsent ones have none yet and stay at the end.
+  static int compareInChat(DirectMessageItem a, DirectMessageItem b) {
+    final bool aSaved = a.numericId > 0;
+    final bool bSaved = b.numericId > 0;
+    if (aSaved && bSaved) return a.numericId.compareTo(b.numericId);
+    if (aSaved != bSaved) return aSaved ? -1 : 1;
+    return a.createdAt.compareTo(b.createdAt);
+  }
+
   DirectMessageItem copyWith({
     String? content,
     bool? pending,

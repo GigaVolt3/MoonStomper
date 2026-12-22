@@ -25,6 +25,7 @@ async function discordRequest(pathname, options = {}) {
   try {
     const res = await fetch(`${DISCORD_API}${pathname}`, {
       ...options,
+      signal: AbortSignal.timeout(8000),
       headers: { ...authHeaders(), ...(options.headers || {}) }
     });
     let data = null;
