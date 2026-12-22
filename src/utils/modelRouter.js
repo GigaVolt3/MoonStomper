@@ -410,6 +410,7 @@ export function getAPIKeysPool(guildId = null) {
         id: row.key_id,
         key: row.api_key,
         owner: row.owner_username,
+        owner_id: row.owner_id ?? row.owner_username,
         isDefault: false,
         failureCount: 0,
         lastUsedMs: 0
@@ -458,6 +459,10 @@ export function markKeyFailure(keyId) {
   pruneKeyStats();
 }
 
+export function markKeySuccess(keyId) {
+  keyFailureCounts.delete(keyId);
+}
+
 export function markKeyRateLimited(keyId, cooldownMs = 60000) {
   keyRateLimitedUntil.set(keyId, Date.now() + cooldownMs);
   pruneKeyStats();
@@ -501,13 +506,26 @@ export function selectBestKey(keysPool, purpose = 'main', excludeIds = new Set()
 export function parseResetMs(resetStr) {
   if (!resetStr) return 2000;
   let ms = 0;
-  const minutes = resetStr.match(/(\d+)m(?!s)/);
-  const seconds = resetStr.match(/(\d+)s/);
-  const millis  = resetStr.match(/(\d+)ms/);
-  if (minutes) ms += parseInt(minutes[1]) * 60000;
-  if (seconds) ms += parseInt(seconds[1]) * 1000;
-  if (millis)  ms += parseInt(millis[1]);
-  return ms > 0 ? ms : 2000;
+  // Groq sends Go durations with decimals: "7.66s", "2m59.56s", "120ms".
+  const unitMs = { h: 3600000, m: 60000, s: 1000, ms: 1 };
+  for (const [, amount, unit] of String(resetStr).matchAll(/(\d+(?:\.\d+)?)(ms|h|m|s)/g)) {
+    ms += Number(amount) * unitMs[unit];
+  }
+  return ms > 0 ? Math.ceil(ms) : 2000;
+}
+
+// How long to rest a key after a 429. `retry-after` (seconds) covers request
+// limits, which the token-reset header knows nothing about.
+export function rateLimitWaitMs(headers) {
+  const retryAfter = Number.parseFloat(headers?.get?.('retry-after') ?? '');
+  if (Number.isFinite(retryAfter) && retryAfter > 0) return Math.ceil(retryAfter * 1000);
+  return parseResetMs(headers?.get?.('x-ratelimit-reset-tokens'));
+}
+
+// gpt-oss models spend output tokens on hidden reasoning before the answer.
+// Short classifier calls must keep that small or they return empty content.
+export function lowReasoning(model) {
+  return String(model).includes('gpt-oss') ? { reasoning_effort: 'low' } : {};
 }
 
 export class Semaphore {
@@ -733,7 +751,7 @@ export async function executeRequest(messages, model, apiKey, estimatedInputToke
     if (!response.ok) {
       const errText = await readTextWithDeadline(response, bodyTimeoutMs);
       const err = new Error(`Groq API returned HTTP ${response.status}: ${errText}`);
-      err._resetTokensMs = response._resetTokensMs;
+      err._resetTokensMs = rateLimitWaitMs(response.headers);
       throw err;
     }
 
@@ -786,11 +804,18 @@ export async function executeRequest(messages, model, apiKey, estimatedInputToke
 export function classifyGroqError(message) {
   const msg = String(message ?? '');
   const lowerMsg = msg.toLowerCase();
+  // The status decides whenever there is one. The body is free text full of
+  // token counts ("Requested 4013"), so digits in it mean nothing.
+  const status = Number(/\bHTTP (\d{3})\b/.exec(msg)?.[1]) || null;
+  const says = (...phrases) => status === null && phrases.some((p) => lowerMsg.includes(p));
   return {
-    isRateLimit: msg.includes('429') || lowerMsg.includes('rate limit'),
-    isUnauthorized: msg.includes('401') || lowerMsg.includes('unauthorized') || lowerMsg.includes('invalid api key'),
-    isForbidden: msg.includes('403') || lowerMsg.includes('forbidden'),
-    isBlocked: msg.includes('403') || lowerMsg.includes('blocked') || lowerMsg.includes('permission'),
+    isRateLimit: status === 429 || says('rate limit'),
+    isUnauthorized: status === 401 || says('unauthorized', 'invalid api key'),
+    isForbidden: status === 403 || says('forbidden'),
+    isBlocked: status === 403 || says('forbidden', 'blocked', 'permission'),
+    // The model refuses this request whichever key sends it.
+    isModelError: [400, 404, 413, 422].includes(status),
+    isServerError: status !== null && status >= 500,
     isTcpError:
       lowerMsg.includes('tcp connect error') ||
       lowerMsg.includes('connection timed out') ||
@@ -880,6 +905,7 @@ export async function callGroqAPIWithChain(messages, modelChain = TEXT_MODEL_CHA
           recordReservedKeyUsage(keyObj.id || 'DEFAULT', actualTokens);
         }
         incrementRequestsServed();
+        markKeySuccess(keyObj.id);
 
         if (model !== orderedChain[0]) {
           console.log(`✅ [Model Rotation] Succeeded with "${model}" using key ${keyObj.id}`);
@@ -892,9 +918,14 @@ export async function callGroqAPIWithChain(messages, modelChain = TEXT_MODEL_CHA
           throw err;
         }
         lastErr = err;
-        const { isRateLimit, isBlocked, isUnauthorized, isTcpError } = classifyGroqError(err.message);
+        const { isRateLimit, isBlocked, isUnauthorized, isTcpError, isModelError, isServerError } = classifyGroqError(err.message);
 
-        if (!isTcpError) markKeyFailure(keyObj.id);
+        if (isModelError || (isServerError && tryOrder.length > 1)) {
+          console.warn(`⏩ [Model Rotation] "${model}" rejected the request (${err.message.slice(0, 160)}). Trying next model...`);
+          break;
+        }
+
+        if (!isTcpError && !isServerError) markKeyFailure(keyObj.id);
 
         if (isUnauthorized) {
           console.error(`🚫 [Key Rotation] Key from ${keyObj.owner} (${keyObj.id}) returned 401 Unauthorized. Disabling...`);
@@ -943,15 +974,17 @@ export async function callGroqAPIWithChain(messages, modelChain = TEXT_MODEL_CHA
           incrementRequestsServed();
           lastSuccessfulModel = model;
           console.log(`✅ [Model Rotation] Last-resort success with near-limit model "${model}" using key ${keyObj.id}`);
-          return { content, reasoning, actualTokens, model, originalContent };
+          return { content, reasoning, actualTokens, model, keyId: keyObj.id, originalContent };
         } catch (err) {
           if (err.name === 'AbortError' || err.message.toLowerCase().includes('aborted')) {
             console.log(`🛑 [Key Rotation] Last Resort: Request aborted for model "${model}".`);
             throw err;
           }
           lastErr = err;
-          const { isTcpError, isUnauthorized } = classifyGroqError(err.message);
-          if (!isTcpError) markKeyFailure(keyObj.id);
+          const { isTcpError, isUnauthorized, isRateLimit, isModelError, isServerError } = classifyGroqError(err.message);
+          if (isModelError) break;
+          if (!isTcpError && !isServerError) markKeyFailure(keyObj.id);
+          if (isRateLimit) markKeyRateLimited(keyObj.id, Math.min((err._resetTokensMs || 2000) + 5000, 65000));
           if (isUnauthorized && !keyObj.isDefault) disableKeyAutomatically(keyObj.id);
           if (isTcpError) {
             console.warn(`🌐 [Last Resort] Model "${model}" TCP error with key ${keyObj.id}: ${err.message}. Key not penalized.`);
@@ -1015,7 +1048,7 @@ export async function executeStreamRequest(messages, model, apiKey, onChunk, est
     if (!response.ok) {
       const errText = await readTextWithDeadline(response, BODY_READ_TIMEOUT_MS);
       const err = new Error(`Groq API returned HTTP ${response.status}: ${errText}`);
-      err._resetTokensMs = response._resetTokensMs;
+      err._resetTokensMs = rateLimitWaitMs(response.headers);
       throw err;
     }
 
@@ -1138,9 +1171,14 @@ export async function callGroqAPIWithChainStreaming(messages, onChunk, modelChai
   const orderedChain = selectAndSortModels(modelChain, estimatedInputTokens, category, messages);
   let lastErr = null;
 
-  for (const model of orderedChain) {
-    if (isModelNearLimit(model)) continue;
+  // Near-limit models go last instead of being dropped, so a busy minute
+  // degrades to a slower answer rather than to no answer.
+  const tryOrder = [
+    ...orderedChain.filter(m => !isModelNearLimit(m)),
+    ...orderedChain.filter(m => isModelNearLimit(m)),
+  ];
 
+  for (const model of tryOrder) {
     const triedKeyIds = new Set();
     while (triedKeyIds.size < keysPool.length) {
       const keyObj = selectBestKey(keysPool, 'chain', triedKeyIds);
@@ -1172,6 +1210,7 @@ export async function callGroqAPIWithChainStreaming(messages, onChunk, modelChai
           recordReservedKeyUsage(keyObj.id || 'DEFAULT', actualTokens);
         }
         incrementRequestsServed();
+        markKeySuccess(keyObj.id);
         lastSuccessfulModel = model;
 
 
@@ -1189,12 +1228,15 @@ export async function callGroqAPIWithChainStreaming(messages, onChunk, modelChai
         if (pendingDeltas.length > 0 && onRetryReset) {
           try { onRetryReset({ model, error: err }); } catch {}
         }
-        const { isRateLimit, isUnauthorized, isTcpError } = classifyGroqError(err.message);
+        const { isRateLimit, isBlocked, isUnauthorized, isTcpError, isModelError, isServerError } = classifyGroqError(err.message);
 
-        if (!isTcpError) markKeyFailure(keyObj.id);
+        if (isModelError || (isServerError && tryOrder.length > 1)) break;
+        if (!isTcpError && !isServerError) markKeyFailure(keyObj.id);
         if (isUnauthorized && !keyObj.isDefault) disableKeyAutomatically(keyObj.id);
         if (isRateLimit) {
-          markKeyRateLimited(keyObj.id, 10000);
+          markKeyRateLimited(keyObj.id, Math.min((err._resetTokensMs || 2000) + 5000, 65000));
+        } else if (isBlocked) {
+          markKeyRateLimited(keyObj.id, 120000);
         }
       }
     }
