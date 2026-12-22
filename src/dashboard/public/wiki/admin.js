@@ -3,11 +3,164 @@ import { ensureWikiV2Css, wikiEscape, wikiDate } from './helpers.js';
 import { delegate } from '../js/delegated.js';
 import { moreMenu } from '../js/ui-kit.js';
 import { sortNewestFirst, firstDateMs } from '../modules/dateSort.js';
+import { parseVersionBlocks } from './block-diff.js';
+
+function adminFieldLabel(key) {
+  const labels = {
+    content: 'Text', text: 'Text', title: 'Title', label: 'Label', name: 'Name',
+    code: 'Code', items: 'Items', src: 'Image URL', alt: 'Alt text', caption: 'Caption',
+    language: 'Language', level: 'Heading level', url: 'Link URL', variant: 'Style',
+    checked: 'Checked', columns: 'Columns', tabs: 'Tabs', rows: 'Rows', headers: 'Headers',
+    tabSize: 'Tab size', textSize: 'Text size', width: 'Width', height: 'Height',
+    attribution: 'Attribution', why: 'Why', pros: 'Pros', cons: 'Cons', events: 'Events',
+    value: 'Value', max: 'Max', symbol: 'Symbol', path: 'Path', icon: 'Icon',
+  };
+  if (labels[key]) return labels[key];
+  const spaced = String(key || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim();
+  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : 'Field';
+}
+
+function adminBlockTypeLabel(type) {
+  const text = String(type || 'block').replace(/[_-]+/g, ' ').trim();
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : 'Block';
+}
+
+function adminReadableValue(value) {
+  if (value === null || value === undefined || value === '') return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value)) {
+    return value.map((item) => {
+      if (item && typeof item === 'object' && item.type && item.data) return adminBlockSummary(item);
+      if (item && typeof item === 'object') {
+        return Object.keys(item).map((k) => `${adminFieldLabel(k)}: ${adminReadableValue(item[k])}`).join(' · ');
+      }
+      return adminReadableValue(item);
+    }).filter(Boolean).join('\n');
+  }
+  if (typeof value === 'object') {
+    return Object.keys(value).map((k) => `${adminFieldLabel(k)}: ${adminReadableValue(value[k])}`).filter((line) => !line.endsWith(': ')).join('\n');
+  }
+  return String(value);
+}
+
+function adminBlockSummary(block) {
+  const data = (block && block.data) || {};
+  const preferred = ['content', 'text', 'title', 'label', 'name', 'caption', 'code', 'src', 'url'];
+  for (const key of preferred) {
+    const value = adminReadableValue(data[key]);
+    if (value) return `${adminBlockTypeLabel(block.type)}: ${value.length > 90 ? value.slice(0, 87) + '...' : value}`;
+  }
+  return adminBlockTypeLabel(block && block.type);
+}
+
+function adminBlockValueHtml(value) {
+  const text = adminReadableValue(value);
+  if (!text) return '<span class="wiki-muted">Empty</span>';
+  return wikiEscape(text).replace(/\n/g, '<br>');
+}
+
+function adminBlockKey(block, index) {
+  return block && block.id != null && String(block.id) ? 'id:' + String(block.id) : 'index:' + index;
+}
+
+function adminReadableBlocksHtml(oldBlocks, newBlocks) {
+  const oldMap = new Map();
+  (oldBlocks || []).forEach((block, i) => oldMap.set(adminBlockKey(block, i), block));
+  const seen = new Set();
+  const parts = [];
+  (newBlocks || []).forEach((block, i) => {
+    const key = adminBlockKey(block, i);
+    seen.add(key);
+    const before = oldMap.get(key);
+    const afterData = (block && block.data) || {};
+    if (!before) {
+      const fields = Object.keys(afterData).filter((k) => adminReadableValue(afterData[k])).map((k) => `
+        <div class="wiki-change-field"><div class="wiki-change-label">${wikiEscape(adminFieldLabel(k))}</div><div class="wiki-change-after">${adminBlockValueHtml(afterData[k])}</div></div>`).join('');
+      parts.push(`<div class="wiki-change-block wiki-change-added"><div class="wiki-change-block-head"><span class="badge">Added</span> ${wikiEscape(adminBlockTypeLabel(block.type))}</div>${fields}</div>`);
+      return;
+    }
+    const beforeData = (before && before.data) || {};
+    const keys = new Set([...Object.keys(beforeData), ...Object.keys(afterData)]);
+    const changed = [];
+    keys.forEach((k) => {
+      if (JSON.stringify(beforeData[k]) !== JSON.stringify(afterData[k])) changed.push(k);
+    });
+    if (before.type !== block.type) {
+      changed.unshift('block type');
+    }
+    if (!changed.length) return;
+    const rows = changed.map((k) => {
+      if (k === 'block type') {
+        return `<div class="wiki-change-field"><div class="wiki-change-label">Block type</div><div class="wiki-change-before">${wikiEscape(adminBlockTypeLabel(before.type))}</div><div class="wiki-change-after">${wikiEscape(adminBlockTypeLabel(block.type))}</div></div>`;
+      }
+      return `<div class="wiki-change-field"><div class="wiki-change-label">${wikiEscape(adminFieldLabel(k))}</div><div class="wiki-change-before">${adminBlockValueHtml(beforeData[k])}</div><div class="wiki-change-after">${adminBlockValueHtml(afterData[k])}</div></div>`;
+    }).join('');
+    parts.push(`<div class="wiki-change-block wiki-change-changed"><div class="wiki-change-block-head"><span class="badge">Changed</span> ${wikiEscape(adminBlockTypeLabel(block.type))}</div>${rows}</div>`);
+  });
+  (oldBlocks || []).forEach((block, i) => {
+    const key = adminBlockKey(block, i);
+    if (seen.has(key)) return;
+    const data = (block && block.data) || {};
+    const fields = Object.keys(data).filter((k) => adminReadableValue(data[k])).map((k) => `
+      <div class="wiki-change-field"><div class="wiki-change-label">${wikiEscape(adminFieldLabel(k))}</div><div class="wiki-change-before">${adminBlockValueHtml(data[k])}</div></div>`).join('');
+    parts.push(`<div class="wiki-change-block wiki-change-removed"><div class="wiki-change-block-head"><span class="badge">Removed</span> ${wikiEscape(adminBlockTypeLabel(block.type))}</div>${fields}</div>`);
+  });
+  return parts.join('') || '<p class="wiki-muted">No block changes.</p>';
+}
+
+function adminChangeFieldHtml(c) {
+  const fields = [
+    ['new_title', 'Title'],
+    ['new_category', 'Category'],
+    ['new_game_version', 'Game version'],
+    ['new_summary', 'Summary'],
+    ['new_tags', 'Tags'],
+  ];
+  const rows = [];
+  fields.forEach(([key, label]) => {
+    const value = c[key];
+    const readable = adminReadableValue(value);
+    if (!readable) return;
+    rows.push(`<div class="wiki-change-field"><div class="wiki-change-label">${wikiEscape(label)}</div><div class="wiki-change-after">${wikiEscape(readable)}</div></div>`);
+  });
+  return rows.join('');
+}
+
+function adminRawChangeHtml(c) {
+  const rawOld = parseVersionBlocks(c.old_content_blocks) || c.old_content || '';
+  const rawNew = parseVersionBlocks(c.new_content_blocks) || c.new_content || '';
+  const format = (value) => {
+    if (typeof value === 'string') {
+      try { return JSON.stringify(JSON.parse(value), null, 2); } catch { return value; }
+    }
+    try { return JSON.stringify(value, null, 2); } catch { return String(value ?? ''); }
+  };
+  return `<details class="wiki-tech-details"><summary>Show technical details</summary><pre class="wiki-tech-json">Before:\n${wikiEscape(format(rawOld))}\n\nAfter:\n${wikiEscape(format(rawNew))}</pre></details>`;
+}
+
+function wikiReadableChangeHtml(c) {
+  const oldBlocks = parseVersionBlocks(c.old_content_blocks);
+  const newBlocks = parseVersionBlocks(c.new_content_blocks);
+  let blocksHtml = '';
+  if (newBlocks) {
+    blocksHtml = adminReadableBlocksHtml(oldBlocks || [], newBlocks);
+  } else {
+    const oldText = c.old_content || '';
+    const newText = c.new_content || '';
+    if (oldText || newText) {
+      blocksHtml = `<div class="wiki-change-block wiki-change-changed"><div class="wiki-change-block-head"><span class="badge">Changed</span> Page text</div>
+        <div class="wiki-change-field"><div class="wiki-change-label">Before</div><div class="wiki-change-before">${adminBlockValueHtml(oldText)}</div></div>
+        <div class="wiki-change-field"><div class="wiki-change-label">After</div><div class="wiki-change-after">${adminBlockValueHtml(newText)}</div></div></div>`;
+    }
+  }
+  return adminChangeFieldHtml(c) + blocksHtml + adminRawChangeHtml(c);
+}
 
 export async function renderWikiAdmin() {
   ensureWikiV2Css();
   const container = $('page-content');
-  container.innerHTML = '<div class="wiki-admin-dashboard"><div class="wiki-admin-hero"><h2>Wiki Admin Dashboard</h2><p>Manage pages, review edits, and monitor community contributions.</p><div class="wiki-admin-tabs"><button class="btn btn-sm btn-primary" data-click="wiki.admin.tab" data-tab="changes">Pending Edits</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="overview">Overview</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="ai-knowledge">AI Knowledge</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="categories">Categories</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="pages">All Pages</button></div></div><div id="wiki-admin-content"><div class="wiki-loading"><div class="loading-spinner"></div>Loading...</div></div></div>';
+  container.innerHTML = '<div class="wiki-admin-dashboard"><div class="wiki-admin-hero"><h2 class="sr-only">Wiki moderation</h2><p>Manage pages, review edits, and monitor community contributions.</p><div class="wiki-admin-tabs"><button class="btn btn-sm btn-primary" data-click="wiki.admin.tab" data-tab="changes">Pending Edits</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="overview">Overview</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="ai-knowledge">AI Knowledge</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="categories">Categories</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="pages">All Pages</button></div></div><div id="wiki-admin-content"><div class="wiki-loading"><div class="loading-spinner"></div>Loading...</div></div></div>';
   wikiAdminTab('changes');
 }
 window.wikiAdminTab = wikiAdminTab;
@@ -65,8 +218,8 @@ async function wikiAdminTab(tab, btn) {
           html += '</div>';
 
           html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0;background:rgba(var(--rgb-black), 0.2);padding:12px;border-radius:8px;">';
-          html += '<div><span class="wiki-muted" style="font-size:0.8rem;">Current Wiki:</span><div style="font-weight:600;">' + wikiEscape(p.current_value) + '</div></div>';
-          html += '<div><span class="wiki-muted" style="font-size:0.8rem;color:var(--color-green-500);">Proposed Discovery:</span><div style="font-weight:700;color:var(--color-green-500);">' + wikiEscape(p.proposed_value) + '</div></div>';
+          html += '<div><span class="wiki-muted" style="font-size:var(--fs-80);">Current Wiki:</span><div style="font-weight:600;">' + wikiEscape(p.current_value) + '</div></div>';
+          html += '<div><span class="wiki-muted" style="font-size:var(--fs-80);color:var(--color-green-500);">Proposed Discovery:</span><div style="font-weight:700;color:var(--color-green-500);">' + wikiEscape(p.proposed_value) + '</div></div>';
           html += '</div>';
 
           html += '<div class="wiki-change-reason"><strong>AI Analysis:</strong> ' + wikiEscape(p.reason || 'Screenshot extracted new stat roll ceiling.') + '</div>';
@@ -99,26 +252,8 @@ async function wikiAdminTab(tab, btn) {
         const card = document.createElement('div');
         card.className = 'wiki-change-card';
         card.dataset.changeId = c.id;
-        card.innerHTML = '<div class="wiki-change-header"><div><h3>' + wikiEscape(c.guide_title) + '</h3><div class="wiki-change-meta">by <strong>' + wikiEscape(c.username) + '</strong> &middot; ' + wikiDate(c.created_at) + '</div></div><div class="wiki-change-actions"><button class="btn btn-primary btn-sm" data-click="wiki.admin.approve-change" data-change-id="' + wikiEscape(c.id) + '">Approve</button><button class="btn btn-secondary btn-sm" data-click="wiki.admin.change-menu" data-change-id="' + wikiEscape(c.id) + '" aria-label="More edit actions" aria-haspopup="menu">\u22ef More</button></div></div><div class="wiki-change-reason"><strong>Reason:</strong> ' + wikiEscape(c.change_reason || 'No reason') + '</div><div class="wiki-diff-viewer" id="admin-diff-' + c.id + '"></div>';
+        card.innerHTML = '<div class="wiki-change-header"><div><h3>' + wikiEscape(c.guide_title) + '</h3><div class="wiki-change-meta">by <strong>' + wikiEscape(c.username) + '</strong> &middot; ' + wikiDate(c.created_at) + '</div></div><div class="wiki-change-actions"><button class="btn btn-primary btn-sm" data-click="wiki.admin.approve-change" data-change-id="' + wikiEscape(c.id) + '">Approve</button><button class="btn btn-secondary btn-sm" data-click="wiki.admin.change-menu" data-change-id="' + wikiEscape(c.id) + '" aria-label="More edit actions" aria-haspopup="menu">\u22ef More</button></div></div><div class="wiki-change-reason"><strong>Reason:</strong> ' + wikiEscape(c.change_reason || 'No reason') + '</div><div class="wiki-diff-viewer wiki-readable-change" id="admin-diff-' + wikiEscape(c.id) + '">' + wikiReadableChangeHtml(c) + '</div>';
         content.appendChild(card);
-        if (window.Diff) {
-          const diffEl = card.querySelector('#admin-diff-' + c.id);
-          let oldStr = c.new_content_blocks ? (c.old_content_blocks || '[]') : (c.old_content || '');
-          let newStr = c.new_content_blocks ? c.new_content_blocks : (c.new_content || '');
-          try { oldStr = JSON.stringify(JSON.parse(oldStr), null, 2); } catch {}
-          try { newStr = JSON.stringify(JSON.parse(newStr), null, 2); } catch {}
-          const parts = Diff.diffLines(oldStr, newStr);
-          parts.forEach(function(part) {
-            const lines = part.value.split('\n');
-            lines.forEach(function(line, i) {
-              if (i === lines.length - 1 && line === '') return;
-              const div = document.createElement('div');
-              div.className = 'wiki-diff-line ' + (part.added ? 'added' : part.removed ? 'removed' : 'unchanged');
-              div.innerHTML = '<span class="wiki-diff-prefix">' + (part.added ? '+' : part.removed ? '-' : ' ') + '</span>' + wikiEscape(line);
-              diffEl.appendChild(div);
-            });
-          });
-        }
       });
       break;
     }

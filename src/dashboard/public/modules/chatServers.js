@@ -372,13 +372,14 @@ function renderVoiceChannelPane() {
     const botHere = String(voiceConnectedId || '') === String(c.id);
     const count = Number(c.userCount) || 0;
     return `<button type="button" class="btn btn-ghost cs-channel cs-voice-channel${active ? ' is-active' : ''}${joinedHere ? ' is-joined' : ''}" data-cs-voice="${escHtml(c.id)}" aria-current="${active}" aria-label="Open voice channel ${escHtml(c.name || '')}">
-      <span class="cs-vc-name">&#128266; ${escHtml(c.name || c.id)}${botHere ? ' <span class="chip acc">Bot</span>' : ''}${joinedHere ? ' <span class="chip acc">Joined</span>' : ''}</span>
+      <span class="cs-vc-name"><i data-lucide="volume-2" aria-hidden="true"></i> ${escHtml(c.name || c.id)}${botHere ? ' <span class="chip acc">Bot</span>' : ''}${joinedHere ? ' <span class="chip acc">Joined</span>' : ''}</span>
       ${count ? `<span class="cs-vc-count">${count}</span>` : ''}
     </button>`;
   }).join('');
   list.querySelectorAll('[data-cs-voice]').forEach((btn) => {
     btn.addEventListener('click', () => openVoiceChannel(btn.dataset.csVoice));
   });
+  initIcons(list);
 }
 
 function updateStageVisibility() {
@@ -455,20 +456,20 @@ function renderVoiceStage() {
   const dock = activeVoiceState();
   const joined = isInVoiceChannel(selectedVoiceChannelId);
   const title = $('cs-conv-title');
-  if (title) title.textContent = `\u{1F50A} ${name}`;
+  if (title) title.textContent = name;
   const dockEnabled = Boolean(window.MoonVoiceDock?.enabled);
   const peers = dock?.peers || [];
   const selfName = State.user?.username || 'You';
   const roster = joined
     ? `<li class="cs-vc-peer${dock.selfSpeaking ? ' is-speaking' : ''}"><span class="vd-avatar" aria-hidden="true">${escHtml(initials(selfName))}</span><span class="vd-peer-main"><b>${escHtml(selfName)}</b><span class="vd-muted">${dock.deafened ? 'Deafened' : dock.muted ? 'Muted' : dock.selfSpeaking ? 'Speaking now' : 'Listening'}</span></span><span class="chip chip-brand">You</span></li>` +
       peers.map((peer) => `<li class="cs-vc-peer${peer.speaking ? ' is-speaking' : ''}"><span class="vd-avatar" aria-hidden="true">${escHtml(initials(peer.username))}</span><span class="vd-peer-main"><b>${escHtml(peer.username || 'User')}</b><span class="vd-muted">${peer.speaking ? 'Speaking now' : 'Listening'}</span></span></li>`).join('')
-    : '<li class="vd-muted">Join this voice channel to see and hear everyone in it.</li>';
+    : `<li class="vd-muted">${Number(channel?.userCount) > 0 ? `${Number(channel.userCount)} in this channel on Discord. Join to talk.` : 'Join to see who is here.'}</li>`;
   const bridgeChannels = voiceChannels.map((c) => `<option value="${escHtml(c.id)}"${String(c.id) === String(voiceBridge.channelId || selectedVoiceChannelId) ? ' selected' : ''}>${escHtml(c.name || c.id)}</option>`).join('');
   const canBridge = ['owner', 'server_admin'].includes(String(State.user?.role || ''));
   host.innerHTML = `
     <div class="cs-vs-head">
       <div>
-        <h3 class="cs-vs-title">&#128266; ${escHtml(name)}</h3>
+        <h3 class="cs-vs-title"><i data-lucide="volume-2" aria-hidden="true"></i> ${escHtml(name)}</h3>
         <p class="cs-vs-status">${escHtml(voiceStatusLabel(dock))}${dockEnabled ? '' : ' &middot; voice dock disabled in this browser'}</p>
       </div>
       <div class="cs-vs-actions">
@@ -484,24 +485,24 @@ function renderVoiceStage() {
       <p class="vd-kicker">In this voice channel</p>
       <ul class="vd-peers">${roster}</ul>
     </div>
-    <div class="cs-vs-card">
-      <p class="vd-kicker">&#129302; Discord Voice Bridge</p>
+    ${canBridge ? `<div class="cs-vs-card">
+      <p class="vd-kicker"><i data-lucide="bot" aria-hidden="true"></i> Discord Voice Bridge</p>
       <p class="vd-help">${voiceBridge.connected
         ? `Bot is connected to <b>#${escHtml(voiceBridge.channelName || voiceBridge.channelId || '')}</b>.`
         : 'Bot is not in a voice channel for this server.'}</p>
       ${voiceBridge.error ? `<p class="cs-vs-error" role="alert">${escHtml(voiceBridge.error)}</p>` : ''}
-      ${canBridge ? '' : '<p class="vd-help" role="note">Only server admins and owners can connect or disconnect the Discord voice bridge.</p>'}
       <div class="cs-vs-bridge-row">
         <label class="cs-langlabel" for="vc-bridge-channel">Bridge voice channel</label>
-        <select id="vc-bridge-channel" class="cs-langsel" ${canBridge ? '' : 'disabled'}>${bridgeChannels || '<option value="">No voice channels</option>'}</select>
-        <button type="button" class="btn btn-secondary btn-sm" data-vc-action="bridge-connect" ${voiceBridge.loading || !canBridge ? 'disabled' : ''}>Connect Bot</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-vc-action="bridge-disconnect" ${voiceBridge.connected && canBridge ? '' : 'disabled'}>Disconnect Bot</button>
+        <select id="vc-bridge-channel" class="cs-langsel">${bridgeChannels || '<option value="">No voice channels</option>'}</select>
+        <button type="button" class="btn btn-secondary btn-sm" data-vc-action="bridge-connect" ${voiceBridge.loading ? 'disabled' : ''}>Connect Bot</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-vc-action="bridge-disconnect" ${voiceBridge.connected ? '' : 'disabled'}>Disconnect Bot</button>
       </div>
       <p class="vd-help">Discord allows one bot bridge per server; P2P mesh voice in this channel works without the bot.</p>
-    </div>`;
+    </div>` : ''}`;
   host.querySelectorAll('[data-vc-action]').forEach((btn) => {
     btn.addEventListener('click', () => onVoiceAction(btn.dataset.vcAction));
   });
+  initIcons(host);
 }
 
 async function onVoiceAction(action) {

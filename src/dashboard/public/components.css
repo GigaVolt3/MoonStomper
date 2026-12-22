@@ -48,18 +48,8 @@
 }
 
 
-.stat-card::before {
-  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
-  background: currentColor; color: var(--accent);
-  transform-origin: left; transform: scaleX(0);
-  animation: statBarIn 0.7s var(--ease-out) var(--stagger-delay, 0ms) both;
-  transition: box-shadow 0.2s ease;
-}
-.stat-card:hover::before { box-shadow: 0 0 14px currentColor; }
-@keyframes statBarIn { to { transform: scaleX(1); } }
-
 .stat-icon { font-size: var(--fs-160); }
-.stat-label { font-size: var(--fs-80); text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary); font-weight: 600; }
+.stat-label { font-size: var(--fs-80); text-transform: uppercase; color: var(--text-secondary); font-weight: 600; }
 .stat-value { font-size: var(--fs-200); font-weight: 800; line-height: 1; color: var(--text-primary); }
 .stat-sub { font-size: var(--fs-85); color: var(--text-muted); }
 
@@ -158,7 +148,6 @@ tbody tr:hover { background: var(--bg-raised); }
   border: 1px solid var(--warning-border);
 }
 .event-card.is-accepted { background: var(--success-bg); border-color: var(--success-border); }
-.event-card.is-missed  { background: var(--warning-bg); border-color: var(--warning-border); }
 .event-card.is-paused  { background: var(--danger-bg); border-color: var(--danger-border); }
 .event-card .event-card-body { padding: 18px; display: flex; flex-direction: column; flex: 1; justify-content: space-between; gap: 0.7rem; }
 .event-card .event-card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem; gap: 0.4rem; flex-wrap: wrap; }
@@ -214,19 +203,19 @@ tbody tr:hover { background: var(--bg-raised); }
 
 .btn-secondary { background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-light); transition: background-color var(--transition), border-color var(--transition), color var(--transition), transform var(--transition), opacity var(--transition), box-shadow var(--transition); }
 @media (hover: hover) {
-  .btn-secondary:hover { background: var(--bg-raised); border-color: var(--accent); transform: translateY(-1px); box-shadow: 0 4px 12px var(--accent-glow); }
+  .btn-secondary:hover { background: var(--bg-raised); border-color: var(--accent); }
 }
 .btn-secondary:active { transform: translateY(0.5px); }
 
 .btn-danger { background: var(--red-bg); color: var(--red); border: 1px solid var(--danger-border); }
 @media (hover: hover) {
-  .btn-danger:hover { background: var(--danger); color: var(--bg-base); transform: translateY(-1px); box-shadow: 0 4px 12px rgba(var(--rgb-pink-500),0.3); }
+  .btn-danger:hover { background: var(--danger); color: var(--bg-base); }
 }
 .btn-danger:active { transform: translateY(0.5px); }
 
 .btn-success { background: var(--green-bg); color: var(--green); border: 1px solid var(--success-border); }
 @media (hover: hover) {
-  .btn-success:hover { background: var(--success); color: var(--bg-base); transform: translateY(-1px); box-shadow: 0 4px 12px rgba(var(--rgb-cyan-300),0.3); }
+  .btn-success:hover { background: var(--success); color: var(--bg-base); }
 }
 .btn-success:active { transform: translateY(0.5px); }
 
@@ -310,7 +299,7 @@ select.input { cursor: pointer; }
   outline: none;
 }
 .toggle:focus { box-shadow: 0 0 0 2px var(--bg-base), 0 0 0 4px var(--cyan); }
-.toggle.on { background: linear-gradient(135deg, var(--accent), var(--cyan)); border-color: transparent; }
+.toggle.on { background: var(--ds-accent); border-color: transparent; }
 .toggle::after {
   content: '';
   position: absolute; top: 2px; left: 3px;
@@ -800,7 +789,6 @@ button[data-htype].btn-primary,
   padding: 2rem; background: var(--bg-surface);
   border: 1px solid var(--border); border-radius: var(--radius-lg);
   margin-bottom: 1.5rem;
-  background-image: linear-gradient(135deg, rgba(var(--rgb-gold-350), 0.03) 0%, transparent 65%);
 }
 @media (max-width: 640px) {
   .profile-header {
@@ -1567,5 +1555,4 @@ a.ds-list-row { width: 100%; font-family: inherit; text-align: left; cursor: poi
 /* Manage shell already has a server switcher; hide the Events page duplicate under it. */
 body:has(#manage-chrome .manage-server-select:not([hidden])) label[for="event-server-select"],
 body:has(#manage-chrome .manage-server-select:not([hidden])) #event-server-select { display: none; }
-/* The topbar already shows "Back to Manage"; drop the shell's duplicate Back. */
-body:has(.topbar-back-link:not([hidden])) .manage-chrome .manage-back { display: none; }
+

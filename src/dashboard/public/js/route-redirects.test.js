@@ -96,12 +96,12 @@ describe('SH3 redirect map', () => {
   });
 
   it('groups routes under their shell destination', () => {
-    expect(destinationForRoute('codes')).toBe('home');
-    expect(destinationForRoute('downloads')).toBe('home');
-    expect(destinationForRoute('player-search')).toBe('home');
+    expect(destinationForRoute('codes')).toBe('codes');
+    expect(destinationForRoute('downloads')).toBe('me');
+    expect(destinationForRoute('player-search')).toBe('guild');
     expect(destinationForRoute('tournaments')).toBe('events');
     expect(destinationForRoute('user-events')).toBe('events');
-    expect(destinationForRoute('guild-rewards')).toBe('events');
+    expect(destinationForRoute('guild-rewards')).toBe('guild');
     expect(destinationForRoute('wiki')).toBe('wiki');
     expect(destinationForRoute('chat')).toBe('chat');
     expect(destinationForRoute('me')).toBe('me');
@@ -109,11 +109,11 @@ describe('SH3 redirect map', () => {
     expect(destinationForRoute('messages')).toBe('chat');
     expect(destinationForRoute('user-notifications')).toBe('me');
     expect(destinationForRoute('notification-settings')).toBe('me');
-    expect(destinationForRoute('me-guild')).toBe('me');
+    expect(destinationForRoute('me-guild')).toBe('guild');
     expect(destinationForRoute('me-advanced')).toBe('me');
     expect(destinationForRoute('settings')).toBe('me');
     expect(destinationForRoute('user-profile')).toBe('me');
-    expect(destinationForRoute('guild-public')).toBe('me');
+    expect(destinationForRoute('guild-public')).toBe('guild');
     expect(destinationForRoute('manage-members')).toBe('manage');
     expect(destinationForRoute('wiki-admin')).toBe('manage');
     expect(destinationForRoute('admin-servers')).toBe('admin');

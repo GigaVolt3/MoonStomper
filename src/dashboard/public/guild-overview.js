@@ -19,7 +19,7 @@ function stateHtml(title, text, spinner = false, actionHtml = '') {
   return `<div class="go-state">${spinner ? '<div class="go-spinner"></div>' : ''}<h2>${esc(title)}</h2><p>${esc(text)}</p>${actionHtml}</div>`;
 }
 
-const RETRY_ACTION = '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px;"><button type="button" class="go-back" data-go-retry>Retry</button><a class="go-back" href="/">Open dashboard</a></div>';
+const RETRY_ACTION = '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px;"><button type="button" class="go-back" data-go-retry>Retry</button><a class="go-back" href="/home">Home</a></div>';
 let currentWeek = '';
 
 function field(label, value) {
@@ -93,13 +93,22 @@ function bindWeekPicker() {
   });
 }
 
+function syncManageLink(data) {
+  const canManage = data?.canManage === true;
+  const manageLink = document.getElementById('go-manage');
+  const homeLink = document.getElementById('go-home');
+  if (manageLink) manageLink.hidden = !canManage;
+  if (homeLink) homeLink.hidden = canManage;
+}
+
 function render(data) {
+  syncManageLink(data);
   const members = data.members || [];
   const footer = data.footer || {};
   const stats = data.stats || {};
   const guildName = data.guild_name || 'Guild';
   if (!members.length) {
-    root.innerHTML = `<div style="margin-bottom:10px;color:var(--text-secondary);font-size:13px;">${esc(guildName)} ${weekPickerHtml(data)}</div>`
+    root.innerHTML = `<div style="margin-bottom:10px;color:var(--ds-text-muted);font-size:14px;">${esc(guildName)} ${weekPickerHtml(data)}</div>`
       + stateHtml('No guild roster for this week', 'A leader has to accept a member screenshot before the roster appears.', false, RETRY_ACTION);
     bindWeekPicker();
     wireRetry();
@@ -117,11 +126,11 @@ function render(data) {
   </div>`;
 
   root.innerHTML = `
-    <div style="margin-bottom:10px;color:var(--text-secondary);font-size:13px;position:sticky;top:0;z-index:2;background:var(--bg-primary,var(--bg-base));padding:4px 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <b style="color:var(--text-primary);font-size:16px;">${esc(guildName)}</b>
+    <div class="go-subheader">
+      <b class="go-subheader-name">${esc(guildName)}</b>
       ${weekPickerHtml(data)}
       · ${esc(data.counts?.screenshots ?? 0)} screenshot(s) read
-      <label class="go-search" style="margin-left:auto;">
+      <label class="go-search">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg>
         <input id="go-search" type="search" placeholder="Search member by name" autocomplete="off" />
       </label>
@@ -193,7 +202,7 @@ async function load(week = new URLSearchParams(window.location.search).get('week
   const seq = ++loadSeq;
   const guildId = guildIdFromPath();
   if (!guildId) {
-    root.innerHTML = stateHtml('Guild not found', 'Open a guild from the MoonStomper dashboard.', false, '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px;"><a class="go-back" href="/">Open dashboard</a><a class="go-back" href="/guild-public">Browse guilds</a></div>');
+    root.innerHTML = stateHtml('Guild not found', 'Open a guild from the MoonStomper dashboard.', false, '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px;"><a class="go-back" href="/home">Home</a><a class="go-back" href="/guild-public">Browse guilds</a></div>');
     return;
   }
   root.innerHTML = stateHtml('Loading guild overview…', week ? 'Reading that week\'s member snapshot.' : 'Reading the latest member snapshot.', true);

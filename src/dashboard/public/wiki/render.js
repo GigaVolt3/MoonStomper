@@ -48,28 +48,29 @@ delegate('click', {
   },
 });
 
-var ICON_MAP = {
-  heading: '#', type: 'T', 'file-text': '\uD83D\uDCC4', quote: '\uD83D\uDCAC', minus: '\u2014',
-  'thumbs-up': '\uD83D\uDC4D', code: '</>', 'check-square': '\u2705', 'eye-off': '\uD83D\uDC41',
-  'git-branch': '\u2447', image: '\uD83D\uDDBC', video: '\uD83C\uDFAC', grid: '\u229E',
-  monitor: '\uD83D\uDDA5', table: '\u23B6', 'bar-chart-2': '\uD83D\uDCCA', columns: '\u2630',
-  activity: '\uD83D\uDCC8', hash: '#', zap: '\u26A1', shield: '\uD83D\uDEE1',
-  'alert-triangle': '\u26A0', info: '\u2139', layers: '\uD83D\uDCD1', 'chevrons-down': '\u2304',
-  square: '\u25A2', 'credit-card': '\uD83D\uDCB3', 'move-vertical': '\u2195', layout: '\u25A3',
-  'external-link': '\u2197', spacer: '\u2B1C', hero: '\uD83C\uDFC6', button: '\uD83D\uDD18',
-  progress: '\uD83D\uDCCA', 'stat-card': '\uD83D\uDCCB', 'skill-card': '\u2694\uFE0F',
-  'build-card': '\uD83D\uDD27', 'gear-card': '\u2699\uFE0F', 'patch-note': '\uD83D\uDCDD',
-  callout: '\uD83D\uDCA1', warning: '\u26A0\uFE0F', 'pros-cons': '\u2696\uFE0F',
-  timeline: '\uD83D\uDCC5', spoiler: '\uD83D\uDD0D', markdown: 'M\u2193',
-  embed: '\uD83D\uDD17', accordion: '\u2261', tabs: '\uD83D\uDCD1',
-  container: '\u25A3', card: '\uD83C\uDCCF', 'code-block': '</>', 'stat_table': '\uD83D\uDCCA',
-  'comparison_table': '\uD83D\uDD2D'
+var LUCIDE_ICON_MAP = {
+  heading: 'heading', type: 'type', 'file-text': 'file-text', quote: 'quote', minus: 'minus',
+  'thumbs-up': 'thumbs-up', code: 'code', 'check-square': 'check-square', 'eye-off': 'eye-off',
+  'git-branch': 'git-branch', image: 'image', video: 'video', grid: 'grid',
+  monitor: 'monitor', table: 'table', 'bar-chart-2': 'bar-chart-2', columns: 'columns',
+  activity: 'activity', hash: 'hash', zap: 'zap', shield: 'shield',
+  'alert-triangle': 'alert-triangle', info: 'info', layers: 'layers', 'chevrons-down': 'chevrons-down',
+  square: 'square', 'credit-card': 'credit-card', 'move-vertical': 'move-vertical', layout: 'layout',
+  'external-link': 'external-link', spacer: 'square', hero: 'trophy', button: 'mouse-pointer',
+  progress: 'bar-chart-2', 'stat-card': 'hash', 'skill-card': 'zap',
+  'build-card': 'shield', 'gear-card': 'shield', 'patch-note': 'file-text',
+  callout: 'info', warning: 'alert-triangle', 'pros-cons': 'thumbs-up',
+  timeline: 'git-branch', spoiler: 'eye-off', markdown: 'file-text',
+  embed: 'link', accordion: 'chevrons-down', tabs: 'layers',
+  container: 'square', card: 'credit-card', 'code-block': 'code', 'stat_table': 'bar-chart-2',
+  'comparison_table': 'columns'
 };
 
 function wikiBlockIcon(type) {
   var def = registry.meta(type);
   var icon = def ? (def.icon || '') : '';
-  return ICON_MAP[icon] || icon || '?';
+  var name = LUCIDE_ICON_MAP[icon] || 'square';
+  return '<i data-lucide="' + wikiEscape(name) + '" aria-hidden="true"></i>';
 }
 
 var RENDER_CONTEXT = null;
@@ -331,15 +332,15 @@ export function wikiRenderFlowEditBlocks(blocks) {
     html += '<div class="wiki-insert-point" data-insert-index="' + blockIndex + '"><button class="wiki-insert-point-btn" data-click="wiki.render.insert" data-insert-index="' + blockIndex + '" title="Insert block here" aria-label="Insert block here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>';
     if (entry.block.type === '_mobilePicker') {
       var cats = registry.categorized();
-      var pickerHtml = '<div class="wiki-mobile-inline-picker" style="padding:16px; background:var(--bg-surface); border:2px dashed var(--accent); border-radius:12px; margin:16px 0;">';
-      pickerHtml += '<div style="margin-bottom:12px; font-weight:bold; color:var(--text-primary); display:flex; justify-content:space-between; align-items:center;"><span>Select a block</span><button class="btn btn-secondary btn-sm" data-click="wiki.render.mobile-cancel" data-block-index="' + blockIndex + '" style="padding:4px 8px;">Cancel</button></div>';
+      var pickerHtml = '<div class="wiki-mobile-inline-picker" style="padding:16px; background:var(--ds-surface); border:2px dashed var(--ds-accent); border-radius:var(--ds-r-card); margin:16px 0;">';
+      pickerHtml += '<div style="margin-bottom:12px; font-weight:bold; color:var(--ds-text); display:flex; justify-content:space-between; align-items:center;"><span>Select a block</span><button class="btn btn-secondary btn-sm" data-click="wiki.render.mobile-cancel" data-block-index="' + blockIndex + '" style="padding:4px 8px;">Cancel</button></div>';
       pickerHtml += '<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(110px, 1fr)); gap:4px;">';
       Object.keys(cats).forEach(function(cat) {
         if (cat === 'System') return;
-        pickerHtml += '<div style="grid-column:1/-1;font-size:0.7rem;font-weight:600;color:var(--accent,var(--color-indigo-400));text-transform:uppercase;letter-spacing:.05em;padding:8px 2px 2px;margin-top:4px;border-bottom:1px solid var(--border-color,var(--color-neutral-700));">' + wikiEscape(cat) + '</div>';
+        pickerHtml += '<div style="grid-column:1/-1;font-size:12px;font-weight:600;color:var(--ds-accent);text-transform:uppercase;letter-spacing:.05em;padding:8px 2px 2px;margin-top:4px;border-bottom:1px solid var(--ds-border);">' + wikiEscape(cat) + '</div>';
         cats[cat].forEach(function(b) {
           var label = (b.label||'').replace(/'/g, "\\'").replace(/"/g, '&quot;');
-          pickerHtml += '<button class="btn btn-secondary" style="justify-content:flex-start; font-size:0.85rem; padding:8px;" data-click="wiki.render.mobile-replace" data-block-index="' + blockIndex + '" data-block-type="' + wikiEscape(b.type) + '">';
+          pickerHtml += '<button class="btn btn-secondary" style="justify-content:flex-start; font-size:14px; padding:8px;" data-click="wiki.render.mobile-replace" data-block-index="' + blockIndex + '" data-block-type="' + wikiEscape(b.type) + '">';
           var mappedIcon = wikiBlockIcon(b.type);
           pickerHtml += '<span style="margin-right:6px;">' + mappedIcon + '</span>' + label;
           pickerHtml += '</button>';

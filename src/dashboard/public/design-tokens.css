@@ -362,53 +362,53 @@
   --shadow-md:      var(--shadow);
   --text-dim:       var(--text-muted);
 
-  --fs-60: 0.6rem;
-  --fs-62: 0.62rem;
-  --fs-65: 0.65rem;
-  --fs-66: 0.66rem;
-  --fs-68: 0.68rem;
-  --fs-70: 0.7rem;
-  --fs-72: 0.72rem;
-  --fs-74: 0.74rem;
-  --fs-75: 0.75rem;
-  --fs-76: 0.76rem;
-  --fs-78: 0.78rem;
-  --fs-80: 0.8rem;
-  --fs-82: 0.82rem;
-  --fs-83: 0.83rem;
-  --fs-84: 0.84rem;
-  --fs-85: 0.85rem;
-  --fs-855: 0.855rem;
-  --fs-86: 0.86rem;
-  --fs-87: 0.87rem;
-  --fs-88: 0.88rem;
-  --fs-90: 0.9rem;
-  --fs-92: 0.92rem;
-  --fs-925: 0.925rem;
-  --fs-95: 0.95rem;
-  --fs-96: 0.96rem;
-  --fs-98: 0.98rem;
-  --fs-100: 1rem;
-  --fs-105: 1.05rem;
-  --fs-110: 1.1rem;
-  --fs-115: 1.15rem;
-  --fs-120: 1.2rem;
-  --fs-125: 1.25rem;
-  --fs-130: 1.3rem;
-  --fs-135: 1.35rem;
-  --fs-140: 1.4rem;
-  --fs-145: 1.45rem;
-  --fs-150: 1.5rem;
-  --fs-155: 1.55rem;
-  --fs-160: 1.6rem;
-  --fs-175: 1.75rem;
-  --fs-180: 1.8rem;
-  --fs-200: 2rem;
-  --fs-220: 2.2rem;
-  --fs-225: 2.25rem;
-  --fs-250: 2.5rem;
-  --fs-300: 3rem;
-  --fs-350: 3.5rem;
+  --fs-60: 12px;
+  --fs-62: 12px;
+  --fs-65: 12px;
+  --fs-66: 12px;
+  --fs-68: 12px;
+  --fs-70: 12px;
+  --fs-72: 12px;
+  --fs-74: 12px;
+  --fs-75: 12px;
+  --fs-76: 12px;
+  --fs-78: 12px;
+  --fs-80: 12px;
+  --fs-82: 12px;
+  --fs-83: 12px;
+  --fs-84: 14px;
+  --fs-85: 14px;
+  --fs-855: 14px;
+  --fs-86: 14px;
+  --fs-87: 14px;
+  --fs-88: 14px;
+  --fs-90: 14px;
+  --fs-92: 14px;
+  --fs-925: 14px;
+  --fs-95: 14px;
+  --fs-96: 14px;
+  --fs-98: 16px;
+  --fs-100: 16px;
+  --fs-105: 16px;
+  --fs-110: 18px;
+  --fs-115: 18px;
+  --fs-120: 18px;
+  --fs-125: 20px;
+  --fs-130: 20px;
+  --fs-135: 20px;
+  --fs-140: 20px;
+  --fs-145: 24px;
+  --fs-150: 24px;
+  --fs-155: 24px;
+  --fs-160: 24px;
+  --fs-175: 24px;
+  --fs-180: 32px;
+  --fs-200: 32px;
+  --fs-220: 32px;
+  --fs-225: 32px;
+  --fs-250: 32px;
+  --fs-300: 32px;
+  --fs-350: 32px;
   --font-cinzel:    'Outfit', 'Inter', sans-serif;
 }
 
@@ -540,7 +540,6 @@ html {
 body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   background: var(--bg-base);
-  background-image: radial-gradient(circle at 15% 50%, rgba(var(--rgb-purple-500), 0.08), transparent 30%), radial-gradient(circle at 85% 30%, rgba(var(--rgb-cyan-300), 0.05), transparent 30%);
   color: var(--text-primary);
   min-height: 100vh;
   width: 100%;
@@ -569,6 +568,7 @@ h1, h2, h3, h4, h5, h6, .sidebar-logo, .section-title, .login-logo h1, .wuxia-pl
 
 [hidden], .hidden { display: none !important; }
 
+button, input, select, textarea { font-family: inherit; }
 button svg, button i {
   pointer-events: none;
 }
@@ -669,9 +669,10 @@ body {
   --ds-success-soft: rgba(16, 185, 129, 0.14);
   --ds-warning: #F97316;
   --ds-warning-soft: rgba(249, 115, 22, 0.14);
-  --ds-danger: #EF4444;
+  --ds-danger: #F87171;
+  --ds-on-danger: #1A0606;
   --ds-danger-soft: rgba(239, 68, 68, 0.14);
-  --ds-info: #3B82F6;
+  --ds-info: #60A5FA;
   --ds-info-soft: rgba(59, 130, 246, 0.16);
   --ds-rarity: #A78BFA;
   --ds-rarity-soft: rgba(167, 139, 250, 0.16);
@@ -687,15 +688,16 @@ body {
   --ds-border-control: #64748B;
   --ds-text: #0F172A;
   --ds-text-muted: #475569;
-  --ds-accent: #B45309;
+  --ds-accent: #A14A08;
   --ds-accent-strong: #92400E;
   --ds-on-accent: #FFFFFF;
-  --ds-accent-soft: rgba(180, 83, 9, 0.10);
-  --ds-success: #047857;
+  --ds-accent-soft: rgba(161, 74, 8, 0.10);
+  --ds-success: #046C4E;
   --ds-success-soft: rgba(4, 120, 87, 0.10);
   --ds-warning: #C2410C;
   --ds-warning-soft: rgba(194, 65, 12, 0.10);
   --ds-danger: #B91C1C;
+  --ds-on-danger: #FFFFFF;
   --ds-danger-soft: rgba(185, 28, 28, 0.09);
   --ds-info: #1D4ED8;
   --ds-info-soft: rgba(29, 78, 216, 0.09);
@@ -714,15 +716,16 @@ body {
     --ds-border-control: #64748B;
     --ds-text: #0F172A;
     --ds-text-muted: #475569;
-    --ds-accent: #B45309;
+    --ds-accent: #A14A08;
     --ds-accent-strong: #92400E;
     --ds-on-accent: #FFFFFF;
-    --ds-accent-soft: rgba(180, 83, 9, 0.10);
-    --ds-success: #047857;
+    --ds-accent-soft: rgba(161, 74, 8, 0.10);
+    --ds-success: #046C4E;
     --ds-success-soft: rgba(4, 120, 87, 0.10);
     --ds-warning: #C2410C;
     --ds-warning-soft: rgba(194, 65, 12, 0.10);
     --ds-danger: #B91C1C;
+    --ds-on-danger: #FFFFFF;
     --ds-danger-soft: rgba(185, 28, 28, 0.09);
     --ds-info: #1D4ED8;
     --ds-info-soft: rgba(29, 78, 216, 0.09);
@@ -761,13 +764,15 @@ body {
 }
 :root,
 [data-theme="dark"] { --accent-glow: rgba(245, 158, 11, 0.2); --accent-text: var(--ds-accent-strong); }
-[data-theme="light"] { --accent-glow: rgba(180, 83, 9, 0.12); }
+[data-theme="light"] { --accent-glow: rgba(180, 83, 9, 0.12); --green: var(--ds-success); --cyan: var(--ds-info); }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
     --accent: var(--ds-accent);
     --accent-hover: var(--ds-accent-strong);
     --accent-text: var(--ds-accent);
     --accent-glow: rgba(180, 83, 9, 0.12);
+    --green: var(--ds-success);
+    --cyan: var(--ds-info);
     --border-focus: var(--ds-focus);
     --focus-ring: 0 0 0 3px var(--ds-accent-soft), 0 0 0 2px var(--ds-focus);
   }

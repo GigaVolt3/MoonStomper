@@ -41,13 +41,13 @@ registry.register('accordion', {
     var sections = d.sections || [];
     var html = '<div id="wiki-acc-sections">';
     sections.forEach(function(s, i) {
-      html += '<div class="wiki-acc-section" style="border:1px solid var(--border);border-radius:var(--radius);padding:12px;margin-bottom:10px;">';
+      html += '<div class="wiki-acc-section" style="border:1px solid var(--ds-border);border-radius:var(--ds-r-control);padding:12px;margin-bottom:10px;">';
       html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">';
-      html += '<span style="font-weight:600;font-size:0.85rem;color:var(--text-secondary);">Section ' + (i + 1) + '</span>';
-      html += '<button type="button" class="btn btn-danger btn-sm" data-click="wiki.blocks.accordion.remove-section" data-section-index="' + i + '" style="padding:2px 8px;font-size:0.75rem;">Remove</button>';
+      html += '<span style="font-weight:600;font-size:14px;color:var(--ds-text-muted);">Section ' + (i + 1) + '</span>';
+      html += '<button type="button" class="btn btn-danger btn-sm" data-click="wiki.blocks.accordion.remove-section" data-section-index="' + i + '" style="padding:2px 8px;font-size:12px;">Remove</button>';
       html += '</div>';
       html += '<label style="display:block;margin-bottom:6px;">Title<input id="wiki-ed-acc-title-' + i + '" class="wiki-input" value="' + wikiEscape(s.title || '') + '"></label>';
-      html += '<label style="display:block;margin-bottom:6px;">Content<textarea id="wiki-ed-acc-content-' + i + '" class="wiki-input" rows="3" style="width:100%;font-size:0.85rem;resize:vertical;" placeholder="Quick text content...">' + wikiEscape(s.content || '') + '</textarea></label>';
+      html += '<label style="display:block;margin-bottom:6px;">Content<textarea id="wiki-ed-acc-content-' + i + '" class="wiki-input" rows="3" style="width:100%;font-size:14px;resize:vertical;" placeholder="Quick text content...">' + wikiEscape(s.content || '') + '</textarea></label>';
       html += '<label class="wiki-ed-check"><input type="checkbox" id="wiki-ed-acc-open-' + i + '"' + (s.open ? ' checked' : '') + '> Open by default</label>';
       html += '</div>';
     });
@@ -99,13 +99,13 @@ function wikiAccRebuildSections(d) {
   var sections = d.sections || [];
   var html = '';
   sections.forEach(function(s, i) {
-    html += '<div class="wiki-acc-section" style="border:1px solid var(--border);border-radius:var(--radius);padding:12px;margin-bottom:10px;">';
+    html += '<div class="wiki-acc-section" style="border:1px solid var(--ds-border);border-radius:var(--ds-r-control);padding:12px;margin-bottom:10px;">';
     html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">';
-    html += '<span style="font-weight:600;font-size:0.85rem;color:var(--text-secondary);">Section ' + (i + 1) + '</span>';
-    html += '<button type="button" class="btn btn-danger btn-sm" data-click="wiki.blocks.accordion.remove-section" data-section-index="' + i + '" style="padding:2px 8px;font-size:0.75rem;">Remove</button>';
+    html += '<span style="font-weight:600;font-size:14px;color:var(--ds-text-muted);">Section ' + (i + 1) + '</span>';
+    html += '<button type="button" class="btn btn-danger btn-sm" data-click="wiki.blocks.accordion.remove-section" data-section-index="' + i + '" style="padding:2px 8px;font-size:12px;">Remove</button>';
     html += '</div>';
     html += '<label style="display:block;margin-bottom:6px;">Title<input id="wiki-ed-acc-title-' + i + '" class="wiki-input" value="' + wikiEscape(s.title || '') + '"></label>';
-    html += '<label style="display:block;margin-bottom:6px;">Content<textarea id="wiki-ed-acc-content-' + i + '" class="wiki-input" rows="3" style="width:100%;font-size:0.85rem;resize:vertical;" placeholder="Quick text content...">' + wikiEscape(s.content || '') + '</textarea></label>';
+    html += '<label style="display:block;margin-bottom:6px;">Content<textarea id="wiki-ed-acc-content-' + i + '" class="wiki-input" rows="3" style="width:100%;font-size:14px;resize:vertical;" placeholder="Quick text content...">' + wikiEscape(s.content || '') + '</textarea></label>';
     html += '<label class="wiki-ed-check"><input type="checkbox" id="wiki-ed-acc-open-' + i + '"' + (s.open ? ' checked' : '') + '> Open by default</label>';
     html += '</div>';
   });

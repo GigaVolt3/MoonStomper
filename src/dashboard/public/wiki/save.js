@@ -1,14 +1,14 @@
 import { getActiveWikiPage, getActiveWikiBlocks, getWikiUserRole, setWikiUserRole } from './state.js';
-import { api, toast } from './context.js';
+import { api, toast, getState } from './context.js';
 import { wikiExitEditMode } from './editor.js';
 import { clearDraft } from './editor/auto-save.js';
 import { delegate } from '../js/delegated.js';
-import { wikiEscape } from './helpers.js';
+import { wikiEscape, wikiAttachOverlay, wikiCloseOverlay } from './helpers.js';
 import { isWikiOffline } from './offline-cache.js';
 
 delegate('click', {
   'wiki.save.close-overlay': function (el) {
-    document.getElementById(el.dataset.overlayId)?.remove();
+    wikiCloseOverlay(el.dataset.overlayId);
   },
   'wiki.save.submit': function () { window.wikiExecuteSaveBlocks(); }
 });
@@ -24,6 +24,7 @@ function isTrustedRole(role) {
 
 async function resolveWikiRole() {
   var cached = getWikiUserRole();
+  if (!getState() || !getState().user) return cached || 'viewer';
   var res = await api('/api/wiki/users/role').catch(function () { return null; });
   if (res && res.role) {
     setWikiUserRole(res.role);
@@ -101,8 +102,9 @@ window.wikiSaveBlocks = async function () {
   overlay.className = 'modal-overlay wiki-overlay';
   overlay.id = 'wiki-save-overlay';
   overlay.dataset.wikiTrusted = trusted ? '1' : '0';
-  overlay.innerHTML = '<div class="wiki-edit-block-modal" style="max-width:400px;"><div class="wiki-edit-modal-header"><h3>' + title + '</h3><button class="btn btn-secondary btn-sm" data-click="wiki.save.close-overlay" data-overlay-id="wiki-save-overlay">\u2715</button></div><div class="wiki-edit-modal-body wiki-ed-fields"><label>' + reasonHint + '<textarea id="wiki-save-reason" class="wiki-input wiki-textarea" rows="3" placeholder="' + reasonPlaceholder + '"></textarea></label></div><div class="wiki-edit-modal-footer"><button class="btn btn-secondary" data-click="wiki.save.close-overlay" data-overlay-id="wiki-save-overlay">Cancel</button><button class="btn btn-primary" data-click="wiki.save.submit">' + actionLabel + '</button></div></div>';
+  overlay.innerHTML = '<div class="wiki-edit-block-modal"><div class="wiki-edit-modal-header"><h3 class="ds-overlay-title">' + title + '</h3><button type="button" class="btn btn-secondary btn-sm ds-overlay-close" data-click="wiki.save.close-overlay" data-overlay-id="wiki-save-overlay" aria-label="Close">\u2715</button></div><div class="wiki-edit-modal-body wiki-ed-fields"><label>' + reasonHint + '<textarea id="wiki-save-reason" class="wiki-input wiki-textarea" rows="3" placeholder="' + reasonPlaceholder + '"></textarea></label></div><div class="wiki-edit-modal-footer"><button type="button" class="btn btn-secondary" data-click="wiki.save.close-overlay" data-overlay-id="wiki-save-overlay">Cancel</button><button type="button" class="btn btn-primary" data-click="wiki.save.submit">' + actionLabel + '</button></div></div>';
   document.body.appendChild(overlay);
+  wikiAttachOverlay(overlay, overlay.firstElementChild);
 };
 
 window.wikiExecuteSaveBlocks = async function () {
@@ -174,7 +176,7 @@ window.wikiExecuteSaveBlocks = async function () {
 
   if (res.status === 409) {
     // Keep the draft and stay in edit mode: nothing was overwritten.
-    document.getElementById('wiki-save-overlay')?.remove();
+    wikiCloseOverlay('wiki-save-overlay');
     showWikiConflictBanner(data.current_version, data.base_version !== undefined ? data.base_version : baseVersion);
     return;
   }
@@ -185,7 +187,7 @@ window.wikiExecuteSaveBlocks = async function () {
     return;
   }
 
-  document.getElementById('wiki-save-overlay')?.remove();
+  wikiCloseOverlay('wiki-save-overlay');
   if (trusted) {
     if (data.version !== undefined && data.version !== null) page.version = data.version;
     toast('Published. The live page is updated.', 'success');

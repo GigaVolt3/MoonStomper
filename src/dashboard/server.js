@@ -3564,6 +3564,7 @@ a:hover{background:#2ea043}
 
   registerGuildRewardRoutes(app, {
     requireAuth,
+    optionalAuth,
     requireGuildAccess,
     getClientInstance: () => getClientInstance() || clientInstance,
   });
@@ -5607,7 +5608,16 @@ a:hover{background:#2ea043}
   });
 
 
-  app.get('/api/events/:eventId/roster', async (req, res) => {
+  // Decides only whether a page offers a link into Manage. Manage checks the
+  // permission again itself, so a stale session gains nothing from this.
+  function canOpenManage(user, guildId) {
+    if (!user || !guildId) return false;
+    if (user.role === 'owner') return true;
+    return user.role === 'server_admin' && Array.isArray(user.managedGuilds)
+      && user.managedGuilds.map(String).includes(String(guildId));
+  }
+
+  app.get('/api/events/:eventId/roster', optionalAuth, async (req, res) => {
     try {
       const { getParticipants } = await loadEventsDb();
       const { getEventRoles } = await loadEventRolesDb();
@@ -5637,7 +5647,13 @@ a:hover{background:#2ea043}
         guild_id: event.guild_id
       };
 
-      res.json({ event: safeEvent, participants: safeParticipants, eventRoles });
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json({
+        event: safeEvent,
+        participants: safeParticipants,
+        eventRoles,
+        canManage: canOpenManage(req.user, event.guild_id)
+      });
     } catch (e) {
       console.error('❌ Error fetching public event roster:', e);
       res.status(500).json({ error: 'Failed to fetch event roster' });
@@ -7521,9 +7537,12 @@ a:hover{background:#2ea043}
       const result = await Promise.all(tournaments.map(async t => {
         let participantCount = 0;
         let matchCount = 0;
+        let mine = null;
         try {
           const parts = await getParticipants(t.id);
           participantCount = parts.length;
+          const viewerId = req.user?.userId ? String(req.user.userId) : '';
+          mine = viewerId ? parts.find(p => String(p.user_id) === viewerId) || null : null;
           const matches = await getTournamentMatches(t.id);
           matchCount = matches.length;
         } catch {}
@@ -7545,6 +7564,7 @@ a:hover{background:#2ea043}
           leader_id: t.leader_id,
           participant_count: participantCount,
           match_count: matchCount,
+          my_registration: mine ? { status: mine.status, approval_status: mine.approval_status || 'approved' } : null,
           winners: t.winners || [],
           podium: t.podium || {}
         };
@@ -7581,14 +7601,23 @@ a:hover{background:#2ea043}
 
 
       const maxMatchTs = matches.reduce((max, m) => Math.max(max, m.updated_at || m.created_at || 0), 0);
-      const etag = `W/"t-${event.id}-${event.updated_at || event.timestamp}-${matches.length}-${maxMatchTs}"`;
+      const participants = await getParticipants(targetEventId);
+      const viewerId = req.user?.userId ? String(req.user.userId) : null;
+      const myParticipant = viewerId
+        ? participants.find(p => String(p.user_id) === viewerId) || null
+        : null;
+      // The response is personal, so the tag covers who is asking and their
+      // sign-up; otherwise a 304 could keep an outdated "Sign up" button.
+      const viewerTag = viewerId
+        ? `${viewerId}-${myParticipant ? `${myParticipant.status || ''}-${myParticipant.approval_status || ''}` : 'none'}`
+        : 'guest';
+      const etag = `W/"t-${event.id}-${event.updated_at || event.timestamp}-${matches.length}-${maxMatchTs}-${viewerTag}"`;
       res.setHeader('ETag', etag);
 
       if (req.headers['if-none-match'] === etag) {
         return res.status(304).end();
       }
 
-      const participants = await getParticipants(targetEventId);
       const judges = await getTournamentJudges(targetEventId);
 
       const userId = req.user ? req.user.userId : null;
@@ -7765,11 +7794,13 @@ a:hover{background:#2ea043}
 
       // The shared editor lives under Manage > Events, which only server admins of
       // this guild (and the bot owner) can open; judges and creators manage here.
-      const canOpenEditor = Boolean(req.user && (req.user.role === 'owner'
-        || (req.user.role === 'server_admin' && Array.isArray(req.user.managedGuilds)
-          && req.user.managedGuilds.map(String).includes(String(event.guild_id)))));
+      const canOpenEditor = canOpenManage(req.user, event.guild_id);
       res.json({
         canManage,
+        my_registration: myParticipant ? {
+          status: myParticipant.status,
+          approval_status: myParticipant.approval_status || 'approved'
+        } : null,
         canOpenEditor,
         isOwner,
         event: {
@@ -7785,6 +7816,7 @@ a:hover{background:#2ea043}
           reward: event.reward,
           status: event.status,
           start_time: event.start_time || event.timestamp,
+          reg_close_time: event.reg_close_time || null,
           banner_url: event.banner_url,
           leader_id: event.leader_id,
           leader_display: leaderDisplay,

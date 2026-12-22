@@ -113,18 +113,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
 document.addEventListener('DOMContentLoaded', () => {
-  const wrap = document.getElementById('dl-wrap');
-  const btn = document.getElementById('download-btn');
-  const drop = document.getElementById('dl-drop');
-  if (!wrap || !btn || !drop) return;
-  const close = () => { drop.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
-  btn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    drop.hidden = !drop.hidden;
-    btn.setAttribute('aria-expanded', String(!drop.hidden));
-  });
-  document.addEventListener('click', (e) => { if (!e.target.closest('#dl-wrap')) close(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
   fetch('/api/downloads/info', { cache: 'no-store' }).then(r => r.ok ? r.json() : {}).then(info => {
     document.querySelectorAll('.dl-size').forEach(el => {
       const d = info[el.dataset.size];

@@ -75,7 +75,8 @@ const requireGuildAccess = (req, res, next) => {
   if (req.user.role === 'server_admin' && (req.user.managedGuilds || []).includes(req.params.guildId)) return next();
   return res.status(403).json({ error: 'forbidden' });
 };
-registerGuildRewardRoutes(app, { requireAuth, requireGuildAccess, getClientInstance: () => null });
+const optionalAuth = (req, res, next) => { if (req.headers['x-test-user']) req.user = JSON.parse(req.headers['x-test-user']); next(); };
+registerGuildRewardRoutes(app, { requireAuth, optionalAuth, requireGuildAccess, getClientInstance: () => null });
 const server = app.listen(0);
 const port = server.address().port;
 const base = 'http://127.0.0.1:' + port + '/api/guilds/' + G;
@@ -266,6 +267,13 @@ assert(r.status === 200 && r.data.generated.length === 1, 8, JSON.stringify(r.da
   assert(ghostPub && ghostPub.verified === false && ghostPub.card === null && ghostPub.level === 89, 97, JSON.stringify(pubData.members));
   assert(pubData.stats.registered === 1 && pubData.stats.total_seen === pubData.members.length && pubData.counts.unregistered >= 1, 98, JSON.stringify(pubData.stats));
   assert(pubData.stats && pubData.stats.total_seen >= 1 && !('approved_members' in pubData.stats), 89, JSON.stringify(pubData.stats));
+  // The admin asks first, so a leak through the shared roster cache would show.
+  const askAs = async (user) => (await (await fetch(pubBase + '/roster?week=2026-W01', user ? { headers: { 'x-test-user': JSON.stringify(user) } } : {})).json()).canManage;
+  assert(await askAs({ userId: 'a1', role: 'server_admin', managedGuilds: [G] }) === true, 101, 'admin of this guild');
+  assert(await askAs({ userId: 'o1', role: 'owner' }) === true, 102, 'bot owner');
+  assert(await askAs(null) === false, 103, 'guest');
+  assert(await askAs({ userId: 'u1', role: 'user', managedGuilds: [G] }) === false, 104, 'member');
+  assert(await askAs({ userId: 'a2', role: 'server_admin', managedGuilds: ['other'] }) === false, 105, 'admin of another guild');
   const missing = await fetch(base.replace('/api/guilds/' + G, '/api/public/guilds/nope') + '/roster');
   assert(missing.status === 404, 90, String(missing.status));
 }

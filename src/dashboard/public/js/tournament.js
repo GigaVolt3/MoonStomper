@@ -173,21 +173,21 @@
       const isPlacement = m.isPlacement || m.is_placement_match === 1;
       const isConsolation = m.isConsolation || m.is_consolation === 1;
       const playerIds = m.player_ids || (m.players || []).map(p => p.key);
-      if (isPlacement) return { tag: 'Placement Decider', color: 'var(--color-tour-sky)' };
+      if (isPlacement) return { tag: 'Placement Decider', color: 'var(--ds-info)', bg: 'var(--ds-info-soft)' };
       if (isConsolation) {
-        if (rNum === _bracketMeta.finalStartRound - 1) return { tag: 'Losers Final', color: 'var(--tour-red-text)' };
-        return { tag: 'Losers Bracket', color: 'var(--tour-red-text)' };
+        if (rNum === _bracketMeta.finalStartRound - 1) return { tag: 'Losers Final', color: 'var(--ds-danger)', bg: 'var(--ds-danger-soft)' };
+        return { tag: 'Losers Bracket', color: 'var(--ds-danger)', bg: 'var(--ds-danger-soft)' };
       }
       const isBye = (playerIds || []).some(p => String(p).includes('BYE'));
-      if (isBye) return { tag: 'BYE round', color: 'var(--color-tour-gray)' };
+      if (isBye) return { tag: 'BYE round', color: 'var(--ds-text-muted)', bg: 'var(--ds-surface)' };
       if (_bracketMeta.finalMatchIds.has(m.id)) {
         const gameNum = _bracketMeta.finalGames.findIndex(f => f.id === m.id) + 1;
         const gLabel = gameNum > 1 ? ` • Game ${gameNum}` : '';
-        return { tag: `Grand Final${gLabel}`, color: 'var(--color-tour-gold)' };
+        return { tag: `Grand Final${gLabel}`, color: 'var(--ds-accent)', bg: 'var(--ds-accent-soft)' };
       }
-      if (rNum === _bracketMeta.finalStartRound - 1) return { tag: 'Semi-Finals', color: 'var(--color-tour-blue)' };
-      if (rNum === _bracketMeta.finalStartRound - 2) return { tag: 'Quarter-Finals', color: 'var(--color-tour-blue)' };
-      return { tag: 'Winners Bracket', color: 'var(--color-tour-blue)' };
+      if (rNum === _bracketMeta.finalStartRound - 1) return { tag: 'Semi-Finals', color: 'var(--ds-info)', bg: 'var(--ds-info-soft)' };
+      if (rNum === _bracketMeta.finalStartRound - 2) return { tag: 'Quarter-Finals', color: 'var(--ds-info)', bg: 'var(--ds-info-soft)' };
+      return { tag: 'Winners Bracket', color: 'var(--ds-info)', bg: 'var(--ds-info-soft)' };
     }
 
 
@@ -241,12 +241,21 @@
       return status || 'Registration Open';
     }
 
-    function renderHeader(event) {
+    function renderHeader(event, myRegistration = null) {
       const el = document.getElementById('tourney-header');
       const startDate = new Date(event.start_time);
       const dateStr = Number.isNaN(startDate.getTime())
         ? String(event.start_time || '')
         : startDate.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+      const statusLower = String(event.status || '').toLowerCase();
+      const regCloseMs = listTimeMs(event.reg_close_time);
+      const isClosedByTime = regCloseMs > 0 && Date.now() >= regCloseMs;
+      const hasPodiumWinner = Boolean(event.podium && (event.podium['1st'] || event.podium['1']));
+      const canSignUp = ['published', 'open', 'upcoming', 'scheduled'].includes(statusLower)
+        && !isClosedByTime
+        && !hasPodiumWinner;
+      const signUpLabel = (myRegistration || event.my_registration) ? 'Edit sign-up' : 'Sign up';
+      const hostDisplay = getCleanDisplay(event.leader_display || event.leader_id);
       el.innerHTML = `
         ${event.banner_url ? `<img src="${esc(event.banner_url)}" class="banner-img" alt="Banner">` : ''}
         <h1>
@@ -257,7 +266,7 @@
         <div class="meta-grid">
           <div>
             <div class="meta-label">Championship Reward</div>
-            <div class="meta-val" style="color:var(--accent-gold);">${esc(event.reward || 'Trophy')}</div>
+            <div class="meta-val meta-val-accent">${esc(event.reward || 'Trophy')}</div>
           </div>
           <div>
             <div class="meta-label">Event Date</div>
@@ -265,21 +274,47 @@
           </div>
           <div>
             <div class="meta-label">Host</div>
-            <div class="meta-val">${esc(event.leader_display || event.leader_id)}</div>
+            <div class="meta-val">${esc(hostDisplay)}</div>
           </div>
           <div>
             <div class="meta-label">Status</div>
             <div class="meta-val">${esc(eventStatusLabel(event.status))}</div>
           </div>
         </div>
-        ${['published', 'open', 'upcoming', 'scheduled'].includes(String(event.status || '').toLowerCase()) ? `
+        ${canSignUp ? `
           <div style="margin-top:16px;">
-            <a href="/user-events?signup=${encodeURIComponent(event.id)}" class="btn-restart" style="display:inline-flex; align-items:center; text-decoration:none;">Register / Edit registration</a>
+            <a href="/user-events?signup=${encodeURIComponent(event.id)}" class="btn btn-primary" style="display:inline-flex; align-items:center; text-decoration:none;">${signUpLabel}</a>
           </div>
         ` : ''}
       `;
     }
 
+
+    function resolvePodiumDisplay(rawVal, participants) {
+      if (!rawVal) return '';
+      const rawStr = typeof rawVal === 'object'
+        ? String(rawVal.display || rawVal.label || rawVal.key || rawVal.user_id || '')
+        : String(rawVal);
+      if (rawStr.includes('|')) {
+        return rawStr.split('|').map(part => resolvePodiumDisplay(part.trim(), participants)).filter(Boolean).join(' + ');
+      }
+      const parts = parseKeyParts(rawVal);
+      if (parts.userId && Array.isArray(participants)) {
+        const match = participants.find(p => String(p.user_id || p.userId || '') === parts.userId);
+        if (match) return getCleanDisplay(match);
+      }
+      if (Array.isArray(participants) && parts.rawStr) {
+        const lower = parts.rawStr.toLowerCase();
+        const match = participants.find(p => {
+          const uname = String(p.username || '').toLowerCase();
+          const ign = String(p.ign || '').toLowerCase();
+          const disp = String(p.display || '').toLowerCase();
+          return (uname && uname === lower) || (ign && ign === lower) || (disp && disp === lower);
+        });
+        if (match) return getCleanDisplay(match);
+      }
+      return getCleanDisplay(rawVal);
+    }
 
     function renderPodium(podium, participants) {
       if (!podium || Object.keys(podium).length === 0) return;
@@ -287,29 +322,18 @@
       const grid = document.getElementById('podium-grid');
       container.style.display = 'block';
 
-      const uidByLabel = {};
-      for (const p of (participants || [])) {
-        const str = typeof p === 'object' ? (p.key || p.label || p.username || p.ign || '') : String(p);
-        if (String(str).toUpperCase().includes('BYE')) continue;
-        const parts = parseKeyParts(p);
-        const lbl = getCleanDisplay(p).toLowerCase();
-        if (parts.uid) uidByLabel[lbl] = parts.uid;
-      }
-
       const medals = [
         { key: '1st', icon: '', rank: '1st Place Champion', cls: 'first' },
         { key: '2nd', icon: '', rank: '2nd Place Runner-Up', cls: 'second' },
         { key: '3rd', icon: '', rank: '3rd Place', cls: 'third' }
       ];
       grid.innerHTML = medals.filter(m => podium[m.key]).map(m => {
-        const lbl = String(podium[m.key]);
-        const lblLower = lbl.toLowerCase();
-        const uid = uidByLabel[lblLower] || '';
+        const lbl = resolvePodiumDisplay(podium[m.key], participants);
         return `
           <div class="podium-card ${m.cls}">
             <div class="podium-icon">${m.icon}</div>
             <div class="podium-rank">${m.rank}</div>
-            <div class="podium-name">${esc(lbl)}${uid ? `<div class="uid-chip">UID ${esc(uid)} <button type="button" class="copy-uid-btn" data-click="tournament.copy-uid" data-uid="${esc(uid)}" title="Copy UID">Copy</button></div>` : ''}</div>
+            <div class="podium-name">${esc(lbl)}</div>
           </div>
         `;
       }).join('');
@@ -434,7 +458,12 @@
 
     function normalizeMatch(m, idx) {
       const playerIds = (m.player_ids || []).map(k => String(k));
-      const players = (m.players || playerIds.map(k => ({ key: k, label: k, isBye: String(k).includes('BYE') })));
+      const players = (m.players && m.players.length
+        ? m.players.map(p => ({ ...p, label: p.isBye ? (p.label || 'BYE') : getCleanDisplay(p) }))
+        : playerIds.map(k => {
+          const isByeKey = String(k).includes('BYE');
+          return { key: k, label: isByeKey ? 'BYE (Auto-Advance)' : getCleanDisplay(k), isBye: isByeKey };
+        }));
       const winnerKey = m.winner ? m.winner.key : (m.winner_id ? String(m.winner_id) : null);
       const isBye = playerIds.some(k => String(k).includes('BYE'));
       const isPlacement = m.isPlacement || m.is_placement_match === 1;
@@ -718,8 +747,8 @@
       const placePos = isPlacement ? getPlacementPosition(m) : null;
       const typeTag = getMatchTypeTag(m, m.round, maxRound);
       const matchTitleText = isPlacement ? `#${placePos} Decider` : `Match #${m.matchNumber}`;
-      const badgeStyle = isPlacement ? 'background:rgba(var(--rgb-tour-blue), 0.18); color:var(--color-tour-sky); border:1px solid rgba(var(--rgb-tour-blue), 0.4);' : '';
-      const typeTagHtml = `<span style="font-size:0.7rem; color:${typeTag.color}; background:${typeTag.color}18; border:1px solid ${typeTag.color}40; border-radius:4px; padding:1px 6px; font-weight:600; letter-spacing:0.3px;">${typeTag.tag}</span>`;
+      const badgeStyle = isPlacement ? 'background:var(--ds-info-soft); color:var(--ds-info); border:1px solid var(--ds-info);' : '';
+      const typeTagHtml = `<span style="font-size:12px; color:${typeTag.color}; background:${typeTag.bg}; border:1px solid ${typeTag.color}; border-radius:4px; padding:1px 6px; font-weight:600; letter-spacing:0.3px;">${typeTag.tag}</span>`;
 
       let html = `
         <div class="match-card ${cardExtraCls}" data-match-id="${esc(m.id)}" data-graph-depth="${graphDepth}" style="position:absolute; left:0; width:100%;">
@@ -787,9 +816,9 @@
           ? 'Re-opening match for rematch...'
           : `Declaring ${esc(pendingOp.winnerLabel || 'winner')}...`;
         rowHtml += `
-          <div class="declare-winner-row" style="background:rgba(var(--rgb-tour-gold), 0.08); border:1px dashed rgba(var(--rgb-tour-gold), 0.45); justify-content:center;">
-            <span style="display:flex; align-items:center; gap:8px; color:var(--color-tour-gold-soft); font-weight:700; font-size:0.8rem; animation:pulse 1.2s ease-in-out infinite;">
-              <span style="width:12px;height:12px;border:2px solid rgba(var(--rgb-tour-gold), 0.3);border-top-color:var(--color-tour-gold-soft);border-radius:50%;display:inline-block;"></span>
+          <div class="declare-winner-row" style="background:var(--ds-accent-soft); border:1px dashed var(--ds-accent); justify-content:center;">
+            <span style="display:flex; align-items:center; gap:8px; color:var(--ds-accent); font-weight:700; font-size:14px;">
+              <span style="width:12px;height:12px;border:2px solid var(--ds-border);border-top-color:var(--ds-accent);border-radius:50%;display:inline-block;"></span>
               ${pendingLabel}
             </span>
           </div>
@@ -797,17 +826,17 @@
       } else if (!isDone && m.status !== 'cancelled' && !isBye) {
         const opts = realPlayers.map(p => `<option value="${esc(p.key)}">${esc(p.label)}</option>`).join('');
         rowHtml += `
-          <div class="declare-winner-row" style="flex-wrap:wrap; gap:4px;">
+          <div class="declare-winner-row" style="flex-wrap:wrap; gap:6px;">
             <select class="winner-select" id="winner-sel-${esc(idPrefix)}${esc(m.id)}">${opts}</select>
             <button type="button" class="btn-confirm-winner btn-declare-winner" data-mid="${esc(m.id)}">Declare winner</button>
-            ${isCooldown ? `<button type="button" class="btn-skip-cooldown" data-mid="${esc(m.id)}" style="background:rgba(var(--rgb-tour-gold), 0.15); color:var(--color-tour-amber); border:1px solid rgba(var(--rgb-tour-gold), 0.4); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Skip mandatory preparation break">Skip cooldown</button>` : ''}
-            <button type="button" class="btn-no-contest" data-mid="${esc(m.id)}" style="background:rgba(var(--rgb-tour-red), 0.15); color:var(--tour-red-text); border:1px solid rgba(var(--rgb-tour-red), 0.35); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Both players unavailable — cancel match">No Contest</button>
+            ${isCooldown ? `<button type="button" class="btn-skip-cooldown" data-mid="${esc(m.id)}" style="background:var(--ds-accent-soft); color:var(--ds-accent); border:1px solid var(--ds-accent); min-height:44px; padding:6px 10px; border-radius:var(--ds-r-control); font-weight:700; cursor:pointer; font-size:12px; white-space:nowrap;" title="Skip mandatory preparation break">Skip cooldown</button>` : ''}
+            <button type="button" class="btn-no-contest" data-mid="${esc(m.id)}" style="background:var(--ds-danger-soft); color:var(--ds-danger); border:1px solid var(--ds-danger); min-height:44px; padding:6px 10px; border-radius:var(--ds-r-control); font-weight:700; cursor:pointer; font-size:12px; white-space:nowrap;" title="Both players unavailable — cancel match">No Contest</button>
           </div>
         `;
       } else if ((isDone || m.status === 'cancelled') && !isBye) {
         rowHtml += `
-          <div class="declare-winner-row" style="background:rgba(var(--rgb-black), 0.35); border-top:1px dashed var(--border-color); justify-content:center;">
-            <button type="button" class="btn-reopen-match" data-mid="${esc(m.id)}" style="background:rgba(var(--rgb-tour-blue), 0.2); color:var(--color-tour-sky); border:1px solid rgba(var(--rgb-tour-blue), 0.4); padding:6px 14px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.8rem; white-space:nowrap; width:100%;" title="Reset match to pending for rematch">Re-open Match</button>
+          <div class="declare-winner-row" style="background:var(--ds-surface); border-top:1px dashed var(--ds-border); justify-content:center;">
+            <button type="button" class="btn-reopen-match" data-mid="${esc(m.id)}" style="background:var(--ds-info-soft); color:var(--ds-info); border:1px solid var(--ds-info); min-height:44px; padding:6px 14px; border-radius:var(--ds-r-control); font-weight:700; cursor:pointer; font-size:14px; white-space:nowrap; width:100%;" title="Reset match to pending for rematch">Re-open Match</button>
           </div>
         `;
       }
@@ -830,7 +859,11 @@
         panel.hidden = panel.dataset.tabPanel !== target;
       });
       document.querySelectorAll('.tournament-tabs [data-tab]').forEach(btn => {
-        btn.setAttribute('aria-selected', String(btn.dataset.tab === target));
+        const isActive = btn.dataset.tab === target;
+        btn.setAttribute('aria-selected', String(isActive));
+        if (isActive && typeof btn.scrollIntoView === 'function') {
+          btn.scrollIntoView({ inline: 'center', block: 'nearest' });
+        }
       });
       if (target === 'rounds') renderRounds(_lastMatches);
       if (target === 'bracket-map' && typeof window.dispatchEvent === 'function') {
@@ -922,6 +955,9 @@
         .join('') || tourEmptyHtml('swords', 'No matches in this round yet.');
 
       tabsEl.querySelectorAll('[data-round]').forEach(btn => {
+        if (btn.getAttribute('aria-selected') === 'true' && typeof btn.scrollIntoView === 'function') {
+          btn.scrollIntoView({ inline: 'center', block: 'nearest' });
+        }
         btn.addEventListener('click', () => {
           _roundsFilter = parseInt(btn.dataset.round, 10) || 1;
           renderRounds(_lastMatches);
@@ -1155,7 +1191,7 @@
 
 
             const isWinnerEdge = e.result === 'winner';
-            const stroke = isWinnerEdge ? 'var(--color-tour-green)' : 'rgba(var(--rgb-white), 0.18)';
+            const stroke = isWinnerEdge ? 'var(--ds-success)' : 'var(--ds-border-control)';
             const width = isWinnerEdge ? '3' : '2';
 
 
@@ -1238,7 +1274,7 @@
         allPaths.forEach(p => {
           const onPath = pathSet.has(p.dataset.edgeFrom) && pathSet.has(p.dataset.edgeTo) && p.dataset.edgeEntity === entityKey;
           p.style.opacity = onPath ? '1' : '0.12';
-          p.style.stroke = onPath ? 'var(--color-tour-gold)' : p.style.stroke;
+          p.style.stroke = onPath ? 'var(--ds-accent)' : p.style.stroke;
           p.style.strokeWidth = onPath ? '4' : p.style.strokeWidth;
         });
 
@@ -1247,7 +1283,7 @@
           const mid = c.dataset.matchId;
           const onPath = pathSet.has(mid);
           c.style.opacity = onPath ? '1' : '0.25';
-          c.style.boxShadow = onPath ? '0 0 0 2px var(--color-tour-gold), 0 8px 24px rgba(var(--rgb-black), 0.5)' : '';
+          c.style.boxShadow = onPath ? '0 0 0 2px var(--ds-accent)' : '';
         });
       }
 
@@ -1328,7 +1364,7 @@
         const resolved = (window.UserNamesCache && window.UserNamesCache[rawId]) || (typeof j === 'object' ? j.display : null);
         const label = resolved || (RegExp('^\\d{17,21}$').test(rawId) ? 'Judge' : rawId);
         const userId = typeof j === 'object' ? j.user_id : j;
-        const removeBtn = canManageTournament ? `<button type="button" class="btn-remove-judge" data-jid="${esc(userId)}" style="background:none; border:none; color:var(--tour-red-text); cursor:pointer; font-weight:700; margin-left:6px;" title="Remove Judge">&times;</button>` : '';
+        const removeBtn = canManageTournament ? `<button type="button" class="btn-remove-judge" data-jid="${esc(userId)}" style="background:none; border:none; color:var(--ds-danger); cursor:pointer; font-weight:700; margin-left:6px;" title="Remove Judge">&times;</button>` : '';
         return `<span class="pill judge">${esc(label)} ${removeBtn}</span>`;
       }).join('');
     }
@@ -1356,31 +1392,31 @@
       const canManage = Boolean(data.canManage);
 
       container.innerHTML = `
-        <div style="background:var(--card-bg, var(--color-tour-bg)); border:1px solid rgba(var(--rgb-white), 0.1); border-radius:12px; padding:20px; margin-bottom:24px; box-shadow:0 8px 24px rgba(var(--rgb-black), 0.3);">
+        <div style="background:var(--ds-surface); border:1px solid var(--ds-border); border-radius:var(--ds-r-card); padding:20px; margin-bottom:24px;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
-            <h3 style="margin:0; font-size:1.1rem; color:var(--text-bright, var(--color-white)); display:flex; align-items:center; gap:8px;">
+            <h3 style="margin:0; font-size:18px; color:var(--ds-text); display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               3v3 role confirmation and matchmaking
-              <span style="background:rgba(var(--rgb-tour-purple), 0.2); color:var(--color-tour-purple-soft); padding:2px 10px; border-radius:16px; border:1px solid rgba(var(--rgb-tour-purple), 0.4); font-size:0.72rem; font-weight:700;">
+              <span style="background:var(--ds-accent-soft); color:var(--ds-accent); padding:2px 10px; border-radius:var(--ds-r-full); border:1px solid var(--ds-accent); font-size:12px; font-weight:700;">
                 ${isFixedMode ? 'Fixed teams' : 'Random — redrawn each round'}
               </span>
             </h3>
-            <div style="display:flex; gap:12px; font-size:0.85rem; font-weight:600;">
-              <span style="background:rgba(var(--rgb-tour-purple), 0.2); color:var(--color-tour-purple-soft); padding:4px 12px; border-radius:16px; border:1px solid rgba(var(--rgb-tour-purple), 0.4);">
+            <div style="display:flex; gap:8px; flex-wrap:wrap; font-size:14px; font-weight:600;">
+              <span style="background:var(--ds-accent-soft); color:var(--ds-accent); padding:4px 12px; border-radius:var(--ds-r-full); border:1px solid var(--ds-accent);">
                 Healers: <span id="cnt-3v3-healers">${healerCount}</span>
               </span>
-              <span style="background:rgba(var(--rgb-tour-blue), 0.2); color:var(--color-tour-sky); padding:4px 12px; border-radius:16px; border:1px solid rgba(var(--rgb-tour-blue), 0.4);">
+              <span style="background:var(--ds-info-soft); color:var(--ds-info); padding:4px 12px; border-radius:var(--ds-r-full); border:1px solid var(--ds-info);">
                 Non-healers: <span id="cnt-3v3-nonhealers">${nonHealerCount}</span>
               </span>
-              <span style="background:rgba(var(--rgb-tour-green), 0.2); color:var(--color-tour-green); padding:4px 12px; border-radius:16px; border:1px solid rgba(var(--rgb-tour-green), 0.4);">
+              <span style="background:var(--ds-success-soft); color:var(--ds-success); padding:4px 12px; border-radius:var(--ds-r-full); border:1px solid var(--ds-success);">
                 Checked in: ${accepted.length} (Ideal ${idealTeams} Teams)
               </span>
             </div>
           </div>
 
           <div style="overflow-x:auto; margin-bottom:16px;">
-            <table style="width:100%; border-collapse:collapse; text-align:left; font-size:0.9rem;">
+            <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
               <thead>
-                <tr style="border-bottom:2px solid rgba(var(--rgb-white), 0.1); color:var(--text-muted, var(--color-tour-gray-2));">
+                <tr style="border-bottom:2px solid var(--ds-border); color:var(--ds-text-muted);">
                   <th style="padding:10px 8px;">Check-In</th>
                   <th style="padding:10px 8px;">Competitor</th>
                   ${isFixedMode ? '<th style="padding:10px 8px;">Team name</th>' : ''}
@@ -1390,34 +1426,34 @@
               </thead>
               <tbody id="tbody-3v3-roles">
                 ${accepted.map(p => `
-                  <tr style="border-bottom:1px solid rgba(var(--rgb-white), 0.05);">
+                  <tr style="border-bottom:1px solid var(--ds-border);">
                     <td style="padding:10px 8px;">
                       <input type="checkbox" class="chk-3v3-checkin" data-user-id="${esc(p.user_id)}" ${p.checked_in !== 0 ? 'checked' : ''} ${!canManage ? 'disabled' : ''}>
                     </td>
-                    <td style="padding:10px 8px; font-weight:600; color:var(--text-bright, var(--color-white));">
+                    <td style="padding:10px 8px; font-weight:600; color:var(--ds-text);">
                       ${esc(p.display || p.username)}
                     </td>
                     ${isFixedMode ? `
                     <td style="padding:10px 8px;">
-                      <input type="text" class="inp-3v3-team" data-user-id="${esc(p.user_id)}" value="${esc(p.team_id || '')}" placeholder="Team name" maxlength="30" style="background:transparent; border:1px solid rgba(var(--rgb-white), 0.15); border-radius:6px; padding:3px 8px; color:var(--text-bright, var(--color-white)); font-size:0.85rem; width:130px;" ${!canManage ? 'disabled' : ''}>
+                      <input type="text" class="inp-3v3-team" data-user-id="${esc(p.user_id)}" value="${esc(p.team_id || '')}" placeholder="Team name" maxlength="30" style="background:var(--ds-surface-raised); border:1px solid var(--ds-border-control); border-radius:var(--ds-r-control); padding:6px 8px; color:var(--ds-text); font-size:14px; width:130px;" ${!canManage ? 'disabled' : ''}>
                     </td>` : ''}
                     <td style="padding:10px 8px;">
                       <input type="checkbox" class="chk-3v3-healer" data-user-id="${esc(p.user_id)}" aria-label="Healer" title="Yes - Healer" ${p.is_healer === 1 ? 'checked' : ''} ${!canManage ? 'disabled' : ''}>
                     </td>
                     <td style="padding:10px 8px;">
-                      ${canManage ? `<button type="button" class="btn btn-secondary btn-3v3-dq" data-user-id="${esc(p.user_id)}" style="padding:2px 10px; font-size:0.75rem;">Disqualify</button>` : '<span class="text-muted">—</span>'}
+                      ${canManage ? `<button type="button" class="btn btn-secondary btn-3v3-dq" data-user-id="${esc(p.user_id)}" style="min-height:44px; padding:4px 10px; font-size:12px;">Disqualify</button>` : '<span class="text-muted">—</span>'}
                     </td>
                   </tr>
                 `).join('')}
                 ${dqListed.map(p => `
-                  <tr style="border-bottom:1px solid rgba(var(--rgb-white), 0.05); opacity:0.55;">
+                  <tr style="border-bottom:1px solid var(--ds-border); opacity:0.65;">
                     <td style="padding:10px 8px;">—</td>
-                    <td style="padding:10px 8px; font-weight:600;">${esc(p.display || p.username)}</td>
+                    <td style="padding:10px 8px; font-weight:600; color:var(--ds-text);">${esc(p.display || p.username)}</td>
                     ${isFixedMode ? `<td style="padding:10px 8px;">${esc(p.team_id || '')}</td>` : ''}
                     <td style="padding:10px 8px;">${p.is_healer === 1 ? 'Yes' : 'No'}</td>
                     <td style="padding:10px 8px;">
-                      <span style="color:var(--color-tour-red); font-weight:700;">Disqualified / Left</span>
-                      ${canManage ? `<button type="button" class="btn btn-secondary btn-3v3-reinstate" data-user-id="${esc(p.user_id)}" style="margin-left:8px; padding:2px 10px; font-size:0.75rem;">Reinstate</button>` : ''}
+                      <span style="color:var(--ds-danger); font-weight:700;">Disqualified / Left</span>
+                      ${canManage ? `<button type="button" class="btn btn-secondary btn-3v3-reinstate" data-user-id="${esc(p.user_id)}" style="margin-left:8px; min-height:44px; padding:4px 10px; font-size:12px;">Reinstate</button>` : ''}
                     </td>
                   </tr>
                 `).join('')}
@@ -1430,16 +1466,16 @@
               <button id="btn-3v3-save-roles" class="btn btn-secondary" style="padding:8px 16px; font-weight:600;">
                 Save roles
               </button>
-              <button id="btn-3v3-generate-teams" class="btn btn-primary" style="padding:8px 18px; font-weight:700; background:linear-gradient(135deg, var(--color-tour-purple-deep), var(--color-tour-blue));">
+              <button id="btn-3v3-generate-teams" class="btn btn-primary" style="padding:8px 18px; font-weight:700;">
                 Generate 3v3 teams and matches
               </button>
             </div>
           ` : ''}
 
           ${(data.audit_logs && data.audit_logs.length > 0) ? `
-            <details style="margin-top:16px; font-size:0.8rem; color:var(--text-muted);">
+            <details style="margin-top:16px; font-size:12px; color:var(--ds-text-muted);">
               <summary style="cursor:pointer; font-weight:600; padding:4px 0;">Role Change Audit Logs (${data.audit_logs.length})</summary>
-              <div style="margin-top:8px; max-height:120px; overflow-y:auto; background:rgba(var(--rgb-black), 0.2); padding:8px 12px; border-radius:6px;">
+              <div style="margin-top:8px; max-height:120px; overflow-y:auto; background:var(--ds-surface-raised); padding:8px 12px; border-radius:var(--ds-r-control); border:1px solid var(--ds-border);">
                 ${data.audit_logs.map(log => {
                   const targetUser = (window.UserNamesCache && window.UserNamesCache[log.user_id]) || (RegExp('^\\d{17,21}$').test(String(log.user_id)) ? 'Fighter' : log.user_id);
                   return `<div>• [${new Date(log.changed_at).toLocaleTimeString()}] <b>${esc(log.changed_by)}</b> updated role for <b>${esc(targetUser)}</b>: ${esc(log.original_role)} → ${esc(log.final_role)}</div>`;
@@ -1552,26 +1588,26 @@
       if (!modal) {
         modal = document.createElement('div');
         modal.id = 'modal-3v3-imbalance';
-        modal.style.cssText = 'position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(var(--rgb-black), 0.8); display:flex; align-items:center; justify-content:center; z-index:9999; padding:20px;';
+        modal.style.cssText = 'position:fixed; top:0; left:0; right:0; bottom:0; background:var(--ds-scrim); display:flex; align-items:center; justify-content:center; z-index:var(--ds-z-overlay); padding:20px;';
         document.body.appendChild(modal);
       }
 
       modal.innerHTML = `
-        <div style="background:var(--color-tour-bg); border:1px solid var(--color-tour-red); border-radius:12px; padding:24px; max-width:500px; width:100%; box-shadow:0 12px 36px rgba(var(--rgb-black), 0.6); color:var(--color-white);">
+        <div style="background:var(--ds-surface); border:1px solid var(--ds-danger); border-radius:var(--ds-r-card); padding:24px; max-width:500px; width:100%; box-shadow:var(--ds-shadow-2); color:var(--ds-text);">
           <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">
-            <h3 style="margin-top:0; color:var(--tour-red-text); display:flex; align-items:center; gap:8px;">
+            <h3 style="margin-top:0; color:var(--ds-danger); display:flex; align-items:center; gap:8px;">
               Team setup needs attention
             </h3>
             <button type="button" id="btn-imbalance-close-x" class="modal-close" aria-label="Close" style="position:static; margin:-6px -6px 0 0;">&times;</button>
           </div>
-          <div style="background:rgba(var(--rgb-tour-red), 0.1); border-left:4px solid var(--color-tour-red); padding:12px 16px; border-radius:6px; margin:16px 0; font-size:0.9rem; white-space:pre-line;">
+          <div style="background:var(--ds-danger-soft); border-left:4px solid var(--ds-danger); padding:12px 16px; border-radius:var(--ds-r-control); margin:16px 0; font-size:14px; white-space:pre-line;">
             ${esc(warningText)}
           </div>
-          <div style="display:flex; justify-content:flex-end; gap:12px; margin-top:20px;">
+          <div style="display:flex; justify-content:flex-end; gap:12px; margin-top:20px; flex-wrap:wrap;">
             <button id="btn-imbalance-back" class="btn btn-secondary" style="padding:8px 16px;">
               Back to role audit
             </button>
-            <button id="btn-imbalance-continue" class="btn btn-danger" style="padding:8px 18px; font-weight:700; background:var(--color-tour-red);">
+            <button id="btn-imbalance-continue" class="btn btn-danger" style="padding:8px 18px; font-weight:700;">
               Continue and generate teams anyway
             </button>
           </div>
@@ -2094,6 +2130,7 @@
     let _lastMatchHash = '';
     let _pollInterval = null;
     let _isFirstLoad = true;
+    let _tournamentNotFound = false;
     let _availableRoundsList = [];
 
 
@@ -2117,7 +2154,7 @@
       if (!banner) {
         banner = document.createElement('div');
         banner.id = 'reconnecting-banner';
-        banner.style.cssText = 'background: linear-gradient(90deg, var(--color-tour-orange-deep), var(--color-tour-orange)); color: var(--color-white); padding: 10px 16px; border-radius: 8px; margin-bottom: 16px; text-align: center; font-weight: 600; font-size: 0.9rem; box-shadow: 0 4px 12px rgba(var(--rgb-tour-orange), 0.3); display: flex; align-items: center; justify-content: center; gap: 8px; animation: pulse 2s infinite;';
+        banner.style.cssText = 'background: var(--ds-warning-soft); color: var(--ds-text); border: 1px solid var(--ds-warning); padding: 10px 16px; border-radius: var(--ds-r-control); margin-bottom: 16px; text-align: center; font-weight: 600; font-size: 14px; display: flex; align-items: center; justify-content: center; gap: 8px;';
         const container = document.querySelector('.container');
         if (container) container.prepend(banner);
       }
@@ -2130,18 +2167,46 @@
     }
 
     async function loadTournamentData(silent = false, skipToast = false) {
+      if (_tournamentNotFound) return;
       try {
         const res = await apiFetch(`/api/tournament/${eventId}`);
         const data = await parseJsonResponse(res);
 
+        if (res.status === 404) {
+          _tournamentNotFound = true;
+          if (_pollInterval) {
+            clearInterval(_pollInterval);
+            _pollInterval = null;
+          }
+          if (_cooldownTickerInterval) {
+            clearInterval(_cooldownTickerInterval);
+            _cooldownTickerInterval = null;
+          }
+          hideReconnectingBanner();
+          // Nothing below the message applies to a tournament that does not exist.
+          document.querySelectorAll('#tourney-header ~ *').forEach((node) => {
+            if (!node.matches('script, dialog, .tournament-shell-mobile')) node.hidden = true;
+          });
+          const headerEl = document.getElementById('tourney-header');
+          if (headerEl) {
+            headerEl.innerHTML = `
+              <div role="alert" style="padding:32px 20px; text-align:center;">
+                <h1 style="justify-content:center; font-size:24px; margin-bottom:8px;">This tournament was not found</h1>
+                <p style="color:var(--ds-text-muted); font-size:14px; margin:0 0 16px;">It may have been deleted or the link is outdated.</p>
+                <a href="/tournaments" class="btn btn-primary" style="display:inline-flex; align-items:center; text-decoration:none;">See all tournaments</a>
+              </div>`;
+          }
+          return;
+        }
+
         if (!res.ok || data.offline || data.error || !data.event) {
-          if (data.offline || (res.status >= 500 && res.status <= 504) || !res.ok) {
+          if (data.offline || (res.status >= 500 && res.status <= 599)) {
             updateLiveIndicator('reconnecting');
             showReconnectingBanner();
             if (_isFirstLoad) {
               const headerEl = document.getElementById('tourney-header');
               if (headerEl && (!headerEl.innerHTML || headerEl.innerHTML.trim() === '')) {
-                headerEl.innerHTML = `<div style="color:var(--text-muted); padding:32px; text-align:center; font-weight:500;">Connecting to tournament server...</div>`;
+                headerEl.innerHTML = `<div style="color:var(--ds-text-muted); padding:32px; text-align:center; font-weight:500;">Connecting to tournament server...</div>`;
               }
             }
             return;
@@ -2151,7 +2216,20 @@
             updateLiveIndicator(false);
             return;
           }
-          throw new Error(data.error || `HTTP ${res.status}: ${res.statusText || 'Failed to fetch tournament data'}`);
+          if (_isFirstLoad) {
+            const headerEl = document.getElementById('tourney-header');
+            if (headerEl) {
+              headerEl.innerHTML = `
+                <div role="alert" style="padding:32px 20px; text-align:center;">
+                  <div style="font-size:18px; font-weight:700; color:var(--ds-danger); margin-bottom:6px;">Could not load this tournament</div>
+                  <p style="color:var(--ds-text-muted); font-size:14px; margin:0 0 14px;">${esc(data.error || `HTTP ${res.status}`)}</p>
+                  <button type="button" class="btn-help-rules" id="btn-retry-tournament">Retry</button>
+                </div>`;
+              document.getElementById('btn-retry-tournament')?.addEventListener('click', () => loadTournamentData());
+            }
+          }
+          updateLiveIndicator(false);
+          return;
         }
 
         hideReconnectingBanner();
@@ -2191,7 +2269,7 @@
           if (changed && !_isFirstLoad && !skipToast) {
             showToast('Live tournament update received');
           }
-          renderHeader(data.event);
+          renderHeader(data.event, data.my_registration || null);
           render3v3RolePanel(data);
           renderPodium(data.event.podium, data.participants);
           renderBracket(data.matches);
@@ -2213,19 +2291,20 @@
           updateLiveIndicator(true);
         }
       } catch (err) {
+        updateLiveIndicator('reconnecting');
+        showReconnectingBanner();
         if (_isFirstLoad) {
           const headerEl = document.getElementById('tourney-header');
           if (headerEl) {
             headerEl.innerHTML = `
               <div role="alert" style="padding:32px 20px; text-align:center;">
-                <div style="font-size:1.1rem; font-weight:700; color:var(--tour-red-text); margin-bottom:6px;">Could not load this tournament</div>
-                <p style="color:var(--text-muted); font-size:0.9rem; margin:0 0 14px;">The server did not answer. Your saved bracket is not affected.</p>
+                <div style="font-size:18px; font-weight:700; color:var(--ds-danger); margin-bottom:6px;">Could not load this tournament</div>
+                <p style="color:var(--ds-text-muted); font-size:14px; margin:0 0 14px;">The server did not answer. Your saved bracket is not affected.</p>
                 <button type="button" class="btn-help-rules" id="btn-retry-tournament">Retry</button>
               </div>`;
             document.getElementById('btn-retry-tournament')?.addEventListener('click', () => loadTournamentData());
           }
         }
-        updateLiveIndicator(false);
       }
     }
 
@@ -2257,7 +2336,7 @@
       const done = (ok) => {
         const orig = btn.innerHTML;
         btn.innerHTML = ok ? '✓' : '✗';
-        btn.style.color = ok ? 'var(--color-tour-green)' : 'var(--tour-red-text)';
+        btn.style.color = ok ? 'var(--ds-success)' : 'var(--ds-danger)';
         setTimeout(() => {
           btn.innerHTML = orig;
           btn.style.color = '';
@@ -2289,22 +2368,22 @@
       if (!el) return;
       const now = new Date().toLocaleTimeString();
       if (status === 'completed') {
-        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:var(--color-tour-gold);font-weight:700;">
+        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--ds-accent);font-weight:700;">
              Event completed
            </span>`;
       } else if (status === 'reconnecting') {
-        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:var(--color-tour-orange);font-weight:600;">
-             <span style="width:7px;height:7px;border-radius:50%;background:var(--color-tour-orange);animation:pulse 1s infinite;display:inline-block;"></span>
+        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--ds-warning);font-weight:600;">
+             <span style="width:7px;height:7px;border-radius:50%;background:var(--ds-warning);display:inline-block;"></span>
              Reconnecting...
            </span>`;
       } else if (status === true) {
-        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:var(--color-tour-green);">
-             <span style="width:7px;height:7px;border-radius:50%;background:var(--color-tour-green);box-shadow:0 0 6px var(--color-tour-green);animation:pulse 1.5s infinite;display:inline-block;"></span>
+        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--ds-success);">
+             <span style="width:7px;height:7px;border-radius:50%;background:var(--ds-success);display:inline-block;"></span>
              Live • ${now}
            </span>`;
       } else {
-        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:var(--tour-red-text);">
-             <span style="width:7px;height:7px;border-radius:50%;background:var(--color-tour-red);display:inline-block;"></span>
+        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--ds-danger);">
+             <span style="width:7px;height:7px;border-radius:50%;background:var(--ds-danger);display:inline-block;"></span>
              Offline
            </span>`;
       }
@@ -2338,24 +2417,35 @@
 
       function getCleanDisplay(p) {
         if (!p) return 'Unknown Player';
+        const isRawId = (v) => /^\d{17,21}$/.test(String(v || '').trim()) || /^User \d{17,21}$/.test(String(v || '').trim());
+        const hasSep = (v) => String(v || '').includes('§');
         if (typeof p === 'object') {
-          if (p.display && !/^\d{17,21}$/.test(p.display)) return p.display;
-          if (p.label && !/^\d{17,21}$/.test(p.label)) return p.label;
+          if (p.display && !isRawId(p.display) && !hasSep(p.display)) return p.display;
+          if (p.label && !isRawId(p.label) && !hasSep(p.label)) return p.label;
+          const rawCandidate = p.key || p.display || p.label || '';
+          if (hasSep(rawCandidate)) return getCleanDisplay(rawCandidate);
           const ign = p.ign || p.game_username;
           const uname = p.username || p.discordName;
-          if (ign && uname && ign !== uname) return `${ign} (${uname})`;
-          if (ign) return ign;
-          if (uname) return `@${uname}`;
-          if (p.userId && window.UserNamesCache && window.UserNamesCache[p.userId]) return window.UserNamesCache[p.userId];
+          if (ign && uname && ign !== uname && !isRawId(ign) && !isRawId(uname)) return `${ign} (${uname})`;
+          if (ign && !isRawId(ign)) return ign;
+          if (uname && !isRawId(uname)) return `@${uname}`;
+          const uid = p.user_id || p.userId;
+          if (uid && window.UserNamesCache && window.UserNamesCache[uid]) return window.UserNamesCache[uid];
           return 'Fighter';
         }
-        const parts = parseKeyParts(p);
-        if (parts.ign && parts.username && parts.ign !== parts.username) return `${parts.ign} (${parts.username})`;
-        if (parts.ign) return parts.ign;
-        if (parts.username) return `@${parts.username}`;
+        const str = String(p).trim();
+        if (str.includes('|')) {
+          return str.split('|').map(part => getCleanDisplay(part.trim())).filter(Boolean).join(' + ');
+        }
+        const parts = parseKeyParts(str);
+        if (parts.ign && parts.username && parts.ign !== parts.username && !isRawId(parts.ign) && !isRawId(parts.username)) {
+          return `${parts.ign} (${parts.username})`;
+        }
+        if (parts.ign && !isRawId(parts.ign)) return parts.ign;
+        if (parts.username && !isRawId(parts.username)) return `@${parts.username}`;
         if (parts.userId && window.UserNamesCache && window.UserNamesCache[parts.userId]) return window.UserNamesCache[parts.userId];
-        if (/^\d{17,21}$/.test(parts.rawStr)) return 'Fighter';
-        return parts.rawStr || String(p);
+        if (isRawId(parts.rawStr) || hasSep(parts.rawStr)) return 'Fighter';
+        return parts.rawStr || 'Fighter';
       }
 
       function isByeEntry(x) {
@@ -2550,9 +2640,9 @@
       const mainPlayers = playersList.filter(p => !p.participantStatus || p.participantStatus === 'accepted');
 
       const unavailablePlayers = playersList.filter(p => p.participantStatus && p.participantStatus !== 'accepted');
-      const p1st = podium['1st'];
-      const p2nd = podium['2nd'];
-      const p3rd = podium['3rd'];
+      const p1st = podium['1st'] ? resolvePodiumDisplay(podium['1st'], participants) : '';
+      const p2nd = podium['2nd'] ? resolvePodiumDisplay(podium['2nd'], participants) : '';
+      const p3rd = podium['3rd'] ? resolvePodiumDisplay(podium['3rd'], participants) : '';
 
 
 
@@ -2562,7 +2652,7 @@
       const podiumPositions = {};
       for (const [pKey, pName] of Object.entries(podium || {})) {
         const pos = parseInt(pKey, 10);
-        if (pos > 0 && pName) podiumPositions[pos] = String(pName);
+        if (pos > 0 && pName) podiumPositions[pos] = resolvePodiumDisplay(pName, participants);
       }
       function lockedPlacementOf(p) {
         const fp = p.finalPlacement || 0;
@@ -2658,13 +2748,13 @@
         html += `
           <tr>
             <td data-label="Rank"><div class="rank-badge ${rankBadgeCls}">${rankIcon}</div></td>
-            <td data-label="Competitor"><strong style="color:var(--color-white);">${esc(p.label)}</strong></td>
-            <td data-label="Copy UID" style="text-align:center;">${p.uid ? `<button type="button" class="copy-uid-btn" data-click="tournament.copy-uid" data-uid="${esc(p.uid)}" title="Copy UID: ${esc(p.uid)}">Copy</button>` : '<span style="color:var(--text-muted);">—</span>'}</td>
+            <td data-label="Competitor"><strong style="color:var(--ds-text);">${esc(p.label)}</strong></td>
+            <td data-label="Copy UID" style="text-align:center;">${p.uid ? `<button type="button" class="copy-uid-btn" data-click="tournament.copy-uid" data-uid="${esc(p.uid)}" title="Copy UID: ${esc(p.uid)}">Copy</button>` : '<span style="color:var(--ds-text-muted);">—</span>'}</td>
             <td data-label="Status">${statusHtml}</td>
-            <td data-label="Wins" style="text-align:center;"><strong style="color:var(--color-tour-green);">${p.wins}</strong></td>
-            <td data-label="Losses" style="text-align:center;"><strong style="color:var(--tour-red-text);">${p.losses}</strong></td>
+            <td data-label="Wins" style="text-align:center;"><strong style="color:var(--ds-success);">${p.wins}</strong></td>
+            <td data-label="Losses" style="text-align:center;"><strong style="color:var(--ds-danger);">${p.losses}</strong></td>
             <td data-label="Win Rate" style="text-align:center;"><span class="winrate"><span class="winrate-fill" style="width:${Math.max(winRate, 2)}%"></span></span>${winRate}%</td>
-            <td data-label="Furthest Round"><span style="color:var(--text-muted); font-size:0.85rem;">${roundText}</span></td>
+            <td data-label="Furthest Round"><span style="color:var(--ds-text-muted); font-size:14px;">${roundText}</span></td>
             <td data-label="Why / History" style="text-align:right; white-space:nowrap;">
               <button type="button" class="btn-why" data-click="tournament.open-rank-reason" data-key="${esc(p.rawKey)}" title="Why is this player ranked here?">Why</button>
               <button type="button" class="btn-history" data-click="tournament.open-history" data-key="${esc(p.rawKey)}">History</button>
@@ -2692,8 +2782,8 @@
             else if ((p.approvalStatus || 'approved') === 'pending') uStatus = `<span class="status-pill">Pending Approval</span>`;
             uhtml += `
               <tr>
-                <td data-label="Competitor"><strong style="color:var(--color-white);">${esc(p.label)}</strong></td>
-                <td data-label="Copy UID" style="text-align:center;">${p.uid ? `<button type="button" class="copy-uid-btn" data-click="tournament.copy-uid" data-uid="${esc(p.uid)}" title="Copy UID: ${esc(p.uid)}">Copy</button>` : '<span style="color:var(--text-muted);">—</span>'}</td>
+                <td data-label="Competitor"><strong style="color:var(--ds-text);">${esc(p.label)}</strong></td>
+                <td data-label="Copy UID" style="text-align:center;">${p.uid ? `<button type="button" class="copy-uid-btn" data-click="tournament.copy-uid" data-uid="${esc(p.uid)}" title="Copy UID: ${esc(p.uid)}">Copy</button>` : '<span style="color:var(--ds-text-muted);">—</span>'}</td>
                 <td data-label="Status">${uStatus}</td>
               </tr>
             `;
@@ -2722,7 +2812,7 @@
       document.getElementById('modal-player-summary').innerHTML = `
         <div class="summary-item">
           <span class="lbl">Record (W-L)</span>
-          <span class="val" style="color:var(--color-tour-green);">${p.wins} W <span style="color:var(--text-muted);">/</span> <span style="color:var(--tour-red-text);">${p.losses} L</span></span>
+          <span class="val" style="color:var(--ds-success);">${p.wins} W <span style="color:var(--ds-text-muted);">/</span> <span style="color:var(--ds-danger);">${p.losses} L</span></span>
         </div>
         <div class="summary-item">
           <span class="lbl">Win Rate</span>
@@ -2734,7 +2824,7 @@
         </div>
         <div class="summary-item">
           <span class="lbl">Furthest Round</span>
-          <span class="val" style="color:var(--accent-gold);">Round ${p.furthestRound || 1}</span>
+          <span class="val" style="color:var(--ds-accent);">Round ${p.furthestRound || 1}</span>
         </div>
       `;
 
@@ -2752,17 +2842,17 @@
           return String(a.matchId || '').localeCompare(String(b.matchId || ''));
         }).forEach(m => {
           const outcomeBadge = m.isWin
-            ? `<span style="color:var(--color-tour-green); font-weight:bold;">WIN</span>`
-            : `<span style="color:var(--tour-red-text); font-weight:bold;">LOSS</span>`;
+            ? `<span style="color:var(--ds-success); font-weight:bold;">WIN</span>`
+            : `<span style="color:var(--ds-danger); font-weight:bold;">LOSS</span>`;
           const rTypeTag = getMatchTypeTag(m, m.round || 1, 99);
-          const rTypeHtml = `<span style="font-size:0.72rem; color:${rTypeTag.color};">${rTypeTag.tag}</span>`;
+          const rTypeHtml = `<span style="font-size:12px; color:${rTypeTag.color};">${rTypeTag.tag}</span>`;
           html += `
             <tr>
               <td data-label="Match #"><strong>Match #${m.matchNum || '?'}</strong></td>
               <td data-label="Round">Round ${m.round || '?'}<br>${rTypeHtml}</td>
               <td data-label="Opponent"><strong>${esc(m.opponentLabel)}</strong></td>
               <td data-label="Outcome" style="text-align:center;">${outcomeBadge}</td>
-              <td data-label="Status"><span style="color:var(--text-muted); font-size:0.8rem;">${esc(m.status)}</span></td>
+              <td data-label="Status"><span style="color:var(--ds-text-muted); font-size:12px;">${esc(m.status)}</span></td>
             </tr>
           `;
         });
@@ -2868,16 +2958,16 @@
 
       document.getElementById('rank-reason-title').innerHTML = `Why is <strong>${esc(p.label)}</strong> #${rank}?`;
       document.getElementById('rank-reason-summary').innerHTML = `
-        <div class="summary-item"><span class="lbl">Current Rank</span><span class="val" style="color:var(--accent-gold);">#${rank} of ${order.length}</span></div>
+        <div class="summary-item"><span class="lbl">Current Rank</span><span class="val" style="color:var(--ds-accent);">#${rank} of ${order.length}</span></div>
         <div class="summary-item"><span class="lbl">Record (W-L)</span><span class="val">${p.wins} W / ${p.losses} L</span></div>
         <div class="summary-item"><span class="lbl">Win Rate</span><span class="val">${winRate}%</span></div>
-        <div class="summary-item"><span class="lbl">Furthest Round</span><span class="val" style="color:var(--accent-gold);">Round ${p.furthestRound || 1}</span></div>
+        <div class="summary-item"><span class="lbl">Furthest Round</span><span class="val" style="color:var(--ds-accent);">Round ${p.furthestRound || 1}</span></div>
       `;
 
       let body = '';
       if (above) {
         body += `<div class="rank-reason-block">
-          <div class="rank-reason-head">Ranked <b style="color:var(--tour-red-text);">BELOW</b> <strong>${esc(above.label)}</strong> (#${aboveRank}) — why ${esc(above.label)} is ahead:</div>
+          <div class="rank-reason-head">Ranked <b style="color:var(--ds-danger);">BELOW</b> <strong>${esc(above.label)}</strong> (#${aboveRank}) — why ${esc(above.label)} is ahead:</div>
           <div class="rank-reason-text">${explainWhyAbove(above, p)}</div>
         </div>`;
       } else {
@@ -2888,7 +2978,7 @@
 
       if (below) {
         body += `<div class="rank-reason-block">
-          <div class="rank-reason-head">Ranked <b style="color:var(--color-tour-green);">ABOVE</b> <strong>${esc(below.label)}</strong> (#${belowRank}) — why ${esc(p.label)} is ahead:</div>
+          <div class="rank-reason-head">Ranked <b style="color:var(--ds-success);">ABOVE</b> <strong>${esc(below.label)}</strong> (#${belowRank}) — why ${esc(p.label)} is ahead:</div>
           <div class="rank-reason-text">${explainWhyAbove(p, below)}</div>
         </div>`;
       } else {
@@ -2903,11 +2993,15 @@
 
 
     document.addEventListener('visibilitychange', () => {
+      if (_tournamentNotFound) return;
       if (document.hidden) {
-        clearInterval(_pollInterval);
+        if (_pollInterval) {
+          clearInterval(_pollInterval);
+          _pollInterval = null;
+        }
       } else {
         loadTournamentData(true);
-        _pollInterval = setInterval(() => loadTournamentData(true), 10000);
+        if (!_pollInterval) _pollInterval = setInterval(() => loadTournamentData(true), 10000);
       }
     });
 

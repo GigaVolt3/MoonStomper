@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import jwt from 'jsonwebtoken';
 import { startTestDashboard } from '../test/helpers/dashboardServer.js';
@@ -1059,13 +1060,19 @@ describe('PRJ-45 third-party script integrity & CSP', () => {
 
 
     const remote = [...html.matchAll(/<script\b[^>]*\bsrc="(https?:\/\/[^"]+)"/gi)].map(m => m[1]);
-    expect(remote).toHaveLength(1);
-    expect(remote[0]).toContain('unpkg.com/lucide@0.460.0/');
+    expect(remote).toHaveLength(0);
+  });
+
+  it('hosts the pinned lucide build itself, byte-identical to the former CDN file', () => {
+    expect(html).toContain('src="/vendor/lucide-0.460.0.min.js"');
+    const file = fs.readFileSync(new URL('./public/vendor/lucide-0.460.0.min.js', import.meta.url));
+    const hash = createHash('sha384').update(file).digest('base64');
+    expect(hash).toBe('ieG+IKD0d/ZPXyCBTMVAbqsQdns8QGJR/e26WMw7M4fkaI/rHcS/YIoi+ah9WGge');
   });
 
   it('loads ace same-origin and keeps marked/diff SRI-pinned in the wiki loader', () => {
     const remote = [...html.matchAll(/<script\b[^>]*\bsrc="(https?:\/\/[^"]+)"/gi)].map(m => m[1]);
-    expect(remote).toHaveLength(1);
+    expect(remote).toHaveLength(0);
     expect(html).not.toMatch(/cdn\.jsdelivr\.net|marked@|diff@/);
     expect(html).not.toContain('src="/vendor/ace/ace.js"');
     for (const file of ['ace.js', 'mode-json.js', 'theme-tomorrow_night_eighties.js', 'worker-json.js', 'LICENSE']) {

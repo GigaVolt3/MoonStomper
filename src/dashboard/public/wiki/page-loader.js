@@ -1,6 +1,6 @@
 import { getActiveWikiPage, setActiveWikiPage, getActiveWikiBlocks, setActiveWikiBlocks, getWikiUserRole, setWikiUserRole } from './state.js';
 import { $, api, toast, getState, showConfirmDialog } from './context.js';
-import { wikiEscape, wikiInlineText, wikiDate, wikiRelativeTime, wikiAvatarColor, wikiAvatarInitials, isWikiRouteActive } from './helpers.js';
+import { wikiEscape, wikiInlineText, wikiDate, wikiRelativeTime, wikiAvatarColor, wikiAvatarInitials, isWikiRouteActive, wikiParseTags, wikiInitIcons } from './helpers.js';
 import { delegate } from '../js/delegated.js';
 import { wikiGetTemplate } from './templates.js';
 import { wikiRenderBlocks, wikiInitLazyBlocks } from './render.js';
@@ -24,12 +24,13 @@ export async function wikiLoadPageContent(page, offlineInfo) {
   setActiveWikiPage(page);
   recordVisit(page);
   try {
+  var currentUser = getState() && getState().user;
   const [roleRes, comments, reactions] = await Promise.all([
-    api('/api/wiki/users/role'),
+    currentUser ? api('/api/wiki/users/role') : Promise.resolve(null),
     api('/api/wiki/pages/' + page.id + '/comments'),
     api('/api/wiki/pages/' + page.id + '/reactions').catch(function() { return null; })
   ]);
-  setWikiUserRole(roleRes?.role || 'viewer');
+  setWikiUserRole(currentUser ? (roleRes?.role || 'viewer') : '');
   var wikiUserRole = getWikiUserRole();
   var commentTimeMs = function(c) { return firstDateMs(c, ['created_at', 'createdAt', 'timestamp']); };
   var commentId = function(c) { return String((c && c.id) ?? ''); };
@@ -43,13 +44,13 @@ export async function wikiLoadPageContent(page, offlineInfo) {
   // W2: canEdit (enter the block editor locally) differs from canPublish
   // (trusted roles publish directly; contributors submit for review) and
   // from canSuggest (read-only viewers can still suggest a text change).
-  const canPublish = ['trusted_editor', 'moderator', 'admin'].indexOf(wikiUserRole) >= 0 && !page.locked;
-  const canEdit = ['contributor', 'trusted_editor', 'moderator', 'admin'].indexOf(wikiUserRole) >= 0 && !page.locked;
-  const canSuggest = wikiUserRole === 'viewer' && !page.locked;
-  const canModerate = ['moderator', 'admin'].indexOf(wikiUserRole) >= 0;
-  const canDelete = wikiUserRole === 'admin' || wikiUserRole === 'owner' || (getState().user && getState().user.userId === page.author_id);
+  const canPublish = Boolean(currentUser) && ['trusted_editor', 'moderator', 'admin'].indexOf(wikiUserRole) >= 0 && !page.locked;
+  const canEdit = Boolean(currentUser) && ['contributor', 'trusted_editor', 'moderator', 'admin'].indexOf(wikiUserRole) >= 0 && !page.locked;
+  const canSuggest = Boolean(currentUser) && wikiUserRole === 'viewer' && !page.locked;
+  const canModerate = Boolean(currentUser) && ['moderator', 'admin'].indexOf(wikiUserRole) >= 0;
+  const canDelete = Boolean(currentUser) && (wikiUserRole === 'admin' || wikiUserRole === 'owner' || currentUser.userId === page.author_id);
   const isDraft = page.status === 'draft';
-  const canRequestApproval = isDraft && (getState().user && getState().user.userId === page.author_id);
+  const canRequestApproval = Boolean(currentUser) && isDraft && currentUser.userId === page.author_id;
 
   var blocks = [];
   if (page.content_blocks && Array.isArray(page.content_blocks)) {
@@ -61,8 +62,17 @@ export async function wikiLoadPageContent(page, offlineInfo) {
   blocks = migrateBlocks(blocks);
   setActiveWikiBlocks(blocks);
 
-  var toc = wikiExtractTOC(blocks);
-  var renderedBlocks = wikiRenderBlocks(blocks, true);
+  var blocksToRender = blocks;
+  if (blocks.length > 0 && blocks[0].type === 'heading') {
+    var firstHeadingNorm = String((blocks[0].data && blocks[0].data.text) || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    var pageTitleNorm = String(page.title || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (firstHeadingNorm && firstHeadingNorm === pageTitleNorm) {
+      blocksToRender = blocks.slice(1);
+    }
+  }
+
+  var toc = wikiExtractTOC(blocksToRender);
+  var renderedBlocks = wikiRenderBlocks(blocksToRender, true);
 
   const isLocked = page.locked;
   const needsUpdate = page.needs_update;
@@ -82,59 +92,81 @@ export async function wikiLoadPageContent(page, offlineInfo) {
     }).join('');
   }
 
-  var breadcrumbHtml = '<nav class="wiki-breadcrumb"><button data-click="wiki.loader.go-home">Wiki</button><span class="wiki-breadcrumb-sep">/</span>';
+  var breadcrumbHtml = '<nav class="wiki-breadcrumb" aria-label="Breadcrumb"><button type="button" data-click="wiki.loader.go-home">Wiki</button><span class="wiki-breadcrumb-sep" aria-hidden="true">/</span>';
   if (page.category) {
-    breadcrumbHtml += '<button data-click="wiki.loader.filter-category" data-category="' + wikiEscape(page.category) + '">' + wikiEscape(page.category) + '</button><span class="wiki-breadcrumb-sep">/</span>';
+    breadcrumbHtml += '<button type="button" data-click="wiki.loader.filter-category" data-category="' + wikiEscape(page.category) + '">' + wikiEscape(page.category) + '</button><span class="wiki-breadcrumb-sep" aria-hidden="true">/</span>';
   }
   breadcrumbHtml += '<span>' + wikiInlineText(page.title) + '</span></nav>';
 
   var bookmarkFlag = isBookmarked(page.id);
   var toolbarHtml = '';
   if (offline && (canEdit || canSuggest)) {
-    toolbarHtml += '<button class="btn btn-secondary btn-sm" disabled aria-disabled="true" title="Editing is paused while offline">Editing paused offline</button>';
+    toolbarHtml += '<button type="button" class="btn btn-secondary btn-sm" disabled aria-disabled="true" title="Editing is paused while offline">Editing paused offline</button>';
   } else if (!offline) {
-    if (canEdit) toolbarHtml += '<button class="btn btn-primary btn-sm" data-click="wiki.loader.check-draft"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="display:inline;vertical-align:middle;margin-right:3px;"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg> Edit Page</button>';
-    if (canSuggest && !canEdit) toolbarHtml += '<button class="btn btn-secondary btn-sm" data-click="wiki.loader.open-suggest">Suggest Edit</button>';
-    if (canRequestApproval) toolbarHtml += '<button class="btn btn-secondary btn-sm" data-click="wiki.loader.request-approval" data-page-id="' + wikiEscape(page.id) + '" title="Request admin approval for this draft">Request Approval</button>';
+    if (canEdit) toolbarHtml += '<button type="button" class="btn btn-secondary btn-sm" data-click="wiki.loader.check-draft"><i data-lucide="pencil" aria-hidden="true"></i> Edit</button>';
+    if (canSuggest && !canEdit) toolbarHtml += '<button type="button" class="btn btn-secondary btn-sm" data-click="wiki.loader.open-suggest">Suggest Edit</button>';
   }
-  toolbarHtml += '<button class="wiki-bookmark-btn' + (bookmarkFlag ? ' bookmarked' : '') + '" data-click="wiki.loader.toggle-bookmark" data-page-id="' + wikiEscape(page.id) + '">' + (bookmarkFlag ? '\u2605 Bookmarked' : '\u2606 Bookmark') + '</button>';
-  toolbarHtml += '<button class="btn btn-secondary btn-sm" data-click="wiki.loader.show-history" data-page-id="' + wikiEscape(page.id) + '">History</button>';
-  if (canModerate || canDelete) {
-    toolbarHtml += '<button class="btn btn-secondary btn-sm" data-click="wiki.loader.page-more" data-page-id="' + wikiEscape(page.id) + '" data-page-title="' + wikiEscape(page.title) + '" data-can-moderate="' + (canModerate ? '1' : '0') + '" data-can-delete="' + (canDelete ? '1' : '0') + '" data-is-draft="' + (isDraft ? '1' : '0') + '" data-is-pinned="' + (page.is_pinned ? '1' : '0') + '" data-is-locked="' + (isLocked ? '1' : '0') + '" data-needs-update="' + (needsUpdate ? '1' : '0') + '" aria-label="More page actions" aria-haspopup="menu" aria-expanded="false">\u22ef More</button>';
+  toolbarHtml += '<button type="button" class="btn btn-secondary btn-sm wiki-bookmark-btn' + (bookmarkFlag ? ' bookmarked' : '') + '" data-click="wiki.loader.toggle-bookmark" data-page-id="' + wikiEscape(page.id) + '"><i data-lucide="bookmark" aria-hidden="true"></i><span>' + (bookmarkFlag ? 'Bookmarked' : 'Bookmark') + '</span></button>';
+  toolbarHtml += '<button type="button" class="btn btn-secondary btn-sm" data-click="wiki.loader.show-history" data-page-id="' + wikiEscape(page.id) + '"><i data-lucide="history" aria-hidden="true"></i> History</button>';
+  if (canModerate || canDelete || canRequestApproval) {
+    toolbarHtml += '<button type="button" class="btn btn-secondary btn-sm" data-click="wiki.loader.page-more" data-page-id="' + wikiEscape(page.id) + '" data-page-title="' + wikiEscape(page.title) + '" data-can-moderate="' + (canModerate ? '1' : '0') + '" data-can-delete="' + (canDelete ? '1' : '0') + '" data-can-request-approval="' + (canRequestApproval ? '1' : '0') + '" data-is-draft="' + (isDraft ? '1' : '0') + '" data-is-pinned="' + (page.is_pinned ? '1' : '0') + '" data-is-locked="' + (isLocked ? '1' : '0') + '" data-needs-update="' + (needsUpdate ? '1' : '0') + '" aria-label="More page actions" aria-haspopup="menu" aria-expanded="false"><i data-lucide="more-horizontal" aria-hidden="true"></i> More</button>';
   }
-  var toolbarHtmlWrap = '<div class="wiki-edit-bar wiki-readonly wiki-page-toolbar" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px;" data-can-publish="' + (canPublish ? '1' : '0') + '">' + toolbarHtml + '</div>';
-  var discussionHtml = '<div class="wiki-comments-section wiki-readonly"><h3 class="wiki-section-title">Discussion (' + safeComments.length + ')</h3>' + (!offline && getState().user ? '<div class="wiki-comment-form"><textarea id="wiki-comment-input" class="wiki-input wiki-textarea" placeholder="Add a comment..." rows="2"></textarea><button class="btn btn-primary btn-sm" data-click="wiki.loader.post-comment" data-page-id="' + wikiEscape(page.id) + '">Post Comment</button></div>' : (!getState().user ? '<p class="wiki-muted">Log in to join the discussion.</p>' : '')) + '<div class="wiki-comments-list">' + (commentHtml || '<p class="wiki-muted">No comments yet. Be the first to start a discussion!</p>') + '</div></div>';
-  contentArea.innerHTML = (offline ? wikiOfflineBannerHtml(cachedAt) : '') + (needsUpdate ? '<div class="wiki-warning-banner"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z"/></svg> This information may be outdated. <button class="btn btn-sm btn-secondary" data-click="wiki.loader.dismiss-update" data-page-id="' + wikiEscape(page.id) + '">Dismiss</button></div>' : '') + (isOutdated ? '<div class="wiki-warning-banner wiki-warning-info"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg> This information was last verified for patch ' + wikiEscape(page.patch_version) + ' and may be outdated.</div>' : '') + (isLocked ? '<div class="wiki-warning-banner wiki-warning-locked"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg> This page is locked.</div>' : '') + (isDraft ? '<div class="wiki-warning-banner" style="background:var(--bg-lighter);color:var(--text-primary);border-left:4px solid var(--text-muted);"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg> \u26A0\uFE0F This page is currently a draft and is pending admin approval.</div>' : '') + '<div class="wiki-hero ' + (wikiGetTemplate(page.page_type).heroClass || '') + '" role="banner"><div class="wiki-hero-eyebrow"><span class="wiki-hero-badge wiki-badge-' + wikiEscape(page.page_type || 'standard') + '">' + wikiEscape(page.page_type || 'standard') + '</span><span class="wiki-hero-version">v' + (page.version || 1) + '</span>' + (page.patch_version ? '<span class="wiki-hero-badge wiki-badge-patch">Patch ' + wikiEscape(page.patch_version) + '</span>' : '') + '</div><h1 class="wiki-hero-title">' + wikiInlineText(page.title) + '</h1><div class="wiki-hero-meta"><span><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="13" height="13"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg> Updated ' + wikiRelativeTime(page.updated_at) + '</span><span><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="13" height="13"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg> ' + wikiEscape(page.category || 'General') + '</span><div class="wiki-reactions-section" id="wiki-reactions-section" style="padding:0;border:0;margin:0;"></div></div>' + (page.tags ? '<div class="wiki-hero-tags">' + page.tags.split(',').map(function(t) { return '<span class="wiki-hero-tag">' + wikiEscape(t.trim()) + '</span>'; }).join('') + '</div>' : '') + '</div>' + breadcrumbHtml + toolbarHtmlWrap + '<div class="wiki-body wiki-readonly" id="wiki-body-read">' + renderedBlocks + '</div><div class="wiki-page-meta wiki-readonly"><div class="wiki-meta-section"><span>Created by ' + wikiEscape(page.created_by_name || 'Unknown') + ' on ' + createdDate + '</span><span>Last updated by ' + wikiEscape(page.created_by_name || 'Unknown') + ' on ' + lastUpdated + ' (' + (page.revision_count || 0) + ' revisions)</span></div></div><div class="wiki-related-pages wiki-readonly" id="wiki-related-pages"></div>' + discussionHtml + '</div>';
+  var toolbarHtmlWrap = '<div class="wiki-edit-bar wiki-readonly wiki-page-toolbar" data-can-publish="' + (canPublish ? '1' : '0') + '">' + toolbarHtml + '</div>';
+  var discussionHtml = '<div class="wiki-comments-section wiki-readonly"><h3 class="wiki-section-title">Discussion (' + safeComments.length + ')</h3>' + (!offline && currentUser ? '<div class="wiki-comment-form"><textarea id="wiki-comment-input" class="wiki-input wiki-textarea" placeholder="Add a comment..." rows="2"></textarea><button type="button" class="btn btn-secondary btn-sm" data-click="wiki.loader.post-comment" data-page-id="' + wikiEscape(page.id) + '">Post Comment</button></div>' : (!currentUser ? '<p class="wiki-muted">Log in to join the discussion.</p>' : '')) + '<div class="wiki-comments-list">' + (commentHtml || '<p class="wiki-muted">No comments yet. Be the first to start a discussion!</p>') + '</div></div>';
+  var pageTags = wikiParseTags(page.tags);
+  contentArea.innerHTML = (offline ? wikiOfflineBannerHtml(cachedAt) : '') + (needsUpdate ? '<div class="wiki-warning-banner"><i data-lucide="alert-triangle" aria-hidden="true"></i><span>This information may be outdated.</span>' + (currentUser ? ' <button type="button" class="btn btn-sm btn-secondary" data-click="wiki.loader.dismiss-update" data-page-id="' + wikiEscape(page.id) + '">Dismiss</button>' : '') + '</div>' : '') + (isOutdated ? '<div class="wiki-warning-banner wiki-warning-info"><i data-lucide="info" aria-hidden="true"></i><span>This information was last verified for patch ' + wikiEscape(page.patch_version) + ' and may be outdated.</span></div>' : '') + (isLocked ? '<div class="wiki-warning-banner wiki-warning-locked"><i data-lucide="lock" aria-hidden="true"></i><span>This page is locked.</span></div>' : '') + (isDraft ? '<div class="wiki-warning-banner wiki-warning-draft"><i data-lucide="file-edit" aria-hidden="true"></i><span>This page is currently a draft and is pending admin approval.</span></div>' : '') + '<div class="wiki-hero ' + (wikiGetTemplate(page.page_type).heroClass || '') + '" role="banner">' + breadcrumbHtml + '<div class="wiki-hero-eyebrow"><span class="wiki-hero-badge wiki-badge-' + wikiEscape(page.page_type || 'standard') + '">' + wikiEscape(page.page_type || 'standard') + '</span><span class="wiki-hero-version">v' + (page.version || 1) + '</span>' + (page.patch_version ? '<span class="wiki-hero-badge wiki-badge-patch">Patch ' + wikiEscape(page.patch_version) + '</span>' : '') + '</div><h1 class="wiki-hero-title">' + wikiInlineText(page.title) + '</h1><div class="wiki-hero-meta"><span><i data-lucide="calendar" aria-hidden="true"></i> Updated ' + wikiRelativeTime(page.updated_at) + '</span><span><i data-lucide="tag" aria-hidden="true"></i> ' + wikiEscape(page.category || 'General') + '</span><div class="wiki-reactions-section" id="wiki-reactions-section"></div></div>' + (pageTags.length ? '<div class="wiki-hero-tags">' + pageTags.map(function(t) { return '<span class="wiki-hero-tag">' + wikiEscape(t) + '</span>'; }).join('') + '</div>' : '') + '</div>' + toolbarHtmlWrap + '<div class="wiki-body wiki-readonly" id="wiki-body-read">' + renderedBlocks + '</div><div class="wiki-page-meta wiki-readonly"><div class="wiki-meta-section"><span>Created by ' + wikiEscape(page.created_by_name || 'Unknown') + ' on ' + createdDate + '</span><span>Last updated by ' + wikiEscape(page.created_by_name || 'Unknown') + ' on ' + lastUpdated + ' (' + (page.revision_count || 0) + ' revisions)</span></div></div><div class="wiki-related-pages wiki-readonly" id="wiki-related-pages"></div>' + discussionHtml;
+
+  var readBodyCheck = contentArea.querySelector('#wiki-body-read');
+  if (readBodyCheck) {
+    var firstHeading = readBodyCheck.querySelector('h1, h2');
+    var firstBlockEl = readBodyCheck.firstElementChild;
+    if (firstHeading && firstBlockEl && firstBlockEl.contains(firstHeading)) {
+      var hText = String(firstHeading.textContent || '').replace(/\u00a7/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+      var pText = String(page.title || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      if (hText && hText === pText && firstBlockEl.textContent.replace(/\u00a7/g, '').replace(/\s+/g, ' ').trim().toLowerCase() === pText) {
+        firstHeading.hidden = true;
+        toc = toc.filter(function(item) { return String(item.text || '').replace(/\s+/g, ' ').trim().toLowerCase() !== pText; });
+      }
+    }
+  }
+
+  wikiInitIcons(contentArea);
 
   contentArea.dataset.offline = offline ? '1' : '0';
   var offlineReconnect = contentArea.querySelector('#wiki-offline-reconnect');
   if (offlineReconnect) offlineReconnect.addEventListener('click', function () { window.wikiGoHome(); });
+
+  var tocSidebarEl = $('wiki-toc');
+  if (tocSidebarEl) {
+    tocSidebarEl.hidden = false;
+    var tocHeaderEl = tocSidebarEl.querySelector('.wiki-toc-header');
+    if (tocHeaderEl) tocHeaderEl.hidden = !toc.length;
+  }
 
   var tocList = $('wiki-toc-list');
   if (tocList) {
     tocList.setAttribute('role', 'navigation');
     tocList.setAttribute('aria-label', 'Table of contents');
     var tocHtml = '';
-    if (!toc.length) {
-      tocHtml = '<p style="padding:8px;font-size:0.78rem;color:var(--text-muted);">No sections.</p>';
-    } else {
+    if (toc.length) {
       tocHtml = toc.map(function(item) {
         return '<button class="wiki-toc-link ' + (item.level === 3 ? 'toc-h3' : '') + '" data-toc-id="' + wikiEscape(item.id) + '" role="link" aria-label="Jump to section: ' + wikiEscape(item.text) + '" data-click="wiki.loader.toc-jump">' + wikiEscape(item.text) + '</button>';
       }).join('');
     }
 
     var pageInfoHtml =
-      '<div class="wiki-toc-divider"></div>' +
+      (toc.length ? '<div class="wiki-toc-divider"></div>' : '') +
       '<div class="wiki-toc-page-info">' +
         '<div class="wiki-toc-page-info-title">Page Info</div>' +
-        (page.created_by_name ? '<div class="wiki-toc-info-row"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg><span>Author</span><strong>' + wikiEscape(page.created_by_name) + '</strong></div>' : '') +
-        '<div class="wiki-toc-info-row"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg><span>Updated</span><strong>' + wikiRelativeTime(page.updated_at) + '</strong></div>' +
-        '<div class="wiki-toc-info-row"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg><span>Version</span><strong>v' + (page.version || 1) + ' &middot; ' + (page.revision_count || 0) + ' revisions</strong></div>' +
-        (page.patch_version ? '<div class="wiki-toc-info-row"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg><span>Patch</span><strong>' + wikiEscape(page.patch_version) + '</strong></div>' : '') +
+        (page.created_by_name ? '<div class="wiki-toc-info-row"><i data-lucide="user" aria-hidden="true"></i><span>Author</span><strong>' + wikiEscape(page.created_by_name) + '</strong></div>' : '') +
+        '<div class="wiki-toc-info-row"><i data-lucide="calendar" aria-hidden="true"></i><span>Updated</span><strong>' + wikiRelativeTime(page.updated_at) + '</strong></div>' +
+        '<div class="wiki-toc-info-row"><i data-lucide="tag" aria-hidden="true"></i><span>Version</span><strong>v' + (page.version || 1) + ' &middot; ' + (page.revision_count || 0) + ' revisions</strong></div>' +
+        (page.patch_version ? '<div class="wiki-toc-info-row"><i data-lucide="file-text" aria-hidden="true"></i><span>Patch</span><strong>' + wikiEscape(page.patch_version) + '</strong></div>' : '') +
       '</div>' +
-      '<button class="wiki-toc-back" data-click="wiki.loader.go-home"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>Back to Wiki Home</button>';
+      '<button type="button" class="wiki-toc-back" data-click="wiki.loader.go-home"><i data-lucide="arrow-left" aria-hidden="true"></i>Back to Wiki Home</button>';
 
     tocList.innerHTML = tocHtml + pageInfoHtml;
+    wikiInitIcons(tocList);
 
 
     wikiInitLazyBlocks(contentArea);
@@ -204,7 +236,7 @@ export async function wikiLoadPageContent(page, offlineInfo) {
     console.error('[Wiki] Failed to load page:', err);
     var contentArea = $('wiki-content');
     if (contentArea) {
-      contentArea.innerHTML = '<div class="wiki-loading" style="gap:16px;"><svg width="40" height="40" fill="none" stroke="var(--red)" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z"/></svg><h3 style="color:var(--text-primary);font-family:var(--font-cinzel);">Failed to Load Page</h3><p style="color:var(--text-muted);font-size:0.85rem;">An error occurred while rendering this page.</p><button class="btn btn-secondary" id="wiki-retry-btn">Retry</button></div>';
+      contentArea.innerHTML = '<div class="wiki-loading" style="gap:16px;"><svg width="40" height="40" fill="none" stroke="var(--ds-danger)" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z"/></svg><h3 style="color:var(--ds-text);font-family:var(--font-heading);">Failed to Load Page</h3><p style="color:var(--ds-text-muted);font-size:14px;">An error occurred while rendering this page.</p><button class="btn btn-secondary" id="wiki-retry-btn">Retry</button></div>';
       var wikiRetryBtn = contentArea.querySelector('#wiki-retry-btn');
       if (wikiRetryBtn) wikiRetryBtn.addEventListener('click', function() { wikiLoadPageContent(getActiveWikiPage()); });
     }
@@ -561,10 +593,10 @@ window.wikiToggleBookmark = function(el) {
   var id = (el && el.dataset && el.dataset.pageId) || page.id;
   if (isBookmarked(id)) {
     removeBookmark(id);
-    if (el) { el.classList.remove('bookmarked'); el.innerHTML = '\u2606 Bookmark'; }
+    if (el) { el.classList.remove('bookmarked'); el.innerHTML = '<i data-lucide="bookmark" aria-hidden="true"></i><span>Bookmark</span>'; wikiInitIcons(el); }
   } else {
     addBookmark({ id: page.id, title: page.title, slug: page.slug, savedAt: Date.now() });
-    if (el) { el.classList.add('bookmarked'); el.innerHTML = '\u2605 Bookmarked'; }
+    if (el) { el.classList.add('bookmarked'); el.innerHTML = '<i data-lucide="bookmark" aria-hidden="true"></i><span>Bookmarked</span>'; wikiInitIcons(el); }
   }
 };
 
@@ -572,6 +604,12 @@ window.wikiOpenPageMoreMenu = function(btn) {
   if (!btn) return;
   var items = [];
   var pageId = btn.dataset.pageId;
+  if (btn.dataset.canRequestApproval === '1') {
+    items.push({
+      label: 'Request Approval',
+      onSelect: function() { window.wikiRequestApproval(pageId); }
+    });
+  }
   if (btn.dataset.canModerate === '1') {
     var isDraft = btn.dataset.isDraft === '1';
     items.push({

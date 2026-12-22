@@ -27,9 +27,8 @@ describe('/codes native main-website integration', () => {
     for (const entry of navEntries) {
       expect(entry).not.toContain('href:');
     }
-    // Redeem Codes is one child page of the single Home destination.
-    expect(coreJs).toContain("{ id: 'codes', label: 'Redeem Codes', icon: 'ticket', route: 'codes' }");
-    expect(coreJs).toMatch(/id: 'home'[^}]*children: \[[\s\S]*?route: 'codes'/);
+    // Redeem codes is its own public destination, one click from anywhere.
+    expect(coreJs).toContain("id: 'codes', destination: 'codes', label: 'Redeem codes'");
     expect(appJs).toContain("'codes':          () => import('./modules/codes.js').then(m => m.renderCodes())");
     expect(appJs).not.toContain("window.location.assign('/codes')");
   });
@@ -42,12 +41,11 @@ describe('/codes native main-website integration', () => {
     expect(codesModuleJs).toContain('openLoginScreen');
   });
 
-  it('ships the top quick-copy carousel for uncopied codes', () => {
-    expect(codesModuleJs).toContain('id="codes-carousel-copy"');
-    expect(codesModuleJs).toContain('id="codes-carousel-prev"');
-    expect(codesModuleJs).toContain('id="codes-carousel-next"');
-    expect(codesModuleJs).toContain('id="codes-carousel-report"');
+  it('keeps copy-and-advance as a compact secondary Copy next unused button without the carousel', () => {
+    expect(codesModuleJs).toContain('id="codes-copy-next"');
+    expect(codesModuleJs).toContain('Copy next unused');
     expect(codesModuleJs).toContain('copyCarouselCode');
+    expect(codesModuleJs).not.toContain('id="codes-carousel"');
   });
 
   it('C1: uses one card pattern with status, expiry and queued chips plus sort/filter control', () => {

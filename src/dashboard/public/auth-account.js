@@ -16,14 +16,45 @@
   var passwordSheet = document.getElementById('password-sheet');
   var passwordToggle = document.getElementById('auth-toggle-password');
   var passwordHide = document.getElementById('auth-hide-password');
+  var sheetObscured = [
+    discordPanel,
+    document.getElementById('login-main-note'),
+    document.getElementById('login-downloads'),
+    document.getElementById('developer-demo-details'),
+    loginScreen.querySelector('.login-primary-actions'),
+    loginScreen.querySelector('.login-ghost-links'),
+    loginScreen.querySelector('.login-footer-meta')
+  ].filter(Boolean);
 
   function setPasswordSheetOpen(open, focusFirst) {
     if (!passwordSheet) return;
     passwordSheet.hidden = !open;
+    sheetObscured.forEach(function (el) { el.hidden = open; });
+    if (!open) {
+      var otpActive = otpPanel && !otpPanel.hidden;
+      if (!otpActive) {
+        if (signinForm) signinForm.hidden = false;
+        if (resetForm) resetForm.hidden = true;
+        if (panels.signin) {
+          panels.signin.hidden = false;
+          panels.signin.classList.add('is-active');
+        }
+        setActiveTab('signin');
+      }
+      if (passwordHide) passwordHide.hidden = Boolean(otpActive);
+    }
     if (passwordToggle) passwordToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (open && focusFirst) {
-      var first = document.getElementById('si-identifier');
-      if (first) { try { first.focus(); } catch (e) {} }
+      var first = null;
+      var otpPanelEl = document.getElementById('auth-panel-otp');
+      var resetEl = document.getElementById('auth-panel-reset');
+      if (otpPanelEl && !otpPanelEl.hidden) first = document.getElementById('otp-0');
+      else if (resetEl && !resetEl.hidden) first = document.getElementById('rp-discord');
+      else first = document.getElementById('si-identifier');
+      if (first) {
+        try { first.scrollIntoView({ block: 'center' }); } catch (e) {}
+        try { first.focus(); } catch (e) {}
+      }
     }
   }
   var signinForm = document.getElementById('auth-panel-signin-form');
@@ -103,10 +134,10 @@
     var isOtp = step === 'otp';
     var isSignup = step === 'signup';
     if (discordPanel) {
-      var showDiscord = !isOtp && !isSignup;
-      discordPanel.hidden = !showDiscord;
-      discordPanel.classList.toggle('is-active', showDiscord);
+      discordPanel.hidden = true;
+      discordPanel.classList.remove('is-active');
     }
+    if (passwordHide) passwordHide.hidden = step === 'reset' || step === 'otp';
     if (panels.signin) {
       var showSignin = !isOtp && !isSignup;
       panels.signin.hidden = !showSignin;
@@ -139,6 +170,7 @@
       panels.signin.classList.add('is-active');
     }
     setActiveTab(show ? 'reset' : 'signin');
+    if (passwordHide) passwordHide.hidden = Boolean(show);
     clearAlert();
   }
 
@@ -265,6 +297,7 @@
       otpPanel.classList.add('is-active');
     }
     setActiveTab('otp');
+    if (passwordHide) passwordHide.hidden = true;
     clearAlert();
     hideDmError();
     clearOtp();
@@ -559,7 +592,7 @@
   if (alertDismiss) alertDismiss.addEventListener('click', clearAlert);
 
   var params = new URLSearchParams(window.location.search);
-  if (params.get('auth_required') || params.get('tab') === 'signin') {
+  if (params.get('tab') === 'signin') {
     showPanel('signin');
   }
 

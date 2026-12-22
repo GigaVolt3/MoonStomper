@@ -2,10 +2,11 @@ import { initContext } from './context.js';
 import { $ } from './context.js';
 import { api, toast } from './context.js';
 import { getState } from './context.js';
-import { ensureWikiV2Css, wikiEscape, wikiInlineText, wikiDate, wikiRelativeTime, wikiJsArg, wikiAvatarColor, wikiAvatarInitials, isWikiRouteActive } from './helpers.js';
+import { ensureWikiV2Css, wikiEscape, wikiInlineText, wikiDate, wikiRelativeTime, wikiJsArg, wikiAvatarColor, wikiAvatarInitials, isWikiRouteActive, wikiInitIcons, wikiAttachOverlay, wikiCloseOverlay } from './helpers.js';
 import { wikiNavItemHtml } from '../js/render-safe.js';
 import { wikiCategoryIcon } from './hub.js';
-import { toggleTheme, getTheme } from './theme.js';
+import './theme.js';
+import { enhanceOverlay } from '../js/overlay.js';
 import { getCachedCategories, setCachedCategories } from './state.js';
 import { delegate } from '../js/delegated.js';
 import { wikiFetchJson, wikiOfflineBannerHtml, wikiOfflineErrorHtml, clearWikiOfflineCache } from './offline-cache.js';
@@ -70,9 +71,8 @@ import { wikiLoadPageContent, wikiLoadNavPage, wikiNavigateAndHighlight } from '
 delegate('click', {
   'wiki.index.create-page': function () { window.wikiShowCreateForm(); },
   'wiki.index.search': function () { window.wikiShowSearch(); },
-  'wiki.index.toggle-theme': function () { window.wikiToggleTheme(); },
   'wiki.index.offline-saved': function () { window.wikiShowOfflineSaved(); },
-  'wiki.index.close-offline-saved': function () { document.getElementById('wiki-offline-saved-overlay')?.remove(); },
+  'wiki.index.close-offline-saved': function () { wikiCloseOverlay('wiki-offline-saved-overlay'); },
   'wiki.index.clear-history': async function () {
     var ok = await confirmAction({
       title: 'Clear reading history?',
@@ -102,7 +102,8 @@ delegate('click', {
 export async function renderWiki() {
   ensureWikiV2Css();
   const container = $('page-content');
-  container.innerHTML = '<div class="wiki-shell"><aside class="wiki-left-sidebar google-anno-skip" id="wiki-left-sidebar"><div class="wiki-search-wrap"><svg class="search-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg><input type="text" id="wiki-search" placeholder="Filter pages..." aria-label="Filter wiki pages in navigation" role="searchbox" autocomplete="off"></div><div class="wiki-nav-actions">' + (getState().user ? '<button class="btn btn-primary btn-sm wiki-create-btn" data-click="wiki.index.create-page">+ New Page</button>' : '') + '<button class="btn btn-secondary btn-sm" data-click="wiki.index.search"><svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="display:inline;vertical-align:middle;margin-right:3px;"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>Search</button><button class="wiki-theme-toggle" id="wiki-theme-toggle" data-click="wiki.index.toggle-theme" title="Toggle theme" aria-label="Toggle theme" style="padding:4px 8px;font-size:0.75rem;"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg> <span id="wiki-theme-label" data-wiki-theme-label>' + (getTheme() === 'light' ? 'Dark Mode' : 'Light Mode') + '</span></button></div><div class="wiki-nav-scroll" id="wiki-nav"><div class="wiki-loading"><div class="loading-spinner"></div>Loading...</div></div><div style="padding:8px 12px;border-top:1px solid var(--border-color,var(--color-neutral-700));margin-top:8px;"><button class="wiki-theme-toggle" id="wiki-offline-saved-btn" data-click="wiki.index.offline-saved" title="Offline &amp; saved pages" aria-label="Offline &amp; saved pages"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-4-7 4V5z"/></svg> <span>Offline &amp; saved pages</span></button></div></aside><div class="wiki-nav-overlay" id="wiki-nav-overlay"></div><main class="wiki-content-area"><div class="wiki-mobile-bar"><button class="wiki-mobile-bar-btn" id="wiki-nav-toggle"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg> Wiki</button><button class="wiki-mobile-bar-btn" id="wiki-mobile-theme-toggle" data-click="wiki.index.toggle-theme" aria-label="Toggle theme" title="Toggle theme"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg> <span data-wiki-theme-label>' + (getTheme() === 'light' ? 'Dark Mode' : 'Light Mode') + '</span></button></div><div class="wiki-content-scroll" id="wiki-content"><div class="wiki-loading"><div class="loading-spinner"></div>Loading wiki...</div></div></main><aside class="wiki-toc-sidebar google-anno-skip" id="wiki-toc"><div class="wiki-toc-header"><span class="wiki-toc-header-label">On This Page</span><button class="wiki-toc-toggle" id="wiki-toc-toggle" type="button" title="Hide table of contents" aria-label="Hide table of contents" aria-expanded="true" style="width:auto;padding:0 6px;gap:4px;"><svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg><span class="wiki-toc-toggle-label" style="font-size:11px;line-height:1;white-space:nowrap;">Hide</span></button></div><div class="wiki-toc-list" id="wiki-toc-list"><p style="padding:8px;font-size:0.78rem;color:var(--text-muted);">Select a page.</p></div></aside></div>';
+  container.innerHTML = '<div class="wiki-shell"><aside class="wiki-left-sidebar google-anno-skip" id="wiki-left-sidebar" aria-label="All guides"><div class="wiki-search-wrap"><svg class="search-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg><input type="text" id="wiki-search" placeholder="Filter pages..." aria-label="Filter wiki pages in navigation" role="searchbox" autocomplete="off"><button type="button" class="btn btn-secondary btn-sm wiki-drawer-close" id="wiki-drawer-close" aria-label="Close guides menu"><i data-lucide="x" aria-hidden="true"></i></button></div><div class="wiki-nav-actions">' + (getState().user ? '<button type="button" class="btn btn-primary btn-sm wiki-create-btn" data-click="wiki.index.create-page"><i data-lucide="plus" aria-hidden="true"></i> New page</button>' : '') + '<button type="button" class="btn btn-secondary btn-sm" data-click="wiki.index.search"><i data-lucide="search" aria-hidden="true"></i> Search</button></div><div class="wiki-nav-scroll" id="wiki-nav"><div class="wiki-loading"><div class="loading-spinner"></div>Loading...</div></div><div class="wiki-nav-footer"><button type="button" class="wiki-theme-toggle" id="wiki-offline-saved-btn" data-click="wiki.index.offline-saved" title="Offline &amp; saved pages" aria-label="Offline &amp; saved pages"><i data-lucide="bookmark" aria-hidden="true"></i> <span>Offline &amp; saved pages</span></button></div></aside><div class="wiki-nav-overlay" id="wiki-nav-overlay"></div><main class="wiki-content-area"><div class="wiki-mobile-bar"><button type="button" class="wiki-mobile-bar-btn" id="wiki-nav-toggle" aria-expanded="false" aria-controls="wiki-left-sidebar"><i data-lucide="menu" aria-hidden="true"></i> All guides</button></div><div class="wiki-content-scroll" id="wiki-content"><div class="wiki-loading"><div class="loading-spinner"></div>Loading wiki...</div></div></main><aside class="wiki-toc-sidebar google-anno-skip" id="wiki-toc" hidden><div class="wiki-toc-header"><span class="wiki-toc-header-label">On This Page</span><button class="wiki-toc-toggle" id="wiki-toc-toggle" type="button" title="Hide table of contents" aria-label="Hide table of contents" aria-expanded="true" style="width:auto;padding:0 6px;gap:4px;"><svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg><span class="wiki-toc-toggle-label" style="font-size:12px;line-height:1;white-space:nowrap;">Hide</span></button></div><div class="wiki-toc-list" id="wiki-toc-list"></div></aside></div>';
+  wikiInitIcons(container);
 
 
   var tocSidebar = $('wiki-toc');
@@ -150,12 +151,13 @@ export async function renderWiki() {
 
   contentScroll.dataset.offline = pagesResult.offline ? '1' : '0';
   contentScroll.innerHTML = (pagesResult.offline ? wikiOfflineBannerHtml(pagesResult.cachedAt) : '') + wikiRenderHub(pages, categories || []);
+  wikiInitIcons(contentScroll);
   var wikiHomeReconnect = contentScroll.querySelector('#wiki-offline-reconnect');
   if (wikiHomeReconnect) wikiHomeReconnect.addEventListener('click', function () { renderWiki(); });
 
   var progressBar = document.createElement('div');
   progressBar.id = 'wiki-reading-progress-bar';
-  progressBar.style.cssText = 'position:absolute;top:0;left:0;height:2px;width:0;background:var(--accent,var(--color-indigo-400));z-index:50;transition:width 0.1s linear;';
+  progressBar.style.cssText = 'position:absolute;top:0;left:0;height:2px;width:0;background:var(--ds-accent);z-index:50;transition:width 0.1s linear;';
   contentScroll.style.position = 'relative';
   contentScroll.appendChild(progressBar);
   contentScroll.addEventListener('scroll', function() {
@@ -192,10 +194,12 @@ export async function renderWiki() {
     catEl.appendChild(catHeader);
 
     var holdsTarget = navTargetSlug && catPages.some(function(p) { return p.slug === navTargetSlug; });
-    if (!holdsTarget) catEl.classList.add('collapsed');
+    // Open lists save a tap; only a long set of categories starts folded.
+    var startOpen = Boolean(holdsTarget) || catName === 'Pinned' || !categories || categories.length <= 2;
+    if (!startOpen) catEl.classList.add('collapsed');
     catHeader.setAttribute('role', 'button');
     catHeader.setAttribute('tabindex', '0');
-    catHeader.setAttribute('aria-expanded', holdsTarget ? 'true' : 'false');
+    catHeader.setAttribute('aria-expanded', startOpen ? 'true' : 'false');
     var toggleCat = function() {
       var collapsed = catEl.classList.toggle('collapsed');
       catHeader.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
@@ -224,7 +228,7 @@ export async function renderWiki() {
 
   var pinnedPages = pages.filter(function(p) { return p.is_pinned; });
   if (pinnedPages.length > 0) {
-    buildNavItems('\uD83D\uDCCC Pinned', pinnedPages);
+    buildNavItems('Pinned', pinnedPages);
   }
 
   var unpinnedPages = pages.filter(function(p) { return !p.is_pinned; });
@@ -246,6 +250,8 @@ export async function renderWiki() {
       buildNavItems(cat, seenCats[cat]);
     });
   }
+
+  wikiInitIcons(nav);
 
   var wikiSearchTimer;
   const searchInput = $('wiki-search');
@@ -277,18 +283,57 @@ export async function renderWiki() {
   const wikiSidebar = document.getElementById('wiki-left-sidebar');
   const wikiOverlay = document.getElementById('wiki-nav-overlay');
   const wikiNavToggle = document.getElementById('wiki-nav-toggle');
+  const wikiDrawerClose = document.getElementById('wiki-drawer-close');
+  let wikiNavCleanup = null;
   const isNavOpen = function() { return wikiSidebar && wikiSidebar.classList.contains('wiki-nav-open'); };
-  const openWikiNav  = function() { wikiSidebar.classList.add('wiki-nav-open'); wikiOverlay.style.display = 'block'; };
-  const closeWikiNav = function() { wikiSidebar.classList.remove('wiki-nav-open'); wikiOverlay.style.display = 'none'; };
+  const closeWikiNav = function(skipCleanup) {
+    if (!wikiSidebar) return;
+    wikiSidebar.classList.remove('wiki-nav-open');
+    wikiSidebar.removeAttribute('role');
+    wikiSidebar.removeAttribute('aria-modal');
+    if (wikiOverlay) {
+      wikiOverlay.classList.remove('wiki-nav-open');
+      wikiOverlay.style.display = 'none';
+    }
+    if (wikiNavToggle) wikiNavToggle.setAttribute('aria-expanded', 'false');
+    var shell = document.querySelector('.wiki-shell');
+    if (shell && wikiSidebar.parentElement === document.body) {
+      if (wikiOverlay) shell.insertBefore(wikiOverlay, shell.firstChild);
+      shell.insertBefore(wikiSidebar, wikiOverlay || shell.firstChild);
+    } else if (!shell) {
+      if (wikiSidebar.parentElement === document.body) wikiSidebar.remove();
+      if (wikiOverlay && wikiOverlay.parentElement === document.body) wikiOverlay.remove();
+    }
+    if (!skipCleanup && wikiNavCleanup) {
+      var fn = wikiNavCleanup;
+      wikiNavCleanup = null;
+      fn();
+    }
+    wikiNavCleanup = null;
+  };
+  const openWikiNav = function() {
+    if (!wikiSidebar || isNavOpen()) return;
+    if (wikiOverlay) {
+      document.body.appendChild(wikiOverlay);
+      wikiOverlay.style.display = 'block';
+      wikiOverlay.classList.add('wiki-nav-open');
+    }
+    document.body.appendChild(wikiSidebar);
+    wikiSidebar.classList.add('wiki-nav-open');
+    if (wikiNavToggle) wikiNavToggle.setAttribute('aria-expanded', 'true');
+    wikiNavCleanup = enhanceOverlay(wikiSidebar, function() { closeWikiNav(true); });
+  };
   const toggleWikiNav = function() { if (isNavOpen()) closeWikiNav(); else openWikiNav(); };
+  window._wikiOpenNav = openWikiNav;
+  window._wikiCloseNav = closeWikiNav;
   if (wikiNavToggle) wikiNavToggle.addEventListener('click', toggleWikiNav);
-  if (wikiOverlay) wikiOverlay.addEventListener('click', closeWikiNav);
+  if (wikiDrawerClose) wikiDrawerClose.addEventListener('click', function() { closeWikiNav(); });
+  if (wikiOverlay) wikiOverlay.addEventListener('click', function() { closeWikiNav(); });
   allNavItems.forEach(function(item) {
-    item.el.addEventListener('click', function() { if (window.innerWidth <= 768) closeWikiNav(); });
+    item.el.addEventListener('click', function() { if (window.innerWidth < 1024) closeWikiNav(); });
   });
 
   if (pages.length > 0) {
-    const queryParams = new URLSearchParams(window.location.search || (window.location.hash.split('?')[1] || ''));
     const targetSlug = navTargetSlug;
     let targetBtn = null;
     if (targetSlug) {
@@ -296,9 +341,6 @@ export async function renderWiki() {
     }
     if (targetBtn) {
       targetBtn.click();
-    } else if (window.innerWidth <= 768) {
-      // Phones: show the page list first; desktop stays on the hub.
-      openWikiNav();
     }
   }
 
@@ -306,20 +348,26 @@ export async function renderWiki() {
     window._wikiKeyHandlerBound = true;
     document.addEventListener('keydown', function(e) {
       if (!document.querySelector('.wiki-shell')) return;
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (typeof window.wikiShowSearch === 'function') window.wikiShowSearch();
-        return;
-      }
       if (e.key === 'Escape') {
         var overlays = Array.from(document.querySelectorAll('.modal-overlay')).filter(function(el) {
-          return el.id && el.id.indexOf('wiki-') === 0;
+          if (!el.id || el.id.indexOf('wiki-') !== 0) return false;
+          if (el._wikiClose || el._dsOverlayEntry) return false;
+          var panel = el.firstElementChild;
+          return !(panel && panel._dsOverlayEntry);
         });
         var top = overlays[overlays.length - 1];
         if (top) { top.remove(); }
       }
     }, true);
+  }
+
+  if (!window._wikiDrawerResizeBound) {
+    window._wikiDrawerResizeBound = true;
+    window.addEventListener('resize', function() {
+      if (window.innerWidth >= 1024 && typeof window._wikiCloseNav === 'function') {
+        window._wikiCloseNav();
+      }
+    }, { passive: true });
   }
 
   window.removeEventListener('popstate', wikiPopState);
@@ -343,11 +391,8 @@ window.wikiFilterCategory = function(catName) {
       if (header) header.setAttribute('aria-expanded', 'true');
     }
   });
-  var sidebar = document.getElementById('wiki-left-sidebar');
-  var overlay = document.getElementById('wiki-nav-overlay');
-  if (window.innerWidth <= 768 && sidebar) {
-    sidebar.classList.add('wiki-nav-open');
-    if (overlay) overlay.style.display = 'block';
+  if (window.innerWidth < 1024 && typeof window._wikiOpenNav === 'function') {
+    window._wikiOpenNav();
   }
   catBtn.scrollIntoView({ behavior: 'smooth' });
 };
@@ -408,41 +453,37 @@ window.wikiGoHome = function() {
   renderWiki();
 };
 
-window.wikiToggleTheme = function() {
-  var next = toggleTheme();
-  var text = next === 'light' ? 'Dark Mode' : 'Light Mode';
-  document.querySelectorAll('#wiki-theme-label, [data-wiki-theme-label]').forEach(function(label) {
-    label.textContent = text;
-  });
-};
-
 window.wikiShowOfflineSaved = function() {
   var existing = document.getElementById('wiki-offline-saved-overlay');
-  if (existing) existing.remove();
+  if (existing) wikiCloseOverlay(existing);
   var history = getHistory();
   var historyHtml = history.length
     ? history.map(function(h) {
         return '<button type="button" class="btn btn-secondary btn-sm" style="width:100%;justify-content:flex-start;" data-click="wiki.hub.navigate" data-slug="' + wikiEscape(h.slug || '') + '">' + wikiEscape(h.title || h.slug || '') + '</button>';
       }).join('')
-    : '<p class="wiki-muted" style="font-size:0.8rem;">No reading history yet.</p>';
+    : '<p class="wiki-muted" style="font-size:14px;">No reading history yet.</p>';
   var overlay = document.createElement('div');
   overlay.className = 'modal-overlay wiki-overlay';
   overlay.id = 'wiki-offline-saved-overlay';
   overlay.innerHTML = '<div class="wiki-edit-block-modal" style="max-width:480px;">' +
-    '<div class="wiki-edit-modal-header"><h3>Offline &amp; saved pages</h3><button class="btn btn-secondary btn-sm" data-click="wiki.index.close-offline-saved" aria-label="Close">\u2715</button></div>' +
+    '<div class="wiki-edit-modal-header"><h3 class="ds-overlay-title">Offline &amp; saved pages</h3><button type="button" class="btn btn-secondary btn-sm ds-overlay-close" data-click="wiki.index.close-offline-saved" aria-label="Close">\u2715</button></div>' +
     '<div class="wiki-edit-modal-body" style="padding:16px;display:flex;flex-direction:column;gap:14px;">' +
       '<div><div style="font-weight:600;margin-bottom:6px;">Reading history</div>' +
         '<div style="display:flex;flex-direction:column;gap:6px;max-height:180px;overflow-y:auto;">' + historyHtml + '</div>' +
         (history.length ? '<button type="button" class="btn btn-danger btn-sm" data-click="wiki.index.clear-history" style="margin-top:8px;">Clear reading history</button>' : '') +
       '</div>' +
-      '<div style="border-top:1px solid var(--border);padding-top:12px;">' +
+      '<div style="border-top:1px solid var(--ds-border);padding-top:12px;">' +
         '<div style="font-weight:600;margin-bottom:6px;">Offline cache</div>' +
-        '<p class="wiki-muted" style="font-size:0.8rem;margin-bottom:8px;">Saved wiki pages kept on this device for offline reading.</p>' +
+        '<p class="wiki-muted" style="font-size:14px;margin-bottom:8px;">Saved wiki pages kept on this device for offline reading.</p>' +
         '<button type="button" class="btn btn-danger btn-sm" data-click="wiki.index.clear-offline-cache">Clear offline cache</button>' +
       '</div>' +
     '</div>' +
   '</div>';
   document.body.appendChild(overlay);
+  wikiAttachOverlay(overlay, overlay.firstElementChild);
+  overlay.querySelectorAll('[data-click="wiki.hub.navigate"]').forEach(function(btn) {
+    btn.addEventListener('click', function() { wikiCloseOverlay(overlay); });
+  });
 };
 
 export { renderWikiAdmin } from './admin.js';

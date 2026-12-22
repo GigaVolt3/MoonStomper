@@ -41,6 +41,7 @@ delegate('click', {
   'owner.run-console': () => window.executeConsoleCommand(),
   'owner.switch-db': (btn) => window.switchDb(btn.dataset.db),
   'owner.refresh-controls': () => renderOwnerControls(),
+  'owner.refresh-cluster': () => renderOwnerCluster(),
   'owner.refresh-system': () => renderOwnerSystem(),
   'owner.wake-node': (btn) => window.wakeRenderNode(btn.dataset.nodeId),
   'owner.manage-node': (btn) => window.manageRenderNode(btn.dataset.nodeId),
@@ -272,10 +273,10 @@ async function renderOwnerAnalytics() {
         ` : (data.topUsers || []).slice(0, 8).map((u, i) => `
           <div class="flex justify-between items-center mb-1">
             <div class="flex items-center gap-1">
-              <span class="text-muted" style="font-size:.8rem;width:16px">#${i+1}</span>
+              <span class="text-muted" style="font-size:var(--fs-80);width:16px">#${i+1}</span>
               <span class="truncate" style="max-width:150px">${escHtml(u.username)}</span>
             </div>
-            <div class="flex items-center gap-2"><span class="text-muted font-mono" style="font-size:.75rem">${ago(u.lastUsed)}</span><strong>${fmt(u.count)}</strong></div>
+            <div class="flex items-center gap-2"><span class="text-muted font-mono" style="font-size:var(--fs-75)">${ago(u.lastUsed)}</span><strong>${fmt(u.count)}</strong></div>
           </div>
         `).join('')}
       </div>
@@ -341,7 +342,7 @@ async function renderOwnerServers() {
 
   const grid = document.getElementById('servers-grid');
   for (const g of servers) {
-    const card = el('div', 'guild-card');
+    const card = el('div', 'guild-card admin-server-card');
 
 
     const mods = g.modules || {};
@@ -349,7 +350,7 @@ async function renderOwnerServers() {
       <div class="guild-card-header">
         ${g.icon ? `<img src="${escHtml(g.icon)}" class="guild-icon" alt="${escHtml(g.name)}" />` : `<div class="guild-icon"><i data-lucide="server"></i></div>`}
         <div class="flex-1">
-          <div class="guild-name truncate">${escHtml(g.name)}</div>
+          <div class="guild-name">${escHtml(g.name)}</div>
           <div class="guild-meta">${fmt(g.memberCount)} members</div>
         </div>
         ${badge(escHtml(g.status), g.status === 'approved' ? 'green' : g.status === 'pending' ? 'yellow' : 'red')}
@@ -421,21 +422,21 @@ window.setServerStatus = async function(guildId, status, guildName, mode) {
 function renderOwnerConsole() {
   $('page-content').innerHTML = `
     <div class="card mb-2">
-      <div class="flex flex-wrap gap-1" style="align-items:center;font-size:.85rem">
-        <span class="text-secondary">CPU Usage:</span>
+      <div class="console-readings">
+        <span class="console-reading"><span class="text-secondary">CPU Usage:</span>
         <strong class="mono" id="tele-cpu">—</strong>
-        <span class="gauge-sparkline" id="spark-cpu" style="width:56px;height:36px;vertical-align:middle;margin-left:.25rem"></span>
-        <span class="text-secondary" style="margin-left:1rem">Heap Memory:</span>
+        <span class="gauge-sparkline" id="spark-cpu" style="width:56px;height:36px;vertical-align:middle;margin-left:.25rem"></span></span>
+        <span class="console-reading"><span class="text-secondary">Heap Memory:</span>
         <strong class="mono" id="tele-mem-used">—</strong>
-        <span class="gauge-sparkline" id="spark-ram" style="width:56px;height:36px;vertical-align:middle;margin-left:.25rem"></span>
-        <span class="text-secondary" style="margin-left:1rem">WS Ping:</span>
-        <strong class="mono" id="tele-ping">—</strong>
-        <span class="text-secondary" style="margin-left:1rem">Event Loop Latency:</span>
-        <strong class="mono" id="tele-event-loop">—</strong>
-        <span class="text-secondary" style="margin-left:1rem">Memory DB Latency:</span>
-        <strong class="mono" id="tele-db-mem">—</strong>
-        <span class="text-secondary" style="margin-left:1rem">Uptime:</span>
-        <strong class="mono" id="tele-uptime">—</strong>
+        <span class="gauge-sparkline" id="spark-ram" style="width:56px;height:36px;vertical-align:middle;margin-left:.25rem"></span></span>
+        <span class="console-reading"><span class="text-secondary">WS Ping:</span>
+        <strong class="mono" id="tele-ping">—</strong></span>
+        <span class="console-reading"><span class="text-secondary">Event Loop Latency:</span>
+        <strong class="mono" id="tele-event-loop">—</strong></span>
+        <span class="console-reading"><span class="text-secondary">Memory DB Latency:</span>
+        <strong class="mono" id="tele-db-mem">—</strong></span>
+        <span class="console-reading"><span class="text-secondary">Uptime:</span>
+        <strong class="mono" id="tele-uptime">—</strong></span>
       </div>
     </div>
 
@@ -657,7 +658,7 @@ window.loadTable = async function(tableName, page = 1) {
         </tbody>
       </table>
     </div>
-    <div class="flex justify-between items-center mt-1 text-secondary" style="font-size:.8rem">
+    <div class="flex justify-between items-center mt-1 text-secondary" style="font-size:var(--fs-80)">
       <span>${fmt(data.totalRows)} rows · Page ${data.page}/${data.totalPages || 1}</span>
       <div class="pagination">
         <button class="page-btn" id="db-page-prev" aria-label="Previous page" ${page <= 1 ? 'disabled' : ''}><i data-lucide="chevron-left" class="icon-sm"></i></button>
@@ -708,29 +709,29 @@ async function renderOwnerSystem() {
 
   $('page-content').innerHTML = `
     <div class="page-header mb-3">
-      <div class="page-header-main"><h1 class="page-header-title">System</h1></div>
+      <div class="page-header-main"><h2 class="page-header-title sr-only">System</h2></div>
       <div class="page-header-actions">
-        <button class="btn btn-primary" data-click="owner.refresh-system"><i data-lucide="refresh-cw" class="icon-sm"></i> Refresh</button>
+        <button class="btn btn-secondary" data-click="owner.refresh-system"><i data-lucide="refresh-cw" class="icon-sm"></i> Refresh</button>
       </div>
     </div>
     <div class="card mb-2">
       <div class="card-title mb-2">Running Version</div>
       ${ver.source === 'git' ? `
-        <div class="row-divider" style="font-size:.85rem">
+        <div class="row-divider" style="font-size:var(--fs-85)">
           <span class="text-secondary font-mono">commit</span>
           <strong class="font-mono" style="word-break:break-all">${escHtml(ver.hash || ver.short || '')}</strong>
         </div>
-        <div class="row-divider" style="font-size:.85rem">
+        <div class="row-divider" style="font-size:var(--fs-85)">
           <span class="text-secondary font-mono">committed</span>
           <strong>${escHtml(verDate || ver.date || '')}</strong>
         </div>
         ${ver.branch ? `
-        <div class="row-divider" style="font-size:.85rem">
+        <div class="row-divider" style="font-size:var(--fs-85)">
           <span class="text-secondary font-mono">branch</span>
           <strong class="font-mono">${escHtml(ver.branch)}</strong>
         </div>` : ''}
         ${ver.subject ? `
-        <div class="row-divider" style="font-size:.85rem">
+        <div class="row-divider" style="font-size:var(--fs-85)">
           <span class="text-secondary font-mono">message</span>
           <strong>${escHtml(ver.subject)}</strong>
         </div>` : ''}
@@ -738,23 +739,23 @@ async function renderOwnerSystem() {
     </div>
     <div class="card mb-2">
       <div class="card-title mb-2">Runtime</div>
-      <div class="row-divider" style="font-size:.85rem">
+      <div class="row-divider" style="font-size:var(--fs-85)">
         <span class="text-secondary font-mono">Node Version</span>
         <strong class="font-mono">${data.nodeVersion}</strong>
       </div>
-      <div class="row-divider" style="font-size:.85rem">
+      <div class="row-divider" style="font-size:var(--fs-85)">
         <span class="text-secondary font-mono">Platform</span>
         <strong class="font-mono">${data.platform} / ${data.arch}</strong>
       </div>
-      <div class="row-divider" style="font-size:.85rem">
+      <div class="row-divider" style="font-size:var(--fs-85)">
         <span class="text-secondary font-mono">Host</span>
         <strong class="font-mono">${escHtml(data.hostname || '—')}</strong>
       </div>
-      <div class="row-divider" style="font-size:.85rem">
+      <div class="row-divider" style="font-size:var(--fs-85)">
         <span class="text-secondary font-mono">Environment</span>
         <strong class="font-mono">${escHtml(rt.env || '—')}</strong>
       </div>
-      <div class="row-divider" style="font-size:.85rem">
+      <div class="row-divider" style="font-size:var(--fs-85)">
         <span class="text-secondary font-mono">Database Backend</span>
         <strong class="font-mono">${rt.dbMode === 'sqlite' ? 'SQLite + GitHub' : escHtml(rt.dbMode || 'SQLite + GitHub')}</strong>
       </div>
@@ -778,7 +779,7 @@ async function renderOwnerSystem() {
       <div class="card">
         <div class="card-title mb-2">System Stats</div>
         ${Object.entries(stats).map(([k, v]) => `
-          <div class="row-divider" style="font-size:.85rem">
+          <div class="row-divider" style="font-size:var(--fs-85)">
             <span class="text-secondary font-mono">${k}</span>
             <strong>${v}</strong>
           </div>
@@ -788,12 +789,12 @@ async function renderOwnerSystem() {
         <div class="card-title mb-2">AI Model Performance</div>
         ${models.slice(0, 8).map(m => `
           <div class="flex justify-between items-center mb-1">
-            <span class="truncate text-secondary font-mono" style="font-size:.75rem;max-width:160px">${escHtml(m.model_name)}</span>
+            <span class="truncate text-secondary font-mono" style="font-size:var(--fs-75);max-width:160px">${escHtml(m.model_name)}</span>
             <div class="flex items-center gap-1">
               <div class="progress-bar-wrap" style="width:60px">
                 <div class="progress-bar green" style="width:${Math.min(100, m.score).toFixed(0)}%"></div>
               </div>
-              <span class="text-muted" style="font-size:.75rem;width:40px;text-align:right">${m.score?.toFixed(0)}%</span>
+              <span class="text-muted" style="font-size:var(--fs-75);width:40px;text-align:right">${m.score?.toFixed(0)}%</span>
             </div>
           </div>
         `).join('') || '<div class="text-muted">No model data</div>'}
@@ -813,27 +814,8 @@ async function renderOwnerSystem() {
 
 window.renderOwnerControls = renderOwnerControls;
 
-async function renderOwnerControls() {
-  setLoading();
-  const status = await api('/api/bot/status');
-  if (!status) return;
-
-  $('page-content').innerHTML = `
-    <div class="page-header mb-2">
-      <div>
-        <h1 class="page-header-title">Controls</h1>
-        <p class="page-header-sub">Routine actions are grouped at the top. Restart, restore and maintenance live together in the Danger Zone at the bottom.</p>
-      </div>
-    </div>
-
-    <nav class="flex gap-1 flex-wrap mb-3" aria-label="Controls sections">
-      <a class="btn btn-secondary btn-sm" href="#controls-cluster">Cluster</a>
-      <a class="btn btn-secondary btn-sm" href="#controls-presence">Presence</a>
-      <a class="btn btn-secondary btn-sm" href="#controls-announcements">Announcements</a>
-      <a class="btn btn-secondary btn-sm" href="#controls-system">System</a>
-      <a class="btn btn-outline-danger btn-sm" href="#controls-danger">Danger Zone</a>
-    </nav>
-
+function ownerClusterPanelHtml(status) {
+  return `
     <section id="owner-cluster-panel" class="admin-cluster-panel">
     <div class="section-header mt-2">
       <div class="section-title" id="controls-cluster">Cluster &amp; Hosting</div>
@@ -841,7 +823,7 @@ async function renderOwnerControls() {
     <div class="card mb-3">
       <div class="card-title mb-2" style="display:flex; justify-content:space-between; align-items:center;">
         <div><i data-lucide="server"></i> Multi-Node Cluster & Render Telemetry</div>
-        <button class="btn btn-sm btn-secondary" data-click="owner.refresh-controls"><i data-lucide="refresh-cw" class="icon-sm"></i> Refresh Cluster</button>
+        <button class="btn btn-sm btn-secondary" data-click="owner.refresh-cluster"><i data-lucide="refresh-cw" class="icon-sm"></i> Refresh Cluster</button>
       </div>
       <div class="text-secondary text-xs mb-3">
         Active Web Traffic: <strong>${escHtml(status.clusterTelemetry?.primaryUrl || 'Local Host')}</strong> ·
@@ -929,6 +911,37 @@ async function renderOwnerControls() {
         </table>
       </div>
     </div>
+    </section>
+  `;
+}
+
+async function renderOwnerControls() {
+  setLoading();
+  const status = await api('/api/bot/status');
+  if (!status) return;
+
+  $('page-content').innerHTML = `
+    <div class="page-header mb-2">
+      <div>
+        <h2 class="page-header-title sr-only">Controls</h2>
+        <p class="page-header-sub">Routine actions are grouped at the top. Restart, restore and maintenance live together in the Danger Zone at the bottom.</p>
+      </div>
+    </div>
+
+    <nav class="flex gap-1 flex-wrap mb-3" aria-label="Controls sections">
+      <a class="btn btn-secondary btn-sm" href="/admin-cluster" data-click="app.navigate" data-page="admin-cluster">Cluster</a>
+      <a class="btn btn-secondary btn-sm" href="#controls-presence">Presence</a>
+      <a class="btn btn-secondary btn-sm" href="#controls-announcements">Announcements</a>
+      <a class="btn btn-secondary btn-sm" href="#controls-system">System</a>
+      <a class="btn btn-outline-danger btn-sm" href="#controls-danger">Danger Zone</a>
+    </nav>
+
+    <section class="admin-cluster-panel">
+      <div class="card mb-3">
+        <div class="card-title mb-2"><i data-lucide="server"></i> Cluster &amp; Hosting</div>
+        <p class="text-secondary mb-2">Node status, bandwidth, deployment and rollover controls are on the Cluster page.</p>
+        <button class="btn btn-secondary" type="button" data-click="owner.navigate" data-page="admin-cluster">Open Cluster</button>
+      </div>
     </section>
 
     <div class="section-header mt-4" id="controls-presence">
@@ -1088,9 +1101,10 @@ async function renderOwnerControls() {
 // Every red control opens a named-loss sheet first.
 async function renderOwnerCluster() {
   setLoading();
-  const [telemetry, system] = await Promise.all([
+  const [telemetry, system, status] = await Promise.all([
     api('/api/cluster/telemetry'),
     api('/api/system/stats'),
+    api('/api/bot/status').catch(() => null),
   ]);
   if (!telemetry) {
     $('page-content').innerHTML = `<div class="card"><p class="text-secondary">Could not load cluster telemetry. Retry from the Cluster tab or check Console for errors.</p><div class="mt-2"><button class="btn btn-secondary" data-click="owner.navigate" data-page="admin-cluster">Try again</button></div></div>`;
@@ -1133,10 +1147,12 @@ async function renderOwnerCluster() {
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
-        <h2>Cluster</h2>
+        <h2 class="sr-only">Cluster</h2>
         <p class="page-header-sub">Owner only. Render nodes, the month rollover and the web cache version.</p>
       </div>
     </div>
+    ${ownerClusterPanelHtml(status || { clusterTelemetry: { nodes: telemetry.nodes || [], primaryUrl: telemetry.primaryUrl || '', self: telemetry.self || null } })}
+    <div class="section-header mt-4"><div class="section-title">Node controls</div></div>
     <div class="admin-node-list">
       ${nodeCards || '<div class="card"><p class="text-secondary">No nodes reporting. Wake a node once hosting credentials are configured.</p></div>'}
     </div>
@@ -1514,10 +1530,13 @@ window.refreshNodeManager = async function(nodeId, minutes) {
   if (!body) return;
   body.innerHTML = '<div class="text-muted">Loading node details...</div>';
   const [details, logs] = await Promise.all([
-    api(`/api/cluster/nodes/${encodeURIComponent(id)}/details`),
-    api(`/api/cluster/nodes/${encodeURIComponent(id)}/logs?minutes=${mins}&limit=200`)
+    api(`/api/cluster/nodes/${encodeURIComponent(id)}/details`, { silent: true }),
+    api(`/api/cluster/nodes/${encodeURIComponent(id)}/logs?minutes=${mins}&limit=200`, { silent: true })
   ]);
-  if (!details) { body.innerHTML = '<div class="text-danger">Failed to load node details.</div>'; return; }
+  if (!details) {
+    body.innerHTML = '<div class="text-danger" role="alert">Failed to load node details.</div><div class="mt-2"><button type="button" class="btn btn-secondary btn-sm" data-click="owner.refresh-node">Try again</button></div>';
+    return;
+  }
   const d = details.details || {};
   const dep = details.lastDeploy || {};
   const logLines = sortNewestFirst(
@@ -1527,7 +1546,7 @@ window.refreshNodeManager = async function(nodeId, minutes) {
   ).map(l => `${l.timestamp ? String(l.timestamp).slice(11, 19) + ' ' : ''}${l.message}`)
     .join('\n');
   body.innerHTML = `
-    <div class="grid-2 mb-2" style="font-size:.85rem">
+    <div class="grid-2 mb-2" style="font-size:var(--fs-85)">
       <div class="row-divider"><span class="text-secondary font-mono">status</span><strong>${d.suspended ? 'SUSPENDED' : 'ACTIVE'}</strong></div>
       <div class="row-divider"><span class="text-secondary font-mono">url</span><strong class="font-mono">${escHtml(d.url || '—')}</strong></div>
       <div class="row-divider"><span class="text-secondary font-mono">deploy</span><strong>${escHtml(dep.status || '—')}${dep.commitId ? ` (<span class="font-mono">${escHtml(dep.commitId)}</span>)` : ''}</strong></div>
@@ -1547,7 +1566,7 @@ window.refreshNodeManager = async function(nodeId, minutes) {
       <span class="text-muted">)</span>
       <button class="btn btn-sm btn-secondary" data-click="owner.refresh-node">Refresh</button>
     </div>
-    <pre class="node-log-view" style="background:var(--bg-base); border:1px solid var(--border); border-radius:var(--radius); padding:.75rem; max-height:320px; overflow:auto; font-size:.75rem; white-space:pre-wrap; word-break:break-word;">${escHtml(logLines) || 'No log lines in range.'}</pre>`;
+    <pre class="node-log-view" data-node-log-view style="background:var(--bg-base); border:1px solid var(--border); border-radius:var(--radius); padding:.75rem; max-height:320px; overflow:auto; font-size:var(--fs-75); white-space:pre-wrap; word-break:break-word;">${escHtml(logLines) || 'No log lines in range.'}</pre>`;
 };
 
 window.nodePowerAction = async function(nodeId, action) {
@@ -1590,8 +1609,7 @@ window.nodePowerAction = async function(nodeId, action) {
     danger: cfg.danger,
   });
   if (!ok) return;
-  toast(`${action} requested...`, 'info');
-  const result = await api(cfg.url, { method: 'POST' });
+  const result = await api(cfg.url, { method: 'POST', silent: true });
   if (result && (result.success || result.result)) {
     toast(result.message || `${action} done.`, 'success');
     setTimeout(() => {

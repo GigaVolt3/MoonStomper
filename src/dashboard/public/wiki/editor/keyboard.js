@@ -11,7 +11,6 @@ export function initKeyboardShortcuts() {
   registerShortcut({ key: 'z', ctrl: true, shift: true, action: 'redo', label: 'Redo' });
   registerShortcut({ key: 'y', ctrl: true, action: 'redo', label: 'Redo' });
   registerShortcut({ key: 's', ctrl: true, action: 'save', label: 'Save' });
-  registerShortcut({ key: 'k', ctrl: true, action: 'search', label: 'Search' });
   registerShortcut({ key: 'Escape', action: 'escape', label: 'Close' });
 
   document.addEventListener('keydown', handleKeydown);
@@ -52,9 +51,6 @@ function executeAction(action) {
       break;
     case 'save':
       if (getWikiEditMode() && window.wikiSaveBlocks) window.wikiSaveBlocks();
-      break;
-    case 'search':
-      if (window.wikiShowSearch) window.wikiShowSearch();
       break;
     case 'escape':
       var slashMenu = document.getElementById('wiki-slash-menu');

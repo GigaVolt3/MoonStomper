@@ -334,3 +334,190 @@
     border-radius: 0;
   }
 }
+
+/* Overview + Insights compact stats */
+.grid-stats-compact {
+  gap: var(--ds-sp-3);
+}
+.grid-stats-compact .stat-card {
+  min-height: 0;
+  padding: var(--ds-sp-3);
+  gap: var(--ds-sp-1);
+}
+.grid-stats-compact .stat-value {
+  font-size: 20px;
+}
+
+/* Event editor: More options group */
+.evt-more-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex-basis: 100%;
+  padding-top: 4px;
+  border-top: 1px solid var(--ds-border);
+}
+.evt-more-options-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ds-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-right: 4px;
+}
+
+/* Roster dialog */
+.ds-overlay.roster-overlay {
+  width: min(1240px, 100%);
+}
+.roster-toolbar {
+  display: grid;
+  gap: var(--ds-sp-3);
+  margin-bottom: var(--ds-sp-4);
+}
+.roster-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-sp-2);
+  align-items: center;
+}
+.roster-judges {
+  margin-top: var(--ds-sp-4);
+}
+
+/* Wiki moderation: readable before/after blocks */
+.wiki-readable-change {
+  display: grid;
+  gap: var(--ds-sp-3);
+  padding: var(--ds-sp-3) var(--ds-sp-4) var(--ds-sp-4);
+}
+.wiki-change-block {
+  display: grid;
+  gap: var(--ds-sp-2);
+  padding: var(--ds-sp-3);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-r-card);
+  background: var(--ds-surface-raised);
+}
+.wiki-change-block-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-sp-2);
+  font-weight: 700;
+  color: var(--ds-text);
+}
+.wiki-change-field {
+  display: grid;
+  gap: var(--ds-sp-1);
+}
+.wiki-change-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ds-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.wiki-change-before,
+.wiki-change-after {
+  padding: var(--ds-sp-2) var(--ds-sp-3);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-r-control);
+  color: var(--ds-text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.wiki-change-before {
+  background: var(--ds-danger-soft);
+  border-color: var(--ds-danger);
+}
+.wiki-change-after {
+  background: var(--ds-success-soft);
+  border-color: var(--ds-success);
+}
+.wiki-tech-details summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--ds-text-muted);
+  font-size: 14px;
+}
+.wiki-tech-json {
+  margin: var(--ds-sp-2) 0 0;
+  padding: var(--ds-sp-3);
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-r-control);
+  background: var(--ds-bg);
+  color: var(--ds-text);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Admin server cards wrap long names instead of truncating */
+.admin-server-card .guild-card-header > .flex-1 {
+  min-width: 0;
+}
+.admin-server-card .guild-name,
+.admin-server-card .guild-meta {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 599px) {
+  body[data-page^="manage"] .grid-4,
+  body[data-page^="manage"] .grid-3,
+  body[data-page^="admin"] .grid-4,
+  body[data-page^="admin"] .grid-3,
+  body[data-page^="owner"] .grid-4,
+  body[data-page^="owner"] .grid-3,
+  .grid-stats-compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--ds-sp-3);
+  }
+  body[data-page^="manage"] .stat-card,
+  body[data-page^="admin"] .stat-card,
+  body[data-page^="owner"] .stat-card,
+  .grid-stats-compact .stat-card {
+    min-height: 0;
+    padding: var(--ds-sp-3);
+  }
+  .ds-overlay.roster-overlay {
+    width: 100%;
+  }
+  .roster-table-wrap {
+    padding: 0;
+  }
+}
+
+/* Event editor steps: first step on its own row, optional steps wrap below it. */
+.modal-event-editor .event-editor-stepper { flex-wrap: wrap; overflow-x: visible; }
+.modal-event-editor .modal-body { background: linear-gradient(var(--bg-surface), var(--bg-surface)), var(--bg-base); }
+.modal-event-editor .evt-more-options { min-width: 0; }
+@media (max-width: 599px) {
+  .modal-event-editor .evt-more-options { flex-wrap: nowrap; overflow-x: auto; }
+  .modal-event-editor .evt-more-options .evt-step { min-height: 44px; }
+}
+
+/* Server cards: room for the name beside the icon and status badge. */
+#guild-list,
+#servers-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+
+/* Console readings stay together as label and value. */
+.console-readings { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 14px; }
+.console-reading { display: inline-flex; align-items: center; gap: 6px; }
+.console-reading .gauge-sparkline:empty { display: none; }
+
+.manage-purpose { margin-top: var(--ds-sp-3); }
+
+/* Button labels stay on one line; the toolbar wraps instead. */
+body[data-page^="admin"] .btn { white-space: nowrap; }
+div:has(> #storage-search-input),
+div:has(> * > #storage-search-input) { flex-wrap: wrap; }

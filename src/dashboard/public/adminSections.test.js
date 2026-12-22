@@ -74,7 +74,7 @@ describe('M8 Admin shell sections', () => {
 
   it('wires the shell into the SPA router and nav', () => {
     const app = readPublic('app.js');
-    expect(app).toContain('syncAdminChrome(baseRoute)');
+    expect(app).toContain('syncAdminChrome(State.user?.role === \'owner\' ? baseRoute : \'\')');
     expect(app).toContain("import { syncAdminChrome, ADMIN_LEGACY_ROUTES, ADMIN_ROUTES, adminPageLabel }");
     for (const route of ['admin', 'admin-status', 'admin-servers', 'admin-console', 'admin-data', 'admin-database', 'admin-storage', 'admin-keys', 'admin-cluster']) {
       expect(app).toContain(`'${route}':`);

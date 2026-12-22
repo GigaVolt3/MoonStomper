@@ -28,7 +28,7 @@ export function wikiClassifyLabel(label) {
 
 export function wikiRenderRoleCard(value) {
   var rendered = wikiInlineText(value);
-  return '<div class="wiki-role-card"><div class="wiki-role-icon">\u2694</div><div class="wiki-role-content"><span class="wiki-role-label">Role</span><span class="wiki-role-value">' + rendered + '</span></div></div>';
+  return '<div class="wiki-role-card"><div class="wiki-role-icon"><i data-lucide="swords" aria-hidden="true"></i></div><div class="wiki-role-content"><span class="wiki-role-label">Role</span><span class="wiki-role-value">' + rendered + '</span></div></div>';
 }
 
 export function wikiRenderWeaponsCard(value) {
@@ -98,7 +98,7 @@ export function wikiRenderRotationCard(label, value) {
 }
 
 export function wikiRenderRecommendedCard(value) {
-  return '<div class="wiki-recommend-card"><span class="wiki-recommend-icon">\u2605</span><span class="wiki-recommend-text">' + wikiInlineText(value) + '</span></div>';
+  return '<div class="wiki-recommend-card"><span class="wiki-recommend-icon"><i data-lucide="star" aria-hidden="true"></i></span><span class="wiki-recommend-text">' + wikiInlineText(value) + '</span></div>';
 }
 
 export function wikiRenderGenericCard(label, value) {

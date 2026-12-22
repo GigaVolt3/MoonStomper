@@ -164,10 +164,15 @@ export function pageHeader({ title = '', crumbs = null, primary = null, secondar
 
   const left = document.createElement('div');
   left.className = 'page-header-main';
-  const crumbEl = renderBreadcrumb(crumbs);
+  // The top bar already names the page (and its section), so the header only
+  // repeats a title or crumbs that say something else.
+  const shellTitle = document.getElementById('topbar-title');
+  const shellName = (shellTitle?.querySelector('.topbar-breadcrumb-current') || shellTitle)?.textContent?.trim().toLowerCase();
+  const repeats = Boolean(shellName) && shellName === String(title ?? '').trim().toLowerCase();
+  const crumbEl = shellName ? null : renderBreadcrumb(crumbs);
   if (crumbEl) left.appendChild(crumbEl);
-  const heading = document.createElement('h1');
-  heading.className = 'page-header-title';
+  const heading = document.createElement(shellName ? 'h2' : 'h1');
+  heading.className = repeats ? 'page-header-title sr-only' : 'page-header-title';
   heading.textContent = String(title ?? '');
   left.appendChild(heading);
   header.appendChild(left);

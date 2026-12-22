@@ -32,6 +32,7 @@
   <link rel="stylesheet" href="/home.css" />
   <link rel="stylesheet" href="/manage.css" />
   <link rel="stylesheet" href="/admin.css" />
+  <link rel="stylesheet" href="/member-pages.css" />
 </head>
 <body>
 
@@ -48,15 +49,6 @@
           <span>Back to Redeem Codes</span>
         </button>
       </div>
-      <div class="login-card-header">
-        <div class="card-logo-badge">
-          <i data-lucide="moon" class="card-logo-icon"></i>
-        </div>
-        <h2 class="card-title">Welcome to MoonStomper</h2>
-        <p class="card-subtitle">Codes, events, wiki and chat for Jade Lotus and friends.</p>
-      </div>
-
-
       <div id="login-alert-banner" class="login-alert hidden" role="alert">
         <i data-lucide="alert-circle" class="alert-icon" id="login-alert-icon"></i>
         <div class="alert-content">
@@ -64,6 +56,14 @@
           <span id="login-alert-msg">Message here</span>
         </div>
         <button type="button" class="alert-dismiss" id="login-alert-dismiss" aria-label="Dismiss">&times;</button>
+      </div>
+
+      <div class="login-card-header">
+        <div class="card-logo-badge">
+          <i data-lucide="moon" class="card-logo-icon"></i>
+        </div>
+        <h2 class="card-title">Welcome to MoonStomper</h2>
+        <p class="card-subtitle">Codes, events, wiki and chat for Jade Lotus and friends.</p>
       </div>
 
 
@@ -85,7 +85,7 @@
         <button type="button" class="auth-link-btn" id="browse-codes-btn">Browse codes and wiki</button>
         <a class="auth-link-btn" href="/downloads" id="login-get-app-link">Get the app</a>
       </div>
-      <p class="auth-panel-note auth-note-center">New here? Discord sign-in creates your account. We only use your Discord name and avatar, and we never post for you. You can browse codes and wiki as a guest first.</p>
+      <p class="auth-panel-note auth-note-center" id="login-main-note">New here? Discord sign-in creates your account. We only use your Discord name and avatar, and we never post for you. You can browse codes and wiki as a guest first.</p>
 
       <div id="password-sheet" class="password-sheet" hidden role="group" aria-labelledby="password-sheet-title">
         <h3 id="password-sheet-title" class="sr-only">Use password</h3>
@@ -116,7 +116,7 @@
             <input type="text" id="rp-discord" autocomplete="off" placeholder="your_discord_username" />
           </label>
           <button type="button" class="login-btn auth-secondary-btn" id="rp-submit">Send reset code</button>
-          <button type="button" class="auth-link-btn" id="rp-back">Back to sign in</button>
+          <button type="button" class="auth-link-btn" id="rp-back">Back</button>
         </div>
       </div>
 
@@ -215,13 +215,13 @@
       </button>
     </div>
 
-    <div class="sidebar-user" id="sidebar-user">
-      <img src="" alt="Avatar" class="user-avatar" id="nav-avatar" />
-      <div class="user-info">
+    <button type="button" class="sidebar-user" id="sidebar-user" data-click="app.navigate" data-page="me" data-destination="me" data-invite-badge title="Me" disabled>
+      <img src="" alt="" class="user-avatar" id="nav-avatar" />
+      <span class="user-info">
         <span class="user-name" id="nav-username">Loading...</span>
         <span class="user-badge" id="nav-role-badge">—</span>
-      </div>
-    </div>
+      </span>
+    </button>
 
 
     <div class="sidebar-nav" id="sidebar-nav" role="navigation" aria-label="Page sections"></div>
@@ -229,7 +229,7 @@
     <div class="sidebar-footer" id="sidebar-footer">
       <a href="/auth/logout" class="logout-btn" id="logout-btn">
         <i data-lucide="log-out" class="nav-icon"></i>
-        <span>Logout</span>
+        <span>Log out</span>
       </a>
       <button type="button" class="logout-btn guest-signin-btn hidden" id="sidebar-signin-btn">
         <i data-lucide="log-in" class="nav-icon"></i>
@@ -246,9 +246,9 @@
         <h1 class="topbar-title" id="topbar-title">Dashboard</h1>
       </div>
 
-      <button type="button" class="global-search-btn" id="global-search-btn" aria-label="Search guides and players" aria-haspopup="dialog" title="Search guides and players">
+      <button type="button" class="global-search-btn" id="global-search-btn" aria-label="Search" aria-haspopup="dialog" title="Search">
         <i data-lucide="search" aria-hidden="true"></i>
-        <span class="global-search-btn-text">Search guides and players</span>
+        <span class="global-search-btn-text">Search</span>
         <kbd class="global-search-kbd" aria-hidden="true">Ctrl K</kbd>
       </button>
 
@@ -256,17 +256,9 @@
         <button class="btn btn-icon theme-toggle" id="theme-toggle" title="Toggle light/dark mode" aria-label="Toggle light and dark theme">
           <i data-lucide="moon" id="theme-icon"></i>
         </button>
-        <div class="dl-wrap" id="dl-wrap">
-          <button class="btn btn-secondary btn-sm" id="download-btn" title="Download apps" aria-label="Download MoonStomper apps" aria-haspopup="true" aria-expanded="false">
-            <i data-lucide="download" style="width:16px;height:16px;"></i>
-            <span>Get the app</span>
-          </button>
-          <div class="dl-drop" id="dl-drop" hidden>
-            <a class="dl-opt" href="https://moonstepdownload.voltz-01.workers.dev/pc" download><span>PC <small>Windows setup</small></span><span class="dl-size" data-size="pc"></span></a>
-            <a class="dl-opt" href="https://moonstepdownload.voltz-01.workers.dev/mobile" download><span>Mobile <small>Android APK</small></span><span class="dl-size" data-size="mobile"></span></a>
-            <a class="dl-opt" href="/downloads" data-click="app.navigate" data-page="downloads"><span>Get the app <small>Download options</small></span><span class="dl-size">Open</span></a>
-          </div>
-        </div>
+        <button type="button" class="btn btn-icon topbar-inbox" id="topbar-inbox" data-click="app.navigate" data-page="user-notifications" data-unread-badge title="Inbox" aria-label="Inbox" hidden>
+          <i data-lucide="bell" aria-hidden="true"></i>
+        </button>
         <div class="owner-menu-wrap hidden" id="owner-menu-wrap">
           <button type="button" class="btn btn-icon" id="owner-menu-btn" aria-label="Owner tools" title="Owner tools" aria-haspopup="true" aria-expanded="false">
             <i data-lucide="shield" aria-hidden="true"></i>
@@ -281,6 +273,10 @@
             </button>
           </div>
         </div>
+        <button type="button" class="topbar-account" id="topbar-account" data-click="app.navigate" data-page="me" data-destination="me" data-invite-badge title="Me" aria-label="Me: profile, settings and more" hidden>
+          <img alt="" hidden />
+          <i data-lucide="user" class="topbar-account-icon" aria-hidden="true"></i>
+        </button>
       </div>
     </div>
 
@@ -313,9 +309,7 @@
 
 
 
-<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"
-        integrity="sha384-ieG+IKD0d/ZPXyCBTMVAbqsQdns8QGJR/e26WMw7M4fkaI/rHcS/YIoi+ah9WGge"
-        crossorigin="anonymous" defer></script>
+<script src="/vendor/lucide-0.460.0.min.js" defer></script>
 <script src="/auth-account.js" defer></script>
 <script type="module" src="/app.js"></script>
 <script type="module" src="/js/voiceDock.js"></script>

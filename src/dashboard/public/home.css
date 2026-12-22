@@ -42,10 +42,8 @@
 
 .home-kicker {
   display: block;
-  font-size: 0.74rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--ds-text-muted);
   margin-bottom: 0.2rem;
 }
@@ -53,7 +51,7 @@
 .home-card-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 1.2rem;
+  font-size: 18px;
   line-height: 1.45;
   font-weight: 700;
   color: var(--ds-text);
@@ -62,7 +60,7 @@
 
 .home-card-sub {
   margin: 0;
-  font-size: 0.9rem;
+  font-size: 14px;
   line-height: 1.5;
   color: var(--ds-text-muted);
 }
@@ -94,7 +92,7 @@
 
 .home-card-error p {
   margin: 0;
-  font-size: 0.88rem;
+  font-size: 14px;
   color: var(--ds-text-muted);
 }
 
@@ -124,7 +122,7 @@
 
 .home-progress-label {
   margin: 0;
-  font-size: 0.8rem;
+  font-size: 12px;
   color: var(--ds-text-muted);
 }
 
@@ -155,7 +153,7 @@
 
 .home-code {
   font-family: var(--font-mono);
-  font-size: 0.92rem;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--ds-text);
@@ -189,14 +187,14 @@
 }
 
 .home-wiki-title {
-  font-size: 0.92rem;
+  font-size: 14px;
   font-weight: 600;
   color: var(--ds-text);
   overflow-wrap: anywhere;
 }
 
 .home-wiki-meta {
-  font-size: 0.78rem;
+  font-size: 12px;
   color: var(--ds-text-muted);
 }
 
@@ -207,7 +205,7 @@
   min-height: 44px;
   color: var(--ds-accent);
   font: inherit;
-  font-size: 0.88rem;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   text-align: left;
@@ -218,7 +216,7 @@
 .home-stale-note,
 .home-offline-note {
   margin: 0;
-  font-size: 0.78rem;
+  font-size: 12px;
   color: var(--ds-text-muted);
 }
 
@@ -241,27 +239,14 @@
 
 .home-step-head svg { width: 20px; height: 20px; }
 
-/* Home events carousel: slides rotate in place, transparent arrows sit on
-   the left and right edges of the card. */
-.home-ev-carousel { position: relative; }
-.home-ev-viewport { overflow: hidden; }
-.home-ev-track { display: flex; transition: transform 450ms ease; }
-.home-ev-slide { flex: 0 0 100%; min-width: 0; display: flex; flex-direction: column; gap: 0.6rem; padding: 0 34px; box-sizing: border-box; }
-.home-ev-arrow {
-  position: absolute; top: 50%; transform: translateY(-50%);
-  width: 36px; min-height: 44px; padding: 0;
-  border: 0; background: transparent; color: var(--ds-text-muted);
-  font-size: 2rem; line-height: 1; cursor: pointer; z-index: 2;
-  opacity: 0.55;
+.home-event-list { list-style: none; margin: 0; padding: 0; }
+.home-event-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--ds-border);
 }
-.home-ev-arrow:hover, .home-ev-arrow:focus-visible { opacity: 1; color: var(--ds-accent); }
-.home-ev-prev { left: 0; }
-.home-ev-next { right: 0; }
-.home-ev-dots { display: flex; justify-content: center; gap: 2px; margin-top: 0.4rem; }
-.home-ev-dot { width: 28px; height: 28px; padding: 0; border: 0; background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-.home-ev-dot span { display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--ds-border); }
-.home-ev-dot.on span { background: var(--ds-accent); }
-.home-ev-count { font-size: 0.8rem; font-weight: 600; color: var(--ds-text-muted); white-space: nowrap; }
-@media (prefers-reduced-motion: reduce) {
-  .home-ev-track { transition: none; }
-}
+.home-event-row:first-child { padding-top: 0.25rem; }
+.home-event-row:last-child { border-bottom: 0; }
+.home-event-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--ds-text); overflow-wrap: anywhere; }

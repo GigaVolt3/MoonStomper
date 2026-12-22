@@ -283,8 +283,12 @@ function renderConversationList() {
   if (!items.length) {
     list.innerHTML = `<p class="conv-empty">${state.conversations.length
       ? 'No conversations match that filter or search.'
-      : 'No chats yet. Start a direct message or create a group.'}</p>
-      ${state.conversations.length ? '<button type="button" class="msg-btn" id="clear-conv-filters">Clear search and filters</button>' : ''}`;
+      : 'No messages yet'}</p>
+      ${state.conversations.length
+        ? '<button type="button" class="msg-btn" id="clear-conv-filters">Clear search and filters</button>'
+        : '<button type="button" class="msg-btn" id="conv-empty-new">Start a message</button>'}`;
+    const emptyNew = $('conv-empty-new');
+    if (emptyNew) emptyNew.addEventListener('click', openNewDM);
     return;
   }
 
@@ -825,7 +829,7 @@ function renderMessages() {
     html += messageMarkup(message);
   }
   if (!state.messages.length) {
-    html = '<div class="msg-list-empty"><p>No messages yet. Say hello.</p></div>';
+    html = '<div class="msg-list-empty"><p>No messages yet</p></div>';
   }
   list.innerHTML = html;
   if (loadOlderNode) list.prepend(loadOlderNode);

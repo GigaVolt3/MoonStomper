@@ -53,7 +53,7 @@ describe('H1 guest entries and Get the app rehome (web)', () => {
 
   it('exposes Home/Codes/Wiki/Get the app to guests', () => {
     expect(appJs).toContain("new Set(['codes', 'home', 'wiki', 'downloads'])");
-    expect(coreJs).toContain("{ id: 'downloads', label: 'Get the app', icon: 'download', route: 'downloads' }");
+    expect(coreJs).toContain("{ id: 'downloads', label: 'Get the app', icon: 'download', route: 'downloads'");
     // Home and Wiki are public destinations; guest model keeps them.
     expect(coreJs).toMatch(/id: 'home', destination: 'home', label: 'Home'[^}]*routes:/);
     expect(coreJs).toMatch(/id: 'wiki', destination: 'wiki', label: 'Wiki'[^}]*routes:/);

@@ -327,6 +327,62 @@ describe('cross-tenant event authorization', () => {
 
 
 
+describe('viewer fields on public pages', () => {
+  const adminOfGuildB = () => signUser({
+    userId: 'admin-b', username: 'AdminB', role: 'server_admin', managedGuilds: ['guild-b'], sharedGuilds: []
+  });
+  const member = (userId = 'member-1') => signUser({
+    userId, username: 'Member', role: 'user', managedGuilds: ['guild-a'], sharedGuilds: ['guild-a']
+  });
+  const get = async (path, token) => {
+    const res = await fetch(`${baseUrl}${path}`, token ? { headers: bearer(token) } : {});
+    return { res, body: await res.json() };
+  };
+
+  it('offers the Manage link on a roster only to admins of that server', async () => {
+    h.events.getEvent.mockResolvedValue(ownEvent);
+    const path = '/api/events/evt-own/roster';
+    expect((await get(path)).body.canManage).toBe(false);
+    expect((await get(path, member())).body.canManage).toBe(false);
+    expect((await get(path, adminOfGuildB())).body.canManage).toBe(false);
+    expect((await get(path, 'not-a-token')).body.canManage).toBe(false);
+    expect((await get(path, adminOfGuildA())).body.canManage).toBe(true);
+    const owner = await get(path, ownerToken());
+    expect(owner.body.canManage).toBe(true);
+    expect(owner.res.headers.get('cache-control')).toContain('no-store');
+  });
+
+  it('marks the viewer own sign-up in the tournament list', async () => {
+    h.events.getEvents.mockResolvedValue([{ ...ownEvent, event_type: 'tournament' }]);
+    h.events.getParticipants.mockResolvedValue([
+      { user_id: 'member-1', username: 'Member', status: 'accepted', note: 'private note' }
+    ]);
+    const mine = await get('/api/tournaments', member());
+    expect(mine.body[0].my_registration).toEqual({ status: 'accepted', approval_status: 'approved' });
+    const other = await get('/api/tournaments', member('member-2'));
+    expect(other.body[0].my_registration).toBeNull();
+    expect(JSON.stringify(other.body)).not.toContain('private note');
+  });
+
+  it('tells a tournament viewer about their own sign-up and the closing time only', async () => {
+    const regClose = Date.now() + 3600000;
+    h.events.getEvent.mockResolvedValue({ ...ownEvent, event_type: 'tournament', reg_close_time: regClose });
+    h.events.getParticipants.mockResolvedValue([
+      { user_id: 'member-1', username: 'Member', status: 'accepted', note: 'private note' }
+    ]);
+    const path = '/api/tournament/evt-own';
+    const mine = await get(path, member());
+    expect(mine.body.my_registration).toEqual({ status: 'accepted', approval_status: 'approved' });
+    expect(mine.body.event.reg_close_time).toBe(regClose);
+    const other = await get(path, member('member-2'));
+    expect(other.body.my_registration).toBeNull();
+    const guest = await get(path);
+    expect(guest.body.my_registration).toBeNull();
+    expect(JSON.stringify(guest.body)).not.toContain('private note');
+    expect(new Set([mine, other, guest].map((r) => r.res.headers.get('etag'))).size).toBe(3);
+  });
+});
+
 describe('owner role claim validation', () => {
   it('rejects an owner role claimed by a user who is not the bot owner', async () => {
     const forged = signUser({

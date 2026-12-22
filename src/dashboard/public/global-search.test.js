@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (rel) => readFileSync(join(__dirname, rel), 'utf8');
 
-// SH5: one global search entry (top bar field, phone Menu entry, Ctrl+K)
-// over pages, wiki guides and players. Hits come from the existing
+// SH5: one global search entry (top bar field, an icon on phones,
+// Ctrl+K) over pages, wiki guides, players, events and codes. Hits come from the existing
 // search APIs, debounced. A player hit lands on Player Search
 // pre-filtered, where the card opens the player card (A13).
 describe('SH5 global search entry (web)', () => {
@@ -18,19 +18,17 @@ describe('SH5 global search entry (web)', () => {
 
   it('ships a labelled top-bar search entry', () => {
     expect(html).toContain('id="global-search-btn"');
-    expect(html).toContain('aria-label="Search guides and players"');
-    expect(html).toContain('Search guides and players');
+    expect(html).toContain('aria-label="Search"');
+    expect(html).toContain('<span class="global-search-btn-text">Search</span>');
   });
 
-  it('wires the top-bar entry to the palette and adds a phone Menu entry', () => {
+  it('wires the top-bar entry, visible at every width, to the palette', () => {
     expect(app).toContain("getElementById('global-search-btn')");
     expect(app).toContain('showCommandPalette()');
-    expect(app).toContain('id="mobile-nav-search"');
-    expect(app).toContain("querySelector('#mobile-nav-search')");
   });
 
   it('keeps Ctrl+K as the palette shortcut', () => {
-    expect(app).toContain("registerShortcut('Ctrl+k', 'Command palette'");
+    expect(app).toContain("registerShortcut('Ctrl+k', 'Search'");
   });
 
   it('searches wiki and players from the palette with debounce and caps', () => {
@@ -39,6 +37,13 @@ describe('SH5 global search entry (web)', () => {
     expect(core).toContain('}, 250);');
     expect(core).toContain('rows.slice(0, 5)');
     expect(core).toContain('playerHits = rows.slice(0, 5)');
+  });
+
+  it('finds events (signed in) and redeem codes', () => {
+    expect(core).toContain("loadLocal('/api/codes?status=active'");
+    expect(core).toContain("if (State.user) loadLocal('/api/user-events'");
+    expect(core).toContain("window.navigate('user-events?signup=' + encodeURIComponent(eventId))");
+    expect(core).toContain("window.navigate('codes?q=' + encodeURIComponent(code))");
   });
 
   it('navigates wiki hits by slug and player hits pre-filtered', () => {

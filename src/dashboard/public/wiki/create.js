@@ -1,5 +1,5 @@
 import { api, toast } from './context.js';
-import { wikiEscape, isWikiRouteActive } from './helpers.js';
+import { wikiEscape, isWikiRouteActive, wikiParseTags, wikiAttachOverlay, wikiCloseOverlay } from './helpers.js';
 import { uploadedFileRowHtml } from '../js/render-safe.js';
 import { renderWiki } from './index.js';
 import { migrateBlocks, validateBlock } from './blocks/schema.js';
@@ -9,7 +9,7 @@ import { delegate } from '../js/delegated.js';
 
 delegate('click', {
   'wiki.create.close-overlay': function (el) {
-    document.getElementById(el.dataset.overlayId)?.remove();
+    wikiCloseOverlay(el.dataset.overlayId);
   },
   'wiki.create.show-json-help': function () { window.wikiShowJsonStructureHelp(); },
   'wiki.create.submit': function () { window.wikiSubmitCreate(); }
@@ -26,12 +26,13 @@ async function wikiShowCreateForm() {
     return '<option value="' + wikiEscape(t.name) + '"' + (t.name === 'guide' ? ' selected' : '') + '>' + wikiEscape(t.label) + '</option>';
   }).join('');
 
+  if (document.getElementById('wiki-create-overlay')) wikiCloseOverlay('wiki-create-overlay');
   const overlay = document.createElement('div');
-  overlay.className = 'modal-overlay';
   overlay.id = 'wiki-create-overlay';
   overlay.className = 'modal-overlay wiki-overlay';
-  overlay.innerHTML = '<div class="wiki-create-modal"><div class="wiki-create-header"><h2>Create Wiki Page</h2><button class="btn btn-secondary btn-sm" data-click="wiki.create.close-overlay" data-overlay-id="wiki-create-overlay">\u2715</button></div><div class="wiki-create-body"><div class="wiki-json-import-section" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--border);"><label class="btn btn-sm btn-secondary" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0;"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/></svg>Import from JSON<input type="file" id="wiki-json-import" accept=".json,image/*" multiple style="display:none;"></label><button type="button" class="btn btn-sm btn-secondary" data-click="wiki.create.show-json-help" style="margin:0;">How JSON structure works</button><span class="wiki-muted" style="font-size:0.72rem;">Or start from a blank template below</span></div><label>Title *<input id="wiki-create-title" class="wiki-input" placeholder="Page title"></label><label>Category *<select id="wiki-create-category" class="wiki-input"><option value="">Select category...</option>' + catOptions + '<option value="__new__">+ New Category</option></select></label><div id="wiki-new-category-wrap" style="display:none"><label>New Category Name<input id="wiki-create-new-cat" class="wiki-input" placeholder="Enter new category name"></label></div><label>Page Type<select id="wiki-create-type" class="wiki-input">' + templateOptions + '</select></label><label>Tags <input id="wiki-create-tags" class="wiki-input" placeholder="Comma separated (PvE, Beginner, etc)"></label><label>Game Version <input id="wiki-create-version" class="wiki-input" placeholder="e.g. 1.3"></label><label>Summary <textarea id="wiki-create-summary" class="wiki-input wiki-textarea" placeholder="Brief description of this page" rows="3"></textarea></label></div><div class="wiki-create-footer"><button class="btn btn-secondary" data-click="wiki.create.close-overlay" data-overlay-id="wiki-create-overlay">Cancel</button><button class="btn btn-primary" data-click="wiki.create.submit">Create Page</button></div></div>';
+  overlay.innerHTML = '<div class="wiki-create-modal"><div class="wiki-create-header"><h2 class="ds-overlay-title">Create Wiki Page</h2><button type="button" class="btn btn-secondary btn-sm ds-overlay-close" data-click="wiki.create.close-overlay" data-overlay-id="wiki-create-overlay" aria-label="Close">\u2715</button></div><div class="wiki-create-body"><div class="wiki-json-import-section" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--ds-border);"><label class="btn btn-sm btn-secondary" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0;"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/></svg>Import from JSON<input type="file" id="wiki-json-import" accept=".json,image/*" multiple style="display:none;"></label><button type="button" class="btn btn-sm btn-secondary" data-click="wiki.create.show-json-help" style="margin:0;">How JSON structure works</button><span class="wiki-muted" style="font-size:12px;">Or start from a blank template below</span></div><label>Title *<input id="wiki-create-title" class="wiki-input" placeholder="Page title"></label><label>Category *<select id="wiki-create-category" class="wiki-input"><option value="">Select category...</option>' + catOptions + '<option value="__new__">+ New Category</option></select></label><div id="wiki-new-category-wrap" style="display:none"><label>New Category Name<input id="wiki-create-new-cat" class="wiki-input" placeholder="Enter new category name"></label></div><label>Page Type<select id="wiki-create-type" class="wiki-input">' + templateOptions + '</select></label><label>Tags <input id="wiki-create-tags" class="wiki-input" placeholder="Comma separated (PvE, Beginner, etc)"></label><label>Game Version <input id="wiki-create-version" class="wiki-input" placeholder="e.g. 1.3"></label><label>Summary <textarea id="wiki-create-summary" class="wiki-input wiki-textarea" placeholder="Brief description of this page" rows="3"></textarea></label></div><div class="wiki-create-footer"><button type="button" class="btn btn-secondary" data-click="wiki.create.close-overlay" data-overlay-id="wiki-create-overlay">Cancel</button><button type="button" class="btn btn-primary" data-click="wiki.create.submit">Create Page</button></div></div>';
   document.body.appendChild(overlay);
+  wikiAttachOverlay(overlay, overlay.firstElementChild);
 
   overlay.querySelector('#wiki-create-category').addEventListener('change', function(e) {
     document.getElementById('wiki-new-category-wrap').style.display = e.target.value === '__new__' ? 'block' : 'none';
@@ -83,7 +84,7 @@ function setupJsonImport() {
             typeSelect.value = alias;
           }
         }
-        if (data.tags) document.getElementById('wiki-create-tags').value = data.tags;
+        if (data.tags) document.getElementById('wiki-create-tags').value = wikiParseTags(data.tags).join(', ');
         if (data.game_version) document.getElementById('wiki-create-version').value = data.game_version;
         if (data.summary) document.getElementById('wiki-create-summary').value = data.summary;
         if (data.content_blocks) {
@@ -218,7 +219,7 @@ function uploadJsonImages(pendingBlocks, allFiles) {
 
     unresolved.forEach(function(u) {
       var row = document.createElement('div');
-      row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;background:var(--bg-lighter);padding:8px 12px;border-radius:4px;font-size:0.8rem;';
+      row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;background:var(--bg-lighter);padding:8px 12px;border-radius:4px;font-size:var(--fs-80);';
 
       var nameSpan = document.createElement('span');
       nameSpan.textContent = u.expectedName;
@@ -287,12 +288,12 @@ window.wikiShowJsonStructureHelp = function() {
   var overlay = document.createElement('div');
   overlay.className = 'modal-overlay wiki-overlay';
   overlay.id = 'wiki-json-help-overlay';
-  var helpContent = '<div class="wiki-edit-block-modal" style="max-width:600px;max-height:80vh;overflow-y:auto;will-change:transform;">' +
-    '<div class="wiki-edit-modal-header"><h3>JSON Structure Guide</h3>' +
-    '<button class="btn btn-secondary btn-sm" data-click="wiki.create.close-overlay" data-overlay-id="wiki-json-help-overlay">&#10005;</button></div>' +
+  var helpContent = '<div class="wiki-edit-block-modal" style="max-width:600px;">' +
+    '<div class="wiki-edit-modal-header"><h3 class="ds-overlay-title">JSON Structure Guide</h3>' +
+    '<button type="button" class="btn btn-secondary btn-sm ds-overlay-close" data-click="wiki.create.close-overlay" data-overlay-id="wiki-json-help-overlay" aria-label="Close">&#10005;</button></div>' +
     '<div class="wiki-edit-modal-body" style="padding:16px;">' +
-    '<div class="wiki-json-help-content" style="font-size:0.85rem;line-height:1.6;color:var(--text-secondary);">' +
-    '<pre style="background:var(--bg-raised);padding:12px;border-radius:6px;overflow-x:auto;font-size:0.78rem;color:var(--text-primary);border:1px solid var(--border);margin-bottom:12px;max-height:320px;overflow-y:auto;will-change:transform;contain:layout style;">' +
+    '<div class="wiki-json-help-content" style="font-size:14px;line-height:1.6;color:var(--ds-text-muted);">' +
+    '<pre style="background:var(--ds-surface-raised);padding:12px;border-radius:8px;overflow-x:auto;font-size:12px;color:var(--ds-text);border:1px solid var(--ds-border);margin-bottom:12px;max-height:320px;overflow-y:auto;">' +
     '{\n' +
     '  "title": "Page Title",\n' +
     '  "category": "CategoryName",\n' +
@@ -352,6 +353,7 @@ window.wikiShowJsonStructureHelp = function() {
     '</div></div></div>';
   overlay.innerHTML = helpContent;
   document.body.appendChild(overlay);
+  wikiAttachOverlay(overlay, overlay.firstElementChild);
 };
 
 window.wikiSubmitCreate = async function() {
@@ -386,7 +388,7 @@ window.wikiSubmitCreate = async function() {
 
   const res = await api('/api/wiki/pages', { method: 'POST', body: JSON.stringify(data) });
   if (res?.success) {
-    document.getElementById('wiki-create-overlay')?.remove();
+    wikiCloseOverlay('wiki-create-overlay');
     toast('Draft saved successfully', 'success');
     if (isWikiRouteActive()) renderWiki();
   } else {
