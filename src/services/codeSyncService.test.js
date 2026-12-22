@@ -234,6 +234,18 @@ describe('codeSyncService', () => {
     expect(activeRows.map((r) => r.code)).toEqual(['KEEPME']);
   });
 
+  it('keeps the codes when the source suddenly returns an empty list', async () => {
+    const run = (body, now) => syncCodes({
+      db, bus: new EventEmitter(), markDirty: null, nowFn: () => now, retryDelaysMs: [],
+      fetchImpl: async () => makeResponse(200, body)
+    });
+    await run({ active: [{ code: 'KEEPME' }], expired: [] }, 1000);
+    const res = await run({ active: [], expired: [] }, 2000);
+    expect(res.ok).toBe(false);
+    expect(res.stale).toBe(true);
+    expect(db.prepare("SELECT code FROM redeem_codes WHERE status = 'active'").all().map((r) => r.code)).toEqual(['KEEPME']);
+  });
+
   it('retries 3 times with backoff on malformed/error payloads, sets stale=1, and preserves prior codes', async () => {
     const bus = new EventEmitter();
     await syncCodes({

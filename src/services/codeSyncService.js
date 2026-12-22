@@ -367,6 +367,13 @@ async function executeSync(options = {}) {
         };
       }
 
+      // A list with no codes at all is a fault at the source, not news: taking it
+      // at its word would remove every code players can still use.
+      if (parsed.activeSet.size === 0 && parsed.expiredSet.size === 0
+        && db.prepare("SELECT 1 FROM redeem_codes WHERE status = 'active' LIMIT 1").get()) {
+        throw new Error('Source returned an empty code list');
+      }
+
       const responseEtag = response.headers?.get?.('etag') || null;
       const payloadHash = crypto.createHash('sha256').update(rawText).digest('hex');
 
