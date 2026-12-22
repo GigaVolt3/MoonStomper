@@ -556,7 +556,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                   children: [
                     Icon(Icons.thumb_up_alt_outlined, size: 16, color: _jade),
                     SizedBox(width: 6),
-                    Text('Strengths & Advantages', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: _jade)),
+                    Text('Strengths & advantages', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: _jade)),
                   ],
                 ),
                 SizedBox(height: 8),
@@ -589,7 +589,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                   children: [
                     Icon(Icons.thumb_down_alt_outlined, size: 16, color: _crimson),
                     SizedBox(width: 6),
-                    Text('Weaknesses & Counters', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: _crimson)),
+                    Text('Weaknesses & counters', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: _crimson)),
                   ],
                 ),
                 SizedBox(height: 8),

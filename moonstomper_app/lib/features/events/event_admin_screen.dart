@@ -674,7 +674,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
             tabs: const <Widget>[
               Tab(text: 'Events'),
               Tab(text: 'Templates'),
-              Tab(text: 'Emoji & Stickers'),
+              Tab(text: 'Emoji & stickers'),
             ],
           ),
           Expanded(

@@ -208,7 +208,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
       return const EmptyState(
         icon: Icons.groups_outlined,
         title: 'No guild selected',
-        message: 'Join a guild or select one in Guild Rewards first.',
+        message: 'Join a guild or select one in Guild rewards first.',
       );
     }
     final members = _members;

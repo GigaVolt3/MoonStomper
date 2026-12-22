@@ -114,7 +114,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
 
-      expect(find.text('Combat Mastery & Deflection Timing'), findsNothing);
+      expect(find.text('Combat mastery & deflection timing'), findsNothing);
     });
 
     testWidgets('relaunch offline shows cached pages, blocks editing and syncs',

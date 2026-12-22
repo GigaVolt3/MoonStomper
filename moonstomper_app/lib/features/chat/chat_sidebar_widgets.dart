@@ -265,7 +265,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Tooltip(
-                  message: 'Discover Servers',
+                  message: 'Discover servers',
                   child: InkWell(
                     onTap: onDiscoverServers,
                     customBorder: const CircleBorder(),
@@ -388,7 +388,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Voice Connected',
+                              'Voice connected',
                               style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
@@ -516,7 +516,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                     IconButton(
                       icon: Icon(Icons.settings,
                           size: 16, color: AppColors.discordTextNormal),
-                      tooltip: 'User Settings',
+                      tooltip: 'User settings',
                       padding: EdgeInsets.zero,
                       constraints:
                           const BoxConstraints(minWidth: 28, minHeight: 28),
@@ -857,7 +857,7 @@ class ChatCompactChrome extends StatelessWidget {
                   height: 52,
                   child: Center(
                     child: Tooltip(
-                      message: 'Discover Servers',
+                      message: 'Discover servers',
                       child: InkWell(
                         onTap: onDiscoverServers,
                         customBorder: const CircleBorder(),

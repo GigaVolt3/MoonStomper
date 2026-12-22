@@ -44,7 +44,7 @@ class EditNameplateInnerWayRow extends StatelessWidget {
                 children: [
                   Expanded(
                     flex: 3,
-                    child: DropdownButtonFormField<String>(
+                    child: DropdownButtonFormField<String>(isExpanded: true, 
                       initialValue: currentName,
                       dropdownColor: AppColors.surface,
                       decoration: InputDecoration(
@@ -68,7 +68,7 @@ class EditNameplateInnerWayRow extends StatelessWidget {
                   const SizedBox(width: 8),
                   SizedBox(
                     width: 75,
-                    child: DropdownButtonFormField<String>(
+                    child: DropdownButtonFormField<String>(isExpanded: true, 
                       initialValue: nameplateTiers.contains(currentTier)
                           ? currentTier
                           : 'T0',
@@ -112,7 +112,7 @@ class EditNameplateInnerWayRow extends StatelessWidget {
             ),
             Expanded(
               flex: 3,
-              child: DropdownButtonFormField<String>(
+              child: DropdownButtonFormField<String>(isExpanded: true, 
                 initialValue: currentName,
                 dropdownColor: AppColors.surface,
                 decoration: InputDecoration(
@@ -136,7 +136,7 @@ class EditNameplateInnerWayRow extends StatelessWidget {
             const SizedBox(width: 8),
             SizedBox(
               width: 80,
-              child: DropdownButtonFormField<String>(
+              child: DropdownButtonFormField<String>(isExpanded: true, 
                 initialValue:
                     nameplateTiers.contains(currentTier) ? currentTier : 'T0',
                 dropdownColor: AppColors.surface,

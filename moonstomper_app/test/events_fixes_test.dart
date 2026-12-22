@@ -96,7 +96,7 @@ void main() {
       expect(find.text('Not set'), findsNWidgets(2));
       expect(find.textContaining('50,000'), findsNothing);
       expect(find.textContaining('Guild Master'), findsNothing);
-      expect(find.text('1 players'), findsOneWidget);
+      expect(find.text('1 player'), findsOneWidget);
       expect(find.text('Reward'), findsOneWidget);
       expect(find.text('Leader / host'), findsOneWidget);
       expect(find.text('REWARD'), findsNothing);

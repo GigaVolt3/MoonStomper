@@ -470,7 +470,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   ListTile(
                     leading: Icon(Icons.admin_panel_settings,
                         color: AppColors.gold),
-                    title: const Text('Server Administration'),
+                    title: const Text('Server administration'),
                     subtitle: const Text(
                         'Manage joining policy, membership requests, and modules'),
                     onTap: () {
@@ -481,7 +481,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 ListTile(
                   leading: Icon(Icons.notifications_active,
                       color: AppColors.azure),
-                  title: const Text('Notification Preferences'),
+                  title: const Text('Notification preferences'),
                   subtitle: const Text(
                       'Configure server-specific alerts and overrides'),
                   onTap: () {
@@ -491,7 +491,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
                 ListTile(
                   leading: Icon(Icons.explore, color: AppColors.jade),
-                  title: const Text('Discover Other Servers'),
+                  title: const Text('Discover other servers'),
                   subtitle:
                       const Text('Browse all servers powered by MoonStomper'),
                   onTap: () {
@@ -502,7 +502,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 ListTile(
                   leading: Icon(Icons.copy,
                       color: AppColors.textSecondary),
-                  title: const Text('Copy Server ID'),
+                  title: const Text('Copy server ID'),
                   subtitle:
                       Text(guild.id, style: AppTypography.caption11),
                   onTap: () {
@@ -749,7 +749,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final bool? confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete Message'),
+        title: const Text('Delete message'),
         content: Text(
             'Are you sure you want to delete this message?\n\n"${msg.content}"'),
         actions: [
@@ -952,7 +952,7 @@ class _ChatScreenState extends State<ChatScreen> {
       context: context,
       builder: (BuildContext ctx) {
         return AlertDialog(
-          title: const Text('Edit Message'),
+          title: const Text('Edit message'),
           content: TextField(
             controller: _editController,
             autofocus: true,

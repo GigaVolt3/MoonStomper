@@ -544,7 +544,7 @@ class _TournamentScreenState extends State<TournamentScreen>
             context,
             title: 'Re-open this match?',
             message:
-                'Clears the score and WIN / Out tags for this match, discards '
+                'Clears the score and WIN / OUT tags for this match, discards '
                 'every later round, and restores lives to before the match.',
             confirmLabel: 'Re-open match',
           );

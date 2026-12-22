@@ -476,7 +476,7 @@ class NotificationsSettingsTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('This Device',
+                    const Text('This device',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 8),
                     _statusRow(
@@ -489,7 +489,7 @@ class NotificationsSettingsTab extends StatelessWidget {
                               : 'Mobile — FCM push',
                     ),
                     _statusRow(Icons.verified_user_outlined,
-                        'OS notification permission', _permissionDisplay),
+                        'Notification permission', _permissionDisplay),
                     if (pushSupported) ...[
                       _statusRow(
                         Icons.key_outlined,
@@ -508,7 +508,7 @@ class NotificationsSettingsTab extends StatelessWidget {
                     ],
                     _statusRow(
                       Icons.cloud_outlined,
-                      'Server FCM configured',
+                      'Phone push set up on the server',
                       fcmServerConfigured ? 'Yes' : 'No',
                     ),
                     _statusRow(
@@ -523,26 +523,26 @@ class NotificationsSettingsTab extends StatelessWidget {
                       children: <Widget>[
                         if (pushSupported) ...[
                           AppButton(
-                            label: 'Request Permission',
+                            label: 'Request permission',
                             icon: Icons.notifications_active_outlined,
                             variant: AppButtonVariant.secondary,
                             onPressed: onRequestPushPermission,
                           ),
                           AppButton(
-                            label: 'Open System Settings',
+                            label: 'Open system settings',
                             icon: Icons.settings_outlined,
                             variant: AppButtonVariant.outline,
                             onPressed: onOpenSystemSettings,
                           ),
                           AppButton(
-                            label: 'Re-register Device',
+                            label: 'Re-register device',
                             icon: Icons.refresh,
                             variant: AppButtonVariant.outline,
                             onPressed: onReregisterDevice,
                           ),
                         ] else
                           AppButton(
-                            label: 'Open System Settings',
+                            label: 'Open system settings',
                             icon: Icons.settings_outlined,
                             variant: AppButtonVariant.outline,
                             onPressed: onOpenSystemSettings,
@@ -560,45 +560,42 @@ class NotificationsSettingsTab extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Master Delivery Switches',
-                            style: AppTypography.heading16Bold),
+                        const Expanded(
+                          child: Text('Alerts',
+                            style: AppTypography.heading16Bold)),
                         AppBadge(
-                            label: masterEnabled ? 'ACTIVE' : 'MUTED',
+                            label: masterEnabled ? 'On' : 'Off',
                             variant: AppBadgeVariant.gold),
                       ],
                     ),
                     const SizedBox(height: 14),
                     SwitchListTile(
-                      title: const Text('Enable All Notifications'),
+                      title: const Text('Enable all notifications'),
                       subtitle: const Text(
                           'Turn all push, in-app and sound alerts on or off.'),
                       value: masterEnabled,
-                      activeThumbColor: AppColors.gold,
                       onChanged: onMasterChanged,
                     ),
                     SwitchListTile(
                       title:
-                          const Text('Push Notifications (Mobile / Desktop)'),
+                          const Text('Push notifications'),
                       subtitle: const Text(
                           'Background push alerts via FCM and OS tray notifications.'),
                       value: pushEnabled,
-                      activeThumbColor: AppColors.gold,
                       onChanged: masterEnabled ? onPushChanged : null,
                     ),
                     SwitchListTile(
-                      title: const Text('In-App Toasts & Banners'),
+                      title: const Text('In-app banners'),
                       subtitle: const Text(
                           'Show visual toast alerts while using the application.'),
                       value: inAppEnabled,
-                      activeThumbColor: AppColors.gold,
                       onChanged: masterEnabled ? onInAppChanged : null,
                     ),
                     SwitchListTile(
-                      title: const Text('Notification Sound'),
+                      title: const Text('Notification sound'),
                       subtitle: const Text(
                           'Play sound chime when high-priority notifications arrive.'),
                       value: soundEnabled,
-                      activeThumbColor: AppColors.gold,
                       onChanged: masterEnabled ? onSoundChanged : null,
                     ),
                     // Windows-only: on mobile this toggle consulted nothing
@@ -606,28 +603,25 @@ class NotificationsSettingsTab extends StatelessWidget {
                     // so it only added a switch that appeared to do nothing.
                     if (Platform.isWindows)
                       SwitchListTile(
-                        title: const Text('Desktop OS Toasts'),
+                        title: const Text('Windows notifications'),
                         subtitle: const Text(
                             'Show Windows toast notifications from the live connection.'),
                         value: desktopNativeEnabled,
-                        activeThumbColor: AppColors.gold,
                         onChanged:
                             masterEnabled ? onDesktopNativeChanged : null,
                       ),
                     SwitchListTile(
-                      title: const Text('Unread Badges'),
+                      title: const Text('Unread badges'),
                       subtitle: const Text(
                           'Show unread counts on the app icon and notification center.'),
                       value: badgeEnabled,
-                      activeThumbColor: AppColors.gold,
                       onChanged: masterEnabled ? onBadgeChanged : null,
                     ),
                     SwitchListTile(
-                      title: const Text('Message Preview'),
+                      title: const Text('Message preview'),
                       subtitle: const Text(
                           'Show message text inside OS notifications. When off, only a generic line is shown.'),
                       value: previewEnabled,
-                      activeThumbColor: AppColors.gold,
                       onChanged: masterEnabled ? onPreviewChanged : null,
                     ),
                     ListTile(
@@ -638,7 +632,6 @@ class NotificationsSettingsTab extends StatelessWidget {
                         min: 0,
                         max: 1,
                         divisions: 10,
-                        activeColor: AppColors.gold,
                         onChanged: masterEnabled && soundEnabled
                             ? onSoundVolumeChanged
                             : null,
@@ -651,7 +644,6 @@ class NotificationsSettingsTab extends StatelessWidget {
                         min: 1,
                         max: 30,
                         divisions: 29,
-                        activeColor: AppColors.gold,
                         onChanged:
                             masterEnabled ? onDurationChanged : null,
                       ),
@@ -664,7 +656,7 @@ class NotificationsSettingsTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Server-Specific Notification Overrides',
+                    const Text('Server-specific notification overrides',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 6),
                     Text(
@@ -676,10 +668,10 @@ class NotificationsSettingsTab extends StatelessWidget {
                       Text('No connected servers found.',
                           style: AppTypography.mutedText),
                     ] else ...[
-                      DropdownButtonFormField<String>(
+                      DropdownButtonFormField<String>(isExpanded: true, 
                         initialValue: selectedGuildId,
                         decoration: InputDecoration(
-                          labelText: 'Select Discord Server',
+                          labelText: 'Select Discord server',
                           prefixIcon: Icon(Icons.dns, color: AppColors.gold),
                         ),
                         dropdownColor: AppColors.surface,
@@ -703,38 +695,34 @@ class NotificationsSettingsTab extends StatelessWidget {
                                 child: CircularProgressIndicator())),
                       ] else ...[
                         SwitchListTile(
-                          title: const Text('Mute Entire Server'),
+                          title: const Text('Mute entire server'),
                           subtitle: const Text(
                               'Suppress all notifications, badges, and sounds from this server.'),
                           value: serverMuted,
-                          activeThumbColor: AppColors.crimson,
                           onChanged: onServerMutedChanged,
                         ),
                         SwitchListTile(
-                          title: const Text('Event Alerts for this Server'),
+                          title: const Text('Event alerts for this server'),
                           subtitle: const Text(
                               'Receive event schedules and start alerts for this server.'),
                           value: serverEvents,
-                          activeThumbColor: AppColors.gold,
                           onChanged:
                               serverMuted ? null : onServerEventsChanged,
                         ),
                         SwitchListTile(
                           title:
-                              const Text('Tournament Alerts for this Server'),
+                              const Text('Tournament alerts for this server'),
                           subtitle: const Text(
                               'Receive match pairing and bracket updates for this server.'),
                           value: serverTournaments,
-                          activeThumbColor: AppColors.gold,
                           onChanged:
                               serverMuted ? null : onServerTournamentsChanged,
                         ),
                         SwitchListTile(
-                          title: const Text('Mentions & Pings in this Server'),
+                          title: const Text('Mentions & pings in this server'),
                           subtitle: const Text(
                               'Receive direct @mentions in this server.'),
                           value: serverMentions,
-                          activeThumbColor: AppColors.gold,
                           onChanged:
                               serverMuted ? null : onServerMentionsChanged,
                         ),
@@ -742,7 +730,7 @@ class NotificationsSettingsTab extends StatelessWidget {
                         Align(
                           alignment: Alignment.centerRight,
                           child: AppButton(
-                            label: 'Save Server Overrides',
+                            label: 'Save server overrides',
                             icon: Icons.bookmark_added,
                             variant: AppButtonVariant.secondary,
                             isLoading: isSavingServerPrefs,
@@ -759,7 +747,7 @@ class NotificationsSettingsTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Category Subscriptions',
+                    const Text('Category subscriptions',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 6),
                     Text(
@@ -776,7 +764,6 @@ class NotificationsSettingsTab extends StatelessWidget {
                                 ?['desc'] ??
                             'Receive alerts for ${entry.key}.'),
                         value: entry.value,
-                        activeColor: AppColors.gold,
                         onChanged: masterEnabled
                             ? (v) =>
                                 onCategoryChanged(entry.key, v ?? true)
@@ -791,15 +778,14 @@ class NotificationsSettingsTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Quiet Hours & Do Not Disturb',
+                    const Text('Quiet hours & do not disturb',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 14),
                     SwitchListTile(
-                      title: const Text('Do Not Disturb (DND)'),
+                      title: const Text('Do not disturb (DND)'),
                       subtitle: const Text(
                           'Silence all non-urgent notifications immediately.'),
                       value: dnd,
-                      activeThumbColor: AppColors.gold,
                       onChanged: onDndChanged,
                     ),
                     SwitchListTile(
@@ -808,7 +794,6 @@ class NotificationsSettingsTab extends StatelessWidget {
                       subtitle: const Text(
                           'Automatically suppress non-urgent alerts overnight. Urgent notifications still arrive.'),
                       value: quietHoursEnabled,
-                      activeThumbColor: AppColors.gold,
                       onChanged: onQuietHoursChanged,
                     ),
                     ListTile(
@@ -861,20 +846,20 @@ class NotificationsSettingsTab extends StatelessWidget {
                 runSpacing: 12,
                 children: <Widget>[
                   AppButton(
-                    label: 'Save Preferences',
+                    label: 'Save preferences',
                     icon: Icons.save,
                     variant: AppButtonVariant.primary,
                     isLoading: isSavingSettings,
                     onPressed: onSaveSettings,
                   ),
                   AppButton(
-                    label: 'Server Push Test',
+                    label: 'Server push test',
                     icon: Icons.send,
                     variant: AppButtonVariant.outline,
                     onPressed: onSendServerTest,
                   ),
                   AppButton(
-                    label: 'Local Notification Test',
+                    label: 'Local notification test',
                     icon: Icons.notifications_none,
                     variant: AppButtonVariant.outline,
                     onPressed: onSendLocalTest,
@@ -1051,7 +1036,6 @@ class NotificationsAdvancedTab extends StatelessWidget {
                                 SwitchListTile(
                                   title: const Text('Mute this channel'),
                                   value: mutedFor(channel.id),
-                                  activeThumbColor: AppColors.gold,
                                   onChanged: selectedGuildId == null
                                       ? null
                                       : (bool value) => onSetMute(

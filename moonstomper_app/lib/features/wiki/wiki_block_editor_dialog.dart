@@ -136,7 +136,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
     _selectedCategory = p?.category ??
         (widget.categories.isNotEmpty
             ? widget.categories.first.name
-            : 'Combat Guides');
+            : 'Combat guides');
     _selectedStatus = p?.status ?? 'published';
     _selectedPageType = p?.pageType ?? 'guide';
 
@@ -151,7 +151,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
 
     if (_blocks.isEmpty) {
       _blocks = <WikiBlockModel>[
-        WikiBlockModel.heading('Guide Overview', level: 2),
+        WikiBlockModel.heading('Guide overview', level: 2),
         WikiBlockModel.text(
             'Write your guide here. Document mechanics, phases, and strategies.'),
       ];
@@ -356,7 +356,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                   children: [
                     AppTextField(
                         controller: textCtrl,
-                        label: 'Heading Text',
+                        label: 'Heading text',
                         onChanged: (v) => data['text'] = v),
                     const SizedBox(height: 12),
                     Row(
@@ -394,7 +394,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                   children: [
                     AppTextField(
                       controller: textCtrl,
-                      label: 'Paragraph Content',
+                      label: 'Paragraph content',
                       maxLines: 5,
                       onChanged: (v) => data['content'] = v,
                     ),
@@ -414,7 +414,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                   children: [
                     AppTextField(
                         controller: titleCtrl,
-                        label: 'Callout Title',
+                        label: 'Callout title',
                         onChanged: (v) => data['title'] = v),
                     const SizedBox(height: 10),
                     AppTextField(
@@ -463,7 +463,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                         Expanded(
                           child: AppTextField(
                             controller: srcCtrl,
-                            label: 'Image URL or Uploaded Path',
+                            label: 'Image URL or uploaded path',
                             onChanged: (v) {
                               data['src'] = v;
                               data['url'] = v;
@@ -474,7 +474,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                         IconButton(
                           icon: Icon(Icons.perm_media,
                               color: AppColors.gold),
-                          tooltip: 'Pick from Media Library',
+                          tooltip: 'Pick from media library',
                           onPressed: () {
                             showDialog(
                               context: context,
@@ -530,7 +530,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                     const SizedBox(height: 10),
                     AppTextField(
                         controller: codeCtrl,
-                        label: 'Code Body',
+                        label: 'Code body',
                         maxLines: 6,
                         onChanged: (v) => data['code'] = v),
                   ],
@@ -546,7 +546,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                   children: [
                     AppTextField(
                         controller: labelCtrl,
-                        label: 'Stat Label',
+                        label: 'Stat label',
                         onChanged: (v) => data['label'] = v),
                     const SizedBox(height: 10),
                     AppTextField(
@@ -556,7 +556,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                     const SizedBox(height: 10),
                     AppTextField(
                         controller: colCtrl,
-                        label: 'Accent Hex Color (e.g. #FFD700)',
+                        label: 'Accent hex color (e.g. #FFD700)',
                         onChanged: (v) => data['color'] = v),
                   ],
                 );
@@ -574,7 +574,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                   children: [
                     AppTextField(
                         controller: nameCtrl,
-                        label: 'Skill Name',
+                        label: 'Skill name',
                         onChanged: (v) => data['name'] = v),
                     const SizedBox(height: 8),
                     Row(
@@ -582,7 +582,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                         Expanded(
                             child: AppTextField(
                                 controller: typeCtrl,
-                                label: 'Skill Type',
+                                label: 'Skill type',
                                 onChanged: (v) => data['skillType'] = v)),
                         const SizedBox(width: 8),
                         Expanded(
@@ -630,7 +630,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                   children: [
                     AppTextField(
                         controller: nameCtrl,
-                        label: 'Build Name',
+                        label: 'Build name',
                         onChanged: (v) => data['name'] = v),
                     const SizedBox(height: 8),
                     Row(
@@ -656,12 +656,12 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                     const SizedBox(height: 8),
                     AppTextField(
                         controller: rotCtrl,
-                        label: 'Combo Rotation',
+                        label: 'Combo rotation',
                         onChanged: (v) => data['rotation'] = v),
                     const SizedBox(height: 8),
                     AppTextField(
                         controller: expCtrl,
-                        label: 'Strategy / Explanation',
+                        label: 'Strategy / explanation',
                         maxLines: 2,
                         onChanged: (v) => data['explanation'] = v),
                   ],
@@ -773,7 +773,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                   children: [
                     AppTextField(
                         controller: nameCtrl,
-                        label: 'Gear Name',
+                        label: 'Gear name',
                         onChanged: (v) => data['name'] = v),
                     const SizedBox(height: 8),
                     AppTextField(
@@ -783,7 +783,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                     const SizedBox(height: 8),
                     AppTextField(
                       controller: statsCtrl,
-                      label: 'Stats (Name: Value, one per line)',
+                      label: 'Stats (Name: value, one per line)',
                       maxLines: 4,
                       onChanged: (v) => data['stats'] = _parseStats(v),
                     ),
@@ -1115,7 +1115,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 final TextEditingController genericCtrl = ctrl('genericCtrl', jsonEncode(data));
                 editFields = AppTextField(
                   controller: genericCtrl,
-                  label: 'Block Data (JSON)',
+                  label: 'Block data (JSON)',
                   maxLines: 6,
                   onChanged: (v) {
                     try {
@@ -1164,7 +1164,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                     });
                     Navigator.pop(ctx);
                   },
-                  child: const Text('Save Block'),
+                  child: const Text('Save block'),
                 ),
               ],
             );

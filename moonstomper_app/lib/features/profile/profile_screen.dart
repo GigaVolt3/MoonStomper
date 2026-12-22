@@ -419,7 +419,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
               AppTextField(
-                label: 'Custom In-Game Name (IGN)',
+                label: 'Custom in-game name (IGN)',
                 hint: 'Enter Custom IGN...',
                 controller: customIgnCtrl,
               ),
@@ -447,7 +447,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Navigator.pop(ctx);
                 await _saveIgn(ign);
               },
-              child: const Text('Save Custom IGN'),
+              child: const Text('Save custom IGN'),
             ),
           ],
         );
@@ -555,7 +555,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             const SizedBox(height: 12),
             AppTextField(
-              label: 'Extension Duration',
+              label: 'Extension duration',
               hint: 'e.g., 2d, 1w, 5 days',
               controller: durationCtrl,
             ),
@@ -905,7 +905,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                             size: 18, color: AppColors.azure),
                                         SizedBox(width: 8),
                                         Text(
-                                          'Currently on Leave of Absence',
+                                          'Currently on leave of absence',
                                           style: TextStyle(
                                               fontWeight: FontWeight.bold,
                                               color: AppColors.azure,

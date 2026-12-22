@@ -352,9 +352,10 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
     return GridView.builder(
       padding: AppSpacing.all16,
       gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 220,
+        // Large text gets one wide tile per row so words are not split.
+        maxCrossAxisExtent: MediaQuery.textScalerOf(context).scale(220),
         // Two label lines plus the number, at any text size.
-        mainAxisExtent: 40 + MediaQuery.textScalerOf(context).scale(80),
+        mainAxisExtent: 48 + MediaQuery.textScalerOf(context).scale(92),
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
       ),

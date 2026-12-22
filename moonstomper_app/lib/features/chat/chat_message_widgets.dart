@@ -314,7 +314,7 @@ class ChatMessageTile extends StatelessWidget {
                             icon: const Icon(
                                 Icons.edit_outlined,
                                 size: 15),
-                            tooltip: 'Edit Message',
+                            tooltip: 'Edit message',
                             splashRadius: 16,
                             onPressed: () =>
                                 onEdit(msg),
@@ -324,7 +324,7 @@ class ChatMessageTile extends StatelessWidget {
                                 Icons.delete_outline,
                                 size: 15,
                                 color: AppColors.error),
-                            tooltip: 'Delete Message',
+                            tooltip: 'Delete message',
                             splashRadius: 16,
                             onPressed: () =>
                                 onDelete(msg),

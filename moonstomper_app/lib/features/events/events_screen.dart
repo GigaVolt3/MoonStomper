@@ -6,6 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../models/event_model.dart';
 import '../../state/auth_controller.dart';
+import '../../widgets/app_snackbar.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/skeleton_loader.dart';
 import 'event_editor_dialog.dart';
@@ -95,20 +96,20 @@ class _EventsScreenState extends State<EventsScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.card,
-        title: const Text('Cancel or Delete Event?'),
+        title: const Text('Cancel or delete event?'),
         content: Text(
             'Are you sure you want to cancel "${ev.title}"? This will archive the event from active signups.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Keep Event'),
+            child: const Text('Keep event'),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.dangerFill,
                 foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Cancel Event'),
+            child: const Text('Cancel event'),
           ),
         ],
       ),
@@ -272,22 +273,22 @@ class _EventsScreenState extends State<EventsScreen> {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     try {
       await ApiClient.instance.post(ApiEndpoints.eventCancel(ev.id));
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('Registration cancelled for "${ev.title}".'),
-          action: SnackBarAction(
-            label: 'Undo',
-            onPressed: () => _restoreRegistration(ev),
-          ),
-        ),
-      );
+      if (mounted) {
+        showAppToast(
+          context,
+          'Signup cancelled for ${ev.title}.',
+          actionLabel: 'Undo',
+          duration: const Duration(seconds: 8),
+          onAction: () => _restoreRegistration(ev),
+        );
+      }
       await _fetchEvents();
     } catch (e) {
       debugPrint(e.toString());
       if (mounted) {
         messenger.showSnackBar(
           const SnackBar(
-              content: Text('Failed to cancel registration. Try again.')),
+              content: Text('Could not cancel your signup. Try again.')),
         );
       }
     }

@@ -34,57 +34,57 @@ class NavDestinationItem {
 const List<NavDestinationItem> allNavDestinations = <NavDestinationItem>[
   NavDestinationItem(
       route: '/events',
-      label: 'Events & Raids',
+      label: 'Events & raids',
       icon: Icons.calendar_month,
       section: 'EXPLORE'),
   NavDestinationItem(
       route: '/codes',
-      label: 'Redeem Codes',
+      label: 'Redeem codes',
       icon: Icons.confirmation_number_outlined,
       section: 'EXPLORE'),
   NavDestinationItem(
       route: '/tournaments',
-      label: 'Tournaments & Brackets',
+      label: 'Tournaments & brackets',
       icon: Icons.emoji_events,
       section: 'EXPLORE'),
   NavDestinationItem(
       route: '/wiki',
-      label: 'Game Wiki',
+      label: 'Game wiki',
       icon: Icons.menu_book,
       section: 'EXPLORE'),
   NavDestinationItem(
       route: '/search',
-      label: 'Player Search',
+      label: 'Player search',
       icon: Icons.person_search,
       section: 'EXPLORE'),
   NavDestinationItem(
       route: '/downloads',
-      label: 'Get Apps',
+      label: 'Get apps',
       icon: Icons.download,
       section: 'EXPLORE'),
   NavDestinationItem(
       route: '/guild-rewards',
-      label: 'Guild Rewards',
+      label: 'Guild rewards',
       icon: Icons.card_giftcard,
       section: 'EXPLORE'),
   NavDestinationItem(
       route: '/guild-roster',
-      label: 'Guild Overview',
+      label: 'Guild overview',
       icon: Icons.table_chart_outlined,
       section: 'EXPLORE'),
   NavDestinationItem(
       route: '/profile',
-      label: 'My Profile',
+      label: 'My profile',
       icon: Icons.account_circle,
       section: 'PERSONAL'),
   NavDestinationItem(
       route: '/ai-chat',
-      label: 'AI Chat',
+      label: 'AI chat',
       icon: Icons.smart_toy,
       section: 'PERSONAL'),
   NavDestinationItem(
       route: '/community-chat',
-      label: 'Community Chat',
+      label: 'Community chat',
       icon: Icons.forum,
       section: 'PERSONAL'),
   NavDestinationItem(
@@ -94,7 +94,7 @@ const List<NavDestinationItem> allNavDestinations = <NavDestinationItem>[
       section: 'PERSONAL'),
   NavDestinationItem(
       route: '/personal',
-      label: 'My Data',
+      label: 'My data',
       icon: Icons.manage_accounts,
       section: 'PERSONAL'),
   NavDestinationItem(
@@ -104,37 +104,37 @@ const List<NavDestinationItem> allNavDestinations = <NavDestinationItem>[
       section: 'PERSONAL'),
   NavDestinationItem(
       route: '/event-admin',
-      label: 'Event Admin',
+      label: 'Event admin',
       icon: Icons.event_available,
       section: 'GUILD MANAGEMENT',
       requiresAdmin: true),
   NavDestinationItem(
       route: '/wiki-admin',
-      label: 'Wiki Moderation',
+      label: 'Wiki moderation',
       icon: Icons.gavel,
       section: 'GUILD MANAGEMENT',
       requiresAdmin: true),
   NavDestinationItem(
       route: '/guild-admin',
-      label: 'Server Admin',
+      label: 'Server admin',
       icon: Icons.admin_panel_settings,
       section: 'GUILD MANAGEMENT',
       requiresAdmin: true),
   NavDestinationItem(
       route: '/guild-rewards/manage',
-      label: 'Manage Rewards',
+      label: 'Manage rewards',
       icon: Icons.card_giftcard,
       section: 'GUILD MANAGEMENT',
       requiresAdmin: true),
   NavDestinationItem(
       route: '/owner',
-      label: 'Owner Panel',
+      label: 'Owner panel',
       icon: Icons.dashboard_customize,
       section: 'ADMINISTRATION',
       requiresOwner: true),
   NavDestinationItem(
       route: '/owner-tools',
-      label: 'Owner Tools',
+      label: 'Owner tools',
       icon: Icons.terminal,
       section: 'ADMINISTRATION',
       requiresOwner: true),
@@ -491,7 +491,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                         icon: Icon(
                             theme.isDark ? Icons.light_mode : Icons.dark_mode,
                             size: 20),
-                        tooltip: 'Toggle Theme',
+                        tooltip: 'Toggle theme',
                         onPressed: () => theme.toggleTheme(),
                       ),
                     ],
@@ -815,7 +815,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
             children: [
               Expanded(
                 child: Text(
-                  'Guest mode · Saved on this device',
+                  'Guest mode · saved on this device',
                   style: TextStyle(fontSize: 14, color: muted),
                   overflow: TextOverflow.ellipsis,
                 ),

@@ -46,7 +46,7 @@ Future<void> showEventSheet(
               ),
               const SizedBox(height: 16),
               AppButton(
-                label: 'Go to My Profile',
+                label: 'Go to my profile',
                 onPressed: () {
                   Navigator.of(context).maybePop();
                   GoRouter.maybeOf(context)?.push('/me');
@@ -488,13 +488,13 @@ class _EventSheetState extends State<_EventSheet> {
         ),
         const SizedBox(height: 4),
         Text(
-          'Capacity: ${ev.participantCount}/${ev.maxParticipants > 0 ? ev.maxParticipants : "Unlimited"}${ev.isFull ? " (FULL)" : ""}',
+          'Signed up: ${ev.participantCount}${ev.maxParticipants > 0 ? " of ${ev.maxParticipants}" : ""}${ev.isFull ? " (full)" : ""}',
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
         if (ev.recurrenceType != null && ev.recurrenceType != 'none') ...[
           const SizedBox(height: 4),
           Text(
-            'Repeats ${ev.recurrenceType} ${ev.recurrenceWeeks > 0 ? "for ${ev.recurrenceWeeks} weeks" : "(Indefinitely)"}',
+            'Repeats ${ev.recurrenceType}${ev.recurrenceWeeks > 0 ? " for ${ev.recurrenceWeeks} weeks" : ""}',
             style: TextStyle(
                 fontSize: 14,
                 color: AppColors.azure,
@@ -534,14 +534,14 @@ class _EventSheetState extends State<_EventSheet> {
           ),
           const SizedBox(height: 8),
           _buildStatusRadio(
-            label: 'Tentative (Maybe)',
+            label: 'Maybe',
             value: 'tentative',
             selectedValue: _selectedStatus,
             onTap: () => setState(() => _selectedStatus = 'tentative'),
           ),
           const SizedBox(height: 8),
           _buildStatusRadio(
-            label: 'Declined (Not Attending)',
+            label: 'Not attending',
             value: 'declined',
             selectedValue: _selectedStatus,
             onTap: () => setState(() => _selectedStatus = 'declined'),
@@ -581,7 +581,7 @@ class _EventSheetState extends State<_EventSheet> {
                 ),
                 const Expanded(
                   child: Text(
-                    'I play as Healer (at most 1 healer per team)',
+                    'I play as healer (at most 1 healer per team)',
                     style: TextStyle(fontSize: 14),
                   ),
                 ),
@@ -590,7 +590,7 @@ class _EventSheetState extends State<_EventSheet> {
           ],
           if (ev.customFields.isNotEmpty) ...[
             const SizedBox(height: 16),
-            const Text('Event Registration Form',
+            const Text('Event registration form',
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             ...ev.customFields.map((f) => Padding(
@@ -712,7 +712,7 @@ class _EventSheetState extends State<_EventSheet> {
               style:
                   const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
           const SizedBox(height: 6),
-          DropdownButtonFormField<String>(
+          DropdownButtonFormField<String>(isExpanded: true, 
             initialValue: f.options.contains(current) ? current : null,
             hint: const Text('Select…'),
             items: f.options
@@ -758,12 +758,14 @@ class _EventSheetState extends State<_EventSheet> {
               size: 18,
             ),
             const SizedBox(width: 10),
-            Text(
+            Expanded(
+              child: Text(
               label,
               style: TextStyle(
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                 color: AppColors.text,
               ),
+            ),
             ),
           ],
         ),

@@ -397,7 +397,7 @@ class WikiArticleDetail extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        const Text('Related Pages',
+                        const Text('Related pages',
                             style: AppTypography.heading16Bold),
                         const SizedBox(height: 10),
                         Wrap(

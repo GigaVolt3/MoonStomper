@@ -53,7 +53,7 @@ void main() {
     expect(find.text('Wanderers in VC (0)'), findsOneWidget);
     expect(
         find.widgetWithText(ElevatedButton, 'Join'), findsOneWidget);
-    expect(find.text('Discord Voice Bot Bridge'), findsNothing);
+    expect(find.text('Discord voice bot bridge'), findsNothing);
   });
 
   testWidgets('join shows active bar, participant speaking and controls',
@@ -65,7 +65,7 @@ void main() {
     final VoiceCallService voice = VoiceCallService.instance;
     expect(voice.isConnected, isTrue);
     expect(voice.peerNames, contains('Web Peer'));
-    expect(find.text('Voice Connected'), findsOneWidget);
+    expect(find.text('Voice connected'), findsOneWidget);
     expect(find.text('Web Peer'), findsOneWidget);
     expect(find.text('Speaking'), findsWidgets);
     expect(find.byTooltip('Mute'), findsWidgets);

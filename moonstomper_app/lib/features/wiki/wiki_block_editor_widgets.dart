@@ -34,8 +34,8 @@ class WikiEditorHeader extends StatelessWidget {
         Expanded(
           child: Text(
             isNew
-                ? 'Author Wuxia Guide (Block Editor)'
-                : 'Edit Guide: $editPageTitle',
+                ? 'New guide'
+                : 'Edit: $editPageTitle',
             style: AppTypography.heading18Bold,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -43,31 +43,21 @@ class WikiEditorHeader extends StatelessWidget {
         ),
 
         PopupMenuButton<String>(
-          icon: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.dashboard_customize_outlined,
-                  size: 16, color: AppColors.goldLight),
-              SizedBox(width: 4),
-              Text('Load Template',
-                  style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.goldLight,
-                      fontWeight: FontWeight.bold)),
-            ],
-          ),
+          tooltip: 'Load template',
+          icon: Icon(Icons.dashboard_customize_outlined,
+              size: 20, color: AppColors.goldLight),
           onSelected: onLoadTemplate,
           itemBuilder: (context) => [
             const PopupMenuItem(
-                value: 'guide', child: Text('Standard Guide Template')),
+                value: 'guide', child: Text('Standard guide template')),
             const PopupMenuItem(
-                value: 'boss-guide', child: Text('Boss Guide Template')),
+                value: 'boss-guide', child: Text('Boss guide template')),
             const PopupMenuItem(
-                value: 'weapon-db', child: Text('Weapon Database Template')),
+                value: 'weapon-db', child: Text('Weapon database template')),
             const PopupMenuItem(
-                value: 'build-guide', child: Text('Build & Rotation Template')),
+                value: 'build-guide', child: Text('Build & rotation template')),
             const PopupMenuItem(
-                value: 'patch-notes', child: Text('Patch Notes & Changelog')),
+                value: 'patch-notes', child: Text('Patch notes & changelog')),
           ],
         ),
         const SizedBox(width: 8),
@@ -134,7 +124,7 @@ class WikiEditorMetadataBar extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 flex: 2,
-                child: DropdownButtonFormField<String>(
+                child: DropdownButtonFormField<String>(isExpanded: true, 
                   initialValue: selectedCategory,
                   dropdownColor: AppColors.surface,
                   decoration: InputDecoration(
@@ -159,7 +149,7 @@ class WikiEditorMetadataBar extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 flex: 2,
-                child: DropdownButtonFormField<String>(
+                child: DropdownButtonFormField<String>(isExpanded: true, 
                   initialValue: selectedStatus,
                   dropdownColor: AppColors.surface,
                   decoration: InputDecoration(
@@ -252,7 +242,7 @@ class WikiEditorTabBar extends StatelessWidget {
           TextButton.icon(
             icon: Icon(Icons.perm_media_outlined,
                 size: 15, color: AppColors.goldLight),
-            label: Text('Media Library',
+            label: Text('Media library',
                 style: TextStyle(fontSize: 12, color: AppColors.goldLight)),
             onPressed: () {
               showDialog(
@@ -328,18 +318,20 @@ class WikiEditorFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.end,
+    return OverflowBar(
+      alignment: MainAxisAlignment.end,
+      spacing: 12,
+      overflowSpacing: 8,
+      overflowAlignment: OverflowBarAlignment.end,
       children: [
         TextButton(
           onPressed: isSaving ? null : onCancel,
           child: const Text('Cancel'),
         ),
-        const SizedBox(width: 12),
         AppButton(
           label: isSaving
-              ? 'Saving Article...'
-              : (saveLabel ?? (isNew ? 'Publish Article' : 'Save Revisions')),
+              ? 'Saving...'
+              : (saveLabel ?? (isNew ? 'Publish' : 'Save changes')),
           icon: isNew ? Icons.publish : Icons.save,
           variant: AppButtonVariant.primary,
           isLoading: isSaving,

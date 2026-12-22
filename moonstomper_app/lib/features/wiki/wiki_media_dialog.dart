@@ -91,7 +91,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
             children: [
               Icon(Icons.upload_file, color: AppColors.gold, size: 20),
               SizedBox(width: 8),
-              Text('Upload Media File', style: TextStyle(fontSize: 16)),
+              Text('Upload media file', style: TextStyle(fontSize: 16)),
             ],
           ),
           content: Column(
@@ -274,7 +274,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
                   const SizedBox(width: 10),
                   const Expanded(
                     child: Text(
-                      'Wiki Media & Asset Library',
+                      'Wiki media & asset library',
                       style:
                           AppTypography.heading18Bold,
                     ),

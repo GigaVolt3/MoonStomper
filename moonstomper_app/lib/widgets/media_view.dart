@@ -253,7 +253,7 @@ class _MediaImageViewState extends State<MediaImageView> {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      'Video Stream • Click to play in browser',
+                      'Video stream • click to play in browser',
                       style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                     ),
                   ],

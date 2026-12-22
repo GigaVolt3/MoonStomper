@@ -145,6 +145,8 @@ class _RedeemCodesScreenState extends State<RedeemCodesScreen> {
         SnackBar(
           content: const Text('Sign in to report a code.'),
           backgroundColor: AppColors.surface,
+          // A bar with a button stays forever unless told otherwise.
+          persist: false,
           action: SnackBarAction(
             label: 'Sign in',
             textColor: AppColors.gold,

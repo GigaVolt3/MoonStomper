@@ -286,7 +286,7 @@ class ChatVoiceStage extends StatelessWidget {
                                           fontSize: 12,
                                           fontWeight: FontWeight.bold))
                                   : wide
-                                      ? const Text('Join Voice (P2P)',
+                                      ? const Text('Join voice (P2P)',
                                           style: TextStyle(
                                               fontSize: 12,
                                               fontWeight: FontWeight.bold))
@@ -358,7 +358,7 @@ class ChatVoiceStage extends StatelessWidget {
                                           runSpacing: 4,
                                           children: [
                                             const Text(
-                                              'Discord Voice Bot Bridge',
+                                              'Discord voice bot bridge',
                                               style:
                                                   AppTypography.heading15Bold,
                                             ),
@@ -407,7 +407,7 @@ class ChatVoiceStage extends StatelessWidget {
                                       ),
                                       icon:
                                           const Icon(Icons.link_off, size: 16),
-                                      label: const Text('Disconnect Bot'),
+                                      label: const Text('Disconnect bot'),
                                       onPressed: onDisconnectBot,
                                     ),
                                   ] else if (isBotInOther) ...[
@@ -429,7 +429,7 @@ class ChatVoiceStage extends StatelessWidget {
                                         foregroundColor: AppColors.onAccent,
                                       ),
                                       icon: const Icon(Icons.link, size: 16),
-                                      label: const Text('Summon Bot to Voice'),
+                                      label: const Text('Summon bot to voice'),
                                       onPressed: () => onSummonBot(voiceChan),
                                     ),
                                   ],
@@ -636,7 +636,7 @@ class ChatVoiceStage extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
-                'MoonStomper Bot',
+                'MoonStomper bot',
                 style: TextStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: 14,
@@ -646,7 +646,7 @@ class ChatVoiceStage extends StatelessWidget {
           ),
           SizedBox(height: 2),
           Text(
-            'Discord Audio Bridge',
+            'Discord audio bridge',
             style: TextStyle(fontSize: 12, color: AppColors.goldLight),
           ),
         ],

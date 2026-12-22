@@ -268,6 +268,7 @@ class _EditorBlockCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  if (MediaQuery.sizeOf(context).width >= 600) ...[
                   _toolButton(Icons.arrow_upward, 'Move block up',
                       canMoveUp ? () => onMove(-1) : null),
                   _toolButton(Icons.arrow_downward, 'Move block down',
@@ -278,6 +279,27 @@ class _EditorBlockCard extends StatelessWidget {
                       AppColors.azure),
                   _toolButton(Icons.delete_outline, 'Delete block', onRemove,
                       AppColors.crimson),
+                  ] else
+                    // A phone has no room for five buttons in this row.
+                    PopupMenuButton<VoidCallback>(
+                      tooltip: 'Block options',
+                      onSelected: (VoidCallback action) => action(),
+                      itemBuilder: (_) => <PopupMenuEntry<VoidCallback>>[
+                        PopupMenuItem(value: onEdit, child: const Text('Edit')),
+                        PopupMenuItem(
+                            value: () => onMove(-1),
+                            enabled: canMoveUp,
+                            child: const Text('Move up')),
+                        PopupMenuItem(
+                            value: () => onMove(1),
+                            enabled: canMoveDown,
+                            child: const Text('Move down')),
+                        PopupMenuItem(
+                            value: onDuplicate, child: const Text('Duplicate')),
+                        PopupMenuItem(
+                            value: onRemove, child: const Text('Delete')),
+                      ],
+                    ),
                 ],
               ),
             ),

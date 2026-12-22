@@ -92,7 +92,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                       runSpacing: 8,
                       children: [
                         const Text(
-                          'Application Updates & Version Control',
+                          'Application updates & version control',
                           style: AppTypography.heading16Bold,
                         ),
                         Wrap(
@@ -138,7 +138,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                                     ),
                                     const SizedBox(width: 6),
                                     Text(
-                                      'Installed Version',
+                                      'Installed version',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
@@ -196,7 +196,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                                     ),
                                     const SizedBox(width: 6),
                                     Text(
-                                      'Latest Available',
+                                      'Latest available',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
@@ -523,7 +523,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         AppButton(
-                          label: 'Check for Updates Now',
+                          label: 'Check for updates now',
                           icon: Icons.sync,
                           variant: (isUpdateAvailable ||
                                   status == UpdateStatus.readyToInstall)
@@ -554,7 +554,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                         ] else if (status == UpdateStatus.readyToInstall) ...[
                           if (updateService.needsInstallPermission)
                             AppButton(
-                              label: 'Allow Unknown Apps',
+                              label: 'Allow unknown apps',
                               icon: Icons.admin_panel_settings,
                               variant: AppButtonVariant.secondary,
                               onPressed: updateService.openInstallPermissionSettings,
@@ -573,7 +573,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                           ),
                           if (!updateService.isAndroidPlatform)
                             AppButton(
-                              label: 'Open Folder',
+                              label: 'Open folder',
                               icon: Icons.folder_open,
                               variant: AppButtonVariant.secondary,
                               onPressed: updateService.openInstallerLocation,
@@ -593,31 +593,28 @@ class SettingsUpdatesTab extends StatelessWidget {
                     const SizedBox(height: 16),
                     const Divider(),
                     SwitchListTile(
-                      title: const Text('Automatically Check for Updates'),
+                      title: const Text('Automatically check for updates'),
                       subtitle: const Text(
                         'Runs lightweight background checks on startup without delaying launch.',
                       ),
                       value: updateService.autoCheck,
-                      activeThumbColor: AppColors.gold,
                       onChanged: onAutoCheckChanged,
                     ),
                     SwitchListTile(
-                      title: const Text('Automatically Download Updates'),
+                      title: const Text('Automatically download updates'),
                       subtitle: const Text(
                         'Pre-downloads compatible delta patches or packages in the background.',
                       ),
                       value: updateService.autoDownload,
-                      activeThumbColor: AppColors.gold,
                       onChanged: onAutoDownloadChanged,
                     ),
                     if (updateService.isWindowsPlatform)
                       SwitchListTile(
-                        title: const Text('Apply Update Without Immediate Restart'),
+                        title: const Text('Apply update without immediate restart'),
                         subtitle: const Text(
                           'Stages the update silently via Velopack without immediately relaunching.',
                         ),
                         value: updateService.installOnRestart,
-                        activeThumbColor: AppColors.gold,
                         onChanged: (bool v) => updateService.installOnRestart = v,
                       ),
                   ],
@@ -639,7 +636,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                               Icon(Icons.history_edu, size: 18, color: AppColors.gold),
                               SizedBox(width: 8),
                               Text(
-                                'Release Notes & Version History',
+                                'Release notes & version history',
                                 style: AppTypography.heading16Bold,
                               ),
                             ],
@@ -690,7 +687,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                         if (manifest.history.length > 1) ...[
                           const SizedBox(height: 16),
                           Text(
-                            'Previous Releases',
+                            'Previous releases',
                             style: TextStyle(
                               fontWeight: FontWeight.w600,
                               fontSize: 14,

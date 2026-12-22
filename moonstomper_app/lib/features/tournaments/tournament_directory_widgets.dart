@@ -311,9 +311,12 @@ class TournamentDirectoryView extends StatelessWidget {
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      AppBadge(label: statusLabel, variant: badgeVariant),
                     ],
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: AppBadge(label: statusLabel, variant: badgeVariant),
                   ),
                   const SizedBox(height: 8),
                   if (t.description.isNotEmpty) ...[

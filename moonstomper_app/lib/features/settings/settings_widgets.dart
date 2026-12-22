@@ -47,24 +47,22 @@ class SettingsGeneralTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Appearance & Display',
+                    const Text('Appearance & display',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 14),
                     SwitchListTile(
-                      title: const Text('Dark Mode Theme'),
+                      title: const Text('Dark mode theme'),
                       subtitle:
                           const Text('High-contrast dark gold martial theme.'),
                       value: theme.isDark,
-                      activeThumbColor: AppColors.gold,
                       onChanged: (v) => theme
                           .setThemeMode(v ? ThemeMode.dark : ThemeMode.light),
                     ),
                     SwitchListTile(
-                      title: const Text('Start Minimized to System Tray'),
+                      title: const Text('Start minimized to system tray'),
                       subtitle: const Text(
                           'Keep MoonStomper running quietly on desktop startup.'),
                       value: startMinimized,
-                      activeThumbColor: AppColors.gold,
                       onChanged: onStartMinimizedChanged,
                     ),
                   ],
@@ -75,13 +73,13 @@ class SettingsGeneralTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Application & Client Version',
+                    const Text('Application & client version',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 14),
                     ListTile(
                       leading:
                           Icon(Icons.info_outline, color: AppColors.gold),
-                      title: const Text('MoonStomper Client'),
+                      title: const Text('MoonStomper client'),
                       subtitle: Text(
                           'Version ${AppVersion.fullVersion} (Native Flutter Desktop/Mobile)'),
                     ),
@@ -275,7 +273,7 @@ class _AccountPasswordCardState extends State<AccountPasswordCard> {
               SizedBox(width: 8),
               Flexible(
                 child: Text(
-                  'Quick Password Login',
+                  'Quick password login',
                   style: AppTypography.heading16Bold,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -292,14 +290,14 @@ class _AccountPasswordCardState extends State<AccountPasswordCard> {
           const SizedBox(height: 14),
           if (!_awaitingOtp) ...[
             AppTextField(
-              label: 'New Password (min 8 chars)',
+              label: 'New password (min 8 chars)',
               hint: 'Enter password',
               controller: _pwCtrl,
               obscureText: true,
             ),
             const SizedBox(height: 10),
             AppTextField(
-              label: 'Confirm Password',
+              label: 'Confirm password',
               hint: 'Repeat password',
               controller: _pw2Ctrl,
               obscureText: true,
@@ -333,7 +331,7 @@ class _AccountPasswordCardState extends State<AccountPasswordCard> {
                     if (_dmInviteUrl != null && _dmInviteUrl!.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       AppButton(
-                        label: 'Join Discord Server',
+                        label: 'Join Discord server',
                         icon: Icons.open_in_new,
                         variant: AppButtonVariant.secondary,
                         onPressed: () => _openInvite(_dmInviteUrl!),
@@ -486,7 +484,7 @@ class SettingsNotificationsTab extends StatelessWidget {
                     const Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('Quick Notification Controls',
+                        Text('Quick notification controls',
                             style: AppTypography.heading16Bold),
                         AppBadge(
                             label: 'Unified engine',
@@ -500,39 +498,35 @@ class SettingsNotificationsTab extends StatelessWidget {
                     ),
                     const SizedBox(height: 16),
                     SwitchListTile(
-                      title: const Text('Enable All Notifications'),
+                      title: const Text('Enable all notifications'),
                       subtitle: const Text(
                           'Master toggle for in-app toasts, sound, and push alerts.'),
                       value: master,
-                      activeThumbColor: AppColors.gold,
                       onChanged: (v) => onSettingChanged('masterEnabled', v),
                     ),
                     SwitchListTile(
-                      title: const Text('In-App Toasts & Banners'),
+                      title: const Text('In-app banners'),
                       subtitle: const Text(
                           'Show visual popup banners for mentions and events.'),
                       value: inApp,
-                      activeThumbColor: AppColors.gold,
                       onChanged: master
                           ? (v) => onSettingChanged('inAppEnabled', v)
                           : null,
                     ),
                     SwitchListTile(
-                      title: const Text('Sound Effects & Chimes'),
+                      title: const Text('Sound effects & chimes'),
                       subtitle: const Text(
                           'Play gentle chime for urgent notifications.'),
                       value: sound,
-                      activeThumbColor: AppColors.gold,
                       onChanged: master
                           ? (v) => onSettingChanged('soundEnabled', v)
                           : null,
                     ),
                     SwitchListTile(
-                      title: const Text('Do Not Disturb (DND)'),
+                      title: const Text('Do not disturb (DND)'),
                       subtitle: const Text(
                           'Silence all incoming sounds and toasts immediately.'),
                       value: dnd,
-                      activeThumbColor: AppColors.gold,
                       onChanged: (v) => onSettingChanged('dnd', v),
                     ),
                     const SizedBox(height: 20),
@@ -548,7 +542,7 @@ class SettingsNotificationsTab extends StatelessWidget {
                           ),
                         ),
                         AppButton(
-                          label: 'Open Notification Center',
+                          label: 'Open notification center',
                           icon: Icons.tune,
                           variant: AppButtonVariant.primary,
                           onPressed: () => context.go('/notifications'),
@@ -597,7 +591,7 @@ class SettingsDataBandwidthTab extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                        'Persistent Local Caching & Bandwidth Optimization',
+                        'Persistent local caching & bandwidth optimization',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 8),
                     Text(
@@ -619,7 +613,7 @@ class SettingsDataBandwidthTab extends StatelessWidget {
                     Row(
                       children: [
                         AppButton(
-                          label: 'Manual Sync Now',
+                          label: 'Manual sync now',
                           icon: Icons.sync,
                           variant: AppButtonVariant.primary,
                           isLoading: isManualSyncing,
@@ -627,7 +621,7 @@ class SettingsDataBandwidthTab extends StatelessWidget {
                         ),
                         const SizedBox(width: 12),
                         AppButton(
-                          label: 'Clear All Cache',
+                          label: 'Clear all cache',
                           icon: Icons.delete_sweep,
                           variant: AppButtonVariant.outline,
                           isLoading: isClearingCache,
@@ -643,13 +637,13 @@ class SettingsDataBandwidthTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Selective Cache Purge',
+                    const Text('Selective cache purge',
                         style: AppTypography.heading15Bold),
                     const SizedBox(height: 12),
                     ListTile(
                       leading: Icon(Icons.chat_bubble_outline,
                           color: AppColors.gold),
-                      title: const Text('Message Cache'),
+                      title: const Text('Message cache'),
                       subtitle: const Text(
                           'Recent channel messages and conversation history.'),
                       trailing: AppButton(
@@ -662,7 +656,7 @@ class SettingsDataBandwidthTab extends StatelessWidget {
                     ListTile(
                       leading:
                           Icon(Icons.menu_book, color: AppColors.azure),
-                      title: const Text('Game Wiki Cache'),
+                      title: const Text('Game wiki cache'),
                       subtitle: const Text(
                           'Articles, categories, and reader comments.'),
                       trailing: AppButton(
@@ -699,7 +693,7 @@ class SettingsStorageInfoTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('GitHub Persistent Media Storage',
+                    const Text('GitHub persistent media storage',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 8),
                     Text(
@@ -709,14 +703,14 @@ class SettingsStorageInfoTab extends StatelessWidget {
                     const SizedBox(height: 16),
                     ListTile(
                       leading: Icon(Icons.cloud_done, color: AppColors.jade),
-                      title: Text('Storage Provider: GitHub Release Assets'),
+                      title: Text('Storage provider: GitHub release assets'),
                       subtitle: Text(
                           'Cloudflare Worker Gateway delivery • Render server bypassed for downloads'),
                     ),
                     ListTile(
                       leading: Icon(Icons.speed, color: AppColors.gold),
                       title:
-                          Text('Global Quota Cap: 8,000,000,000 Bytes (8 GB)'),
+                          Text('Global quota cap: 8,000,000,000 bytes (8 GB)'),
                       subtitle: Text('Enforced atomically before all uploads'),
                     ),
                   ],

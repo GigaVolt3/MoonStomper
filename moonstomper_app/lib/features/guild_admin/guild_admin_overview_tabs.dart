@@ -292,7 +292,7 @@ class GuildAdminAwayMembersTab extends StatelessWidget {
                         ),
                         TextButton(
                           onPressed: () => onClearAway(member),
-                          child: const Text('Clear Away Status'),
+                          child: const Text('Clear away status'),
                         ),
                       ],
                     ),
@@ -388,7 +388,7 @@ class GuildAdminAnalyticsTab extends StatelessWidget {
                 children: [
                   Expanded(
                     child: _StatCard(
-                      label: 'Command Runs (30d)',
+                      label: 'Command runs (30d)',
                       value: show(totalCommands),
                       icon: Icons.terminal,
                       color: AppColors.gold,

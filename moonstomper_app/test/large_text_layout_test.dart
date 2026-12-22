@@ -1,0 +1,123 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:moonstomper_app/features/guild_admin/guild_admin_settings_tabs.dart';
+import 'package:moonstomper_app/features/owner/owner_tab_widgets.dart';
+import 'package:moonstomper_app/features/tournaments/tournament_header_widgets.dart';
+import 'package:moonstomper_app/models/tournament_model.dart';
+import 'package:moonstomper_app/widgets/app_snackbar.dart';
+
+/// A small phone (320 wide) with the text size turned up to 1.6.
+Future<void> pumpSmallPhone(WidgetTester tester, Widget child) async {
+  tester.view.physicalSize = const Size(320, 569);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(MaterialApp(
+    home: Builder(
+      builder: (BuildContext context) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: const TextScaler.linear(1.6)),
+        child: Scaffold(body: child),
+      ),
+    ),
+  ));
+  await tester.pump();
+}
+
+void main() {
+  testWidgets('tournament switcher fits a small phone with large text',
+      (WidgetTester tester) async {
+    const TournamentModel cup = TournamentModel(
+        eventId: 't1',
+        title: 'Winter 3v3 Cup with a long name',
+        status: 'published');
+    const TournamentModel other =
+        TournamentModel(eventId: 't2', title: 'Summer', status: 'completed');
+    await pumpSmallPhone(
+      tester,
+      SingleChildScrollView(
+        child: TournamentSwitcherBar(
+          current: cup,
+          availableTournaments: const <TournamentModel>[cup, other],
+          canAdmin: true,
+          onBackToList: () {},
+          onSwitch: (_) {},
+          onOpenOrganizerTools: () {},
+          onRefresh: () {},
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('All tournaments'), findsOneWidget);
+  });
+
+  testWidgets('admin overview with contributed keys fits large text',
+      (WidgetTester tester) async {
+    await pumpSmallPhone(
+      tester,
+      OwnerInsightsTab(
+        botStatus: const <String, dynamic>{},
+        botAnalytics: const <String, dynamic>{},
+        systemStats: const <String, dynamic>{},
+        syncStatus: const <String, dynamic>{},
+        ownerKeys: const <Map<String, dynamic>>[
+          <String, dynamic>{'id': 'key-1', 'provider': 'groq', 'status': 'ok'},
+        ],
+        isBumpingCache: false,
+        onRefresh: () async {},
+        onBumpCache: () {},
+        onKeyAction: (_, __) {},
+      ),
+    );
+    await tester.scrollUntilVisible(find.text('Revoke'), 200,
+        scrollable: find.byType(Scrollable).first);
+    expect(tester.takeException(), isNull);
+    expect(find.text('Restore'), findsOneWidget);
+  });
+
+  testWidgets('join requests fit large text and hide an empty note',
+      (WidgetTester tester) async {
+    await pumpSmallPhone(
+      tester,
+      GuildAdminJoiningRequestsTab(
+        joiningPolicy: const <String, dynamic>{},
+        isLoadingRequests: false,
+        joinRequests: const <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 1,
+            'username': 'a-member-with-a-long-name',
+            'status': 'pending',
+            'reason': '',
+            'inviteUrl': null,
+            'created_at': '2026-12-01T00:00:00Z',
+          },
+        ],
+        onUpdatePolicy: (_) {},
+        onRefreshRequests: () {},
+        onApproveRequest: (_) {},
+        onRejectRequest: (_) {},
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('Note:'), findsNothing);
+  });
+
+  testWidgets('a message with an Undo button goes away by itself',
+      (WidgetTester tester) async {
+    late BuildContext ctx;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: Builder(builder: (BuildContext c) {
+        ctx = c;
+        return const SizedBox();
+      })),
+    ));
+    showAppToast(ctx, 'Signup cancelled for GVG.',
+        actionLabel: 'Undo',
+        onAction: () {},
+        duration: const Duration(seconds: 8));
+    await tester.pump();
+    expect(find.text('Undo'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 9));
+    await tester.pumpAndSettle();
+    expect(find.text('Undo'), findsNothing);
+  });
+}

@@ -183,7 +183,7 @@ void main() {
       expect(find.text('API keys'), findsWidgets);
       expect(find.text('groq (System Env)'), findsOneWidget);
       expect(find.text('ID: key-42'), findsOneWidget);
-      expect(find.text('Managed by Server Env'), findsOneWidget);
+      expect(find.text('Managed by server env'), findsOneWidget);
 
       await tester.tap(find.text('AI memories'));
       await tester.pumpAndSettle();

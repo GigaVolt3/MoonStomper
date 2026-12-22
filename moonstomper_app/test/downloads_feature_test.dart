@@ -82,7 +82,7 @@ void main() {
     expect(find.text('Native App'), findsNothing);
     expect(find.text('Webpage Shell'), findsOneWidget);
     expect(
-      find.text('Download Windows Installer (.exe)'),
+      find.text('Download Windows installer (.exe)'),
       findsOneWidget,
     );
   });

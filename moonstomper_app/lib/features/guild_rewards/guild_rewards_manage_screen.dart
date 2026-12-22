@@ -1314,7 +1314,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                   _tabs(),
                   const SizedBox(height: AppSpacing.md),
                   if (_weeks.isNotEmpty)
-                    DropdownButtonFormField<String>(
+                    DropdownButtonFormField<String>(isExpanded: true, 
                       initialValue: _weekKey,
                       decoration: const InputDecoration(labelText: 'Week'),
                       items: _weeks

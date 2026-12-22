@@ -389,7 +389,9 @@ class _PersonalScreenState extends State<PersonalScreen> {
               ],
             ),
             const SizedBox(height: 12),
-            Row(
+            Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: <Widget>[
                 Text(
                   'Added ${Formatters.timeAgo(key.addedAt)}',
@@ -399,7 +401,6 @@ class _PersonalScreenState extends State<PersonalScreen> {
                         .colorScheme.onSurface.withValues(alpha: 0.6),
                   ),
                 ),
-                const Spacer(),
                 if (!key.isSystemManaged) ...<Widget>[
                   TextButton(
                     onPressed: () => _toggleKey(key),
@@ -412,7 +413,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
                   ),
                 ] else
                   const Text(
-                    'Managed by Server Env',
+                    'Managed by server env',
                     style: TextStyle(fontStyle: FontStyle.italic, fontSize: 12),
                   ),
               ],
@@ -441,7 +442,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
                 Icon(Icons.psychology_outlined,
                     size: 48, color: AppColors.textMuted),
                 SizedBox(height: 8),
-                Text('No Memories Yet'),
+                Text('No memories yet'),
                 SizedBox(height: 4),
                 Text(
                   'Chat with MoonStomper and it will start remembering facts about you.',
@@ -555,7 +556,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    const Text('Top 5 Commands',
+                    const Text('Top 5 commands',
                         style: AppTypography.bold),
                     const SizedBox(height: 6),
                     ...overview.topCommands.take(5).map(

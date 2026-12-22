@@ -385,7 +385,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                                     alignment: WrapAlignment.center,
                                     children: [
                                       _PromptChip(
-                                        text: 'Best weapons for Wudang Sect?',
+                                        text: 'Best weapons for Wudang sect?',
                                         onTap: (t) {
                                           _promptController.text = t;
                                           _sendPrompt();
@@ -393,14 +393,14 @@ class _AiChatScreenState extends State<AiChatScreen> {
                                       ),
                                       _PromptChip(
                                         text:
-                                            'How does Inner Ways synergy work?',
+                                            'How does inner ways synergy work?',
                                         onTap: (t) {
                                           _promptController.text = t;
                                           _sendPrompt();
                                         },
                                       ),
                                       _PromptChip(
-                                        text: 'Guild War strategies and roles',
+                                        text: 'Guild war strategies and roles',
                                         onTap: (t) {
                                           _promptController.text = t;
                                           _sendPrompt();

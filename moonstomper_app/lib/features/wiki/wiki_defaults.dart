@@ -4,7 +4,7 @@ import '../../models/wiki_model.dart';
 final List<WikiPageModel> wikiDefaultStarterPages = <WikiPageModel>[
   const WikiPageModel(
     slug: 'combat-mastery-basics',
-    title: 'Combat Mastery & Deflection Timing',
+    title: 'Combat mastery & deflection timing',
     category: 'Combat Guides',
     content: '''# Wuxia Combat Mastery & Deflection Timing
 
@@ -23,7 +23,7 @@ In **Where Winds Meet**, martial combat balances fluid offense with precise defe
   ),
   const WikiPageModel(
     slug: 'qinggong-rooftop-traversal',
-    title: 'Qinggong Rooftop & Water Traversal',
+    title: 'Qinggong rooftop & water traversal',
     category: 'Exploration',
     content: '''# Qinggong Rooftop & Water Traversal
 
@@ -42,7 +42,7 @@ Combine Qinggong sprint with rope darts to ascend sheer cliff faces in seconds.'
   ),
   const WikiPageModel(
     slug: 'five-dynasties-jianghu-sects',
-    title: 'Five Dynasties Jianghu Sects',
+    title: 'Five Dynasties Jianghu sects',
     category: 'Lore & Sects',
     content: '''# The Great Jianghu Sects
 
@@ -62,7 +62,7 @@ Allegiance with specific factions unlocks unique martial art scripture scrolls a
 ];
 
 const List<WikiCategoryModel> wikiDefaultCategories = <WikiCategoryModel>[
-  WikiCategoryModel(id: 'combat', name: 'Combat Guides', pageCount: 1),
+  WikiCategoryModel(id: 'combat', name: 'Combat guides', pageCount: 1),
   WikiCategoryModel(id: 'exploration', name: 'Exploration', pageCount: 1),
-  WikiCategoryModel(id: 'lore', name: 'Lore & Sects', pageCount: 1),
+  WikiCategoryModel(id: 'lore', name: 'Lore & sects', pageCount: 1),
 ];

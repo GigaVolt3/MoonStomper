@@ -157,7 +157,7 @@ class OwnerClusterTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Render Failover Chain & Smart Routing',
+                    const Text('Render failover chain & smart routing',
                         style: TextStyle(
                             fontWeight: FontWeight.w600, fontSize: 16)),
                     const SizedBox(height: 12),
@@ -169,7 +169,7 @@ class OwnerClusterTab extends StatelessWidget {
                     Wrap(
                       children: [
                         AppButton(
-                          label: 'Trigger Failover Health Check',
+                          label: 'Trigger failover health check',
                           icon: Icons.sync,
                           variant: AppButtonVariant.outline,
                           onPressed: onProbeCluster,
@@ -213,10 +213,10 @@ class OwnerServersTab extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Authorized Guild Clusters',
+                    const Text('Servers using the bot',
                         style: AppTypography.heading16Bold),
                     AppBadge(
-                        label: '${servers.length} SERVERS',
+                        label: '${servers.length} ${servers.length == 1 ? 'server' : 'servers'}',
                         variant: AppBadgeVariant.gold),
                   ],
                 ),
@@ -224,7 +224,7 @@ class OwnerServersTab extends StatelessWidget {
                 if (servers.isEmpty) ...[
                   const EmptyState(
                       icon: Icons.dns,
-                      title: 'No Servers',
+                      title: 'No servers',
                       message: 'No joined Discord servers discovered.'),
                 ] else ...[
                   ListView.separated(
@@ -324,7 +324,7 @@ class OwnerDatabaseTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('GitHub Database Cloud Persistence',
+                    const Text('GitHub database cloud persistence',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 12),
                     Text(
@@ -335,7 +335,7 @@ class OwnerDatabaseTab extends StatelessWidget {
                     Row(
                       children: [
                         AppButton(
-                          label: 'Trigger Immediate GitHub Sync',
+                          label: 'Trigger immediate GitHub sync',
                           icon: Icons.cloud_upload,
                           variant: AppButtonVariant.primary,
                           onPressed: onForceSync,
@@ -525,7 +525,7 @@ class OwnerInsightsTab extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        const Text('Bot & System Status',
+                        const Text('Bot & system status',
                             style: AppTypography.heading16Bold),
                         const SizedBox(height: 12),
                         Wrap(
@@ -588,7 +588,7 @@ class OwnerInsightsTab extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        const Text('Contributed API Keys',
+                        const Text('Contributed API keys',
                             style: AppTypography.heading16Bold),
                         const SizedBox(height: 8),
                         if (ownerKeys.isEmpty)
@@ -599,12 +599,14 @@ class OwnerInsightsTab extends StatelessWidget {
                               title: Text(
                                 OwnerParsers.text(key, 'id', OwnerParsers.text(key, 'key_id', 'unknown')),
                               ),
-                              subtitle: Text(
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Text(
                                 '${OwnerParsers.text(key, 'provider', 'groq')} • '
                                 '${OwnerParsers.text(key, 'status', 'unknown')}',
                               ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
+                                  Wrap(
                                 children: <Widget>[
                                   TextButton(
                                     onPressed: () => onKeyAction(
@@ -620,6 +622,8 @@ class OwnerInsightsTab extends StatelessWidget {
                                     ),
                                     child: const Text('Restore'),
                                   ),
+                                ],
+                              ),
                                 ],
                               ),
                             ),

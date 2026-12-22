@@ -114,7 +114,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
           final TextEditingController noteCtrl = TextEditingController();
           return AlertDialog(
             backgroundColor: AppColors.surface,
-            title: Text('Request to Join $serverName', style: AppTypography.bold),
+            title: Text('Request to join $serverName', style: AppTypography.bold),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -140,7 +140,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                 child: Text('Cancel', style: AppTypography.mutedText),
               ),
               AppButton(
-                label: 'Submit Request',
+                label: 'Submit request',
                 variant: AppButtonVariant.primary,
                 onPressed: () => Navigator.of(ctx).pop(noteCtrl.text.trim()),
               ),
@@ -249,7 +249,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                     children: [
                       Icon(Icons.explore, color: AppColors.gold, size: 24),
                       SizedBox(width: 10),
-                      Text('Discover Servers', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                      Text('Discover servers', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
                     ],
                   ),
                   IconButton(
@@ -301,7 +301,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                         : _filteredServers.isEmpty
                         ? const EmptyState(
                             icon: Icons.search_off,
-                            title: 'No Servers Found',
+                            title: 'No servers found',
                             message: 'No Discord servers matched your search query.',
                           )
                         : ListView.separated(
@@ -397,7 +397,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                                         ),
                                         const SizedBox(height: 4),
                                         Text(
-                                          '$memberCount members • Bot active',
+                                          '$memberCount members',
                                           style: AppTypography.caption12Muted,
                                         ),
                                       ],
@@ -421,7 +421,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                                       );
                                     } else if (userStatus == 'pending') {
                                       actionButtonWidget = AppButton(
-                                        label: 'Cancel Request',
+                                        label: 'Cancel request',
                                         icon: Icons.cancel_outlined,
                                         variant: AppButtonVariant.outline,
                                         isLoading: isProcessing,
@@ -429,7 +429,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                                       );
                                     } else if (userStatus == 'approved' && inviteUrl != null) {
                                       actionButtonWidget = AppButton(
-                                        label: 'Open Invite',
+                                        label: 'Open invite',
                                         icon: Icons.open_in_new,
                                         variant: AppButtonVariant.primary,
                                         onPressed: () =>
@@ -443,7 +443,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                                       );
                                     } else if (policyType == 'allow_automatically') {
                                       actionButtonWidget = AppButton(
-                                        label: 'Join Server',
+                                        label: 'Join server',
                                         icon: Icons.login,
                                         variant: AppButtonVariant.primary,
                                         isLoading: isProcessing,
@@ -451,7 +451,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                                       );
                                     } else {
                                       actionButtonWidget = AppButton(
-                                        label: 'Request to Join',
+                                        label: 'Request to join',
                                         icon: Icons.how_to_reg,
                                         variant: AppButtonVariant.primary,
                                         isLoading: isProcessing,

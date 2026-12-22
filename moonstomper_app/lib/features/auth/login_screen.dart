@@ -272,7 +272,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 14),
                 AppTextField(
-                  label: 'Discord Username',
+                  label: 'Discord username',
                   hint: 'your_discord_username',
                   controller: _siIdentifierController,
                   prefixIcon: const Icon(Icons.person_outline),
@@ -753,7 +753,7 @@ class _LoginScreenState extends State<LoginScreen> {
             child: OutlinedButton.icon(
               onPressed: _copyDiscordLoginLink,
               icon: const Icon(Icons.link, size: 15),
-              label: const Text('Copy Browser Link'),
+              label: const Text('Copy browser link'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppColors.goldLight,
                 side: BorderSide(color: AppColors.gold.withValues(alpha: 0.5)),
@@ -772,7 +772,7 @@ class _LoginScreenState extends State<LoginScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Text(
-          'Reset Password',
+          'Reset password',
           style: AppTypography.heading16Bold,
           textAlign: TextAlign.center,
         ),
@@ -784,14 +784,14 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         const SizedBox(height: 14),
         AppTextField(
-          label: 'Discord ID or Username',
+          label: 'Discord ID or username',
           hint: '123456789012345678 or wanderer',
           controller: _rpDiscordController,
           prefixIcon: const Icon(Icons.badge_outlined),
         ),
         const SizedBox(height: 14),
         AppButton(
-          label: 'Send Reset Code',
+          label: 'Send reset code',
           icon: Icons.send_outlined,
           isLoading: _isAccountBusy,
           onPressed: _handleResetRequest,
@@ -981,7 +981,7 @@ class _LoginScreenState extends State<LoginScreen> {
           if (isReset) ...[
             const SizedBox(height: 14),
             AppTextField(
-              label: 'New Password',
+              label: 'New password',
               hint: '8+ characters',
               controller: _otpNewPassController,
               obscureText: true,
@@ -989,7 +989,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             const SizedBox(height: 10),
             AppTextField(
-              label: 'Confirm New Password',
+              label: 'Confirm new password',
               hint: 'Repeat new password',
               controller: _otpNewPass2Controller,
               obscureText: true,
@@ -998,7 +998,7 @@ class _LoginScreenState extends State<LoginScreen> {
           ],
           const SizedBox(height: 16),
           AppButton(
-            label: 'Verify & Continue',
+            label: 'Verify & continue',
             icon: Icons.verified_user_outlined,
             isLoading: _isAccountBusy,
             onPressed: _handleOtpVerify,

@@ -716,7 +716,7 @@ class _WikiScreenState extends State<WikiScreen> {
           children: [
             Icon(Icons.warning_amber_rounded, color: AppColors.crimson),
             SizedBox(width: 8),
-            Text('Delete Guide', style: AppTypography.bold),
+            Text('Delete guide', style: AppTypography.bold),
           ],
         ),
         content: Text(
@@ -783,7 +783,7 @@ class _WikiScreenState extends State<WikiScreen> {
                   : AppColors.lightBorder,
             ),
           ),
-          title: const Text('Create New Wiki Category',
+          title: const Text('Create new wiki category',
               style: AppTypography.heading16Bold),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -795,7 +795,7 @@ class _WikiScreenState extends State<WikiScreen> {
                 const SizedBox(height: 8),
               ],
               AppTextField(
-                label: 'Category Name *',
+                label: 'Category name *',
                 hint: 'e.g. Boss Strategies, Weapon Builds',
                 controller: catCtrl,
               ),

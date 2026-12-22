@@ -113,7 +113,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                           build: _info!.pc,
                           description:
                               'Windows app with events, brackets, chat and voice.',
-                          actionLabel: 'Download Windows Installer (.exe)',
+                          actionLabel: 'Download Windows installer (.exe)',
                           url: _info!.pcUrl,
                           steps: const <String>[
                             'Run MoonStomper-Setup.exe (per-user install, no admin prompt).',
@@ -164,7 +164,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                               ),
                               const SizedBox(height: 16),
                               AppButton(
-                                label: 'Open Web App',
+                                label: 'Open web app',
                                 icon: Icons.open_in_new,
                                 variant: AppButtonVariant.secondary,
                                 onPressed: () => _open(

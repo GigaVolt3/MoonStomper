@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/utils/formatters.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../models/tournament_model.dart';
@@ -41,8 +42,10 @@ class TournamentSwitcherBar extends StatelessWidget {
         spacing: 12,
         runSpacing: 10,
         children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
             children: [
               InkWell(
                 onTap: onBackToList,
@@ -59,24 +62,25 @@ class TournamentSwitcherBar extends StatelessWidget {
                     children: [
                       Icon(Icons.arrow_back, size: 15, color: AppColors.gold),
                       SizedBox(width: 6),
-                      Text(
+                      Flexible(
+                        child: Text(
                         'All tournaments',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: AppColors.text,
                         ),
-                      ),
+                      )),
                     ],
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
-              Icon(Icons.emoji_events, color: AppColors.gold, size: 20),
-              const SizedBox(width: 8),
               if (availableTournaments.length > 1)
-                DropdownButtonHideUnderline(
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 360),
+                  child: DropdownButtonHideUnderline(
                   child: DropdownButton<String>(
+                    isExpanded: true,
                     value: availableTournaments
                             .any((t) => t.eventId == current.eventId)
                         ? current.eventId
@@ -91,13 +95,16 @@ class TournamentSwitcherBar extends StatelessWidget {
                       return DropdownMenuItem<String>(
                         value: t.eventId,
                         child: Text(
-                            '${t.title} (${tournamentStatusLabel(t.status)})'),
+                            '${t.title} (${tournamentStatusLabel(t.status)})',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis),
                       );
                     }).toList(),
                     onChanged: (val) {
                       if (val != null) onSwitch(val);
                     },
                   ),
+                ),
                 )
               else
                 Text(
@@ -128,7 +135,7 @@ class TournamentSwitcherBar extends StatelessWidget {
               IconButton(
                 icon: Icon(Icons.refresh,
                     size: 20, color: AppColors.textSecondary),
-                tooltip: 'Refresh Bracket',
+                tooltip: 'Refresh bracket',
                 onPressed: onRefresh,
               ),
             ],
@@ -234,7 +241,7 @@ class TournamentHeroHeader extends StatelessWidget {
                     alignment: Alignment.centerLeft,
                     child: ElevatedButton.icon(
                       icon: const Icon(Icons.how_to_reg_outlined, size: 16),
-                      label: const Text('Register / Edit registration',
+                      label: const Text('Register / edit registration',
                           style: TextStyle(
                               fontSize: 14, fontWeight: FontWeight.w700)),
                       style: ElevatedButton.styleFrom(
@@ -284,7 +291,7 @@ class TournamentHeroHeader extends StatelessWidget {
                             AppColors.azure),
                         _buildMetaItem(
                             'Registered',
-                            '${tourney.participants.length} players',
+                            Formatters.count(tourney.participants.length, 'player'),
                             AppColors.jade),
                         _buildMetaItem(
                             'Reward',

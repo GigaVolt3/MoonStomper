@@ -98,18 +98,18 @@ void main() {
 
     // L2: Discord is primary; username/password lives in a sheet.
     expect(find.text('Continue with Discord'), findsOneWidget);
-    expect(find.text('Discord Username'), findsNothing);
+    expect(find.text('Discord username'), findsNothing);
     expect(find.text('Verify with Discord ID'), findsNothing);
 
     await tester.tap(find.text('Use password'));
     await tester.pumpAndSettle();
-    expect(find.text('Discord Username'), findsOneWidget);
+    expect(find.text('Discord username'), findsOneWidget);
     expect(find.text('Sign in'), findsOneWidget);
     expect(find.text('Forgot password'), findsOneWidget);
 
     await tester.tap(find.text('Forgot password'));
     await tester.pumpAndSettle();
-    expect(find.text('Send Reset Code'), findsOneWidget);
+    expect(find.text('Send reset code'), findsOneWidget);
 
     await tester.tap(find.text('Back to sign in'));
     await tester.pumpAndSettle();
@@ -127,8 +127,8 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('Quick Password Login'), findsOneWidget);
-    expect(find.text('New Password (min 8 chars)'), findsOneWidget);
+    expect(find.text('Quick password login'), findsOneWidget);
+    expect(find.text('New password (min 8 chars)'), findsOneWidget);
     expect(find.text('Send OTP to Discord'), findsOneWidget);
   });
 

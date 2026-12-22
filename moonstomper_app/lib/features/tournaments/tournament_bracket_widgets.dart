@@ -66,9 +66,9 @@ class _TournamentBracketViewState extends State<TournamentBracketView> {
         alignment: Alignment.center,
         child: EmptyState(
           icon: Icons.account_tree_outlined,
-          title: 'Tournament Roster Forming',
+          title: 'No bracket yet',
           message:
-              'This tournament currently has ${tourney.participants.length} registered wanderers.\nMatch brackets and seedings will be generated once registrations conclude.',
+              '${tourney.participants.length} signed up so far. The bracket appears when registration closes.',
         ),
       );
     }
@@ -243,7 +243,7 @@ class TournamentMatchesView extends StatelessWidget {
         alignment: Alignment.center,
         child: const EmptyState(
           icon: Icons.sports_martial_arts,
-          title: 'No Matches Scheduled',
+          title: 'No matches scheduled',
           message:
               'The match schedule will be populated once registrations close.',
         ),
@@ -571,7 +571,7 @@ class TournamentMatchCard extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Text('Declare Winner: ',
+                  Text('Declare winner: ',
                       style: TextStyle(
                           fontSize: 12, color: AppColors.textSecondary)),
                   const SizedBox(width: 8),
@@ -756,7 +756,7 @@ class TournamentStandingsView extends StatelessWidget {
         alignment: Alignment.center,
         child: const EmptyState(
           icon: Icons.leaderboard_outlined,
-          title: 'No Standings Recorded',
+          title: 'No standings recorded',
           message:
               'Standings will update in real time as match outcomes are confirmed.',
         ),
@@ -1241,7 +1241,7 @@ class TournamentArchiveView extends StatelessWidget {
         alignment: Alignment.center,
         child: const EmptyState(
           icon: Icons.history_edu_outlined,
-          title: 'No Completed Tournaments in Archive',
+          title: 'No completed tournaments in archive',
           message:
               'Historical brackets and champions will be permanently preserved here upon tournament conclusion.',
         ),

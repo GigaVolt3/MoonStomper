@@ -256,7 +256,7 @@ class MessagesDetailsPane extends StatelessWidget {
                 ],
                 if (isGroup) ...[
                   const SizedBox(height: 18),
-                  const _SectionHeader(title: 'Group Invite'),
+                  const _SectionHeader(title: 'Group invite'),
                   const SizedBox(height: 8),
                   if (conv.inviteCode != null && conv.inviteCode!.isNotEmpty)
                     Container(
@@ -294,13 +294,13 @@ class MessagesDetailsPane extends StatelessWidget {
                                   );
                                 },
                                 icon: const Icon(Icons.copy, size: 14),
-                                label: const Text('Copy Link'),
+                                label: const Text('Copy link'),
                               ),
                               if (isAdmin)
                                 OutlinedButton.icon(
                                   onPressed: () => controller.rotateInvite(),
                                   icon: const Icon(Icons.refresh, size: 14),
-                                  label: const Text('New Link'),
+                                  label: const Text('New link'),
                                 ),
                             ],
                           ),
@@ -321,7 +321,7 @@ class MessagesDetailsPane extends StatelessWidget {
                 ],
                 const SizedBox(height: 18),
                 _SectionHeader(
-                  title: 'Pinned Messages',
+                  title: 'Pinned messages',
                   count: controller.detailsPins.length,
                 ),
                 const SizedBox(height: 8),
@@ -371,7 +371,7 @@ class MessagesDetailsPane extends StatelessWidget {
                   }),
                 const SizedBox(height: 18),
                 _SectionHeader(
-                  title: 'Shared Media & Files',
+                  title: 'Shared media & files',
                   count: controller.detailsMedia.length,
                 ),
                 const SizedBox(height: 8),
@@ -455,7 +455,7 @@ class MessagesDetailsPane extends StatelessWidget {
                 if (isGroup) ...[
                   const SizedBox(height: 20),
                   AppButton(
-                    label: 'Leave Group',
+                    label: 'Leave group',
                     icon: Icons.logout,
                     variant: AppButtonVariant.danger,
                     onPressed: () async {
@@ -486,7 +486,7 @@ class MessagesDetailsPane extends StatelessWidget {
     final String? next = await showDialog<String>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('Rename Group'),
+        title: const Text('Rename group'),
         content: TextField(
           controller: input,
           maxLength: 64,
@@ -515,7 +515,7 @@ class MessagesDetailsPane extends StatelessWidget {
     final String? next = await showDialog<String>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('Group Avatar URL'),
+        title: const Text('Group avatar URL'),
         content: TextField(
           controller: input,
           maxLength: 500,

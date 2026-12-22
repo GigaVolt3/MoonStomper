@@ -288,7 +288,7 @@ void main() {
 
     await tester.pumpWidget(list());
     expect(tester.takeException(), isNull);
-    expect(find.text('Game Wiki'), findsNothing);
+    expect(find.text('Game wiki'), findsNothing);
     expect(find.text('Write a guide'), findsNothing);
     expect(find.text('Media'), findsNothing);
     expect(find.text('New category'), findsNothing);

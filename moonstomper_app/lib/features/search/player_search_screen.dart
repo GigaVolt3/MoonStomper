@@ -149,7 +149,7 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'Where Winds Meet Player Directory',
+                'Where Winds Meet player directory',
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 4),
@@ -226,7 +226,7 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
               if (_hasSearched && _results.isEmpty && !_isSearching) ...[
                 const EmptyState(
                   icon: Icons.person_off,
-                  title: 'No Wanderers Found',
+                  title: 'No wanderers found',
                   message: 'No players matched your search criteria. Check your spelling or try searching by weapon.',
                 ),
               ] else if (_results.isNotEmpty) ...[

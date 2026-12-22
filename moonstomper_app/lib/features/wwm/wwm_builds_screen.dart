@@ -1877,7 +1877,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
                 const SizedBox(height: 10),
                 _choiceDropdown(
                   dark: dark,
-                  label: 'Food (Physical Attack)',
+                  label: 'Food (physical attack)',
                   value: current.food,
                   choices: kWwmFoodChoices,
                   onChanged: (String? v) {
@@ -1892,7 +1892,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
                 ),
                 _choiceDropdown(
                   dark: dark,
-                  label: 'Food (Endurance)',
+                  label: 'Food (endurance)',
                   value: current.enduranceFood,
                   choices: kWwmEnduranceFoodChoices,
                   onChanged: (String? v) {
@@ -1952,7 +1952,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
                 ),
                 _choiceDropdown(
                   dark: dark,
-                  label: 'Bow/Ring Set',
+                  label: 'Bow/ring set',
                   value: current.bowRingSet,
                   choices: kWwmBowRingChoices,
                   onChanged: (String? v) {
@@ -1968,7 +1968,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
                 const SizedBox(height: 4),
                 _setSection(
                   dark: dark,
-                  title: 'Weapon Set (pieces)',
+                  title: 'Weapon set (pieces)',
                   addLabel: 'Add weapon set',
                   names: kWwmWeaponSetNames,
                   sets: current.weaponSets,
@@ -1980,7 +1980,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
                 ),
                 _setSection(
                   dark: dark,
-                  title: 'Armor Set (pieces)',
+                  title: 'Armor set (pieces)',
                   addLabel: 'Add armor set',
                   names: kWwmArmorSetNames,
                   sets: current.armorSets,
@@ -2071,8 +2071,6 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
                 ),
 
                 value: _controller.autoFetch,
-
-                activeThumbColor: AppColors.gold,
 
                 activeTrackColor: AppColors.gold.withValues(alpha: 0.4),
 

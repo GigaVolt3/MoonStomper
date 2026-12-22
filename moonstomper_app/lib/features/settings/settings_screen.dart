@@ -346,7 +346,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   children: <Widget>[
                     const Expanded(
                       child: Text(
-                        'Update Settings',
+                        'Update settings',
                         style: AppTypography.heading16Bold,
                       ),
                     ),
@@ -487,7 +487,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             else if (status == UpdateStatus.readyToInstall) ...<Widget>[
               if (_updateService.needsInstallPermission)
                 AppButton(
-                  label: 'Allow Unknown Apps',
+                  label: 'Allow unknown apps',
                   icon: Icons.admin_panel_settings,
                   variant: AppButtonVariant.secondary,
                   onPressed: _updateService.openInstallPermissionSettings,

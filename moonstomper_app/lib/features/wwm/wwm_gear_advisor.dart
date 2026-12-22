@@ -937,7 +937,7 @@ _SwapTarget? _bossSwapTarget(WwmAffix affix, double q, Set<String> allowed) {
   final double maxRaw = raw / q;
   return _SwapTarget(
     key: 'vsBossDmg',
-    label: 'Boss DMG Boost',
+    label: 'Boss DMG boost',
     affixId: '${id - 1}',
     rawValue: maxRaw,
     tier: 3,

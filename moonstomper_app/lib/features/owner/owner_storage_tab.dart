@@ -96,7 +96,7 @@ class OwnerStorageTab extends StatelessWidget {
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Global 8 GB Persistent Storage Cap',
+                            Text('Global 8 GB persistent storage cap',
                                 style: AppTypography.heading16Bold),
                             SizedBox(height: 4),
                             Text(
@@ -158,10 +158,10 @@ class OwnerStorageTab extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Detected Storage Locations',
+                        const Text('Detected storage locations',
                             style: AppTypography.heading15Bold),
                         AppButton(
-                          label: 'Reconcile GitHub Storage',
+                          label: 'Reconcile GitHub storage',
                           icon: Icons.sync,
                           variant: AppButtonVariant.outline,
                           isLoading: isReconciling,
@@ -197,7 +197,7 @@ class OwnerStorageTab extends StatelessWidget {
                                     style: AppTypography.label12MutedSemiBold)),
                             Padding(
                                 padding: AppSpacing.v8,
-                                child: Text('Repository / Target',
+                                child: Text('Repository / target',
                                     style: AppTypography.label12MutedSemiBold)),
                             Padding(
                                 padding: AppSpacing.v8,
@@ -279,7 +279,7 @@ class OwnerStorageTab extends StatelessWidget {
                   IconButton(
                     icon: Icon(Icons.refresh,
                         color: AppColors.textSecondary),
-                    tooltip: 'Refresh Inventory',
+                    tooltip: 'Refresh inventory',
                     onPressed: onRefresh,
                   ),
                 ],
@@ -329,7 +329,7 @@ class OwnerStorageTab extends StatelessWidget {
               ] else if (mediaFiles.isEmpty) ...[
                 const EmptyState(
                   icon: Icons.folder_open,
-                  title: 'No Media Files Found',
+                  title: 'No media files found',
                   message:
                       'No persistent media files match the selected folder and search filters.',
                 ),
