@@ -11,6 +11,8 @@ import { getMessagingHub } from '../../services/messagingHub.js';
 import {
   MessagingError,
   addGroupMember,
+  blockUser,
+  blockedUserIdsFor,
   canUseUpload,
   conversationMemberIds,
   createDirectConversation,
@@ -22,8 +24,10 @@ import {
   getInvitePreview,
   getMessageForUser,
   getUnreadTotal,
+  isBlockedBetween,
   joinByInviteCode,
   leaveGroup,
+  listBlocks,
   listConversationMedia,
   listConversations,
   listMessages,
@@ -38,6 +42,7 @@ import {
   sendMessage,
   setGroupMemberRole,
   toggleReaction,
+  unblockUser,
   unpinMessage,
   updateGroup
 } from '../../services/messaging.js';
@@ -229,8 +234,9 @@ export function registerMessagingRoutes(app, deps = {}) {
       const senderId = String(message.sender.id);
       const senderName = message.sender.displayName || message.sender.username || 'Member';
       const memberIds = await conversationMemberIds(conversationId);
+      const blockedIds = await blockedUserIdsFor(senderId).catch(() => new Set());
       const recipients = [...new Set(memberIds.map(String))]
-        .filter((id) => id && id !== senderId);
+        .filter((id) => id && id !== senderId && !blockedIds.has(id));
       if (!recipients.length) return;
 
       let conversationType = 'dm';
@@ -284,8 +290,9 @@ export function registerMessagingRoutes(app, deps = {}) {
     callNotifyAt.set(throttleKey, now);
 
     const memberIds = await conversationMemberIds(conversationId);
+    const blockedIds = await blockedUserIdsFor(callerId).catch(() => new Set());
     const recipients = [...new Set(memberIds.map(String))]
-      .filter((id) => id && id !== callerId);
+      .filter((id) => id && id !== callerId && !blockedIds.has(id));
     if (!recipients.length) return 0;
 
     const isGroup = conversation.type === 'group';
@@ -308,13 +315,6 @@ export function registerMessagingRoutes(app, deps = {}) {
       }
     })));
     const sent = results.filter((r) => r.status === 'fulfilled').length;
-    if (sent > 0) {
-      emitConversation(conversationId, {
-        type: 'call.started',
-        conversationId,
-        caller: { id: callerId, displayName: callerName }
-      });
-    }
     return sent;
   }
 
@@ -340,72 +340,173 @@ export function registerMessagingRoutes(app, deps = {}) {
     }
   }).single('file');
 
-  app.post('/api/messages/uploads', requireAppAccount, (req, res) => {
-    upload(req, res, async (err) => {
-      if (err) {
-        if (err instanceof multer.MulterError) {
-          if (err.code !== 'LIMIT_FILE_SIZE') console.warn('[Messages] Upload failed:', err.message);
-          const message = err.code === 'LIMIT_FILE_SIZE'
-            ? 'Files must be 25 MB or smaller.'
-            : 'Upload failed. Check the file and try again.';
-          return res.status(400).json({ error: message, code: err.code });
-        }
-        return sendMessagingError(res, err);
-      }
-      if (!req.file) return res.status(400).json({ error: 'No file uploaded.' });
+  // Waiting uploads are on disk, not in memory; people send several pictures at once.
+  const MAX_UPLOAD_QUEUE = deps.maxUploadQueue ?? 20;
+  let activeUploads = 0;
+  const uploadWaiters = [];
 
-      const filePath = req.file.path;
+  function acquireUploadSlot(req, res) {
+    if (res.destroyed || res.writableEnded) return Promise.resolve(null);
+    if (activeUploads === 0 && uploadWaiters.length === 0) {
+      activeUploads += 1;
+      return Promise.resolve(true);
+    }
+    if (uploadWaiters.length >= MAX_UPLOAD_QUEUE) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const waiter = { req, res, settled: false, onClose: null, finish: null };
+      waiter.finish = (value) => {
+        if (waiter.settled) return;
+        waiter.settled = true;
+        if (waiter.onClose) {
+          try { res.removeListener('close', waiter.onClose); } catch {}
+        }
+        resolve(value);
+      };
+      waiter.onClose = () => {
+        const index = uploadWaiters.indexOf(waiter);
+        if (index >= 0) uploadWaiters.splice(index, 1);
+        waiter.finish(null);
+      };
+      res.once('close', waiter.onClose);
+      uploadWaiters.push(waiter);
+      if (res.destroyed || res.writableEnded) waiter.onClose();
+    });
+  }
+
+  function releaseUploadSlot() {
+    activeUploads = Math.max(0, activeUploads - 1);
+    while (uploadWaiters.length) {
+      const next = uploadWaiters.shift();
+      if (!next) break;
+      if (next.settled || next.res.destroyed || next.res.writableEnded) {
+        next.finish(null);
+        continue;
+      }
+      activeUploads += 1;
+      next.finish(true);
+      return;
+    }
+  }
+
+  async function finishUpload(req, res, err) {
+    if (err) {
+      if (err instanceof multer.MulterError) {
+        if (err.code !== 'LIMIT_FILE_SIZE') console.warn('[Messages] Upload failed:', err.message);
+        const message = err.code === 'LIMIT_FILE_SIZE'
+          ? 'Files must be 25 MB or smaller.'
+          : 'Upload failed. Check the file and try again.';
+        return res.status(400).json({ error: message, code: err.code });
+      }
+      return sendMessagingError(res, err);
+    }
+    if (!req.file) return res.status(400).json({ error: 'No file uploaded.' });
+
+    const filePath = req.file.path;
+    try {
+      const ext = path.extname(req.file.originalname || '').toLowerCase();
+      const head = Buffer.alloc(64);
+      let read = 0;
+      const handle = await fs.promises.open(filePath, 'r');
       try {
-        const ext = path.extname(req.file.originalname || '').toLowerCase();
-        const head = Buffer.alloc(64);
-        let read = 0;
-        const fd = fs.openSync(filePath, 'r');
-        try { read = fs.readSync(fd, head, 0, 64, 0); } finally { fs.closeSync(fd); }
-        const sniffed = sniffContentType(head.subarray(0, read), ext);
-        const hint = String(req.body?.kind || '').toLowerCase();
-        let mime = isAllowedChatMime(sniffed) ? sniffed : null;
-        if (!mime && EXT_MIME[ext]) mime = EXT_MIME[ext];
-        if (!mime && isAllowedChatMime(req.file.mimetype)) mime = req.file.mimetype;
-        if (hint === 'audio' && ext === '.webm') mime = 'audio/webm';
-        if (!mime || !isAllowedChatMime(mime)) {
-          try { fs.unlinkSync(filePath); } catch {}
-          return res.status(400).json({ error: 'That file type is not allowed.', code: 'FILE_TYPE' });
-        }
-
-        const id = crypto.randomUUID();
-        const width = Number(req.body?.width) || null;
-        const height = Number(req.body?.height) || null;
-        const durationMs = Number(req.body?.durationMs) || null;
-        const now = Date.now();
-        await appRun(
-          `INSERT INTO chat_uploads (id, stored_name, filename, mime_type, size_bytes, width, height, duration_ms, uploader_id, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [id, path.basename(filePath), String(req.file.originalname || 'file').slice(0, 180),
-            mime, req.file.size, width, height, durationMs, String(req.appUser.discord_user_id), now]
-        );
-
-        try {
-          await chatFileStore.upload(path.basename(filePath), fs.readFileSync(filePath));
-        } catch (e) {
-          console.warn('[Messages] GitHub chat upload failed, file kept local only:', e.message);
-        }
-
-        return res.json({
-          attachment: {
-            id,
-            filename: String(req.file.originalname || 'file').slice(0, 180),
-            mimeType: mime,
-            sizeBytes: req.file.size,
-            width,
-            height,
-            durationMs,
-            url: `/api/messages/attachments/${id}/file`
-          }
-        });
-      } catch (e) {
-        try { fs.unlinkSync(filePath); } catch {}
-        return sendMessagingError(res, e);
+        const result = await handle.read(head, 0, 64, 0);
+        read = result.bytesRead;
+      } finally {
+        await handle.close();
       }
+      const sniffed = sniffContentType(head.subarray(0, read), ext);
+      const hint = String(req.body?.kind || '').toLowerCase();
+      let mime = isAllowedChatMime(sniffed) ? sniffed : null;
+      if (!mime && EXT_MIME[ext]) mime = EXT_MIME[ext];
+      if (!mime && isAllowedChatMime(req.file.mimetype)) mime = req.file.mimetype;
+      if (hint === 'audio' && ext === '.webm') mime = 'audio/webm';
+      if (!mime || !isAllowedChatMime(mime)) {
+        try { await fs.promises.unlink(filePath); } catch {}
+        return res.status(400).json({ error: 'That file type is not allowed.', code: 'FILE_TYPE' });
+      }
+
+      const id = crypto.randomUUID();
+      const width = Number(req.body?.width) || null;
+      const height = Number(req.body?.height) || null;
+      const durationMs = Number(req.body?.durationMs) || null;
+      const now = Date.now();
+      await appRun(
+        `INSERT INTO chat_uploads (id, stored_name, filename, mime_type, size_bytes, width, height, duration_ms, uploader_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, path.basename(filePath), String(req.file.originalname || 'file').slice(0, 180),
+          mime, req.file.size, width, height, durationMs, String(req.appUser.discord_user_id), now]
+      );
+
+      try {
+        let payload = await fs.promises.readFile(filePath);
+        try {
+          await chatFileStore.upload(path.basename(filePath), payload);
+        } finally {
+          payload = null;
+        }
+      } catch (e) {
+        console.warn('[Messages] GitHub chat upload failed, file kept local only:', e.message);
+      }
+
+      return res.json({
+        attachment: {
+          id,
+          filename: String(req.file.originalname || 'file').slice(0, 180),
+          mimeType: mime,
+          sizeBytes: req.file.size,
+          width,
+          height,
+          durationMs,
+          url: `/api/messages/attachments/${id}/file`
+        }
+      });
+    } catch (e) {
+      try { await fs.promises.unlink(filePath); } catch {}
+      return sendMessagingError(res, e);
+    }
+  }
+
+  async function handleMulterDone(req, res, err) {
+    if (err) {
+      if (req.file?.path) {
+        try { await fs.promises.unlink(req.file.path); } catch {}
+      }
+      return finishUpload(req, res, err);
+    }
+    if (!req.file) return finishUpload(req, res, null);
+
+    const acquired = await acquireUploadSlot(req, res);
+    if (acquired !== true) {
+      try { await fs.promises.unlink(req.file.path); } catch {}
+      if (acquired === false && !res.destroyed && !res.writableEnded) {
+        res.setHeader('Retry-After', '5');
+        return res.status(503).json({ error: 'Uploads are busy. Try again shortly.', code: 'UPLOAD_BUSY' });
+      }
+      return undefined;
+    }
+    if (res.destroyed || res.writableEnded) {
+      try { await fs.promises.unlink(req.file.path); } catch {}
+      releaseUploadSlot();
+      return undefined;
+    }
+    try {
+      await finishUpload(req, res, null);
+    } catch (e) {
+      if (!res.headersSent && !res.destroyed) {
+        try { sendMessagingError(res, e); } catch {}
+      }
+    } finally {
+      releaseUploadSlot();
+    }
+    return undefined;
+  }
+
+  app.post('/api/messages/uploads', requireAppAccount, (req, res) => {
+    upload(req, res, (err) => {
+      handleMulterDone(req, res, err).catch(() => {
+        if (!res.headersSent && !res.destroyed) {
+          try { sendMessagingError(res, new Error('Upload failed.')); } catch {}
+        }
+      });
     });
   });
 
@@ -586,6 +687,12 @@ export function registerMessagingRoutes(app, deps = {}) {
   app.post('/api/messages/conversations/:id/call', requireAppAccount, asyncHandler(async (req, res) => {
     const userId = String(req.appUser.discord_user_id);
     const details = await getConversationDetails(req.params.id, userId);
+    if (details.conversation.type === 'dm') {
+      const other = details.members.find((m) => String(m.id) !== userId);
+      if (other && await isBlockedBetween(userId, other.id)) {
+        throw new MessagingError("You can't message this person.", { code: 'BLOCKED', status: 403 });
+      }
+    }
     const caller = details.members.find((m) => String(m.id) === userId);
     const callerName = caller?.displayName || caller?.username || 'Member';
     let notified = 0;
@@ -643,6 +750,21 @@ export function registerMessagingRoutes(app, deps = {}) {
   app.delete('/api/messages/messages/:id/pin', requireAppAccount, asyncHandler(async (req, res) => {
     const result = await unpinMessage(req.params.id, req.appUser.discord_user_id);
     emitConversation(result.conversationId, { type: 'message.unpinned', ...result });
+    res.json(result);
+  }));
+
+  app.get('/api/messages/blocks', requireAppAccount, asyncHandler(async (req, res) => {
+    const blocks = await listBlocks(req.appUser.discord_user_id);
+    res.json({ blocks });
+  }));
+
+  app.post('/api/messages/blocks/:userId', requireAppAccount, asyncHandler(async (req, res) => {
+    const result = await blockUser(req.appUser.discord_user_id, req.params.userId);
+    res.json(result);
+  }));
+
+  app.delete('/api/messages/blocks/:userId', requireAppAccount, asyncHandler(async (req, res) => {
+    const result = await unblockUser(req.appUser.discord_user_id, req.params.userId);
     res.json(result);
   }));
 

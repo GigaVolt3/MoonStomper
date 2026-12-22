@@ -19,7 +19,7 @@ export function createAppAuthMiddleware({ JWT_SECRET, OWNER_ID } = {}) {
     } catch {
       return res.status(401).json({ error: 'Your session has expired. Sign in again.', code: 'INVALID_SESSION' });
     }
-    if (isSessionRevoked(decoded)) {
+    if (isSessionRevoked(decoded, token)) {
       return res.status(401).json({ error: 'Your session has expired. Sign in again.', code: 'INVALID_SESSION' });
     }
     if (decoded?.isTestUser) {
@@ -52,7 +52,7 @@ export function createAppAuthMiddleware({ JWT_SECRET, OWNER_ID } = {}) {
       req.appUser = null;
       return next();
     }
-    if (!decoded || decoded.isTestUser || isSessionRevoked(decoded)) {
+    if (!decoded || decoded.isTestUser || isSessionRevoked(decoded, token)) {
       req.appUser = null;
       return next();
     }

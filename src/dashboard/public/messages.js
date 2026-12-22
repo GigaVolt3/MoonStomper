@@ -44,6 +44,7 @@ const state = {
   detailsMedia: [],
   detailsPins: [],
   detailsLoadedFor: null,
+  blocks: new Set(),
   modalClose: null,
   typingSentAt: 0,
   typingStopTimer: null,
@@ -316,6 +317,41 @@ function renderConversationList() {
     </button>`;
   }).join('');
   refreshIcons();
+}
+
+async function loadBlocks() {
+  try {
+    const data = await api('/api/messages/blocks');
+    state.blocks = new Set((Array.isArray(data.blocks) ? data.blocks : [])
+      .map(item => String(item.userId || item.id || ''))
+      .filter(Boolean));
+  } catch (e) {
+    // Block state only affects the details button; leave the page usable.
+  }
+}
+
+async function blockUser(userId) {
+  if (!userId) return;
+  try {
+    await api('/api/messages/blocks/' + encodeURIComponent(userId), { method: 'POST' });
+    state.blocks.add(String(userId));
+    renderDetails();
+    toast('Blocked. You can no longer message each other.');
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+async function unblockUser(userId) {
+  if (!userId) return;
+  try {
+    await api('/api/messages/blocks/' + encodeURIComponent(userId), { method: 'DELETE' });
+    state.blocks.delete(String(userId));
+    renderDetails();
+    toast('Unblocked.');
+  } catch (error) {
+    toast(error.message, 'error');
+  }
 }
 
 async function loadConversations() {
@@ -1983,6 +2019,8 @@ function renderDetails() {
   }
   const isGroup = conv.type === 'group';
   const admin = isGroup && state.myRole === 'admin';
+  const otherId = !isGroup && conv.otherUser ? String(conv.otherUser.id || '') : '';
+  const otherBlocked = Boolean(otherId && state.blocks.has(otherId));
   const media = state.detailsMedia;
   const pins = state.detailsPins;
   const invite = conv.inviteCode;
@@ -2023,6 +2061,10 @@ function renderDetails() {
     </section>` : `<section class="details-section">
       <h4>Member</h4>
       <div class="details-member-list">${memberRows}</div>
+      ${otherId ? `<div class="details-actions">
+        <button type="button" class="msg-btn${otherBlocked ? '' : ' msg-btn-danger'}" data-daction="${otherBlocked ? 'unblock' : 'block'}" data-user="${escapeHtml(otherId)}"><i data-lucide="${otherBlocked ? 'user-check' : 'user-x'}"></i> ${otherBlocked ? 'Unblock' : 'Block'}</button>
+      </div>
+      <p class="details-empty">${otherBlocked ? "You can't message or call each other while blocked." : 'Blocked people cannot message, call or find you.'}</p>` : ''}
     </section>`}
 
     ${isGroup ? `<section class="details-section" id="details-invite-section">
@@ -2953,6 +2995,8 @@ function bindEvents() {
         else if (action === 'demote') setMemberRole(userId, 'member');
         else if (action === 'copy-invite') copyInvite();
         else if (action === 'rotate-invite') rotateInvite();
+        else if (action === 'block') blockUser(userId);
+        else if (action === 'unblock') unblockUser(userId);
         else if (action === 'lightbox') openLightbox(actionEl.getAttribute('data-url'), actionEl.getAttribute('data-name'));
         else if (action === 'leave') leaveGroup();
         return;
@@ -3146,6 +3190,7 @@ async function init() {
   show($('messages-gate'), false);
   show($('messages-shell'), true);
   renderMe();
+  await loadBlocks();
   try {
     await loadConversations();
   } catch (error) {

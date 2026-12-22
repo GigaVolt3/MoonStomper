@@ -1,7 +1,9 @@
 import Database from 'libsql';
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+import { LRUCache } from 'lru-cache';
 import { markAppChatDirty } from './appChatGithubSync.js';
 
 export { markAppChatDirty };
@@ -159,6 +161,20 @@ export const APP_SCHEMA_SQL = `
     created_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_chat_uploads_uploader ON chat_uploads (uploader_id, created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS user_blocks (
+    blocker_id TEXT NOT NULL,
+    blocked_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (blocker_id, blocked_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_user_blocks_blocked ON user_blocks (blocked_id);
+
+  CREATE TABLE IF NOT EXISTS revoked_sessions (
+    token_key TEXT PRIMARY KEY,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_revoked_sessions_expiry ON revoked_sessions (expires_at);
 `;
 
 let db = null;
@@ -211,6 +227,30 @@ export function isAppDbOpen() {
 
 const sessionCutoffCache = new Map();
 const SESSION_CUTOFF_CACHE_MAX = 5000;
+// Logged-out sessions (by jti and token hash) kept only until token expiry.
+const revokedSessions = new LRUCache({ max: 20000 });
+let revokedLoaded = false;
+
+function ensureRevokedLoaded() {
+  if (revokedLoaded) return;
+  if (!db && !fs.existsSync(getAppChatFile())) return;
+  revokedLoaded = true;
+  try {
+    const handle = getAppDb();
+    const nowSec = Math.floor(Date.now() / 1000);
+    try {
+      handle.prepare('DELETE FROM revoked_sessions WHERE expires_at <= ?').run(nowSec);
+    } catch {}
+    const rows = handle.prepare('SELECT token_key, expires_at FROM revoked_sessions').all();
+    for (const row of rows) {
+      const key = String(row?.token_key || '');
+      const expiresAt = Number(row?.expires_at);
+      if (key && Number.isFinite(expiresAt) && expiresAt > nowSec) {
+        revokedSessions.set(key, expiresAt);
+      }
+    }
+  } catch {}
+}
 
 export function getSessionValidAfter(userId) {
   const uid = String(userId || '').trim();
@@ -246,16 +286,62 @@ export function setSessionValidAfterCache(userId, validAfterSec) {
   sessionCutoffCache.set(uid, value);
 }
 
-export function isSessionRevoked(claims) {
+export function isSessionRevoked(claims, rawToken = null) {
   if (!claims?.userId) return false;
+  ensureRevokedLoaded();
+  const nowSec = Math.floor(Date.now() / 1000);
+  const keyFor = (value) => {
+    const rec = revokedSessions.get(value);
+    if (!rec) return false;
+    if (rec <= nowSec) {
+      revokedSessions.delete(value);
+      return false;
+    }
+    return true;
+  };
+  if (claims.jti && keyFor(`jti:${String(claims.jti)}`)) return true;
+  if (rawToken && keyFor(`tok:${sessionTokenHash(rawToken)}`)) return true;
   const cutoff = getSessionValidAfter(claims.userId);
   if (cutoff == null) return false;
   if (!Number.isFinite(claims.iat)) return true;
   return claims.iat < cutoff;
 }
 
+export function sessionTokenHash(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+}
+
+export async function revokeSessionToken(rawToken, claims = null) {
+  if (!rawToken) return false;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const exp = Number(claims?.exp);
+  const expiresAt = Number.isFinite(exp) && exp > nowSec
+    ? exp
+    : nowSec + 31 * 24 * 60 * 60;
+  const entries = [];
+  if (claims?.jti) {
+    entries.push([`jti:${String(claims.jti)}`, expiresAt]);
+  }
+  entries.push([`tok:${sessionTokenHash(rawToken)}`, expiresAt]);
+  for (const [key, expAt] of entries) {
+    revokedSessions.set(key, expAt);
+  }
+  try {
+    await appRun('DELETE FROM revoked_sessions WHERE expires_at <= ?', [nowSec]);
+    for (const [key, expAt] of entries) {
+      await appRun(
+        'INSERT OR REPLACE INTO revoked_sessions (token_key, expires_at) VALUES (?, ?)',
+        [key, expAt]
+      );
+    }
+  } catch {}
+  return true;
+}
+
 export function clearSessionCutoffCache() {
   sessionCutoffCache.clear();
+  revokedSessions.clear();
+  revokedLoaded = false;
 }
 
 function tableHasColumn(handle, table, column) {

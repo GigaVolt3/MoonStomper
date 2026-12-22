@@ -1019,8 +1019,14 @@ export function registerBetaVoiceRoutes(app, ctx) {
         return { status: 400, error: 'Room does not match private conversation.' };
       }
       try {
-        const { getConversationDetails } = await import('../../services/messaging.js');
+        const { getConversationDetails, isBlockedBetween } = await import('../../services/messaging.js');
         const details = await getConversationDetails(convId, req.user.userId);
+        if (details?.conversation?.type === 'dm') {
+          const other = (details.members || []).find((m) => String(m.id) !== String(req.user.userId));
+          if (other && await isBlockedBetween?.(req.user.userId, other.id)) {
+            return { status: 403, error: "You can't call this person." };
+          }
+        }
         return {
           guildId,
           channelId: convId,

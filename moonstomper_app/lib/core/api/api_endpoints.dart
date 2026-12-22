@@ -63,6 +63,9 @@ class ApiEndpoints {
   static String messageReactions(String messageId) => '/api/messages/messages/$messageId/reactions';
   static String messagePin(String messageId) => '/api/messages/messages/$messageId/pin';
   static String messageForward(String messageId) => '/api/messages/messages/$messageId/forward';
+  static const String messagesBlocks = '/api/messages/blocks';
+  static String messagesBlock(String userId) =>
+      '/api/messages/blocks/${Uri.encodeComponent(userId)}';
 
 
   static const String userProfile = '/api/user/profile';

@@ -1,6 +1,6 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import { verifyAuthToken } from '../dashboard/authTokens.js';
-import { appAll, isSessionRevoked } from '../database/appChatDb.js';
+import { appAll, isSessionRevoked, sessionTokenHash } from '../database/appChatDb.js';
 import { ensureAccountForSession, touchAppUserPresence } from './appAccounts.js';
 import { markConversationRead, markDelivered, getMembership } from './messaging.js';
 
@@ -174,9 +174,11 @@ export function createMessagingHub({ JWT_SECRET, OWNER_ID } = {}) {
     });
   }
 
-  function attach(ws, userId, claims) {
+  function attach(ws, userId, claims, tokenHash) {
     ws.userId = String(userId);
     ws.claims = claims;
+    ws.sessionJti = claims?.jti ? String(claims.jti) : null;
+    ws.tokenHash = tokenHash;
     ws.isAlive = true;
     ws.typingKeys = new Map();
 
@@ -214,7 +216,9 @@ export function createMessagingHub({ JWT_SECRET, OWNER_ID } = {}) {
 
   async function handleUpgrade(request, socket, head) {
     const cookies = parseCookies(request.headers.cookie);
-    const token = cookies.jwt_token;
+    const authHeader = String(request.headers.authorization || '');
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const token = bearer || cookies.jwt_token;
     if (!token) return rejectUpgrade(socket, 401, 'Unauthorized');
 
     let claims;
@@ -223,14 +227,15 @@ export function createMessagingHub({ JWT_SECRET, OWNER_ID } = {}) {
     } catch {
       return rejectUpgrade(socket, 401, 'Unauthorized');
     }
-    if (isSessionRevoked(claims)) return rejectUpgrade(socket, 401, 'Unauthorized');
+    if (isSessionRevoked(claims, token)) return rejectUpgrade(socket, 401, 'Unauthorized');
     if (claims?.isTestUser) return rejectUpgrade(socket, 403, 'Forbidden');
 
     const user = await ensureAccountForSession(claims).catch(() => null);
     if (!user) return rejectUpgrade(socket, 401, 'Unauthorized');
 
+    const tokenHash = sessionTokenHash(token);
     wss.handleUpgrade(request, socket, head, (ws) => {
-      attach(ws, user.discord_user_id, claims);
+      attach(ws, user.discord_user_id, claims, tokenHash);
     });
   }
 
@@ -272,6 +277,20 @@ export function createMessagingHub({ JWT_SECRET, OWNER_ID } = {}) {
         try { ws.close(4003, 'Signed out'); } catch {}
       }
     },
+    closeSession(claims, token) {
+      const jti = claims?.jti ? String(claims.jti) : null;
+      const hash = token ? sessionTokenHash(token) : null;
+      let closed = 0;
+      for (const sockets of connections.values()) {
+        for (const ws of [...sockets]) {
+          if ((jti && ws.sessionJti === jti) || (hash && ws.tokenHash === hash)) {
+            try { ws.close(4003, 'Signed out'); } catch {}
+            closed++;
+          }
+        }
+      }
+      return closed;
+    },
     close() {
       clearInterval(heartbeat);
       clearInterval(idleSweep);
@@ -307,4 +326,9 @@ export function closeMessagingHub() {
 /** Closes every open chat connection of a user, used after a password change. */
 export function closeUserConnections(userId) {
   hub?.closeUser(userId);
+}
+
+/** Closes only the sockets opened with this login token, used on logout. */
+export function closeSessionConnections(claims, token) {
+  return hub?.closeSession(claims, token) || 0;
 }

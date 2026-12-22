@@ -27,6 +27,7 @@ class MessagesController extends ChangeNotifier {
   final Map<String, String> _presence = <String, String>{};
   final Map<String, String> _typingUsers = <String, String>{};
   final Map<String, Timer> _typingTimers = <String, Timer>{};
+  final Set<String> _blockedIds = <String>{};
 
   String _filter = 'all';
   String _searchQuery = '';
@@ -82,6 +83,9 @@ class MessagesController extends ChangeNotifier {
       0, (int acc, ConversationItem item) => acc + item.unreadCount);
 
   String? get currentUserId => AuthController.instance.user?.userId;
+
+  bool isBlocked(String? userId) =>
+      userId != null && _blockedIds.contains(userId.toString());
 
   List<ConversationItem> get filteredConversations {
     final String q = _searchQuery.trim().toLowerCase();
@@ -146,6 +150,7 @@ class MessagesController extends ChangeNotifier {
       return;
     }
     await loadConversations();
+    await loadBlocks();
     if (!_requiresAppAccount && _error == null) {
       connectWebSocket();
       // Desktop split view may pre-open the most recent DM. On compact
@@ -192,6 +197,56 @@ class MessagesController extends ChangeNotifier {
         _isLoadingConversations = false;
         notifyListeners();
       }
+    }
+  }
+
+  Future<void> loadBlocks() async {
+    try {
+      final dynamic res = await ApiClient.instance
+          .get(ApiEndpoints.messagesBlocks, useCache: false);
+      if (res is Map<String, dynamic>) {
+        final List<dynamic> list =
+            (res['blocks'] as List<dynamic>?) ?? const <dynamic>[];
+        _blockedIds
+          ..clear()
+          ..addAll(list.whereType<Map<String, dynamic>>().map(
+              (Map<String, dynamic> item) =>
+                  (item['userId'] ?? item['id'] ?? '').toString()).where(
+              (String id) => id.isNotEmpty));
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<bool> blockUser(String userId) async {
+    try {
+      await ApiClient.instance.post(
+        ApiEndpoints.messagesBlock(userId),
+        body: const <String, dynamic>{},
+      );
+      _blockedIds.add(userId);
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _error = e is ApiException ? e.message : e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> unblockUser(String userId) async {
+    try {
+      await ApiClient.instance.delete(
+        ApiEndpoints.messagesBlock(userId),
+        body: const <String, dynamic>{},
+      );
+      _blockedIds.remove(userId);
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _error = e is ApiException ? e.message : e.toString();
+      notifyListeners();
+      return false;
     }
   }
 

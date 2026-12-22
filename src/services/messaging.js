@@ -50,6 +50,71 @@ export function userSummary(row) {
   };
 }
 
+export async function isBlockedBetween(a, b) {
+  const first = String(a || '');
+  const second = String(b || '');
+  if (!first || !second || first === second) return false;
+  const row = await appGet(
+    `SELECT 1 AS hit FROM user_blocks
+     WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?) LIMIT 1`,
+    [first, second, second, first]
+  );
+  return Boolean(row);
+}
+
+export async function blockedUserIdsFor(userId) {
+  const uid = String(userId || '');
+  if (!uid) return new Set();
+  const rows = await appAll(
+    'SELECT blocker_id, blocked_id FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?',
+    [uid, uid]
+  );
+  return new Set(rows.map(row => (row.blocker_id === uid ? row.blocked_id : row.blocker_id)));
+}
+
+export async function blockUser(userId, targetId) {
+  const blocker = String(userId || '');
+  const blocked = String(targetId || '');
+  if (!blocked) fail('Choose a user to block.', 'INVALID_TARGET');
+  if (blocker === blocked) fail('You cannot block yourself.', 'INVALID_TARGET');
+  const target = await appGet('SELECT discord_user_id FROM app_users WHERE discord_user_id = ?', [blocked]);
+  if (!target) fail('That user does not have a MoonStomper account.', 'USER_NOT_FOUND', 404);
+  await appRun(
+    'INSERT OR IGNORE INTO user_blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)',
+    [blocker, blocked, Date.now()]
+  );
+  return { ok: true, userId: blocked, blocked: true };
+}
+
+export async function unblockUser(userId, targetId) {
+  const blocker = String(userId || '');
+  const blocked = String(targetId || '');
+  if (!blocked) fail('Choose a user to unblock.', 'INVALID_TARGET');
+  await appRun(
+    'DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?',
+    [blocker, blocked]
+  );
+  return { ok: true, userId: blocked, blocked: false };
+}
+
+export async function listBlocks(userId) {
+  const rows = await appAll(
+    `SELECT b.blocked_id, b.created_at, u.username, u.discord_username, u.display_name, u.avatar
+     FROM user_blocks b
+     LEFT JOIN app_users u ON u.discord_user_id = b.blocked_id
+     WHERE b.blocker_id = ?
+     ORDER BY b.created_at DESC`,
+    [String(userId || '')]
+  );
+  return rows.map(row => ({
+    userId: row.blocked_id,
+    username: row.discord_username || row.username || null,
+    displayName: row.display_name || row.discord_username || row.username || 'Unknown',
+    avatar: row.avatar || null,
+    blockedAt: row.created_at
+  }));
+}
+
 export async function getConversation(conversationId) {
   return appGet('SELECT * FROM conversations WHERE id = ?', [String(conversationId)]);
 }
@@ -258,6 +323,7 @@ export async function createDirectConversation(userId, otherUserId) {
   if (!other || other === String(userId)) fail('Choose another user to message.', 'INVALID_RECIPIENT');
   const target = await appGet('SELECT * FROM app_users WHERE discord_user_id = ?', [other]);
   if (!target) fail('That user does not have a MoonStomper account.', 'USER_NOT_FOUND', 404);
+  if (await isBlockedBetween(userId, other)) fail("You can't message this person.", 'BLOCKED', 403);
 
   const key = dmKey(userId, other);
   const existing = await appGet('SELECT * FROM conversations WHERE dm_key = ?', [key]);
@@ -297,6 +363,10 @@ export async function createGroupConversation(userId, { name, memberIds = [], av
   const foundIds = new Set(found.map(r => r.discord_user_id));
   const missing = unique.filter(id => !foundIds.has(id));
   if (missing.length) fail('Some selected users do not have an account.', 'USER_NOT_FOUND', 404);
+  for (const memberId of unique) {
+    if (memberId === String(userId)) continue;
+    if (await isBlockedBetween(userId, memberId)) fail("You can't add this person.", 'BLOCKED', 403);
+  }
 
   const groupName = String(name || '').trim().slice(0, 64)
     || found.filter(u => u.discord_user_id !== String(userId)).slice(0, 3).map(u => u.display_name || u.discord_username || u.username).join(', ')
@@ -347,6 +417,7 @@ export async function addGroupMember(conversationId, userId, memberId) {
   if (conversation.type !== 'group') fail('Only group chats support members.', 'NOT_A_GROUP');
   const target = await appGet('SELECT * FROM app_users WHERE discord_user_id = ?', [String(memberId)]);
   if (!target) fail('That user does not have a MoonStomper account.', 'USER_NOT_FOUND', 404);
+  if (await isBlockedBetween(userId, memberId)) fail("You can't add this person.", 'BLOCKED', 403);
   const existing = await getMembership(conversationId, memberId);
   if (existing) fail('That user is already in the group.', 'ALREADY_MEMBER', 409);
   const count = await appGet(
@@ -718,7 +789,16 @@ export async function canUseUpload(upload, userId) {
 }
 
 export async function sendMessage(conversationId, userId, { content = '', replyToId = null, attachments = [], forwardedFrom = null, clientId = null } = {}) {
-  await requireMembership(conversationId, userId);
+  const { conversation } = await requireMembership(conversationId, userId);
+  if (conversation.type === 'dm') {
+    const other = await appGet(
+      'SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id <> ? LIMIT 1',
+      [String(conversationId), String(userId)]
+    );
+    if (other && await isBlockedBetween(userId, other.user_id)) {
+      fail("You can't message this person.", 'BLOCKED', 403);
+    }
+  }
   const sendId = clientId ? String(clientId).slice(0, 64) : null;
   const alreadySent = async () => {
     const row = sendId && await appGet(
@@ -956,6 +1036,7 @@ export async function markDelivered(userId) {
 }
 
 export async function searchUsers(userId, query, limit = 20) {
+  const uid = String(userId || '');
   const q = String(query || '').trim();
   const size = clampLimit(limit, 20, 50);
   // Without a search text only people you already chat with are listed.
@@ -964,19 +1045,37 @@ export async function searchUsers(userId, query, limit = 20) {
       `SELECT DISTINCT u.discord_user_id, u.username, u.discord_username, u.display_name, u.avatar, u.last_seen_at FROM app_users u
        JOIN conversation_members other ON other.user_id = u.discord_user_id
        JOIN conversation_members mine ON mine.conversation_id = other.conversation_id AND mine.user_id = ?
-       WHERE u.discord_user_id <> ? ORDER BY u.last_seen_at DESC LIMIT ?`,
-      [String(userId), String(userId), size]
+       WHERE u.discord_user_id <> ?
+         AND NOT EXISTS (
+           SELECT 1 FROM user_blocks b
+           WHERE (b.blocker_id = ? AND b.blocked_id = u.discord_user_id)
+              OR (b.blocker_id = u.discord_user_id AND b.blocked_id = ?)
+         )
+       ORDER BY u.last_seen_at DESC LIMIT ?`,
+      [uid, uid, uid, uid, size]
     );
     return rows.map(userSummary);
   }
+  if (q.length < 2) return [];
   const like = `%${escapeLike(q)}%`;
   const rows = await appAll(
-    `SELECT discord_user_id, username, discord_username, display_name, avatar, last_seen_at FROM app_users
-     WHERE discord_user_id <> ?
-       AND (username LIKE ? ESCAPE '\\' OR discord_username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\' OR discord_user_id LIKE ? ESCAPE '\\')
-     ORDER BY CASE WHEN username = ? COLLATE NOCASE OR discord_username = ? COLLATE NOCASE THEN 0 ELSE 1 END, username ASC
+    `SELECT u.discord_user_id, u.username, u.discord_username, u.display_name, u.avatar,
+       CASE WHEN EXISTS (
+         SELECT 1 FROM conversation_members other
+         JOIN conversation_members mine ON mine.conversation_id = other.conversation_id AND mine.user_id = ?
+         WHERE other.user_id = u.discord_user_id
+       ) THEN u.last_seen_at ELSE NULL END AS last_seen_at
+     FROM app_users u
+     WHERE u.discord_user_id <> ?
+       AND (u.username LIKE ? ESCAPE '\\' OR u.discord_username LIKE ? ESCAPE '\\' OR u.display_name LIKE ? ESCAPE '\\' OR u.discord_user_id LIKE ? ESCAPE '\\')
+       AND NOT EXISTS (
+         SELECT 1 FROM user_blocks b
+         WHERE (b.blocker_id = ? AND b.blocked_id = u.discord_user_id)
+            OR (b.blocker_id = u.discord_user_id AND b.blocked_id = ?)
+       )
+     ORDER BY CASE WHEN u.username = ? COLLATE NOCASE OR u.discord_username = ? COLLATE NOCASE THEN 0 ELSE 1 END, u.username ASC
      LIMIT ?`,
-    [String(userId), like, like, like, like, q, q, size]
+    [uid, uid, like, like, like, like, uid, uid, q, q, size]
   );
   return rows.map(userSummary);
 }

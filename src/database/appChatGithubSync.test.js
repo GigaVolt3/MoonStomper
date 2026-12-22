@@ -123,6 +123,13 @@ function createMockGithubReleasesServer({
       return makeRes(302, null, { headers });
     }
 
+    if (method === 'PATCH' && /\/releases\/assets\/\d+$/.test(url)) {
+      const asset = release?.assets.find((a) => a.id === Number(url.split('/').pop()));
+      if (!asset) return makeRes(404, { message: 'Not Found' });
+      asset.name = JSON.parse(String(init?.body ?? '{}')).name;
+      return makeRes(200, asset);
+    }
+
     if (method === 'DELETE' && /\/releases\/assets\/\d+$/.test(url)) {
       const id = Number(url.split('/').pop());
       if (release) {
@@ -167,6 +174,7 @@ describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () 
     process.env.GITHUB_DB_REPO = 'test-owner/test-repo';
     process.env.GITHUB_DB_TOKEN = 'ghp_test_token_not_real';
     process.env.APP_CHAT_BACKUP_KEY = '0123456789abcdef'.repeat(4);
+    delete process.env.ENCRYPTION_SECRET;
     delete process.env.APP_CHAT_RELEASE_TAG;
   });
 
@@ -185,8 +193,9 @@ describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () 
     } catch {}
   });
 
-  it('backs up plain gzip when APP_CHAT_BACKUP_KEY is unset; disables only without GitHub creds', async () => {
+  it('backs up plain gzip when APP_CHAT_BACKUP_KEY unset and no ENCRYPTION_SECRET; disables only without GitHub creds', async () => {
     delete process.env.APP_CHAT_BACKUP_KEY;
+    delete process.env.ENCRYPTION_SECRET;
     // GitHub token+repo alone are enough — the key only toggles encryption.
     expect(syncMod.isAppChatBackupConfigured()).toBe(true);
     expect(syncMod.getAppChatBackupConfig().encrypted).toBe(false);
@@ -198,8 +207,11 @@ describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () 
     const snap = await syncMod.snapshotAppChatDb();
     const encoded = syncMod.compressSnapshot(snap, null);
     expect(syncMod.decryptAndDecompressSnapshot(encoded, null).equals(snap)).toBe(true);
-    // Plaintext snapshot still restores if a key is configured later.
-    expect(syncMod.decryptAndDecompressSnapshot(encoded, syncMod.resolveBackupKey('later-passphrase')).equals(snap)).toBe(true);
+    // A configured key rejects silent plaintext fallback unless the restore
+    // caller explicitly allows the first-migration plaintext path.
+    const laterKey = syncMod.resolveBackupKey('later-passphrase');
+    expect(() => syncMod.decryptAndDecompressSnapshot(encoded, laterKey)).toThrow(/Plaintext/);
+    expect(syncMod.decryptAndDecompressSnapshot(encoded, laterKey, { allowPlaintext: true }).equals(snap)).toBe(true);
 
     const mock = createMockGithubReleasesServer();
     const up = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl });
@@ -967,8 +979,9 @@ describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () 
     }
   });
 
-  it('logs a loud one-time console.error at scheduler startup when APP_CHAT_BACKUP_KEY is missing', () => {
+  it('logs a loud one-time console.error at scheduler startup when APP_CHAT_BACKUP_KEY and ENCRYPTION_SECRET are missing', () => {
     delete process.env.APP_CHAT_BACKUP_KEY;
+    delete process.env.ENCRYPTION_SECRET;
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       syncMod.startAppChatBackupScheduler();
@@ -980,5 +993,163 @@ describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () 
     } finally {
       errSpy.mockRestore();
     }
+  });
+
+  it('derives the backup key from ENCRYPTION_SECRET when APP_CHAT_BACKUP_KEY is unset and uses versioned random-salt headers', async () => {
+    delete process.env.APP_CHAT_BACKUP_KEY;
+    process.env.ENCRYPTION_SECRET = 'encryption-secret-for-backup-tests';
+    const config = syncMod.getAppChatBackupConfig();
+    expect(config).toMatchObject({ encrypted: true, keySource: 'ENCRYPTION_SECRET' });
+    expect(config.key).toHaveLength(32);
+
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-derived', 'derived', 'Derived User', 'hash', 1, 1)`
+    );
+    const snap = await syncMod.snapshotAppChatDb();
+    const first = syncMod.compressSnapshot(snap, config.key);
+    const second = syncMod.compressSnapshot(snap, config.key);
+    expect(first.subarray(0, 8).toString('ascii')).toBe('MOONCHAT');
+    expect(first.subarray(9, 25).equals(second.subarray(9, 25))).toBe(false);
+    expect(syncMod.decryptAndDecompressSnapshot(first, config.key).equals(snap)).toBe(true);
+
+    const mock = createMockGithubReleasesServer();
+    const up = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl });
+    expect(up.success).toBe(true);
+    expect(up.assetName).toMatch(/\.enc$/);
+
+    const freshDbPath = path.join(tempDir, `derived-secret-${Date.now()}.db`);
+    appChatDb.closeAppDb();
+    process.env.MOONSTOMPER_APP_DB = freshDbPath;
+    const restored = await syncMod.restoreAppChatDbIfNeeded({ fetchImpl: mock.fetchImpl });
+    expect(restored).toMatchObject({ restored: true, assetName: up.assetName });
+    expect(await appChatDb.appGet('SELECT username FROM app_users WHERE discord_user_id = ?', ['u-derived']))
+      .toMatchObject({ username: 'derived' });
+  });
+
+  it('restores old plain gzip only when no .enc snapshot exists, with a warning, and prefers .enc when both exist', async () => {
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-plain-migrate', 'plainmigrate', 'Plain Migrate', 'hash', 1, 1)`
+    );
+    const snap = await syncMod.snapshotAppChatDb();
+    const plainGz = zlib.gzipSync(snap);
+    const plainMock = createMockGithubReleasesServer({ releaseExists: true });
+    const plainName = `app-chat-${Date.now()}.db.gz`;
+    plainMock.getRelease().assets.push({
+      id: 7001,
+      name: plainName,
+      url: 'https://api.github.com/repos/test-owner/test-repo/releases/assets/7001',
+      created_at: new Date().toISOString()
+    });
+    plainMock.putAssetBody(7001, plainGz);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const freshDbPath = path.join(tempDir, `plain-migrate-${Date.now()}.db`);
+      appChatDb.closeAppDb();
+      process.env.MOONSTOMPER_APP_DB = freshDbPath;
+      const restored = await syncMod.restoreAppChatDbIfNeeded({ fetchImpl: plainMock.fetchImpl });
+      expect(restored).toMatchObject({ restored: true, assetName: plainName });
+      expect(warnSpy.mock.calls.some((call) => String(call[0]).includes('plaintext'))).toBe(true);
+    } finally {
+      warnSpy.mockRestore();
+    }
+
+    // Both plain and encrypted assets: a newer plaintext asset is ignored.
+    const encMock = createMockGithubReleasesServer({ releaseExists: true });
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-both', 'bothuser', 'Both User', 'hash', 1, 1)`
+    );
+    const up = await syncMod.syncAppChatBackupNow({ fetchImpl: encMock.fetchImpl });
+    expect(up.success).toBe(true);
+    const plainNewer = `app-chat-${Date.now() + 60_000}.db.gz`;
+    encMock.getRelease().assets.push({
+      id: 7002,
+      name: plainNewer,
+      url: 'https://api.github.com/repos/test-owner/test-repo/releases/assets/7002',
+      created_at: new Date(Date.now() + 60000).toISOString()
+    });
+    encMock.putAssetBody(7002, plainGz);
+    const freshDbPath = path.join(tempDir, `both-assets-${Date.now()}.db`);
+    appChatDb.closeAppDb();
+    process.env.MOONSTOMPER_APP_DB = freshDbPath;
+    const restored = await syncMod.restoreAppChatDbIfNeeded({ fetchImpl: encMock.fetchImpl });
+    expect(restored).toMatchObject({ restored: true, assetName: up.assetName });
+  });
+
+  it('keeps an unseen snapshot of another host aside and still backs up new chats', async () => {
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-cluster', 'clusteruser', 'Cluster User', 'hash', 1, 1)`
+    );
+    syncMod.resetAppChatSyncForTests();
+    const inactiveMock = createMockGithubReleasesServer({ releaseExists: false });
+    syncMod._setAppChatActiveNodeForTests(false);
+    try {
+      const refused = await syncMod.syncAppChatBackupNow({ fetchImpl: inactiveMock.fetchImpl });
+      expect(refused).toMatchObject({ success: false, reason: 'not_active_node' });
+      expect(inactiveMock.calls).toHaveLength(0);
+    } finally {
+      syncMod._setAppChatActiveNodeForTests(null);
+    }
+
+    const mock = createMockGithubReleasesServer({ releaseExists: true });
+    const first = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, force: true });
+    expect(first.success).toBe(true);
+
+    const newerName = `app-chat-${Date.now() + 120_000}.db.gz.enc`;
+    mock.getRelease().assets.push({
+      id: 7100,
+      name: newerName,
+      url: 'https://api.github.com/repos/test-owner/test-repo/releases/assets/7100',
+      created_at: new Date(Date.now() + 120000).toISOString()
+    });
+    mock.putAssetBody(7100, syncMod.compressSnapshot(await syncMod.snapshotAppChatDb(), syncMod.getAppChatBackupConfig().key));
+    await appChatDb.appRun(
+      `UPDATE app_users SET display_name = 'Changed Locally' WHERE discord_user_id = 'u-cluster'`
+    );
+    syncMod._setAppChatLastUploadForTests(0);
+    const postsBefore = mock.calls.filter((c) => c.method === 'POST' && c.url.includes('uploads.github.com')).length;
+    const deletesBefore = mock.calls.filter((c) => c.method === 'DELETE').length;
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const stale = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, force: true });
+      expect(stale.success).toBe(true);
+      expect(mock.calls.filter((c) => c.method === 'POST' && c.url.includes('uploads.github.com'))).toHaveLength(postsBefore + 1);
+      expect(mock.calls.filter((c) => c.method === 'DELETE')).toHaveLength(deletesBefore);
+      const names = mock.getRelease().assets.map((a) => a.name);
+      expect(names).toContain(`kept-${newerName}`);
+      expect(syncMod.getAppChatBackupStatus()).toMatchObject({ isDirty: false, lastBackupStatus: 'success' });
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('restores snapshots written with ENCRYPTION_SECRET after APP_CHAT_BACKUP_KEY is later set', async () => {
+    delete process.env.APP_CHAT_BACKUP_KEY;
+    process.env.ENCRYPTION_SECRET = 'old-encryption-secret-for-key-rotation-test';
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-rotate', 'rotateuser', 'Rotate User', 'hash', 1, 1)`
+    );
+    const mock = createMockGithubReleasesServer({ releaseExists: true });
+    const up = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, force: true });
+    expect(up.success).toBe(true);
+    expect(up.assetName).toMatch(/\.enc$/);
+
+    process.env.APP_CHAT_BACKUP_KEY = 'b'.repeat(64);
+    const config = syncMod.getAppChatBackupConfig();
+    expect(config).toMatchObject({ keySource: 'APP_CHAT_BACKUP_KEY', encrypted: true });
+    expect(config.key.equals(syncMod.resolveBackupKey('b'.repeat(64)))).toBe(true);
+    expect(config.legacyKeys.length).toBeGreaterThan(0);
+
+    const freshDbPath = path.join(tempDir, `key-rotation-${Date.now()}.db`);
+    appChatDb.closeAppDb();
+    process.env.MOONSTOMPER_APP_DB = freshDbPath;
+    const restored = await syncMod.restoreAppChatDbIfNeeded({ fetchImpl: mock.fetchImpl });
+    expect(restored).toMatchObject({ restored: true, assetName: up.assetName });
+    expect(await appChatDb.appGet('SELECT username FROM app_users WHERE discord_user_id = ?', ['u-rotate']))
+      .toMatchObject({ username: 'rotateuser' });
   });
 });

@@ -12,7 +12,7 @@ async function cleanup() {
   const tables = [
     'message_receipts', 'message_reactions', 'message_pins', 'message_hides',
     'message_attachments', 'messages', 'conversation_members', 'conversations',
-    'chat_uploads', 'app_users'
+    'chat_uploads', 'user_blocks', 'app_users'
   ];
   for (const table of tables) await db.appRun('DELETE FROM ' + table);
 }
@@ -136,6 +136,64 @@ describe('messaging direct chats', () => {
     const { conversation } = await messaging.createDirectConversation(alice.id, bob.id);
     await expect(messaging.sendMessage(conversation.id, eve.id, { content: 'Nope' }))
       .rejects.toMatchObject({ status: 403, code: 'NOT_A_MEMBER' });
+  });
+
+  it('blocks DMs, messages, calls, group adds and search in both directions', async () => {
+    const alice = await addUser('100000000000000141', 'alice', 'Alice');
+    const bob = await addUser('100000000000000142', 'bob', 'Bob');
+    const carol = await addUser('100000000000000143', 'carol', 'Carol');
+    const { conversation } = await messaging.createDirectConversation(alice.id, bob.id);
+    await messaging.sendMessage(conversation.id, alice.id, { content: 'Before block' });
+    const group = await messaging.createGroupConversation(alice.id, { name: 'Shared', memberIds: [bob.id, carol.id] });
+
+    const blocked = await messaging.blockUser(alice.id, bob.id);
+    expect(blocked).toMatchObject({ ok: true, userId: bob.id, blocked: true });
+    expect(await messaging.listBlocks(alice.id)).toMatchObject([{ userId: bob.id }]);
+
+    await expect(messaging.sendMessage(conversation.id, alice.id, { content: 'Nope' }))
+      .rejects.toMatchObject({ status: 403, code: 'BLOCKED', message: "You can't message this person." });
+    await expect(messaging.sendMessage(conversation.id, bob.id, { content: 'Nope' }))
+      .rejects.toMatchObject({ status: 403, code: 'BLOCKED', message: "You can't message this person." });
+    await expect(messaging.createDirectConversation(bob.id, alice.id))
+      .rejects.toMatchObject({ status: 403, code: 'BLOCKED', message: "You can't message this person." });
+    await expect(messaging.addGroupMember(group.conversation.id, alice.id, bob.id))
+      .rejects.toMatchObject({ status: 403, code: 'BLOCKED' });
+    await expect(messaging.createGroupConversation(alice.id, { memberIds: [bob.id] }))
+      .rejects.toMatchObject({ status: 403, code: 'BLOCKED' });
+
+    const groupMessage = await messaging.sendMessage(group.conversation.id, bob.id, { content: 'Group still works' });
+    expect(groupMessage.content).toBe('Group still works');
+    const aliceView = await messaging.listMessages(group.conversation.id, alice.id);
+    expect(aliceView.messages.map(m => m.content)).toContain('Group still works');
+
+    expect(await messaging.searchUsers(alice.id, 'bob')).toEqual([]);
+    expect(await messaging.searchUsers(bob.id, 'alice')).toEqual([]);
+    const contacts = await messaging.searchUsers(alice.id, '');
+    expect(contacts.map(u => u.id)).not.toContain(bob.id);
+    expect(contacts.map(u => u.id)).toContain(carol.id);
+
+    await messaging.unblockUser(alice.id, bob.id);
+    expect(await messaging.listBlocks(alice.id)).toEqual([]);
+    expect((await messaging.searchUsers(alice.id, 'bob')).map(u => u.id)).toContain(bob.id);
+    const sent = await messaging.sendMessage(conversation.id, bob.id, { content: 'After unblock' });
+    expect(sent.content).toBe('After unblock');
+  });
+
+  it('limits short user searches and hides lastSeenAt from non-contacts', async () => {
+    const alice = await addUser('100000000000000151', 'alice', 'Alice');
+    const bob = await addUser('100000000000000152', 'bob', 'Bob');
+    const carol = await addUser('100000000000000153', 'carol', 'Carol');
+    await db.appRun('UPDATE app_users SET last_seen_at = ? WHERE discord_user_id IN (?, ?, ?)', [5000, alice.id, bob.id, carol.id]);
+    await messaging.createDirectConversation(alice.id, bob.id);
+
+    expect(await messaging.searchUsers(alice.id, 'c')).toEqual([]);
+    const carolResult = await messaging.searchUsers(alice.id, 'car');
+    expect(carolResult).toMatchObject([{ id: carol.id, lastSeenAt: null }]);
+    const bobResult = await messaging.searchUsers(alice.id, 'bo');
+    expect(bobResult).toMatchObject([{ id: bob.id, lastSeenAt: 5000 }]);
+    const contactsOnly = await messaging.searchUsers(alice.id, '');
+    expect(contactsOnly.map(u => u.id)).toEqual([bob.id]);
+    expect(contactsOnly[0].lastSeenAt).toBe(5000);
   });
 });
 

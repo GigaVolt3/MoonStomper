@@ -1,3 +1,5 @@
+import crypto from 'crypto';
+import { LRUCache } from 'lru-cache';
 import { signAuthToken, verifyAuthToken } from '../authTokens.js';
 import { computeGuildClaims } from '../guildClaims.js';
 import { getGuildMemberPermissions } from '../discordGuildAccess.js';
@@ -29,9 +31,8 @@ import {
   validateUsername,
   verifyOtpRecord
 } from '../../services/appAccounts.js';
-import { isSessionRevoked } from '../../database/appChatDb.js';
-import { closeUserConnections } from '../../services/messagingHub.js';
-import { hasProfile } from '../../database/db.js';
+import { isSessionRevoked, revokeSessionToken } from '../../database/appChatDb.js';
+import { closeUserConnections, closeSessionConnections } from '../../services/messagingHub.js';
 
 const SESSION_TTL = '30d';
 const SESSION_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
@@ -86,11 +87,13 @@ export function registerAccountRoutes(app, deps = {}) {
   } = deps;
 
   const ownerIdStr = String(OWNER_ID || '').trim();
+  // Opaque reset tickets keep the old app reset flow working without naming the account.
+  const resetTickets = new LRUCache({ max: 5000, ttl: 15 * 60 * 1000 });
 
   function issueSession(req, res, user, extras = {}) {
     const role = extras.role || (String(user.discord_user_id) === ownerIdStr && ownerIdStr ? 'owner' : 'user');
     const token = signAuthToken(
-      sessionPayload(user, { ...extras, role }),
+      { ...sessionPayload(user, { ...extras, role }), jti: crypto.randomUUID() },
       { expiresIn: SESSION_TTL, secret: JWT_SECRET }
     );
     res.cookie('jwt_token', token, cookieOptions(req));
@@ -99,7 +102,7 @@ export function registerAccountRoutes(app, deps = {}) {
 
   function verifySessionToken(token) {
     const claims = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
-    if (isSessionRevoked(claims)) {
+    if (isSessionRevoked(claims, token)) {
       const err = new Error('Your session has expired. Sign in again.');
       err.name = 'SessionRevokedError';
       throw err;
@@ -395,22 +398,44 @@ export function registerAccountRoutes(app, deps = {}) {
         const resolved = await resolveUser(identifier, { client: getClientInstance() });
         if (resolved?.ok && resolved.user?.id) {
           user = await getAppUser(resolved.user.id);
-          if (!user && hasProfile(resolved.user.id)) {
-            user = await ensureAccountForSession({
-              userId: resolved.user.id,
-              username: resolved.user.username,
-              displayName: resolved.user.globalName || resolved.user.username,
-              avatar: resolved.user.avatar
-            });
-          }
         }
       }
 
-      if (!user) {
-        return res.status(404).json({
-          error: 'No MoonStomper account is registered for that Discord user.',
-          code: 'NO_ACCOUNT'
+      const neutralResponse = (targetId) => {
+        const ticket = 'reset_' + crypto.randomBytes(24).toString('base64url');
+        resetTickets.set(ticket, String(targetId));
+        return res.json({
+          ok: true,
+          message: 'If that Discord account has a MoonStomper account, a reset code has been sent to its Discord DMs.',
+          discordUser: {
+            discordUserId: ticket,
+            // Shown by the apps; only repeats what was typed, so it says nothing
+            // about whether that account exists.
+            username: identifier.slice(0, 64),
+            globalName: null,
+            avatar: null
+          },
+          expiresInSeconds: Math.round(OTP_TTL_MS / 1000),
+          resendAfterSeconds: Math.round(RESEND_COOLDOWN_MS / 1000)
         });
+      };
+
+      if (!user) {
+        const syntheticId = 'nonuser_' + crypto.createHash('sha256').update(identifier.toLowerCase()).digest('hex').slice(0, 24);
+        const record = await createOtpRecord({
+          discordUserId: syntheticId,
+          purpose: 'password_reset',
+          flow: 'reset',
+          ip: getIp(req)
+        });
+        if (!record.ok) {
+          return res.status(429).json({
+            error: 'Too many code requests. Try again in a few minutes.',
+            code: 'RATE_LIMITED',
+            retryAfterSeconds: Math.ceil((record.retryAfterMs || 0) / 1000)
+          });
+        }
+        return neutralResponse(syntheticId);
       }
 
       const otpRecord = await createOtpRecord({
@@ -427,29 +452,26 @@ export function registerAccountRoutes(app, deps = {}) {
         });
       }
 
-      const delivery = await sendOtp({
-        discordUserId: user.discord_user_id,
-        code: otpRecord.otp,
-        purpose: 'password_reset',
-        client: getClientInstance()
-      });
-      if (!delivery.ok) {
-        await invalidateOtp(otpRecord.id);
-        const status = delivery.code === 'BOT_OFFLINE' ? 503 : 502;
-        return res.status(status).json(dmFailurePayload(delivery));
-      }
-
-      return res.json({
-        ok: true,
-        discordUser: {
+      const deliveryTask = Promise.resolve()
+        .then(() => sendOtp({
           discordUserId: user.discord_user_id,
-          username: user.discord_username,
-          globalName: user.display_name,
-          avatar: user.avatar
-        },
-        expiresInSeconds: Math.round(OTP_TTL_MS / 1000),
-        resendAfterSeconds: Math.round(RESEND_COOLDOWN_MS / 1000)
-      });
+          code: otpRecord.otp,
+          purpose: 'password_reset',
+          client: getClientInstance()
+        }))
+        .then(async (delivery) => {
+          if (!delivery?.ok) {
+            await invalidateOtp(otpRecord.id).catch(() => null);
+            console.warn('[Account] reset code delivery failed:', delivery?.code || 'DM_FAILED');
+          }
+        })
+        .catch(async (err) => {
+          await invalidateOtp(otpRecord.id).catch(() => null);
+          console.warn('[Account] reset code delivery failed:', err?.message || 'DM_FAILED');
+        });
+      deliveryTask.catch(() => null);
+
+      return neutralResponse(user.discord_user_id);
     } catch (e) {
       console.error('[Account] reset request failed:', e);
       return res.status(500).json({ error: 'Could not send a reset code. Please try again.' });
@@ -459,7 +481,8 @@ export function registerAccountRoutes(app, deps = {}) {
   app.post('/api/account/reset/verify', async (req, res) => {
     try {
       const { discordUserId, otp, password } = req.body || {};
-      if (!isDiscordSnowflake(discordUserId)) {
+      const rawId = String(discordUserId || '').trim();
+      if (!rawId) {
         return res.status(400).json({ error: 'Discord user ID is required.', code: 'INVALID_IDENTIFIER' });
       }
       if (!/^\d{6}$/.test(String(otp || ''))) {
@@ -468,7 +491,22 @@ export function registerAccountRoutes(app, deps = {}) {
       const passwordCheck = validatePassword(password);
       if (!passwordCheck.ok) return res.status(400).json({ error: passwordCheck.error, field: 'password' });
 
-      const verified = await verifyOtpRecord({ discordUserId, purpose: 'password_reset', flow: 'reset', otp: String(otp) });
+      let resolvedDiscordUserId = rawId;
+      let usedTicket = false;
+      if (!isDiscordSnowflake(rawId)) {
+        const ticketTarget = resetTickets.get(rawId);
+        if (!ticketTarget) {
+          return res.status(400).json({
+            error: 'That reset code is not valid. Request a new one.',
+            code: 'OTP_INVALID',
+            attemptsLeft: 0
+          });
+        }
+        resolvedDiscordUserId = String(ticketTarget);
+        usedTicket = true;
+      }
+
+      const verified = await verifyOtpRecord({ discordUserId: resolvedDiscordUserId, purpose: 'password_reset', flow: 'reset', otp: String(otp) });
       if (!verified.ok) {
         const status = verified.code === 'OTP_EXPIRED' ? 410
           : verified.code === 'OTP_LOCKED' ? 429
@@ -476,15 +514,16 @@ export function registerAccountRoutes(app, deps = {}) {
         return res.status(status).json({ error: verified.error, code: verified.code, attemptsLeft: verified.attemptsLeft });
       }
 
-      const user = await getAppUser(discordUserId);
+      const user = await getAppUser(resolvedDiscordUserId);
       if (!user) return res.status(404).json({ error: 'Account not found.', code: 'NO_ACCOUNT' });
 
       const passwordHash = await hashPassword(passwordCheck.password);
-      const updated = await updateAppUserPassword(discordUserId, passwordHash);
+      const updated = await updateAppUserPassword(resolvedDiscordUserId, passwordHash);
       if (!updated) return res.status(500).json({ error: 'Could not update the password. Please try again.' });
-      closeUserConnections(discordUserId);
+      if (usedTicket) resetTickets.delete(rawId);
+      closeUserConnections(resolvedDiscordUserId);
 
-      const fresh = await getAppUser(discordUserId);
+      const fresh = await getAppUser(resolvedDiscordUserId);
       const guildClaims = await resolveLiveGuildClaims(fresh.discord_user_id);
       if (!guildClaims.allowed) return denyUnapprovedGuild(res);
       issueSession(req, res, fresh, guildClaims);
@@ -709,7 +748,18 @@ export function registerAccountRoutes(app, deps = {}) {
     }
   });
 
-  app.post('/api/account/logout', (req, res) => {
+  app.post('/api/account/logout', async (req, res) => {
+    const token = tokenFromRequest(req);
+    if (token) {
+      let claims = null;
+      try {
+        claims = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
+      } catch {}
+      if (claims) {
+        await revokeSessionToken(token, claims).catch(() => null);
+        closeSessionConnections(claims, token);
+      }
+    }
     res.clearCookie('jwt_token', { path: '/' });
     res.json({ ok: true });
   });

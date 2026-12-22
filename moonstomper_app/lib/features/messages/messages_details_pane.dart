@@ -55,6 +55,7 @@ class MessagesDetailsPane extends StatelessWidget {
 
     final bool isGroup = conv.isGroup;
     final bool isAdmin = isGroup && controller.myRole == 'admin';
+    final bool isBlocked = !isGroup && controller.isBlocked(conv.otherUser?.id);
     final List<MessageAttachmentItem> images = controller.detailsMedia
         .where((MessageAttachmentItem m) => m.isImage)
         .take(12)
@@ -252,6 +253,56 @@ class MessagesDetailsPane extends StatelessWidget {
                     onPressed: onAddMember,
                     icon: const Icon(Icons.person_add_outlined, size: 16),
                     label: const Text('Add member'),
+                  ),
+                ],
+                if (!isGroup && conv.otherUser != null) ...[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final String otherId = conv.otherUser!.id;
+                        if (isBlocked) {
+                          final bool ok = await controller.unblockUser(otherId);
+                          if (!ok && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(
+                                  controller.error ?? 'Could not unblock this person.')),
+                            );
+                          }
+                          return;
+                        }
+                        final bool confirmed = await showDestructiveConfirm(
+                          context,
+                          title: 'Block ${conv.otherUser!.displayName}?',
+                          message:
+                              "They won't be able to message, call, or add you, and you won't find each other in search.",
+                          confirmLabel: 'Block',
+                        );
+                        if (!confirmed) return;
+                        final bool ok = await controller.blockUser(otherId);
+                        if (!ok && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(
+                                controller.error ?? 'Could not block this person.')),
+                          );
+                        }
+                      },
+                      icon: Icon(
+                        isBlocked
+                            ? Icons.person_add_alt_1_outlined
+                            : Icons.block,
+                        size: 16,
+                      ),
+                      label: Text(isBlocked ? 'Unblock' : 'Block'),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    isBlocked
+                        ? "You can't message or call each other while blocked."
+                        : 'Blocked people cannot message, call or find you.',
+                    style: TextStyle(fontSize: 12, color: muted),
                   ),
                 ],
                 if (isGroup) ...[
