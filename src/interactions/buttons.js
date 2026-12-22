@@ -23,6 +23,8 @@ import { updateOriginalProfileMessage } from './selects.js';
 import { acceptInviteForParties, declineInviteForParties } from '../services/inviteService.js';
 import { getBotOwnerId } from '../utils/constants.js';
 import { splitDiscordMessage } from '../utils/discordChunk.js';
+import { MODEL_TEXT_MENTIONS } from '../utils/discordUtils.js';
+import { findRegenerationPair } from '../utils/regeneration.js';
 import { eventBus, Events } from '../services/eventBus.js';
 
 
@@ -860,23 +862,17 @@ export async function handleButton(interaction) {
 
       const fullHistory = getRecentHistory(interaction.channelId, 30);
 
-      let assistantIdx = -1;
-      for (let i = fullHistory.length - 1; i >= 0; i--) {
-        if (fullHistory[i].role === 'assistant') {
-          assistantIdx = i;
-          break;
-        }
-      }
+      const { assistantIdx, userIdx } = findRegenerationPair(fullHistory, interaction.message.content, originalUserId);
 
-      if (assistantIdx === -1 || assistantIdx === 0) {
+      if (userIdx === -1) {
         return interaction.editReply({
           content: interaction.message.content + "\n\n*Could not regenerate: conversation history not found.*",
           components: [interaction.message.components[0] || null].filter(Boolean)
         });
       }
 
-      const userMsg = fullHistory[assistantIdx - 1];
-      const historyToPass = fullHistory.slice(0, assistantIdx - 1);
+      const userMsg = fullHistory[userIdx];
+      const historyToPass = fullHistory.slice(0, userIdx);
       const lastModelUsed = fullHistory[assistantIdx].model_used;
 
 
@@ -888,7 +884,7 @@ export async function handleButton(interaction) {
 
       const botResponse = await runChatWorker(
         originalUserId,
-        interaction.user.username,
+        userMsg.username || interaction.user.username,
         interaction.channelId,
         userMsg.content,
         historyToPass,
@@ -945,10 +941,11 @@ export async function handleButton(interaction) {
 
       await interaction.editReply({
         content: replyChunks[0],
-        components: [row]
+        components: [row],
+        allowedMentions: MODEL_TEXT_MENTIONS
       });
       for (let i = 1; i < replyChunks.length; i++) {
-        await interaction.followUp({ content: replyChunks[i] }).catch(() => null);
+        await interaction.followUp({ content: replyChunks[i], allowedMentions: MODEL_TEXT_MENTIONS }).catch(() => null);
       }
 
     } catch (err) {

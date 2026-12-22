@@ -1,3 +1,4 @@
+import { COMPACT_CHAT_RULES, CONTEXT_MARKER } from './chatPrompt.js';
 import { getActiveKeys, getModelPerformanceScores, incrementKeyUsage, incrementKeyTokens, incrementRequestsServed, disableKeyAutomatically, incrementDailyModelUsage } from '../database/memoryDb.js';
 import { getGuildConfig } from '../database/db.js';
 import { decryptApiKey } from './crypto.js';
@@ -690,20 +691,9 @@ export async function executeRequest(messages, model, apiKey, estimatedInputToke
       requestMessages = messages.map(msg => {
         if (msg.role === 'system') {
           let content = msg.content;
-          const contextMarker = '--- CURRENT CONTEXT ---';
+          const contextMarker = CONTEXT_MARKER;
           if (content.includes(contextMarker)) {
             const parts = content.split(contextMarker);
-
-            const shortInstructions = `You are "MoonStomper", a witty Discord bot for a Where Winds Meet RPG server.
-  Analyze the user message and respond with this XML format:
-  <should_reply>true|false</should_reply>
-  <required_action>NONE|TEXT_ONLY|TEXT_AND_IMAGE|IMAGE_ONLY</required_action>
-  <image_prompt>[image prompt or blank]</image_prompt>
-  <self_reflection>[planning/reasoning]</self_reflection>
-  <memory_updates>[memory commands: ADD_USER_FACT: <fact> or ADD_SERVER_FACT: <fact>]</memory_updates>
-  <reply>[your response text]</reply>
-
-  Rules: Keep replies short and conversational. Cite search sources if routing is SEARCH.`;
 
             let dynamicContext = parts[1];
 
@@ -715,7 +705,7 @@ export async function executeRequest(messages, model, apiKey, estimatedInputToke
 
             return {
               role: 'system',
-              content: `${shortInstructions}\n\n${contextMarker}\n${dynamicContext.trim()}`
+              content: `${COMPACT_CHAT_RULES}\n\n${contextMarker}\n${dynamicContext.trim()}`
             };
           }
         }
@@ -1015,10 +1005,9 @@ export async function executeStreamRequest(messages, model, apiKey, onChunk, est
     let requestMessages = messages;
     if (model === 'groq/compound' || model === 'groq/compound-mini') {
       requestMessages = messages.map(msg => {
-        if (msg.role === 'system' && msg.content.includes('--- CURRENT CONTEXT ---')) {
-          const parts = msg.content.split('--- CURRENT CONTEXT ---');
-          const shortInstructions = `You are "MoonStomper", a witty Discord bot for a Where Winds Meet RPG server. Keep replies short and conversational.`;
-          return { role: 'system', content: `${shortInstructions}\n\n--- CURRENT CONTEXT ---\n${parts[1].trim()}` };
+        if (msg.role === 'system' && msg.content.includes(CONTEXT_MARKER)) {
+          const parts = msg.content.split(CONTEXT_MARKER);
+          return { role: 'system', content: `${COMPACT_CHAT_RULES}\n\n${CONTEXT_MARKER}\n${parts[1].trim()}` };
         }
         return msg;
       });

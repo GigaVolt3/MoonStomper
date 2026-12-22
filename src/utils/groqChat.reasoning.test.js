@@ -213,7 +213,6 @@ describe('groqChat raw fallback omits provider reasoning (PRJ-35 #3)', () => {
     expect(m.applyMemoryUpdates).toHaveBeenCalledWith(
       '111111111111111111',
       'ADD_USER_FACT: likes jasmine tea',
-      'DM'
-    );
+      'DM', { canManageServerFacts: false });
   });
 });
