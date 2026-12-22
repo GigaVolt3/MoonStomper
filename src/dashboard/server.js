@@ -46,7 +46,7 @@ import { isUserActive } from '../services/discordPresence.js';
 import { createTracingMiddleware, tracingRecord } from '../utils/tracer.js';
 import { APP_LINK_CODES_SCHEMA_SQL, APP_LINK_CODE_COLUMN_MIGRATIONS, MEDIA_CHUNKS_SCHEMA_SQL, WIKI_MEDIA_COLUMNS, CUSTOM_STICKER_COLUMNS } from '../database/schema/features.js';
 import { createCompression } from '../utils/compression.js';
-import { encryptApiKey, isEncryptionConfigured } from '../utils/crypto.js';
+import { encryptApiKey, decryptApiKey, isEncryptionConfigured } from '../utils/crypto.js';
 
 
 
@@ -970,6 +970,17 @@ export function startDashboardServer(clientInstanceParam) {
     message: { error: 'Chat rate limit exceeded. Please wait before sending more messages.' }
   });
   app.use('/api/user/chat', chatLimiter);
+  // A guest can ask for a new guest cookie at any time, so guests also share a
+  // limit per address.
+  app.use('/api/user/chat', rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 60,
+    standardHeaders: false,
+    legacyHeaders: false,
+    keyGenerator: rateLimitKey,
+    skip: (req, res) => req.method !== 'POST' || !String(chatRateLimitKey(req, res)).startsWith('guest:'),
+    message: { error: 'Chat rate limit exceeded. Please wait before sending more messages.' }
+  }));
 
   const server = http.createServer(app);
 
@@ -1124,8 +1135,7 @@ export function startDashboardServer(clientInstanceParam) {
       }
 
 
-      const parsedUrl = new URL(request.url, `http://${request.headers.host || '127.0.0.1'}`);
-      const targetGuildId = parsedUrl.searchParams.get('guildId');
+      const targetGuildId = new URLSearchParams((request.url || '').split('?')[1] || '').get('guildId');
       if (!targetGuildId) {
         socket.write('HTTP/1.1 400 Bad Request\r\n\r\nMissing guildId');
         socket.destroy();
@@ -1251,7 +1261,7 @@ export function startDashboardServer(clientInstanceParam) {
   wsHeartbeat.unref?.();
 
 
-  setInterval(async () => {
+  const telemetryTimer = setInterval(async () => {
     if (wss.clients.size === 0) return;
 
     let memDbLatency = 0;
@@ -1279,6 +1289,7 @@ export function startDashboardServer(clientInstanceParam) {
       });
     }, 0);
   }, 3000);
+  telemetryTimer.unref?.();
 
 
 
@@ -1350,7 +1361,8 @@ export function startDashboardServer(clientInstanceParam) {
 
     const next = typeof req.query.next === 'string' ? req.query.next : '';
     const safeNext = next && isSafeRedirectTarget(next) ? next : '';
-    const stateRaw = crypto.randomBytes(16).toString('hex');
+    // The issue time is part of the signed value, so a leaked state expires.
+    const stateRaw = Date.now().toString(16).padStart(12, '0') + crypto.randomBytes(10).toString('hex');
     const stateSig = crypto.createHmac('sha256', JWT_SECRET).update(stateRaw + '|' + safeNext).digest('hex').slice(0, 32);
     const state = `${stateRaw}.${stateSig}`;
     res.cookie('oauth_state', state, { maxAge: 1000 * 60 * 10, httpOnly: true, secure: protocol === 'https', sameSite: 'lax' });
@@ -1367,6 +1379,9 @@ export function startDashboardServer(clientInstanceParam) {
     res.redirect(getOAuth2URI(hostURI, state, safeNext) + prompt);
   });
 
+  const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+  const usedOauthStates = new LRUCache({ max: 5000, ttl: OAUTH_STATE_TTL_MS });
+
   app.get('/auth/callback', async (req, res) => {
     const { code, state } = req.query;
     if (!code) return res.status(400).send('Missing authorization code');
@@ -1376,10 +1391,15 @@ export function startDashboardServer(clientInstanceParam) {
     console.log('[OAuth] callback cookie-state:', storedState ? 'present' : 'MISSING',
       '| param-state:', state ? 'present' : 'MISSING',
       '| ua:', String(req.headers['user-agent'] || '').slice(0, 90));
-    let stateOk = Boolean(state) && state === storedState;
+    const stateId = typeof state === 'string' ? state.split('.').slice(0, 2).join('.') : '';
+    const stateFresh = /^[0-9a-f]{32}\./.test(stateId)
+      && Math.abs(Date.now() - parseInt(stateId.slice(0, 12), 16)) <= OAUTH_STATE_TTL_MS
+      && !usedOauthStates.has(stateId);
+    if (stateFresh) usedOauthStates.set(stateId, true);
+    let stateOk = stateFresh && state === storedState;
 
     let stateNext = '';
-    if (!stateOk && typeof state === 'string') {
+    if (!stateOk && stateFresh) {
 
 
 
@@ -1413,6 +1433,7 @@ export function startDashboardServer(clientInstanceParam) {
     try {
       const tokenResp = await fetch('https://discord.com/api/v10/oauth2/token', {
         method: 'POST',
+        signal: AbortSignal.timeout(10000),
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
           client_id: process.env.DISCORD_CLIENT_ID,
@@ -1432,14 +1453,20 @@ export function startDashboardServer(clientInstanceParam) {
       const tokenData = await tokenResp.json();
 
       const userResp = await fetch('https://discord.com/api/v10/users/@me', {
+        signal: AbortSignal.timeout(10000),
         headers: { Authorization: `Bearer ${tokenData.access_token}` }
       });
       const userData = await userResp.json();
 
       const guildsResp = await fetch('https://discord.com/api/v10/users/@me/guilds', {
+        signal: AbortSignal.timeout(10000),
         headers: { Authorization: `Bearer ${tokenData.access_token}` }
       });
       const guildsData = await guildsResp.json();
+      if (!userResp.ok || !guildsResp.ok || !Array.isArray(guildsData)) {
+        console.error('[OAuth] Discord profile request failed:', userResp.status, guildsResp.status);
+        return res.status(502).send('Discord did not answer in time. Please try signing in again.');
+      }
 
       const { role, managedGuilds, sharedGuilds, allowed } = await computeUserRole(userData.id, guildsData);
 
@@ -1664,7 +1691,7 @@ a:hover{background:#2ea043}
 
 
 
-  const deviceAttempts = new Map();
+  const deviceAttempts = new LRUCache({ max: 5000, ttl: 5 * 60 * 1000 });
   function deviceRateLimited(req) {
     const key = getClientIp(req);
     const now = Date.now();
@@ -1674,7 +1701,6 @@ a:hover{background:#2ea043}
       return false;
     }
     rec.count += 1;
-    if (deviceAttempts.size > 5000) deviceAttempts.clear();
     return rec.count > 60;
   }
 
@@ -1712,7 +1738,7 @@ a:hover{background:#2ea043}
       }
       return res.send(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>MoonStomper App Login</title>
 <style>*{margin:0;box-sizing:border-box}body{font-family:'Segoe UI',system-ui,sans-serif;background:#0d1117;color:#e6edf3;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px}.box{text-align:center;padding:2rem;border:1px solid #30363d;border-radius:16px;background:#161b22;max-width:420px;width:100%}h1{margin-bottom:.5rem}p{color:#8b949e;margin-bottom:1.25rem}a{display:inline-block;padding:.75rem 1.5rem;background:#5865F2;color:#fff;text-decoration:none;border-radius:10px;font-weight:700}</style></head>
-<body><div class="box"><div style="font-size:3rem">🌙</div><h1>MoonStomper Chat</h1><p>Log in with Discord first, then return to the app.</p><a href="/auth/login?prompt=consent&next=${encodeURIComponent('/auth/app-login?from=login')}">Login with Discord</a></div></body></html>`);
+<body><div class="box"><div style="font-size:3rem">🌙</div><h1>MoonStomper Chat</h1><p>Log in with Discord first, then return to the app.</p><a href="/auth/login?prompt=consent&next=${encodeURIComponent('/auth/app-login?from=login' + portParam)}">Login with Discord</a></div></body></html>`);
     }
     const code = await mintAppLinkCode(me).catch(() => null);
     if (!code) return res.status(500).send('Could not create login code. Please retry.');
@@ -1749,9 +1775,10 @@ a:hover{background:#2ea043}
     if (!row || Date.now() - Number(row.created_at || 0) > 60 * 1000) {
       return fail('used/expired');
     }
-    try {
-      await memoryRun('DELETE FROM app_link_codes WHERE code = ?', [code]);
-    } catch {}
+    // The row this request deleted is the one it may use, so two requests with
+    // the same code cannot both sign in.
+    const spent = await memoryRun('DELETE FROM app_link_codes WHERE code = ?', [code]).catch(() => null);
+    if (!spent?.rowsAffected) return fail('used/expired');
     let managed = [], shared = [];
     try { managed = JSON.parse(row.managed || '[]'); } catch {}
     try { shared = JSON.parse(row.shared || '[]'); } catch {}
@@ -1887,8 +1914,12 @@ a:hover{background:#2ea043}
       const selfNode = getSelf() || { id: 'self', priority: 99, url: null };
 
 
-      if (req.query.warmup === '1' || req.get('user-agent')?.includes('Staging') || req.get('user-agent')?.includes('Prewarm')) {
-        import('../database/turso.js').then(m => m.syncDatabases().catch(() => null)).catch(() => null);
+      // Anyone can call this route. A warm-up may only pull the newest data, not
+      // push this host's copy, and only once in a while.
+      const wantsWarmup = req.query.warmup === '1' || /Staging|Prewarm/.test(req.get('user-agent') || '');
+      if (wantsWarmup && Date.now() - lastWarmupPull > 5 * 60 * 1000) {
+        lastWarmupPull = Date.now();
+        import('../database/githubDbSync.js').then(m => m.pullFromGithub()).catch(() => null);
       }
 
       const healthPayload = {
@@ -1922,6 +1953,7 @@ a:hover{background:#2ea043}
 
 
 
+  let lastWarmupPull = 0;
   app.get('/readiness', async (req, res) => {
     try {
       const { getMemorySnapshot, summarizeSnapshot } = await import('../utils/memoryTelemetry.js');
@@ -2158,9 +2190,9 @@ a:hover{background:#2ea043}
   app.get('/api/guild/:guildId/commands', requireGuildAccess, async (req, res) => {
     try {
       const { guildId } = req.params;
-      const limit = parseInt(req.query.limit) || 100;
-      const offset = parseInt(req.query.offset) || 0;
-      const search = (req.query.search || '').trim();
+      const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 500);
+      const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
+      const search = String(req.query.search || '').trim();
 
       const { conditions, args } = commandHistoryConditions({ guildId, window: 'all' });
 
@@ -2195,10 +2227,18 @@ a:hover{background:#2ea043}
       if (!targetUserId) return res.status(400).json({ error: 'Target user ID is required.' });
 
       const { clearVacationStatus } = await import('../database/db.js');
-      const { syncMemberProfileInAllGuilds } = await import('../utils/activeMemberSync.js');
 
 
-      const updatedProfile = clearVacationStatus(targetUserId, req.user.username, true);
+      const guild = clientInstance?.guilds?.cache?.get(guildId);
+      const member = guild?.members?.cache?.get(String(targetUserId))
+        || await guild?.members?.fetch(String(targetUserId)).catch(() => null);
+      if (!member && req.user.role !== 'owner') {
+        return guild
+          ? res.status(404).json({ error: 'That player is not a member of this server.' })
+          : res.status(503).json({ error: 'Server members cannot be checked right now. Try again in a minute.' });
+      }
+      const row = await memoryGet('SELECT username FROM profiles WHERE user_id = ?', [String(targetUserId)]);
+      const updatedProfile = clearVacationStatus(String(targetUserId), member?.user?.username || row?.username || 'Member', true);
 
 
       if (clientInstance) {
@@ -2258,6 +2298,9 @@ a:hover{background:#2ea043}
 
       const chatMode = mode === 'chat' ? 'chat' : 'wiki';
 
+      if (message !== undefined && message !== null && typeof message !== 'string') {
+        return res.status(400).json({ error: 'Message must be text.' });
+      }
       if ((!message || !message.trim()) && !image) {
         return res.status(400).json({ error: 'Message or image required' });
       }
@@ -2405,7 +2448,7 @@ a:hover{background:#2ea043}
       const response = { text: replyText, modelUsed, noWikiMatch: chatMode !== 'chat' && (!wikiRecommendations || wikiRecommendations.length === 0) };
 
 
-      if (imageDescription) {
+      if (imageDescription && !String(userId).startsWith('guest_')) {
         (async () => {
           try {
             const factsMatch = imageDescription.match(/(?:Attack|Crit|Affinity|Momentum|Tier|Breakthrough|Rarity|Level)[^.,;\n]+/gi);
@@ -2444,7 +2487,7 @@ a:hover{background:#2ea043}
 
       const now = Date.now();
       const rows = [
-        [channelId, userId, username, 'user', message, now - 1000, response.modelUsed || 'groq', response.category || 'general']
+        [channelId, userId, username, 'user', message?.trim() ? message : '[image]', now - 1000, response.modelUsed || 'groq', response.category || 'general']
       ];
       if (response.text && response.text.trim() && !response.noWikiMatch) {
         rows.push([channelId, userId, 'MoonStomper', 'assistant', response.text, now, response.modelUsed || 'groq', response.category || 'general']);
@@ -2455,7 +2498,7 @@ a:hover{background:#2ea043}
         VALUES ${placeholders}
       `, rows.flat());
 
-      if (clientInstance) {
+      if (clientInstance && !String(userId).startsWith('guest_')) {
         const { syncMemberProfileInAllGuilds } = await import('../utils/activeMemberSync.js');
         syncMemberProfileInAllGuilds(clientInstance, userId).catch(err =>
           console.error(`[Web Chat Profile Sync] Error for ${userId}:`, err.message)
@@ -2620,6 +2663,14 @@ a:hover{background:#2ea043}
     }
   });
 
+  // The AI key pool caches decrypted keys for minutes. Without this a revoked
+  // or deleted key keeps being used.
+  async function refreshKeyPool() {
+    invalidateTursoCache('contributed_keys');
+    const { clearKeysCache } = await import('../database/memoryDb.js');
+    clearKeysCache();
+  }
+
   app.post('/api/user/keys/toggle', requireAuth, async (req, res) => {
     try {
       const { userId } = req.user;
@@ -2633,12 +2684,12 @@ a:hover{background:#2ea043}
         return res.status(400).json({ error: 'Invalid status value. Must be ACTIVE or DISABLED.' });
       }
 
-      const result = await memoryRun('UPDATE contributed_keys SET status = ? WHERE key_id = ? AND owner_id = ?', [status, keyId, userId]);
-      if (result.changes > 0) {
-        invalidateTursoCache('contributed_keys');
+      const result = await memoryRun("UPDATE contributed_keys SET status = ? WHERE key_id = ? AND owner_id = ? AND status <> 'REVOKED'", [status, keyId, userId]);
+      if (result?.rowsAffected > 0) {
+        await refreshKeyPool();
         res.json({ success: true });
       } else {
-        res.status(400).json({ error: 'Failed to update key status. You might not be the owner.' });
+        res.status(400).json({ error: 'This key could not be changed. It is not yours, or the bot owner revoked it.' });
       }
     } catch (e) {
       res.status(500).json({ error: 'Operation failed' });
@@ -2655,8 +2706,8 @@ a:hover{background:#2ea043}
       }
 
       const result = await memoryRun('DELETE FROM contributed_keys WHERE key_id = ? AND owner_id = ?', [keyId, userId]);
-      if (result.changes > 0) {
-        invalidateTursoCache('contributed_keys');
+      if (result?.rowsAffected > 0) {
+        await refreshKeyPool();
         res.json({ success: true });
       } else {
         res.status(400).json({ error: 'Failed to delete key. You might not be the owner.' });
@@ -2685,7 +2736,7 @@ a:hover{background:#2ea043}
 
   app.get('/api/users/names', requireAuth, async (req, res) => {
     try {
-      const ids = (req.query.ids || '').split(',').map(id => id.trim()).filter(Boolean);
+      const ids = [...new Set(String(req.query.ids || '').split(',').map(id => id.trim()).filter(Boolean))].slice(0, 200);
       if (ids.length === 0) return res.json({});
 
       const mapping = {};
@@ -2699,7 +2750,7 @@ a:hover{background:#2ea043}
       }
 
       for (const id of ids) {
-        if (!mapping[id]) {
+        if (!mapping[id] && /^\d{15,22}$/.test(id) && missingIds.length < 50) {
           missingIds.push(id);
         }
       }
@@ -2915,8 +2966,9 @@ a:hover{background:#2ea043}
       const cmdStats = await getCommandTotals(memoryGet, { guildId, window: '7d' });
 
       const vacationRows = await memoryAll("SELECT user_id FROM profiles WHERE json_extract(profile_data, '$.vacation.on_vacation') = 1");
-      const vacationCount = guild ? vacationRows.filter(r => guild.members.cache.has(r.user_id)).length : vacationRows.length;
-      const memberCount = guild?.memberCount || 0;
+      const vacationingMembers = guild ? vacationRows.filter(r => guild.members.cache.has(r.user_id)).length : 0;
+      const registeredRow = await memoryGet("SELECT COUNT(*) AS cnt FROM guild_memberships WHERE guild_id = ? AND status = 'approved'", [guildId]);
+      const { groq_api_key: storedKey, ...publicConfig } = config;
 
       const data = {
         guild: {
@@ -2932,12 +2984,12 @@ a:hover{background:#2ea043}
           modules: JSON.parse(appRow.modules),
           approvedBy: appRow.approved_by
         },
-        config,
+        config: { ...publicConfig, groq_api_key_set: Boolean(storedKey) },
         stats: {
           commandsLast7d: cmdStats.total,
           commandSuccessRate: cmdStats.total ? Math.round((cmdStats.successCount / cmdStats.total) * 100) : 100,
-          vacationingMembers: vacationCount?.cnt || 0,
-          registeredMembers: memberCount?.cnt || 0
+          vacationingMembers,
+          registeredMembers: registeredRow?.cnt || 0
         }
       };
 
@@ -2960,7 +3012,8 @@ a:hover{background:#2ea043}
 
 
 
-      const storedKey = typeof config.groq_api_key === 'string' ? config.groq_api_key.trim() : '';
+      let storedKey = '';
+      try { storedKey = (decryptApiKey(config.groq_api_key) || '').trim(); } catch { storedKey = config.groq_api_key ? '(encrypted)' : ''; }
       res.json({
         guildId,
         status: approval.status,
@@ -3005,10 +3058,10 @@ a:hover{background:#2ea043}
           if (existingRow) {
             try { existingModules = JSON.parse(existingRow.modules); } catch {}
           }
-          finalModules = {
-            ...modules,
-            ai: existingModules.ai || false
-          };
+          // Server admins switch profiles themselves. Every other module goes
+          // through a request to the bot owner.
+          finalModules = { ai: false, ...existingModules };
+          if (typeof modules.nameplate === 'boolean') finalModules.nameplate = modules.nameplate;
         } else {
 
           const currentConfRow = await memoryGet('SELECT config_data FROM guild_config WHERE guild_id = ?', [guildId]);
@@ -3045,11 +3098,13 @@ a:hover{background:#2ea043}
           delete config.groq_api_key_clear;
         } else if (!incomingKey || looksMasked) {
           delete config.groq_api_key;
+        } else if (!isEncryptionConfigured()) {
+          return res.status(503).json({ error: 'API keys cannot be saved right now because encryption is not set up on this server.' });
         }
-        import('../services/guildService.js').then(({ updateGuildSettings }) => {
-          updateGuildSettings(guildId, config);
-        });
+        const { updateGuildSettings } = await import('../services/guildService.js');
+        updateGuildSettings(guildId, config);
       }
+      guildCache.delete(`overview_${guildId}`);
       res.json({ success: true, message: 'Settings saved successfully!' });
     } catch (e) {
       console.error(e);
@@ -3059,7 +3114,9 @@ a:hover{background:#2ea043}
 
   app.post('/api/guild/:guildId/request-module', requireGuildAccess, async (req, res) => {
     const { guildId } = req.params;
-    const { moduleKey, moduleLabel } = req.body;
+    const moduleKey = typeof req.body?.moduleKey === 'string' ? req.body.moduleKey.trim() : '';
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(moduleKey)) return res.status(400).json({ error: 'Unknown module.' });
+    const moduleLabel = String(req.body?.moduleLabel || moduleKey).slice(0, 60);
     try {
       const guild = clientInstance?.guilds?.cache?.get(guildId);
 
@@ -3069,9 +3126,11 @@ a:hover{background:#2ea043}
       try { if (currentConfRow) currentConf = JSON.parse(currentConfRow.config_data); } catch {}
 
       const moduleRequests = currentConf.module_requests || [];
-      if (!moduleRequests.includes(moduleKey)) {
-        moduleRequests.push(moduleKey);
+      if (moduleRequests.includes(moduleKey)) {
+        return res.json({ success: true, message: 'This request was already sent.' });
       }
+      if (moduleRequests.length >= 20) return res.status(429).json({ error: 'Too many open module requests.' });
+      moduleRequests.push(moduleKey);
       currentConf.module_requests = moduleRequests;
 
       await memoryRun(`
@@ -3084,13 +3143,13 @@ a:hover{background:#2ea043}
 
       const requestMessage =
         `🔔 **MODULE ACCESS REQUEST**\n\n` +
-        `**Server Admin:** <@${req.user.id}> (${req.user.username})\n` +
+        `**Server Admin:** <@${req.user.userId}> (${req.user.username})\n` +
         `**Server:** ${guild?.name || 'Unknown'}\n` +
         `**Server ID:** \`${guildId}\`\n\n` +
         `They are requesting access to the **${moduleLabel}** module for their server.\n` +
         `You can approve this request directly from the Dashboard Modules page!`;
 
-      if (ownerUser) await ownerUser.send({ content: requestMessage }).catch(() => {});
+      if (ownerUser) await ownerUser.send({ content: requestMessage, allowedMentions: { parse: [] } }).catch(() => {});
       res.json({ success: true, message: 'Request sent successfully!' });
     } catch (e) {
       console.error("Failed to send module request to owner:", e);
@@ -3125,6 +3184,7 @@ a:hover{background:#2ea043}
       if (approval) {
         const modules = JSON.parse(approval.modules);
         modules[moduleKey] = approve;
+        guildCache.delete(`overview_${guildId}`);
         await memoryRun('UPDATE guild_approval SET modules = ?, updated_at = ? WHERE guild_id = ?', [JSON.stringify(modules), Date.now(), guildId]);
       }
 
@@ -3147,7 +3207,7 @@ a:hover{background:#2ea043}
       `);
 
       const members = vacRows
-        .filter(row => !guild || guild.members.cache.has(row.user_id))
+        .filter(row => guild?.members.cache.has(row.user_id))
         .map(row => {
         let profile = {};
         try { profile = JSON.parse(row.profile_data); } catch {}
@@ -3204,15 +3264,18 @@ a:hover{background:#2ea043}
     try {
       const keys = await memoryAll(`
         SELECT key_id as id, owner_id, owner_username, provider, status,
-               requests_helped, added_at as created_at,
-               CASE WHEN LENGTH(api_key) > 8
-                 THEN SUBSTR(api_key, 1, 4) || '****' || SUBSTR(api_key, -4)
-                 ELSE '****'
-               END as key_hint
+               requests_helped, added_at as created_at, api_key
         FROM contributed_keys
         ORDER BY added_at DESC
       `);
-      res.json({ success: true, keys });
+      res.json({
+        success: true,
+        keys: keys.map(({ api_key, ...key }) => {
+          let hint = '****';
+          try { hint = maskSecret(decryptApiKey(api_key)); } catch {}
+          return { ...key, key_hint: hint };
+        })
+      });
     } catch (e) {
       console.error('Error fetching contributed keys:', e);
       res.status(500).json({ error: 'Failed to fetch keys' });
@@ -3223,6 +3286,7 @@ a:hover{background:#2ea043}
     try {
       const { keyId } = req.params;
       await memoryRun("UPDATE contributed_keys SET status = 'REVOKED' WHERE key_id = ?", [keyId]);
+      await refreshKeyPool();
       res.json({ success: true, message: 'Key revoked successfully.' });
     } catch (e) {
       res.status(500).json({ error: 'Failed to revoke key' });
@@ -3233,6 +3297,7 @@ a:hover{background:#2ea043}
     try {
       const { keyId } = req.params;
       await memoryRun("UPDATE contributed_keys SET status = 'ACTIVE' WHERE key_id = ?", [keyId]);
+      await refreshKeyPool();
       res.json({ success: true, message: 'Key restored successfully.' });
     } catch (e) {
       res.status(500).json({ error: 'Failed to restore key' });
@@ -4046,7 +4111,8 @@ a:hover{background:#2ea043}
       res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
       res.setHeader('Content-Type', 'application/gzip');
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      return res.sendFile(target);
+      // A root keeps "send" from refusing installs under a dot folder.
+      return res.sendFile(path.basename(target), { root: path.dirname(target) });
     });
   }
 

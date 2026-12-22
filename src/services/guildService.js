@@ -1,5 +1,6 @@
 import { getGuildConfig, saveGuildConfig } from '../database/db.js';
 import { eventBus, Events } from './eventBus.js';
+import { encryptApiKey } from '../utils/crypto.js';
 
 export function updateGuildSettings(guildId, updates) {
   const current = getGuildConfig(guildId) || { id: guildId };
@@ -15,7 +16,7 @@ export function updateGuildSettings(guildId, updates) {
 
 
   if (updates.welcomeMessage !== undefined) current.welcomeMessage = updates.welcomeMessage;
-  if (updates.groq_api_key !== undefined) current.groq_api_key = updates.groq_api_key;
+  if (updates.groq_api_key !== undefined) current.groq_api_key = updates.groq_api_key ? encryptApiKey(updates.groq_api_key) : '';
   if (updates.logChannel !== undefined) current.logChannel = updates.logChannel;
   if (updates.welcomeChannel !== undefined) current.welcomeChannel = updates.welcomeChannel;
 

@@ -1,5 +1,6 @@
 import { getActiveKeys, getModelPerformanceScores, incrementKeyUsage, incrementKeyTokens, incrementRequestsServed, disableKeyAutomatically, incrementDailyModelUsage } from '../database/memoryDb.js';
 import { getGuildConfig } from '../database/db.js';
+import { decryptApiKey } from './crypto.js';
 import dns from 'node:dns';
 
 
@@ -386,8 +387,9 @@ export function getAPIKeysPool(guildId = null) {
   if (guildId) {
     try {
       const config = getGuildConfig(guildId);
-      if (config && config.groq_api_key && config.groq_api_key.trim().startsWith('gsk_')) {
-        const sKey = config.groq_api_key.trim();
+      // Keys saved before encryption was added are still plain text.
+      const sKey = config?.groq_api_key ? String(decryptApiKey(config.groq_api_key) || '').trim() : '';
+      if (sKey.startsWith('gsk_')) {
         seenKeyValues.add(sKey);
         pool.push({
           id: 'GUILD_SPECIFIC',
