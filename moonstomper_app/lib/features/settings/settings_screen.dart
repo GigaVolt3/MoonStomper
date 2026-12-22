@@ -539,6 +539,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _sectionCard('Appearance', <Widget>[
           SegmentedButton<ThemeMode>(
             showSelectedIcon: !largeText,
+            style: largeText
+                ? SegmentedButton.styleFrom(padding: EdgeInsets.zero)
+                : null,
             segments: <ButtonSegment<ThemeMode>>[
               ButtonSegment<ThemeMode>(
                   value: ThemeMode.light,

@@ -726,18 +726,26 @@ class _EventAdminScreenState extends State<EventAdminScreen>
                 Row(
                   children: <Widget>[
                     Expanded(
-                      child: Text(
-                        EventAdminParsers.text(event, 'title'),
-                        style: AppTypography.bold,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: <Widget>[
+                          Text(
+                            EventAdminParsers.text(event, 'title'),
+                            style: AppTypography.bold,
+                          ),
+                          AppBadge(
+                            label: Formatters.sentence(status),
+                            variant: status.toLowerCase() == 'paused'
+                                ? AppBadgeVariant.crimson
+                                : (status.toLowerCase() == 'cancelled'
+                                    ? AppBadgeVariant.muted
+                                    : AppBadgeVariant.jade),
+                          ),
+                        ],
                       ),
-                    ),
-                    AppBadge(
-                      label: Formatters.sentence(status),
-                      variant: status.toLowerCase() == 'paused'
-                          ? AppBadgeVariant.crimson
-                          : (status.toLowerCase() == 'cancelled'
-                              ? AppBadgeVariant.muted
-                              : AppBadgeVariant.jade),
                     ),
                     const SizedBox(width: 8),
                     IconButton(

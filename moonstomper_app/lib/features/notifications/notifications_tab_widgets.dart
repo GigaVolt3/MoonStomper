@@ -224,19 +224,30 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                                           const SizedBox(width: 6),
                                         ],
                                         Expanded(
-                                          child: Text(
-                                            notif.title,
-                                            style: TextStyle(
-                                              fontWeight: notif.isRead
-                                                  ? FontWeight.w500
-                                                  : FontWeight.w700,
-                                              fontSize: 14,
-                                            ),
+                                          // The time moves below a title
+                                          // that needs the whole line.
+                                          child: Wrap(
+                                            alignment:
+                                                WrapAlignment.spaceBetween,
+                                            spacing: 8,
+                                            children: <Widget>[
+                                              Text(
+                                                notif.title,
+                                                style: TextStyle(
+                                                  fontWeight: notif.isRead
+                                                      ? FontWeight.w500
+                                                      : FontWeight.w700,
+                                                  fontSize: 14,
+                                                ),
+                                              ),
+                                              Text(
+                                                Formatters.timeAgo(
+                                                    notif.createdAt),
+                                                style: AppTypography
+                                                    .caption11Muted,
+                                              ),
+                                            ],
                                           ),
-                                        ),
-                                        Text(
-                                          Formatters.timeAgo(notif.createdAt),
-                                          style: AppTypography.caption11Muted,
                                         ),
                                       ],
                                     ),
