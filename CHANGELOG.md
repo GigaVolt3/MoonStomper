@@ -2,6 +2,24 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.83] - 2026-12-22
+
+### ✨ New Features
+- Tournaments have a Players tab that lists everyone taking part.
+- Private messages: you can block and unblock people. Blocked people cannot message, call or find you.
+- Guild leaders can check and accept screenshots that could not be read clearly.
+
+### 🚀 Improvements
+- The bracket map, rounds and standings appear once a tournament starts.
+- The bracket map sits in its own frame, so scrolling the page no longer zooms it.
+- Quiet hours now follow the time zone of your phone or PC.
+- Rewards tell you when a leader still has to confirm them.
+
+### 🐛 Bug Fixes
+- Voice calls connect more reliably and recover after a short interruption.
+- Messages are no longer sent twice when the connection is slow.
+- Rewards that are paused can no longer be ticked by mistake.
+
 ## [1.0.82] - 2026-12-22
 
 ### ✨ New Features
