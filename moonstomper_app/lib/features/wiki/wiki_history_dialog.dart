@@ -484,27 +484,26 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
                           'Edited by $changedBy',
                           style: const TextStyle(
                               fontWeight: FontWeight.bold, fontSize: 14),
                         ),
-                        if (gameVer != null && gameVer.isNotEmpty) ...[
-                          const SizedBox(width: 8),
+                        if (gameVer != null && gameVer.isNotEmpty)
                           AppBadge(
                               label: 'Patch $gameVer',
                               variant: AppBadgeVariant.azure),
-                        ],
-                        if (createdAt != null) ...[
-                          const Spacer(),
+                        if (createdAt != null)
                           Text(
                             Formatters.timeAgo(createdAt),
                             style: TextStyle(
                                 fontSize: 12, color: AppColors.textMuted),
                           ),
-                        ],
                       ],
                     ),
                     const SizedBox(height: 4),

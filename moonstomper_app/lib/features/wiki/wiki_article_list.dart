@@ -197,18 +197,24 @@ class WikiArticleList extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              AppBadge(
-                                  label: page.category,
-                                  variant: AppBadgeVariant.gold),
-                              const Spacer(),
-                              Text(
-                                Formatters.timeAgo(page.updatedAt),
-                                style: AppTypography.caption11Muted
-                                    .copyWith(color: textMuted),
-                              ),
-                            ],
+                          SizedBox(
+                            width: double.infinity,
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              runSpacing: 4,
+                              children: [
+                                AppBadge(
+                                    label: page.category,
+                                    variant: AppBadgeVariant.gold),
+                                Text(
+                                  Formatters.timeAgo(page.updatedAt),
+                                  style: AppTypography.caption11Muted
+                                      .copyWith(color: textMuted),
+                                ),
+                              ],
+                            ),
                           ),
                           const SizedBox(height: 8),
                           Text(

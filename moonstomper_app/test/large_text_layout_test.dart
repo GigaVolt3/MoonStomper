@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moonstomper_app/features/guild_admin/guild_admin_settings_tabs.dart';
 import 'package:moonstomper_app/features/owner/owner_tab_widgets.dart';
 import 'package:moonstomper_app/features/tournaments/tournament_header_widgets.dart';
+import 'package:moonstomper_app/features/wiki/wiki_article_list.dart';
 import 'package:moonstomper_app/features/wiki/wiki_block_editor_dialog.dart';
 import 'package:moonstomper_app/models/tournament_model.dart';
 import 'package:moonstomper_app/models/wiki_model.dart';
@@ -185,5 +186,37 @@ void main() {
     await tester.ensureVisible(find.text('Block'));
     await tester.tap(find.text('Block'));
     expect(blocked, '123456789012345678');
+  });
+
+  testWidgets('guide list fits large text with a long category name',
+      (WidgetTester tester) async {
+    final TextEditingController search = TextEditingController();
+    addTearDown(search.dispose);
+    await pumpSmallPhone(
+      tester,
+      WikiArticleList(
+        pages: <WikiPageModel>[
+          WikiPageModel.fromJson(<String, dynamic>{
+            'title': 'Heirloom Gear Guide',
+            'slug': 'heirloom',
+            'category': 'Where Winds Meet Guide',
+            'updated_at': 1783334936191,
+          }),
+        ],
+        categories: const <WikiCategoryModel>[],
+        selectedCategory: null,
+        selectedPageSlug: null,
+        searchController: search,
+        isRemoteSearching: false,
+        onSearchChanged: (_) {},
+        onClearSearch: () {},
+        onCategorySelected: (_) {},
+        onAddCategory: () {},
+        onOpenPage: (_) {},
+        onAuthor: () {},
+      ),
+    );
+    expect(find.text('Heirloom Gear Guide'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
