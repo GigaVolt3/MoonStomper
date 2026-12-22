@@ -50,6 +50,7 @@ class MessagesController extends ChangeNotifier {
   Timer? _wsPingTimer;
   Timer? _typingStopTimer;
   int _wsAttempts = 0;
+  int _epoch = 0;
   DateTime _lastTypingSent = DateTime.fromMillisecondsSinceEpoch(0);
 
   List<ConversationItem> get conversations => _conversations;
@@ -160,11 +161,13 @@ class MessagesController extends ChangeNotifier {
   }
 
   Future<void> loadConversations() async {
+    final int epoch = _epoch;
     _isLoadingConversations = true;
     notifyListeners();
     try {
       final dynamic res = await ApiClient.instance
           .get(ApiEndpoints.messagesConversations, useCache: false);
+      if (epoch != _epoch) return;
       if (res is Map<String, dynamic>) {
         final List<dynamic> list =
             (res['conversations'] as List<dynamic>?) ?? const <dynamic>[];
@@ -185,8 +188,10 @@ class MessagesController extends ChangeNotifier {
     } catch (e) {
       _error = e.toString();
     } finally {
-      _isLoadingConversations = false;
-      notifyListeners();
+      if (epoch == _epoch) {
+        _isLoadingConversations = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -239,6 +244,31 @@ class MessagesController extends ChangeNotifier {
       _isLoadingMessages = false;
       notifyListeners();
     }
+  }
+
+  /// Forgets the signed-in person's conversations and closes their live link.
+  void reset() {
+    _epoch++;
+    disconnectWebSocket();
+    for (final Timer timer in _typingTimers.values) {
+      timer.cancel();
+    }
+    _typingTimers.clear();
+    _typingUsers.clear();
+    _presence.clear();
+    _conversations.clear();
+    _detailsMedia.clear();
+    _detailsPins.clear();
+    _pendingAttachments.clear();
+    _filter = 'all';
+    _searchQuery = '';
+    _myRole = 'member';
+    _hasMore = false;
+    _isLoadingConversations = false;
+    _isLoadingMessages = false;
+    _requiresAppAccount = false;
+    _error = null;
+    clearActiveConversation();
   }
 
   void clearActiveConversation() {

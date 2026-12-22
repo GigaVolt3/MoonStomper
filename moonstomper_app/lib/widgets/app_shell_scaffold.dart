@@ -113,6 +113,8 @@ class AppShellScaffold extends StatelessWidget {
   }
 
   Widget _avatar(UserModel? user, double radius) => CircleAvatar(
+        // A new key stops the last person's picture from lingering.
+        key: ValueKey<String?>(user?.avatar),
         radius: radius,
         backgroundColor: AppColors.cardHover,
         backgroundImage: user != null && user.avatar.isNotEmpty

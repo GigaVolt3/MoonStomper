@@ -19,10 +19,11 @@ import 'core/theme/app_theme.dart';
 import 'core/theme/theme_tokens.dart';
 import 'core/updates/update_service.dart';
 import 'core/services/voice_call_service.dart';
-import 'features/notifications/notification_payload_route.dart';
 import 'features/messages/messages_controller.dart';
+import 'features/notifications/notification_payload_route.dart';
 import 'features/wwm/wwm_controller.dart';
 import 'state/auth_controller.dart';
+import 'state/guild_controller.dart';
 import 'state/theme_controller.dart';
 
 void main(List<String> args) async {
@@ -125,8 +126,7 @@ void main(List<String> args) async {
   UserResolverService.prewarm();
 
   // WWM build DPS: initialize once auth is ready, and reset on logout/login.
-  _lastWwmAuthed = AuthController.instance.isAuthenticated;
-  AuthController.instance.addListener(_onAuthChangedForWwm);
+  listenForAccountChanges();
   unawaited(WwmController.instance.init());
 
   runApp(const MoonStomperApp());
@@ -146,17 +146,36 @@ void installSessionHooks() {
       AuthController.instance.handleSessionExpired;
 }
 
-bool _lastWwmAuthed = false;
+String? _lastAccountId;
 
-void _onAuthChangedForWwm() {
-  final bool authed = AuthController.instance.isAuthenticated;
-  if (authed == _lastWwmAuthed) return;
-  _lastWwmAuthed = authed;
-  if (authed) {
-    unawaited(WwmController.instance.init());
-  } else {
-    unawaited(WwmController.instance.reset());
+/// Drops everything that belongs to one person when they sign out or when
+/// this device is linked to somebody else.
+void listenForAccountChanges() {
+  _lastAccountId = AuthController.instance.user?.userId;
+  AuthController.instance.addListener(_onAccountChanged);
+}
+
+void _onAccountChanged() {
+  final String? before = _lastAccountId;
+  final String? now = AuthController.instance.user?.userId;
+  if (now == before) return;
+  _lastAccountId = now;
+  if (before != null) {
+    GuildController.instance.reset();
+    MessagesController.instance.reset();
   }
+  unawaited(_switchAccountServices(before: before, now: now));
+}
+
+Future<void> _switchAccountServices({String? before, String? now}) async {
+  if (before != null) await WwmController.instance.reset();
+  if (now == null) return;
+  if (before != null) {
+    // The alert stream is still signed in as the previous person.
+    await NotificationHub.instance.stop();
+    unawaited(NotificationHub.instance.start());
+  }
+  unawaited(WwmController.instance.init());
 }
 
 Future<void> _registerWindowsProtocol() async {
