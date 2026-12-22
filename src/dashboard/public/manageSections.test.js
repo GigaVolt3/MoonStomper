@@ -45,7 +45,7 @@ describe('M4 Members: roster, away and joining', () => {
   it('keeps the away-clear action and the reject reason sheet', () => {
     expect(src).toContain('data-clear-away');
     expect(src).toContain('The away note');
-    expect(src).toContain('Send rejection');
+    expect(src).toContain('Decline request');
   });
 });
 

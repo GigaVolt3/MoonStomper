@@ -58,14 +58,14 @@ export async function renderAdvancedRoster(root, { showHeader = true } = {}) {
       <div class="card mb-3">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           ${PERIODS.map(([id, label]) => `<button class="btn ${period === id ? 'btn-primary' : 'btn-secondary'} btn-sm" type="button" data-ar-period="${id}">${label}</button>`).join('')}
-          <label style="display:inline-flex;align-items:center;gap:6px;margin-left:10px;cursor:pointer;font-size:.85rem;color:var(--text-secondary);">
+          <label style="display:inline-flex;align-items:center;gap:6px;margin-left:10px;cursor:pointer;font-size:var(--fs-85);color:var(--text-secondary);">
             <input id="ar-all" type="checkbox" ${includeAll ? 'checked' : ''} />
             <span>Show all names (admin)</span>
           </label>
           ${period === 'weekly' ? `<select id="ar-week" class="input" style="max-width:210px;margin-left:auto;">
             <option value="">Latest tracked week</option>
             ${weeks.map((w) => `<option value="${escHtml(w)}"${w === week ? ' selected' : ''}>${escHtml(w)}</option>`).join('')}
-          </select>` : `<span class="text-secondary" style="margin-left:auto;font-size:.85rem;">Base: ${escHtml(data.base_week || '—')} · ${escHtml(data.weeks?.length || 0)} week(s)</span>`}
+          </select>` : `<span class="text-secondary" style="margin-left:auto;font-size:var(--fs-85);">Base: ${escHtml(data.base_week || '—')} · ${escHtml(data.weeks?.length || 0)} week(s)</span>`}
         </div>
       </div>
       <div class="grid-4 mb-3">
@@ -77,7 +77,7 @@ export async function renderAdvancedRoster(root, { showHeader = true } = {}) {
       <div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;">
       <div class="card" style="padding:0;overflow:hidden;flex:1 1 520px;min-width:0;">
         <div style="overflow:auto;">
-          <table style="width:100%;border-collapse:collapse;font-size:.86rem;">
+          <table style="width:100%;border-collapse:collapse;font-size:var(--fs-86);">
             <thead><tr style="background:var(--bg-raised);color:var(--text-secondary);text-align:left;">
               <th style="padding:10px 12px;">Member</th><th style="padding:10px 12px;">Position</th>
               <th style="padding:10px 12px;">Level</th>
@@ -108,15 +108,15 @@ export async function renderAdvancedRoster(root, { showHeader = true } = {}) {
           <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;">
             <div>
               <div style="font-size:1.15rem;font-weight:700;">${escHtml(selected.ign || 'Unknown')}</div>
-              <div class="text-secondary" style="font-size:.85rem;">${selected.registered ? 'Registered MoonStomper player' : 'Not registered / OCR name'} · ${escHtml(selected.membership_status || 'unregistered')}</div>
+              <div class="text-secondary" style="font-size:var(--fs-85);">${selected.registered ? 'Registered MoonStomper player' : 'Not registered / OCR name'} · ${escHtml(selected.membership_status || 'unregistered')}</div>
             </div>
-            <div class="text-secondary" style="font-size:.85rem;text-align:right;">
+            <div class="text-secondary" style="font-size:var(--fs-85);text-align:right;">
               ${selected.card?.region ? `${escHtml(selected.card.region)} · ` : ''}${selected.card?.language ? `${escHtml(selected.card.language)} · ` : ''}
               ${selected.card?.highest_floor != null ? `Floor ${escHtml(selected.card.highest_floor)}` : ''}
             </div>
           </div>
           <div style="overflow:auto;margin-top:12px;">
-            <table style="width:100%;border-collapse:collapse;font-size:.84rem;">
+            <table style="width:100%;border-collapse:collapse;font-size:var(--fs-84);">
               <thead><tr style="color:var(--text-secondary);text-align:left;">
                 <th style="padding:8px 10px;">Week</th><th style="padding:8px 10px;">Activity</th>
                 <th style="padding:8px 10px;">Clears</th><th style="padding:8px 10px;">Level</th>

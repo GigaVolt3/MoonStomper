@@ -19,7 +19,7 @@ function memoryRow(memory, index) {
 }
 
 function progressRow(label, value, max, detail) {
-  const pct = max > 0 ? Math.max(3, Math.round((Number(value || 0) / max) * 100)) : 0;
+  const pct = max > 0 ? Math.min(100, Math.max(3, Math.round((Number(value || 0) / max) * 100))) : 0;
   return `<div class="me-row"><span class="me-row-main"><span class="me-row-title">${escHtml(label)}</span><span class="me-progress" role="img" aria-label="${escHtml(label)} ${escHtml(String(value || 0))}"><i style="width:${pct}%"></i></span><span class="me-row-desc">${escHtml(detail)}</span></span></div>`;
 }
 

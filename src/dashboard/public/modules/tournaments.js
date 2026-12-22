@@ -1,6 +1,6 @@
 import { $, api, toast, initIcons, formatBrowserLocalTime } from '../core.js';
 import { escHtml } from '../app.js';
-import { getItemTimeMs, sortNewestFirst, sortSoonestFirst, sortUpcomingThenPast } from './eventSort.js';
+import { getItemTimeMs, parseDateMs, sortNewestFirst, sortSoonestFirst, sortUpcomingThenPast } from './eventSort.js';
 
 // TOUR-1: the tournament directory lives inside Events > Tournaments.
 // renderTournaments() is the legacy /tournaments entry point; it now opens
@@ -25,18 +25,18 @@ export async function renderTournamentDirectory(host) {
   const token = ++renderToken;
 
   host.innerHTML = `
-    <section class="card" aria-labelledby="tournament-directory-title">
+    <section class="card mp-tournament-dir" aria-labelledby="tournament-directory-title">
       <div class="card-header">
         <h2 class="card-header-title" id="tournament-directory-title">Find a tournament</h2>
-        <div class="search-field" style="min-width:min(100%, 260px); flex:1 1 240px; max-height:max-content;">
+        <div class="search-field mp-tournament-search">
           <label class="sr-only" for="tournament-search-input">Search tournaments</label>
           <input type="search" id="tournament-search-input" class="input" placeholder="Try Weekly or Jianghu" value="${escHtml(searchQuery)}" autocomplete="off" />
           <i data-lucide="search" aria-hidden="true"></i>
         </div>
       </div>
-      <div class="ds-segmented" role="tablist" aria-label="Filter tournaments" style="margin:8px 0 16px;">
+      <div class="ds-segmented mp-tournament-filters" role="tablist" aria-label="Filter tournaments">
         <button type="button" role="tab" data-filter="all" aria-selected="${currentFilter === 'all'}">All</button>
-        <button type="button" role="tab" data-filter="active" aria-selected="${currentFilter === 'active'}">Active-Upcoming</button>
+        <button type="button" role="tab" data-filter="active" aria-selected="${currentFilter === 'active'}">Active</button>
         <button type="button" role="tab" data-filter="completed" aria-selected="${currentFilter === 'completed'}">Completed</button>
       </div>
       <div id="tournaments-list-container" aria-live="polite">
@@ -107,10 +107,45 @@ function statusMeta(status) {
   return { label: 'UPCOMING', badge: 'badge-info' };
 }
 
+function cleanChampionName(raw) {
+  if (!raw) return '';
+  if (typeof raw === 'object') {
+    const pick = raw.ign || raw.game_username || raw.display || raw.label || raw.username || raw.name || '';
+    return pick ? cleanChampionName(pick) : '';
+  }
+  const text = String(raw).trim();
+  if (!text) return '';
+  const isId = (p) => /^\d{8,22}$/.test(p) || /^(?:user|team|player)[:_-]\d{8,22}$/i.test(p);
+  if (text.includes('§')) {
+    const parts = text.split('§').map((p) => p.trim()).filter(Boolean);
+    // Server key order is userId§username§ign§uid; prefer IGN, then username, then any non-id token.
+    if (parts.length >= 3 && parts[2] && !isId(parts[2])) return parts[2];
+    if (parts.length >= 2 && parts[1] && !isId(parts[1])) return parts[1];
+    const namePart = parts.find((p) => !isId(p));
+    return namePart || '';
+  }
+  if (isId(text)) return '';
+  return text;
+}
+
 function tournamentChampion(t) {
   const podium = t.podium && typeof t.podium === 'object' ? t.podium : {};
   const winner = podium['1st'] || podium['1'] || (Array.isArray(t.winners) ? t.winners[0] : null);
-  return typeof winner === 'string' ? winner : '';
+  return cleanChampionName(winner);
+}
+
+function hasTournamentStarted(t, now) {
+  const startMs = parseDateMs(t.start_time);
+  return startMs !== null && startMs > 0 && startMs < now;
+}
+
+function isTournamentClosed(t, now) {
+  const s = String(t.status || '').toLowerCase();
+  if (s === 'completed' || s === 'ended' || s === 'archived' || s === 'cancelled' || s === 'deleted') return true;
+  const startMs = parseDateMs(t.start_time);
+  const isStaleActive = s === 'active' && startMs !== null && startMs > 0 && startMs < now - 86400000;
+  if (isStaleActive) return true;
+  return hasTournamentStarted(t, now) && s !== 'in_progress' && s !== 'live' && s !== 'active';
 }
 
 function renderTournamentCards() {
@@ -180,43 +215,63 @@ function renderTournamentCards() {
 
   const cardsHtml = filtered.map(t => {
     const meta = statusMeta(t.status);
+    const s = String(t.status || '').toLowerCase();
+    const isClosed = isTournamentClosed(t, now);
+    const isRunning = s === 'in_progress' || s === 'live' || (s === 'active' && hasTournamentStarted(t, now));
+    const isPaused = s === 'paused';
+    const hasBracket = Number(t.match_count) > 0;
     const startDate = t.start_time ? formatBrowserLocalTime(t.start_time) : 'Date TBA';
     const champion = tournamentChampion(t);
     const format = t.tournament_format || '1v1';
+    let actionsHtml = '';
+    if (isClosed) {
+      actionsHtml = hasBracket || champion
+        ? `<a class="btn btn-secondary mp-btn-grow" href="/tournament/${escHtml(encodeURIComponent(t.id))}" aria-label="View results for ${escHtml(t.title || 'tournament')}">View results</a>`
+        : `<a class="btn btn-secondary mp-btn-grow" href="/roster/${escHtml(encodeURIComponent(t.id))}" aria-label="View roster for ${escHtml(t.title || 'tournament')}">Roster</a>`;
+    } else if (isRunning) {
+      actionsHtml = `<a class="btn btn-secondary mp-btn-grow" href="/tournament/${escHtml(encodeURIComponent(t.id))}" aria-label="View bracket for ${escHtml(t.title || 'tournament')}">View bracket</a>`;
+    } else if (isPaused) {
+      actionsHtml = `
+        <button type="button" class="btn btn-secondary mp-btn-full" disabled>Signups on hold</button>
+        <a class="btn btn-secondary mp-btn-grow" href="/tournament/${escHtml(encodeURIComponent(t.id))}" aria-label="View bracket for ${escHtml(t.title || 'tournament')}">View bracket</a>
+      `;
+    } else {
+      const signedUp = Boolean(t.my_registration && t.my_registration.status !== 'declined');
+      const signLabel = signedUp ? 'Edit sign-up' : 'Sign up';
+      actionsHtml = `
+        <a class="btn ${signedUp ? 'btn-secondary' : 'btn-primary'} mp-btn-full" href="/user-events?signup=${encodeURIComponent(t.id)}" aria-label="${signLabel} for ${escHtml(t.title || 'tournament')}">${signLabel}</a>
+        <a class="btn btn-secondary mp-btn-grow" href="/tournament/${escHtml(encodeURIComponent(t.id))}" aria-label="View bracket for ${escHtml(t.title || 'tournament')}">View bracket</a>
+      `;
+    }
     return `
-      <article class="card tournament-card" style="display:flex; flex-direction:column; gap:12px; padding:18px;">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
-          <div style="min-width:0;">
-            <h3 style="font-size:1.05rem; font-weight:700; margin:0 0 4px; overflow:hidden; text-overflow:ellipsis;">${escHtml(t.title || 'Tournament')}</h3>
-            <div class="text-muted" style="font-size:0.85rem;">${escHtml(format)} · ${escHtml(startDate)}</div>
+      <article class="card tournament-card mp-tournament-card">
+        <div class="mp-tournament-head">
+          <div class="mp-tournament-title-wrap">
+            <h3 class="mp-tournament-title">${escHtml(t.title || 'Tournament')}</h3>
+            <div class="text-muted mp-meta-text">${escHtml(format)} · ${escHtml(startDate)}</div>
           </div>
           <span class="badge ${meta.badge}">${meta.label === 'LIVE' ? '<span class="live-dot" aria-hidden="true"></span> ' : ''}${meta.label}</span>
         </div>
-        <div class="flex gap-2" style="display:flex; flex-wrap:wrap; gap:6px;">
+        <div class="mp-chip-wrap">
           <span class="badge badge-gray">${Number(t.participant_count) || 0} participants</span>
           <span class="badge badge-gray">${Number(t.match_count) || 0} matches</span>
           <span class="badge badge-gray">${Number(t.max_lives) || 1} ${Number(t.max_lives) === 1 ? 'life' : 'lives'}</span>
         </div>
-        ${t.reward ? `<div style="font-size:0.86rem;"><i data-lucide="gift" aria-hidden="true" style="width:15px;height:15px;vertical-align:-2px;"></i> Reward: ${escHtml(t.reward)}</div>` : ''}
-        <div style="font-size:0.86rem; font-weight:${champion ? '700' : '400'};" class="${champion ? '' : 'text-muted'}">
-          ${champion ? `Champion: ${escHtml(champion)}` : escHtml(t.description || 'Bracket published when check-in closes.')}
+        ${t.reward ? `<div class="mp-reward-line"><i data-lucide="gift" class="mp-icon-inline" aria-hidden="true"></i> Reward: ${escHtml(t.reward)}</div>` : ''}
+        <div class="mp-tournament-desc${champion ? ' is-champion' : ' text-muted'}">
+          ${champion ? `Champion: ${escHtml(champion)}` : escHtml(t.description || (isClosed ? 'Results published.' : 'Bracket published when check-in closes.'))}
         </div>
-        <div class="event-card-actions" style="display:flex; gap:8px; flex-wrap:wrap; border-top:1px solid var(--border); padding-top:12px; margin-top:auto;">
-          <a class="btn btn-primary" style="flex:1 1 100%; text-align:center;" href="/user-events?signup=${encodeURIComponent(t.id)}" aria-label="Register for ${escHtml(t.title || 'tournament')}">Register</a>
-          <a class="btn btn-secondary" style="flex:1; text-align:center;" href="/tournament/${encodeURIComponent(t.id)}" aria-label="View bracket for ${escHtml(t.title || 'tournament')}">View bracket</a>
+        <div class="event-card-actions mp-tournament-actions">
+          ${actionsHtml}
           <button type="button" class="btn btn-ghost btn-copy-link" data-id="${escHtml(t.id)}" data-title="${escHtml(t.title || 'tournament')}" aria-label="Copy link for ${escHtml(t.title || 'tournament')}">
-            <i data-lucide="copy" aria-hidden="true"></i> Copy link
+            <i data-lucide="copy" class="mp-icon-inline" aria-hidden="true"></i> Copy link
           </button>
         </div>
       </article>
     `;
   }).join('');
 
-  container.innerHTML = `
-    <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap:16px;">
-      ${cardsHtml}
-    </div>
-  `;
+  container.innerHTML = `<div class="mp-tournament-grid">${cardsHtml}</div>`;
   initIcons();
 
   container.querySelectorAll('.btn-copy-link').forEach(btn => {

@@ -51,12 +51,12 @@ export async function renderOwnerStorage() {
 
   $('page-content').innerHTML = `
     <div class="page-header mb-4">
-      <div class="page-header-main"><h1 class="page-header-title">Storage</h1></div>
+      <div class="page-header-main"><h2 class="page-header-title sr-only">Storage</h2></div>
       <div class="page-header-actions" style="display: flex; gap: 0.5rem; align-items: center;">
         <button id="btn-reconcile-storage" class="btn btn-secondary">
           <i data-lucide="refresh-cw"></i> Reconcile with GitHub
         </button>
-        <button id="btn-refresh-storage" class="btn btn-primary">
+        <button id="btn-refresh-storage" class="btn btn-secondary">
           <i data-lucide="rotate-cw"></i> Refresh
         </button>
       </div>
@@ -70,7 +70,7 @@ export async function renderOwnerStorage() {
             Global Storage Quota (8 GB Cap)
             ${badge(escHtml(quota.tier), quota.tier === 'NORMAL' ? 'green' : quota.tier.includes('WARNING') ? 'yellow' : 'red')}
           </div>
-          <div class="text-secondary" style="font-size: 0.85rem; margin-top: 0.25rem;">
+          <div class="text-secondary" style="font-size:var(--fs-85); margin-top: 0.25rem;">
             Used: <strong>${fmtBytes(quota.usedBytes)}</strong> / 8.00 GB (${quota.percentUsed}% consumed) &middot; Available: <strong>${fmtBytes(quota.availableBytes)}</strong> &middot; ${fmt(overview.totalFiles || 0)} files stored
           </div>
         </div>
@@ -83,32 +83,32 @@ export async function renderOwnerStorage() {
     <!-- Storage Provider Inventory Breakdown -->
     <div class="card mb-4">
       <div class="card-title mb-2">Storage Providers</div>
-      <div class="row-divider" style="font-size:.85rem">
+      <div class="row-divider" style="font-size:var(--fs-85)">
         <span class="text-secondary">GitHub Media Store</span>
         <span style="text-align:right">
           <strong>${fmtBytes(overview.providers?.githubMedia?.usedBytes || 0)}</strong>
-          <div class="text-secondary" style="font-size: 0.75rem;">${escHtml(overview.providers?.githubMedia?.repository || 'GigaVolt3/MoonStomper-Media')}</div>
+          <div class="text-secondary" style="font-size:var(--fs-75);">${escHtml(overview.providers?.githubMedia?.repository || 'GigaVolt3/MoonStomper-Media')}</div>
         </span>
       </div>
-      <div class="row-divider" style="font-size:.85rem">
+      <div class="row-divider" style="font-size:var(--fs-85)">
         <span class="text-secondary">App Installer Releases</span>
         <span style="text-align:right">
           <strong>${fmtBytes(overview.providers?.installerReleases?.estimatedBytes || 0)}</strong>
-          <div class="text-secondary" style="font-size: 0.75rem;">${escHtml(overview.providers?.installerReleases?.repository || 'GigaVolt3/MoonStomper')} (${overview.providers?.installerReleases?.retainedReleases || 2} retained)</div>
+          <div class="text-secondary" style="font-size:var(--fs-75);">${escHtml(overview.providers?.installerReleases?.repository || 'GigaVolt3/MoonStomper')} (${overview.providers?.installerReleases?.retainedReleases || 2} retained)</div>
         </span>
       </div>
-      <div class="row-divider" style="font-size:.85rem">
+      <div class="row-divider" style="font-size:var(--fs-85)">
         <span class="text-secondary">Database Repository</span>
         <span style="text-align:right">
           <strong>${fmtBytes(overview.providers?.databaseRepository?.estimatedBytes || 0)}</strong>
-          <div class="text-secondary" style="font-size: 0.75rem;">${escHtml(overview.providers?.databaseRepository?.repository || 'sujoykar0308-sys/MoonStomper-Database')}</div>
+          <div class="text-secondary" style="font-size:var(--fs-75);">${escHtml(overview.providers?.databaseRepository?.repository || 'sujoykar0308-sys/MoonStomper-Database')}</div>
         </span>
       </div>
-      <div class="row-divider" style="font-size:.85rem">
+      <div class="row-divider" style="font-size:var(--fs-85)">
         <span class="text-secondary">Local Server Cache</span>
         <span style="text-align:right">
           <strong>${fmtBytes(overview.providers?.localServerStorage?.tempBytes || 0)}</strong>
-          <div class="text-secondary" style="font-size: 0.75rem;">Ephemeral Render temp</div>
+          <div class="text-secondary" style="font-size:var(--fs-75);">Ephemeral Render temp</div>
         </span>
       </div>
     </div>
@@ -123,7 +123,7 @@ export async function renderOwnerStorage() {
           <input type="text" id="storage-search-input" class="form-input" placeholder="Search filenames..." value="${escHtml(currentSearch)}" />
         </div>
         <div style="display: flex; gap: 0.5rem; align-items: center;">
-          <select id="storage-sort-select" class="form-select" style="padding: 0.4rem 0.6rem;">
+          <select id="storage-sort-select" class="form-control" style="padding: 0.4rem 0.6rem;">
             <option value="created_at_desc" ${currentSortBy === 'created_at' && currentSortOrder === 'desc' ? 'selected' : ''}>Newest First</option>
             <option value="created_at_asc" ${currentSortBy === 'created_at' && currentSortOrder === 'asc' ? 'selected' : ''}>Oldest First</option>
             <option value="file_size_desc" ${currentSortBy === 'file_size' && currentSortOrder === 'desc' ? 'selected' : ''}>Largest Size</option>
@@ -319,7 +319,7 @@ async function loadFiles() {
       <div class="card" style="text-align: center; padding: 3rem;">
         <i data-lucide="file-question" style="width: 48px; height: 48px; stroke: var(--text-muted); margin-bottom: 1rem;"></i>
         <div style="font-weight: 600; font-size: 1.1rem;">No media assets found</div>
-        <div class="text-secondary" style="font-size: 0.9rem; margin-top: 0.25rem;">Try adjusting your folder filter or search term.</div>
+        <div class="text-secondary" style="font-size:var(--fs-90); margin-top: 0.25rem;">Try adjusting your folder filter or search term.</div>
         <div class="mt-2"><button class="btn btn-secondary" id="btn-clear-storage-filters">Clear search and filters</button></div>
       </div>
     `;
@@ -340,7 +340,7 @@ async function loadFiles() {
     container.innerHTML = `
       <div class="flex items-center gap-2 mb-2">
         <input type="checkbox" id="storage-select-all" ${allSelected ? 'checked' : ''} aria-label="Select all files on this page" />
-        <label for="storage-select-all" class="text-secondary" style="font-size:.85rem;cursor:pointer">Select all on this page</label>
+        <label for="storage-select-all" class="text-secondary" style="font-size:var(--fs-85);cursor:pointer">Select all on this page</label>
       </div>
       <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1rem;">
         ${files.map(f => renderFileGridCard(f)).join('')}
@@ -449,7 +449,7 @@ function renderFileGridCard(f) {
     <div class="card" style="padding: 0.75rem; display: flex; flex-direction: column; justify-content: space-between; position: relative; border: 1px solid ${isSelected ? 'var(--primary, var(--color-indigo-500))' : 'rgba(var(--rgb-white), 0.08)'};">
       <div style="position: absolute; top: 0.75rem; left: 0.75rem; z-index: 2; display:flex; align-items:center; gap:.25rem;">
         <input type="checkbox" id="check-file-${escHtml(f.id)}" ${isSelected ? 'checked' : ''} aria-label="Select ${escHtml(f.original_filename)}" />
-        <label for="check-file-${escHtml(f.id)}" class="text-secondary" style="font-size:.7rem;cursor:pointer;background:var(--ds-surface,var(--card-bg));padding:0 4px;border-radius:4px;">Select</label>
+        <label for="check-file-${escHtml(f.id)}" class="text-secondary" style="font-size:var(--fs-70);cursor:pointer;background:var(--ds-surface,var(--card-bg));padding:0 4px;border-radius:4px;">Select</label>
       </div>
 
       <div style="height: 120px; border-radius: 6px; overflow: hidden; background: rgba(var(--rgb-black), 0.25); display: flex; align-items: center; justify-content: center; margin-bottom: 0.5rem;">
@@ -463,10 +463,10 @@ function renderFileGridCard(f) {
       </div>
 
       <div>
-        <div style="font-weight: 600; font-size: 0.85rem; white-space: normal; word-break: break-word;" title="${escHtml(f.original_filename)}">
+        <div style="font-weight: 600; font-size:var(--fs-85); white-space: normal; word-break: break-word;" title="${escHtml(f.original_filename)}">
           ${escHtml(f.original_filename)}
         </div>
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.35rem; font-size: 0.75rem;" class="text-secondary">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.35rem; font-size:var(--fs-75);" class="text-secondary">
           <span>${fmtBytes(f.file_size)}</span>
           <span>${ago(f.created_at)}</span>
         </div>
@@ -500,16 +500,16 @@ function renderFileListRow(f) {
         <input type="checkbox" id="check-file-${escHtml(f.id)}" ${isSelected ? 'checked' : ''} aria-label="Select ${escHtml(f.original_filename)}" />
       </td>
       <td style="padding: 0.75rem 1rem;">
-        <div style="font-weight: 600; font-size: 0.9rem;">${escHtml(f.original_filename)}</div>
-        <div class="text-secondary" style="font-size: 0.75rem;">${escHtml(f.mime_type)} &middot; Release ${escHtml(f.release_tag || 'media-v1')}</div>
+        <div style="font-weight: 600; font-size:var(--fs-90);">${escHtml(f.original_filename)}</div>
+        <div class="text-secondary" style="font-size:var(--fs-75);">${escHtml(f.mime_type)} &middot; Release ${escHtml(f.release_tag || 'media-v1')}</div>
       </td>
       <td style="padding: 0.75rem 1rem;">
         ${badge(escHtml(f.logical_folder || 'Other'), 'blue')}
       </td>
-      <td style="padding: 0.75rem 1rem; font-size: 0.85rem;">
+      <td style="padding: 0.75rem 1rem; font-size:var(--fs-85);">
         ${fmtBytes(f.file_size)}
       </td>
-      <td style="padding: 0.75rem 1rem; font-size: 0.85rem;" class="text-secondary">
+      <td style="padding: 0.75rem 1rem; font-size:var(--fs-85);" class="text-secondary">
         ${ago(f.created_at)}
       </td>
       <td style="padding: 0.75rem 1rem; text-align: right;">
@@ -554,7 +554,7 @@ function renderPagination(totalPages) {
     </button>
   `;
   html += `
-    <span style="display: inline-flex; align-items: center; padding: 0 0.75rem; font-size: 0.85rem;" class="text-secondary">
+    <span style="display: inline-flex; align-items: center; padding: 0 0.75rem; font-size:var(--fs-85);" class="text-secondary">
       Page ${currentPage + 1} of ${totalPages}
     </span>
   `;

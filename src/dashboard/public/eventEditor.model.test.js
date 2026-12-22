@@ -37,7 +37,7 @@ describe('eventEditorModel - field/default/options contract', () => {
     expect(STEPS).toHaveLength(7);
     expect(STEP_IDS).toEqual(STEPS.map(s => s.id));
     expect(STEPS.map(s => s.label)).toEqual([
-      'Type', 'Basics', 'Schedule', 'Signups & roles', 'Type-specific',
+      'Type', 'Basics', 'Schedule', 'Signups & roles', 'Tournament and giveaway',
       'Channels & announcements', 'Advanced'
     ]);
     expect(stepHeading('typeSpecific', 'standard')).toBe('Standard options');

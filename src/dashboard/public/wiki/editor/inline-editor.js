@@ -61,7 +61,7 @@ function renderInlineEditor(block, index) {
     escapeForContentEditable(content) +
     '</div>' +
     '<div class="wiki-inline-editor-toolbar">' +
-    '<span class="wiki-inline-dirty" style="display:none;font-size:0.72rem;color:var(--yellow, var(--color-gold-400));margin-right:6px;align-self:center;">Unsaved changes</span>' +
+    '<span class="wiki-inline-dirty" style="display:none;font-size:12px;color:var(--ds-warning);margin-right:6px;align-self:center;">Unsaved changes</span>' +
     '<button class="wiki-inline-btn wiki-inline-save" data-block-index="' + index + '" title="' + (isMultiline ? 'Save' : 'Save (Enter)') + '">Save</button>' +
     '<button class="wiki-inline-btn wiki-inline-cancel" data-block-index="' + index + '" title="Cancel (Esc)">Cancel</button>' +
     '</div>' +

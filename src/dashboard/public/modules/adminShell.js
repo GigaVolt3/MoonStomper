@@ -2,8 +2,7 @@ import { escapeHtml } from '../js/render-safe.js';
 
 // M8 Admin shell (web): owner-only area off the member navigation. Every
 // existing owner-* page keeps rendering unchanged; this module only adds the
-// Admin header and a single flattened row of tabs so every Admin destination
-// is one click away (no nested section -> sub-tab hunting).
+// five section tabs, with a second row where a section has several pages.
 //
 // The chrome is cosmetic: the owner gate and every API permission stay
 // server-side and unchanged.
@@ -132,42 +131,41 @@ export function adminPageLabel(route) {
 
 const CHROME_ID = 'admin-chrome';
 
-function tabButton(tab, active) {
-  const subAttr = tab.subtab ? ` data-admin-subtab="${escapeHtml(tab.subtab)}"` : '';
-  return `<button type="button" class="admin-sectab${active ? ' sel' : ''}" role="tab" aria-selected="${active}" data-admin-section="${escapeHtml(tab.section)}"${subAttr} data-admin-tab="${escapeHtml(tab.id)}" data-click="app.navigate" data-page="${escapeHtml(tab.route)}"><i data-lucide="${escapeHtml(tab.icon || 'circle')}" class="icon-sm" aria-hidden="true"></i>${escapeHtml(tab.label)}</button>`;
+function sectionButton(section) {
+  return `<button type="button" class="manage-subnav-link" data-admin-section="${escapeHtml(section.id)}" data-click="app.navigate" data-page="${escapeHtml(section.route)}">${escapeHtml(section.label)}</button>`;
 }
 
-function isTabActive(tab, location) {
-  return tab.section === location.section && (tab.subtab || null) === (location.subtab || null);
+function subtabButton(tab) {
+  return `<button type="button" class="shell-subtab" data-admin-subtab="${escapeHtml(tab.id)}" data-click="app.navigate" data-page="${escapeHtml(tab.route)}">${escapeHtml(tab.label)}</button>`;
+}
+
+function markActive(chrome, attr, activeId) {
+  chrome.querySelectorAll(`[${attr}]`).forEach((tab) => {
+    const on = tab.getAttribute(attr) === activeId;
+    tab.classList.toggle('sel', on);
+    if (!on) { tab.removeAttribute('aria-current'); return; }
+    tab.setAttribute('aria-current', 'page');
+    const strip = tab.parentElement;
+    strip.scrollLeft = tab.offsetLeft - strip.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2;
+  });
 }
 
 function buildChrome(location) {
   const chrome = document.createElement('div');
   chrome.id = CHROME_ID;
   chrome.className = 'admin-chrome google-anno-skip';
-  const tabs = ADMIN_TABS.map((t) => tabButton(t, isTabActive(t, location))).join('');
+  const subtabs = ADMIN_SUBTABS[location.section] || [];
   chrome.innerHTML = `
-    <div class="admin-chrome-bar">
-      <button type="button" class="btn btn-ghost btn-sm admin-back" style="margin-left:0" data-click="app.navigate" data-page="user-profile">Back to app</button>
-      <span class="admin-chrome-title">Admin</span>
-      <span class="admin-owner-chip"><i data-lucide="shield" class="icon-sm" aria-hidden="true"></i> Owner only</span>
-      <span class="admin-chrome-sub">Bot, servers, data and cluster controls for MoonStomper.</span>
-    </div>
-    <div class="admin-sectabs" role="tablist" aria-label="Admin section">
-      ${tabs}
-    </div>`;
+    <nav class="manage-subnav" aria-label="Admin sections">
+      ${ADMIN_SECTIONS.map(sectionButton).join('')}
+    </nav>
+    ${subtabs.length ? `<nav class="manage-subnav shell-subtabs" aria-label="Pages in this section">${subtabs.map(subtabButton).join('')}</nav>` : ''}`;
   return chrome;
 }
 
 function updateChrome(chrome, location) {
-  chrome.querySelectorAll('[data-admin-tab]').forEach((tab) => {
-    const on = tab.getAttribute('data-admin-section') === location.section
-      && (tab.getAttribute('data-admin-subtab') || null) === (location.subtab || null);
-    tab.classList.toggle('sel', on);
-    tab.setAttribute('aria-selected', String(on));
-    if (on) tab.setAttribute('aria-current', 'page');
-    else tab.removeAttribute('aria-current');
-  });
+  markActive(chrome, 'data-admin-section', location.section);
+  markActive(chrome, 'data-admin-subtab', location.subtab);
 }
 
 // Mounts (or removes) the Admin chrome for a base route. Like the Manage
@@ -193,9 +191,6 @@ export function syncAdminChrome(baseRoute) {
     else pageContent.parentElement.insertBefore(fresh, pageContent);
     chrome = fresh;
     chrome.dataset.adminSection = location.section;
-    try {
-      if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons();
-    } catch {}
   }
   updateChrome(chrome, location);
   return true;

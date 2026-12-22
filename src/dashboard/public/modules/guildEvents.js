@@ -1,4 +1,4 @@
-import { $, el, api, State, toast, showOverlayConfirm, showDestructiveConfirm, closeBackdrop, enhanceModal, initIcons, formatBrowserLocalTime } from '../core.js';
+import { $, el, api, State, toast, showOverlayConfirm, showDestructiveConfirm, openOverlay, closeBackdrop, enhanceModal, initIcons, formatBrowserLocalTime } from '../core.js';
 import { navigate } from '../app.js';
 import { escapeHtml, eventRowHtml } from '../js/render-safe.js';
 import { delegate } from '../js/delegated.js';
@@ -6,7 +6,7 @@ import { listErrorHtml } from '../js/list-state.js';
 import { confirmAction, moreMenu } from '../js/ui-kit.js';
 import { getItemTimeMs, sortNewestFirst, sortSoonestFirst } from './eventSort.js';
 import {
-  FIELDS, STEPS, EVENT_TYPES, TYPE_LABELS, MESSAGES,
+  FIELDS, EVENT_TYPES, TYPE_LABELS, MESSAGES,
   defaults, stepHeading, isFieldVisible, computePhase, lockReason, getFieldLocks,
   validateStep, validateAll, allowedStatusTransitions, buildPayload, buildRolesPayload,
   buildRemindersPayload, buildTemplateLayout, buildTemplateFromValues, applyTemplate,
@@ -103,6 +103,8 @@ export async function renderGuildEvents() {
 
 
   const deepLink = readEditDeepLink();
+  // ?create=1 opens the create form straight away, then leaves a clean URL.
+  const openCreate = new URLSearchParams(window.location.search).get('create') === '1';
   const guildsResponse = await api('/api/my-guilds');
   if (currentToken !== renderToken || State.currentPage !== routeAtStart) return;
 
@@ -340,6 +342,14 @@ export async function renderGuildEvents() {
   if (deepLink.edit && deepLink.guild === State.currentGuildId) {
     openDeepLinkedEditor(deepLink);
   }
+  if (openCreate) {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('create');
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    } catch { /* keep URL */ }
+    openEventEditorModal(State.currentGuildId, null);
+  }
 
   $('btn-create-template')?.addEventListener('click', () => {
     openTemplateEditorModal(State.currentGuildId, null);
@@ -469,7 +479,8 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
     const startTimeStr = formatBrowserLocalTime(ev.start_time || ev.timestamp);
     const capStr = ev.max_participants > 0 ? `${ev.participant_count}/${ev.max_participants}` : `${ev.participant_count} (Unlimited)`;
     const waitlistStr = ev.waitlist_count > 0 ? ` <span class="badge badge-warning" style="margin-left:4px;">Waitlist: ${ev.waitlist_count}</span>` : '';
-    const channelName = cachedChannelsAndRoles.channels.find(c => c.id === ev.channel_id)?.name || ev.channel_id;
+    const knownChannel = cachedChannelsAndRoles.channels.find(c => String(c.id) === String(ev.channel_id));
+    const channelName = knownChannel?.name || '';
 
     const isPaused = ev.status === 'paused';
     const isPast = getItemTimeMs(ev) < now;
@@ -507,6 +518,16 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
       statusBadgeHtml,
       isPaused,
     });
+    if (ev.channel_id) {
+      const channelCell = tr.querySelector('td[data-label="Channel"]');
+      if (channelCell) {
+        channelCell.innerHTML = knownChannel?.name
+          ? `<span class="badge badge-brand">#${escapeHtml(knownChannel.name)}</span>`
+          : `<span class="text-muted" title="${escapeHtml(ev.channel_id)}">Unknown channel</span>`;
+      }
+    }
+    const rosterBtn = tr.querySelector('.btn-roster-event');
+    if (rosterBtn) rosterBtn.textContent = 'Roster';
     tbody.appendChild(tr);
   }
 
@@ -605,9 +626,18 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
 const EDITOR_FIELD_MAP = Object.fromEntries(FIELDS.map((f) => [f.id, f]));
 const DEFAULT_EMBED_COLOR = defaults().embed_color;
 const EDITOR_STEP_LABEL_FALLBACK = {
-  type: 'Type', basics: 'Basics', schedule: 'Schedule', signups: 'Signups & roles',
-  typeSpecific: 'Type-specific', channels: 'Channels & announcements', advanced: 'Advanced'
+  basics: 'Basics', details: 'Details', schedule: 'Schedule', signups: 'Signups & roles',
+  typeSpecific: 'Tournament and giveaway', channels: 'Channels & announcements', advanced: 'Advanced'
 };
+const EDITOR_STEPS = [
+  { id: 'basics', label: 'Basics', heading: 'Basics', required: true },
+  { id: 'details', label: 'Details', heading: 'Details', optional: true },
+  { id: 'schedule', label: 'Schedule', heading: 'Schedule', optional: true },
+  { id: 'signups', label: 'Signups & roles', heading: 'Signups & roles', optional: true },
+  { id: 'typeSpecific', label: 'Tournament and giveaway', heading: 'Tournament and giveaway', optional: true },
+  { id: 'channels', label: 'Channels & announcements', heading: 'Channels & announcements', optional: true },
+  { id: 'advanced', label: 'Advanced', heading: 'Advanced', optional: true },
+];
 const EDITOR_PODIUM_INPUT_IDS = { '1st': 'evt-podium-1st', '2nd': 'evt-podium-2nd', '3rd': 'evt-podium-3rd' };
 let cachedGuildsList = [];
 let cachedProfileGuildIdPromise = null;
@@ -942,10 +972,8 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
   let originalJudges = Array.isArray(values.judges) ? values.judges.slice() : [];
   let rolesSnapshot = JSON.stringify(buildRolesPayload(values, { applyTo: 'series' }).roles);
   let remindersSnapshot = JSON.stringify(buildRemindersPayload(values).reminders);
-  const createWithPresetType = mode === 'create' && EVENT_TYPES.includes(opts.type);
-  // Editing opens on Basics (title/description) instead of the type picker so
-  // the current event details are immediately visible.
-  let stepIndex = (createWithPresetType || mode === 'edit') ? 1 : 0;
+  // Basics holds the required fields only; every other step is optional.
+  let stepIndex = 0;
   let errors = [];
   let saveError = '';
   let failedSection = null;
@@ -1198,18 +1226,42 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
     if (section === 'judges') return 'typeSpecific';
     return null;
   }
+  function editorStepIdForError(err) {
+    if (!err) return 'basics';
+    if (['E1', 'B1', 'B4', 'S1'].includes(err.fieldId)) return 'basics';
+    if (['B2', 'B3'].includes(err.fieldId)) return 'details';
+    return err.step || 'basics';
+  }
+  function validateEditorStep(stepId) {
+    const ctx = validationCtx();
+    if (stepId === 'basics') {
+      const stepErrors = [
+        ...validateStep('type', values, ctx).errors,
+        ...validateStep('basics', values, ctx).errors,
+        ...validateStep('schedule', values, ctx).errors.filter((e) => e.fieldId === 'S1'),
+      ];
+      return { valid: stepErrors.length === 0, errors: stepErrors };
+    }
+    if (stepId === 'details') return { valid: true, errors: [] };
+    return validateStep(stepId, values, ctx);
+  }
   function renderStepper() {
     const nav = modal.querySelector('#evt-stepper');
     if (!nav) return;
     const failedStep = failedStepForSection(failedSection);
-    nav.innerHTML = STEPS.map((s, idx) => {
+    const first = EDITOR_STEPS[0];
+    const firstActive = stepIndex === 0;
+    const firstCls = `evt-step${firstActive ? ' is-active' : ''}${failedStep === first.id ? ' has-error' : ''}`;
+    const firstBtn = `<button type="button" class="${firstCls}" data-step-index="0" data-step-id="${escapeHtml(first.id)}"${firstActive ? ' aria-current="step"' : ''}>1. ${escapeHtml(first.label)}</button>`;
+    const more = EDITOR_STEPS.slice(1).map((s, i) => {
+      const idx = i + 1;
       const active = idx === stepIndex;
       const complete = idx < stepIndex;
       const cls = `evt-step${active ? ' is-active' : ''}${complete ? ' is-complete' : ''}${failedStep === s.id ? ' has-error' : ''}`;
-      const currentAttr = active ? ' aria-current="step"' : '';
       const label = EDITOR_STEP_LABEL_FALLBACK[s.id] || s.label;
-      return `<button type="button" class="${cls}" data-step-index="${idx}" data-step-id="${escapeHtml(s.id)}"${currentAttr}>${escapeHtml(`${s.number}. ${label}`)}</button>`;
+      return `<button type="button" class="${cls}" data-step-index="${idx}" data-step-id="${escapeHtml(s.id)}"${active ? ' aria-current="step"' : ''}>${escapeHtml(`${idx + 1}. ${label} (optional)`)}</button>`;
     }).join('');
+    nav.innerHTML = `${firstBtn}<div class="evt-more-options" role="group" aria-label="More options"><span class="evt-more-options-label">More options</span>${more}</div>`;
   }
   function updateFooter() {
     const backBtn = modal.querySelector('#evt-back');
@@ -1223,15 +1275,16 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
       backBtn.disabled = saving || stepIndex === 0;
     }
     if (nextBtn) {
-      nextBtn.hidden = stepIndex === STEPS.length - 1;
-      nextBtn.disabled = saving || stepIndex === STEPS.length - 1;
+      nextBtn.hidden = stepIndex === EDITOR_STEPS.length - 1;
+      nextBtn.disabled = saving || stepIndex === EDITOR_STEPS.length - 1;
     }
     if (tplBtn) tplBtn.disabled = saving || !canManageGuild;
     if (tplHint) tplHint.hidden = canManageGuild;
     const readOnly = terminalReadOnly();
+    const basicsValid = validateEditorStep('basics').valid;
     if (saveBtn) {
-      saveBtn.disabled = saving || readOnly;
-      saveBtn.textContent = saving ? 'Saving...' : 'Save';
+      saveBtn.disabled = saving || readOnly || (stepIndex === 0 && !basicsValid);
+      saveBtn.textContent = saving ? 'Saving...' : (stepIndex === 0 ? (mode === 'create' ? 'Save event' : 'Save changes') : 'Save');
     }
     if (terminalHint) terminalHint.hidden = !readOnly;
   }
@@ -1265,10 +1318,10 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
   function renderStep() {
     const container = modal.querySelector('#evt-step-container');
     if (!container) return;
-    const stepId = STEPS[stepIndex].id;
+    const stepId = EDITOR_STEPS[stepIndex].id;
     let html = '';
-    if (stepId === 'type') html = renderTypeStep();
-    else if (stepId === 'basics') html = renderBasicsStep();
+    if (stepId === 'basics') html = renderBasicsStep();
+    else if (stepId === 'details') html = renderDetailsStep();
     else if (stepId === 'schedule') html = renderScheduleStep();
     else if (stepId === 'signups') html = renderSignupsStep();
     else if (stepId === 'typeSpecific') html = renderTypeSpecificStep();
@@ -1278,7 +1331,7 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
     const failedBanner = failedStep === stepId
       ? `<div class="evt-section-error" role="alert">Failed to save ${escapeHtml(failedSection)}. Press Save to retry.</div>`
       : '';
-    const heading = stepId === 'typeSpecific' ? stepHeading('typeSpecific', values.event_type) : (stepHeading(stepId, values.event_type) || STEPS[stepIndex].heading);
+    const heading = stepId === 'typeSpecific' ? stepHeading('typeSpecific', values.event_type) : (EDITOR_STEPS[stepIndex].heading || EDITOR_STEPS[stepIndex].label);
     const summaryHtml = errors.length
       ? `<div class="form-panel form-panel-danger evt-error-summary" id="evt-error-summary" role="alert"><div class="form-panel-title">Fix these fields before continuing</div><ul>${errors.map((e) => `<li>${escapeHtml(e.message)}</li>`).join('')}</ul></div>`
       : '';
@@ -1328,7 +1381,7 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
     }).join('');
     const err = errFor('E1');
     return `
-      <div class="evt-type-cards" id="evt-type" role="radiogroup" aria-labelledby="evt-step-heading" data-field-id="E1"${err ? ' aria-describedby="evt-type-error" aria-invalid="true"' : ''}>
+      <div class="evt-type-cards" id="evt-type" role="radiogroup" aria-label="Event type" data-field-id="E1"${err ? ' aria-describedby="evt-type-error" aria-invalid="true"' : ''}>
         ${cards}
       </div>
       ${reasonHtml(lock.reason)}
@@ -1337,9 +1390,8 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
   }
   function renderBasicsStep() {
     const lockB1 = fieldLock('B1');
-    const lockB2 = fieldLock('B2');
-    const lockB3 = fieldLock('B3');
     const lockB4 = fieldLock('B4');
+    const lockS1 = fieldLock('S1');
     let guildFieldHtml = '';
     if (mode === 'create' && guildServers.length > 1) {
       const optsHtml = guildServers.map((g) => `<option value="${escapeHtml(g.id)}"${String(g.id) === String(currentGuildId) ? ' selected' : ''}>${escapeHtml(g.name || g.id)}</option>`).join('');
@@ -1350,23 +1402,6 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
           <span class="field-hint" id="evt-guild-select-hint">Changing the server reloads its channels, roles and templates.</span>
         </div>`;
     }
-    const templateOptions = (templates || []).map((t) => {
-      const roleCount = Array.isArray(t.roles) ? t.roles.length : 0;
-      const selected = String(values.template_id || '') === String(t.id) ? ' selected' : '';
-      return `<option value="${escapeHtml(t.id)}"${selected}>${escapeHtml(t.name || 'Template')} (${roleCount} roles)</option>`;
-    }).join('');
-    const templateMissingHint = missing.templates ? '<span class="field-hint">Templates could not be loaded.</span>' : '';
-    const templateHint = templateMissingHint || (mode === 'edit'
-      ? '<span class="field-hint">Selecting a template records it on Save. Use Apply template to copy its settings.</span>'
-      : '<span class="field-hint">Selecting a template applies its saved settings and roles.</span>');
-    const showApply = mode === 'edit' && String(values.template_id || '') !== '' && String(values.template_id || '') !== String(originalValues.template_id || '');
-    const canApply = templateCanApply();
-    const applyHint = showApply && !canApply
-      ? '<span class="field-hint" id="evt-apply-template-hint">Template cannot be applied after signups start.</span>'
-      : '';
-    const applyBtnHtml = showApply
-      ? `<button type="button" class="btn btn-secondary btn-sm" id="evt-apply-template"${canApply ? '' : ' disabled'}>Apply template</button>${applyHint}`
-      : '';
     const statusLockReason = lockB4.reason || '';
     let statusControl = '';
     if (mode === 'edit' && phase === 'P4') {
@@ -1388,22 +1423,61 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
         ${hint ? `<span class="field-hint" id="evt-status-hint">${escapeHtml(hint)}</span>` : ''}
         ${errorHtmlFor('B4', 'evt-status')}
         ${reasonHtml(statusLockReason)}`;
-    } else {
-      statusControl = `<div class="evt-status-readonly"><span class="badge badge-success">Published</span></div>
-        <span class="field-hint" id="evt-status-hint">Events and tournaments are published immediately and post to Discord when an announcement channel is selected.</span>`;
     }
     const titleDisabled = lockB1.locked ? ' disabled' : '';
-    const descDisabled = lockB2.locked ? ' disabled' : '';
-    const templateDisabled = lockB3.locked ? ' disabled' : '';
+    const startDisabled = lockS1.locked ? ' disabled' : '';
+    const tz = getBrowserTimezoneInfo();
     return `
       <div class="form-grid">
         ${guildFieldHtml}
+        <div class="form-group span-2">
+          <span class="form-label">Event type</span>
+          ${renderTypeStep()}
+        </div>
         <div class="form-group span-2">
           <label class="form-label" for="evt-title">Title</label>
           <input type="text" class="input" id="evt-title" name="title" maxlength="120" value="${escapeHtml(values.title || '')}" placeholder="${escapeHtml(titlePlaceholder())}"${titleDisabled} data-field-id="B1"${ariaFor('B1', 'evt-title', null, false)}>
           ${errorHtmlFor('B1', 'evt-title')}
           ${reasonHtml(lockB1.reason)}
         </div>
+        <div class="form-group span-2">
+          <label class="form-label" for="evt-start">Start date and time <span class="field-note">(your timezone: ${escapeHtml(tz)})</span></label>
+          <input type="datetime-local" class="input" id="evt-start" name="start_time" value="${escapeHtml(values.start_time || '')}"${startDisabled} required data-field-id="S1"${ariaFor('S1', 'evt-start', null, true)}>
+          <span class="field-hint" id="evt-start-hint">Select date &amp; time in your local time; it will be converted globally for all Discord users.</span>
+          ${errorHtmlFor('S1', 'evt-start')}
+          ${reasonHtml(lockS1.reason)}
+        </div>
+        ${mode === 'edit' ? `<div class="form-group span-2" data-evt-b4>
+          <label class="form-label" for="evt-status">Status</label>
+          ${statusControl}
+        </div>` : ''}
+      </div>
+    `;
+  }
+  function renderDetailsStep() {
+    const lockB2 = fieldLock('B2');
+    const lockB3 = fieldLock('B3');
+    const templateOptions = (templates || []).map((t) => {
+      const roleCount = Array.isArray(t.roles) ? t.roles.length : 0;
+      const selected = String(values.template_id || '') === String(t.id) ? ' selected' : '';
+      return `<option value="${escapeHtml(t.id)}"${selected}>${escapeHtml(t.name || 'Template')} (${roleCount} roles)</option>`;
+    }).join('');
+    const templateMissingHint = missing.templates ? '<span class="field-hint">Templates could not be loaded.</span>' : '';
+    const templateHint = templateMissingHint || (mode === 'edit'
+      ? '<span class="field-hint">Selecting a template records it on Save. Use Apply template to copy its settings.</span>'
+      : '<span class="field-hint">Selecting a template applies its saved settings and roles.</span>');
+    const showApply = mode === 'edit' && String(values.template_id || '') !== '' && String(values.template_id || '') !== String(originalValues.template_id || '');
+    const canApply = templateCanApply();
+    const applyHint = showApply && !canApply
+      ? '<span class="field-hint" id="evt-apply-template-hint">Template cannot be applied after signups start.</span>'
+      : '';
+    const applyBtnHtml = showApply
+      ? `<button type="button" class="btn btn-secondary btn-sm" id="evt-apply-template"${canApply ? '' : ' disabled'}>Apply template</button>${applyHint}`
+      : '';
+    const descDisabled = lockB2.locked ? ' disabled' : '';
+    const templateDisabled = lockB3.locked ? ' disabled' : '';
+    return `
+      <div class="form-grid">
         <div class="form-group span-2">
           <label class="form-label" for="evt-desc">Description</label>
           <textarea class="input" id="evt-desc" name="description" rows="5" placeholder="${escapeHtml(placeholderDescription())}"${descDisabled} data-field-id="B2"${ariaFor('B2', 'evt-desc', null, false)}>${escapeHtml(values.description || '')}</textarea>
@@ -1421,10 +1495,11 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
           ${errorHtmlFor('B3', 'evt-template')}
           ${reasonHtml(lockB3.reason)}
         </div>
-        <div class="form-group span-2" data-evt-b4>
-          ${mode === 'create' ? '<span class="form-label">Status</span>' : '<label class="form-label" for="evt-status">Status</label>'}
-          ${statusControl}
-        </div>
+        ${mode === 'create' ? `<div class="form-group span-2" data-evt-b4>
+          <span class="form-label">Status</span>
+          <div class="evt-status-readonly"><span class="badge badge-success">Published</span></div>
+          <span class="field-hint" id="evt-status-hint">Events and tournaments are published immediately and post to Discord when an announcement channel is selected.</span>
+        </div>` : ''}
       </div>
     `;
   }
@@ -1934,7 +2009,7 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
             <li><strong>Seeding / pairings:</strong> No manual seeding. First round is a random shuffle for 1v1/1v1v1; 3v3 uses fixed grouping or a random healer-balanced draw. Later rounds use rematch avoidance, like-vs-like healer composition and similar records. Manage or regenerate from Organizer tools.</li>
             <li><strong>Rounds / best-of:</strong> no round count or best-of setting. Elimination continues by lives; grand final and placement behavior are server-controlled. Placement matches are set above.</li>
             <li><strong>Cooldown:</strong> fixed 5 min back-to-back and 10 min before the grand final; per-match Skip cooldown is in Organizer tools.</li>
-            <li><strong>Check-in:</strong> no check-in window or deadline setting. Per-participant check-in, DQ/reinstate and healer/team edits live in Admin Roster and the 3v3 roles panel.</li>
+            <li><strong>Check-in:</strong> no check-in window or deadline setting. Per-participant check-in, DQ/reinstate and healer/team edits live in Roster and the 3v3 roles panel.</li>
             <li><strong>Rules:</strong> free text in Description.</li>
             <li><strong>Draw / verification:</strong> no extra giveaway options; Prize, winner count and draw are the full giveaway settings.</li>
           </ul>
@@ -2231,7 +2306,6 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
     values = res.values;
     markDirty();
     errors = [];
-    if (mode === 'create' && stepIndex === 0) stepIndex = 1;
     renderAll();
   }
   async function handleGuildSwitch(newGuildId) {
@@ -2384,7 +2458,7 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
     finishModal({ saved: true, eventId: currentEventId });
   }
   function bindStepEvents(stepId) {
-    if (stepId === 'type') {
+    if (stepId === 'basics') {
       const group = modal.querySelector('#evt-type');
       if (group) {
         group.addEventListener('click', (e) => {
@@ -2393,13 +2467,23 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
           void changeEventType(card.dataset.typeValue);
         });
       }
-      return;
-    }
-    if (stepId === 'basics') {
       const guildSel = modal.querySelector('#evt-guild-select');
       if (guildSel) guildSel.addEventListener('change', (e) => { void handleGuildSwitch(e.target.value); });
       const titleInput = modal.querySelector('#evt-title');
-      if (titleInput) titleInput.addEventListener('input', (e) => { values.title = e.target.value; markDirty(); });
+      if (titleInput) titleInput.addEventListener('input', (e) => { values.title = e.target.value; markDirty(); updateFooter(); });
+      const startInput = modal.querySelector('#evt-start');
+      if (startInput) startInput.addEventListener('input', (e) => { values.start_time = e.target.value; markDirty(); updateEndPreview(); updateFooter(); });
+      const statusSel = modal.querySelector('#evt-status');
+      if (statusSel) {
+        statusSel.addEventListener('change', (e) => {
+          values.status = e.target.value;
+          markDirty();
+          renderStep();
+        });
+      }
+      return;
+    }
+    if (stepId === 'details') {
       const descInput = modal.querySelector('#evt-desc');
       if (descInput) descInput.addEventListener('input', (e) => { values.description = e.target.value; markDirty(); });
       const tplSel = modal.querySelector('#evt-template');
@@ -2707,7 +2791,7 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
     if (stepId === 'typeSpecific') {
       const gotoBtn = modal.querySelector('[data-goto-step]');
       if (gotoBtn) gotoBtn.addEventListener('click', () => {
-        const idx = STEPS.findIndex((s) => s.id === gotoBtn.getAttribute('data-goto-step'));
+        const idx = EDITOR_STEPS.findIndex((s) => s.id === gotoBtn.getAttribute('data-goto-step'));
         if (idx >= 0) { errors = []; stepIndex = idx; renderAll(); }
       });
       const formatGroup = modal.querySelector('#evt-tournament-format');
@@ -2921,7 +3005,7 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
       return;
     }
     for (let i = 0; i < idx; i++) {
-      const res = validateStep(STEPS[i].id, values, validationCtx());
+      const res = validateEditorStep(EDITOR_STEPS[i].id);
       if (!res.valid) {
         stepIndex = i;
         errors = res.errors;
@@ -2944,8 +3028,8 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
   }
   function handleNext() {
     if (saving) return;
-    const stepId = STEPS[stepIndex].id;
-    const res = validateStep(stepId, values, validationCtx());
+    const stepId = EDITOR_STEPS[stepIndex].id;
+    const res = validateEditorStep(stepId);
     if (!res.valid) {
       errors = res.errors;
       renderStep();
@@ -2953,7 +3037,7 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
       return;
     }
     errors = [];
-    if (stepIndex < STEPS.length - 1) {
+    if (stepIndex < EDITOR_STEPS.length - 1) {
       stepIndex += 1;
       renderAll();
     }
@@ -3035,9 +3119,11 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
     if (terminalReadOnly()) return;
     const all = validateAll(values, validationCtx());
     if (!all.valid) {
-      const firstStep = all.firstInvalidStep || STEPS[stepIndex].id;
-      stepIndex = Math.max(0, STEPS.findIndex((s) => s.id === firstStep));
-      errors = all.byStep[firstStep] || all.errors.filter((e) => e.step === firstStep);
+      const err = all.errors[0];
+      const targetId = editorStepIdForError(err);
+      const targetIndex = Math.max(0, EDITOR_STEPS.findIndex((s) => s.id === targetId));
+      stepIndex = targetIndex;
+      errors = all.errors.filter((e) => editorStepIdForError(e) === EDITOR_STEPS[targetIndex].id);
       renderAll();
       focusFirstInvalid(errors);
       return;
@@ -3232,13 +3318,13 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
 
 
 async function openRosterModal(guildId, eventId) {
-  let details = await api(`/api/guild/${guildId}/events/${eventId}`);
+  let details = await api('/api/guild/' + guildId + '/events/' + eventId);
   if (!details || !details.event) {
-    const pub = await api(`/api/events/${eventId}/roster`);
+    const pub = await api('/api/events/' + eventId + '/roster');
     if (pub && pub.event) {
       details = { event: pub.event, participants: pub.participants || [], customFields: pub.customFields || [], formResponses: [] };
     } else {
-      window.open(`/roster/${eventId}`, '_blank');
+      window.open('/roster/' + eventId, '_blank');
       return;
     }
   }
@@ -3251,37 +3337,37 @@ async function openRosterModal(guildId, eventId) {
     responseMap[r.user_id][r.field_id] = r.response_value;
   }
 
-  const backdrop = el('div', 'modal-backdrop');
+  let judgesList = [];
+  if (event.event_type === 'tournament') {
+    const judgesRes = await api('/api/guild/' + guildId + '/events/' + eventId + '/judges', { silent: true });
+    judgesList = Array.isArray(judgesRes) ? judgesRes : [];
+  }
 
-  const modal = el('div', 'modal modal-xl');
-
-  const fieldHeaders = customFields.map(f => `<th scope="col">${escapeHtml(f.label)}</th>`).join('');
+  const fieldHeaders = customFields.map((f) => '<th scope="col">' + escapeHtml(f.label) + '</th>').join('');
 
   let rosterRowsHtml = '';
   if (participants.length === 0) {
-    rosterRowsHtml = `<tr><td colspan="${6 + customFields.length}" style="text-align:center; padding:20px; color:var(--text-muted);">No registrations yet.</td></tr>`;
+    rosterRowsHtml = '<tr><td data-label="" colspan="' + (6 + customFields.length) + '" style="text-align:center; padding:20px; color:var(--text-muted);">No registrations yet.</td></tr>';
   } else {
-    rosterRowsHtml = participants.map(p => {
-      const fieldCells = customFields.map(f => `<td>${escapeHtml(responseMap[p.user_id]?.[f.id] || '-')}</td>`).join('');
+    rosterRowsHtml = participants.map((p) => {
+      const fieldCells = customFields.map((f) => '<td data-label="' + escapeHtml(f.label) + '">' + escapeHtml(responseMap[p.user_id]?.[f.id] || '-') + '</td>').join('');
       const approvalStatus = p.approval_status || 'approved';
       const isCheckedIn = Boolean(p.check_in_time);
-
       const displayName = p.game_username
-        ? `${escapeHtml(p.game_username)} <span class="text-secondary text-sm">(@${escapeHtml(p.username || 'user')})</span>`
-        : `@${escapeHtml(p.username || 'user')}`;
-
+        ? escapeHtml(p.game_username) + ' <span class="text-secondary text-sm">(@' + escapeHtml(p.username || 'user') + ')</span>'
+        : '@' + escapeHtml(p.username || 'user');
       return `
         <tr data-participant-row="${escapeHtml(p.user_id)}">
-          <td style="font-weight:600;">${displayName}</td>
-          <td><span class="badge ${p.status === 'accepted' ? 'success' : (p.status === 'waitlist' ? 'warning' : 'secondary')}">${p.status}</span></td>
-          <td>${p.role_selected ? `<span class="badge info">${escapeHtml(p.role_selected)}</span>` : '-'}</td>
-          <td data-col="approval"><span class="badge ${approvalStatus === 'approved' ? 'success' : (approvalStatus === 'pending' ? 'warning' : 'danger')}">${approvalStatus}</span></td>
-          <td data-col="attendance">${isCheckedIn ? 'Checked-in' : 'Not checked'}</td>
+          <td data-label="User" style="font-weight:600;">${displayName}</td>
+          <td data-label="Status"><span class="badge ${p.status === 'accepted' ? 'success' : (p.status === 'waitlist' ? 'warning' : 'secondary')}">${escapeHtml(p.status || '')}</span></td>
+          <td data-label="Role">${p.role_selected ? '<span class="badge info">' + escapeHtml(p.role_selected) + '</span>' : '-'}</td>
+          <td data-label="Approval" data-col="approval"><span class="badge ${approvalStatus === 'approved' ? 'success' : (approvalStatus === 'pending' ? 'warning' : 'danger')}">${escapeHtml(approvalStatus)}</span></td>
+          <td data-label="Attendance" data-col="attendance">${isCheckedIn ? 'Checked-in' : 'Not checked'}</td>
           ${fieldCells}
-          <td style="text-align:right;">
+          <td data-label="Actions" style="text-align:right;">
             <div style="display:flex; gap:4px; justify-content:flex-end;">
-              ${approvalStatus === 'pending' ? `<button class="btn btn-sm btn-success btn-approve-user" data-uid="${p.user_id}">Approve</button>` : ''}
-              <button class="btn btn-sm btn-secondary btn-checkin-user" data-uid="${p.user_id}">${isCheckedIn ? 'Uncheck' : 'Check-In'}</button>
+              ${approvalStatus === 'pending' ? '<button class="btn btn-sm btn-success btn-approve-user" data-uid="' + escapeHtml(p.user_id) + '">Approve</button>' : ''}
+              <button class="btn btn-sm btn-secondary btn-checkin-user" data-uid="${escapeHtml(p.user_id)}">${isCheckedIn ? 'Uncheck' : 'Check-In'}</button>
             </div>
           </td>
         </tr>
@@ -3290,27 +3376,37 @@ async function openRosterModal(guildId, eventId) {
   }
 
   const tourneyLinkBtnHtml = event.event_type === 'tournament'
-    ? `<a href="/tournament/${eventId}" class="btn btn-sm btn-danger">View bracket</a>`
+    ? '<a href="/tournament/' + eventId + '" class="btn btn-sm btn-secondary">View bracket</a>'
     : '';
-
-  modal.innerHTML = `
-    <div class="modal-header" style="flex-wrap:wrap;">
-      <div>
-        <h2 class="modal-title">Participant Roster: ${escapeHtml(event.title)}</h2>
-        <p class="text-secondary text-sm">Total Registrations: ${participants.length}</p>
+  const judgesHtml = event.event_type === 'tournament' ? `
+    <div class="form-panel form-panel-danger roster-judges">
+      <div class="form-panel-header">
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <span class="form-panel-title">Tournament Judges Management</span>
+          <span class="text-muted" style="font-size:var(--fs-80); font-weight:normal;">(Judges can generate matches and declare match winners)</span>
+        </div>
       </div>
-      <div class="flex gap-2" style="flex-wrap:wrap;">
+      <div class="form-panel-body">
+        <div class="judge-add-row">
+          <input type="text" class="input" id="judge-user-id-input" placeholder="Enter Discord User ID to assign as Judge">
+          <button type="button" class="btn btn-sm btn-primary" id="btn-add-judge-submit">Add Judge</button>
+        </div>
+        <div id="judges-chips-container" class="chip-row"></div>
+      </div>
+    </div>` : '';
+
+  const bodyHtml = `
+    <div class="roster-toolbar">
+      <p class="text-secondary text-sm" style="margin:0;">Total Registrations: ${participants.length}</p>
+      <div class="roster-actions">
         ${tourneyLinkBtnHtml}
         <a href="/roster/${eventId}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">View Public Roster ↗</a>
         <a href="/api/guild/${guildId}/events/${eventId}/export?format=csv" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary">Export CSV</a>
         <a href="/api/guild/${guildId}/events/${eventId}/export?format=json" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary">Export JSON</a>
-        <button class="modal-close" id="roster-close" aria-label="Close">✕</button>
       </div>
     </div>
-
-    <div class="modal-body">
-    <div class="table-responsive">
-      <table class="table">
+    <div class="table-responsive table-responsive-cards roster-table-wrap">
+      <table class="table roster-table">
         <thead>
           <tr>
             <th scope="col">User</th>
@@ -3327,48 +3423,38 @@ async function openRosterModal(guildId, eventId) {
         </tbody>
       </table>
     </div>
-    </div>
+    ${judgesHtml}
   `;
 
-  if (event.event_type === 'tournament') {
-    let judgesList = await api(`/api/guild/${guildId}/events/${eventId}/judges`) || [];
-    const judgesSection = el('div', 'form-panel form-panel-danger');
-    judgesSection.style.margin = '0 1.75rem 1.5rem';
-    judgesSection.innerHTML = `
-      <div class="form-panel-header">
-        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
-          <span class="form-panel-title">Tournament Judges Management</span>
-          <span class="text-muted" style="font-size:0.8rem; font-weight:normal;">(Judges can generate matches and declare match winners)</span>
-        </div>
-      </div>
-      <div class="form-panel-body">
-        <div class="judge-add-row">
-          <input type="text" class="input" id="judge-user-id-input" placeholder="Enter Discord User ID to assign as Judge">
-          <button type="button" class="btn btn-sm btn-primary" id="btn-add-judge-submit">Add Judge</button>
-        </div>
-        <div id="judges-chips-container" class="chip-row"></div>
-      </div>
-    `;
-    modal.appendChild(judgesSection);
-    const judgesChips = judgesSection.querySelector('#judges-chips-container');
+  const handle = openOverlay({
+    title: 'Participant Roster: ' + event.title,
+    bodyHtml,
+    variant: 'dialog',
+    size: 'xl',
+  });
+  handle.element.classList.add('roster-overlay');
+  const modal = handle.element;
 
+  if (event.event_type === 'tournament') {
+    const judgesSection = modal.querySelector('.roster-judges');
+    const judgesChips = modal.querySelector('#judges-chips-container');
     const renderJudgesChips = () => {
-      judgesChips.innerHTML = judgesList.length > 0 ? judgesList.map(j => `
+      judgesChips.innerHTML = judgesList.length > 0 ? judgesList.map((j) => `
         <span class="chip">
           <span>ID: ${escapeHtml(j)}</span>
           <button type="button" class="btn-remove-judge chip-del" data-uid="${escapeHtml(j)}" aria-label="Remove judge">✕</button>
         </span>
       `).join('') : '<span class="text-muted text-sm">No judges assigned yet.</span>';
-      judgesChips.querySelectorAll('.btn-remove-judge').forEach(btn => {
+      judgesChips.querySelectorAll('.btn-remove-judge').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const uid = btn.dataset.uid;
           if (!(await confirmAction({
             title: 'Remove this judge?',
-            body: `Judge ${uid} loses access to generate matches and declare winners for this tournament.`,
+            body: 'Judge ' + uid + ' loses access to generate matches and declare winners for this tournament.',
             confirmLabel: 'Remove judge',
             danger: true,
           }))) return;
-          const res = await api(`/api/guild/${guildId}/events/${eventId}/judges/${uid}`, { method: 'DELETE' });
+          const res = await api('/api/guild/' + guildId + '/events/' + eventId + '/judges/' + uid, { method: 'DELETE' });
           if (res && res.success) {
             toast('Judge removed');
             await refreshJudges();
@@ -3378,19 +3464,17 @@ async function openRosterModal(guildId, eventId) {
         });
       });
     };
-
     const refreshJudges = async () => {
-      const list = await api(`/api/guild/${guildId}/events/${eventId}/judges`);
+      const list = await api('/api/guild/' + guildId + '/events/' + eventId + '/judges');
       judgesList = Array.isArray(list) ? list : [];
       renderJudgesChips();
     };
     renderJudgesChips();
-
     judgesSection.querySelector('#btn-add-judge-submit').addEventListener('click', async () => {
       const inputEl = judgesSection.querySelector('#judge-user-id-input');
       const inputVal = inputEl.value.trim();
       if (!inputVal) return toast('Enter a valid user ID.', 'error');
-      const res = await api(`/api/guild/${guildId}/events/${eventId}/judges`, {
+      const res = await api('/api/guild/' + guildId + '/events/' + eventId + '/judges', {
         method: 'POST',
         body: JSON.stringify({ userId: inputVal })
       });
@@ -3404,22 +3488,14 @@ async function openRosterModal(guildId, eventId) {
     });
   }
 
-  backdrop.appendChild(modal);
-  document.body.appendChild(backdrop);
-
-  let cleanupModalEnhance = null;
-  const closeModal = () => { if (cleanupModalEnhance) cleanupModalEnhance(); closeBackdrop(backdrop); };
-  cleanupModalEnhance = enhanceModal(backdrop, closeModal);
-  modal.querySelector('#roster-close').addEventListener('click', closeModal);
-
-  modal.querySelectorAll('.btn-approve-user').forEach(btn => {
+  modal.querySelectorAll('.btn-approve-user').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const res = await api(`/api/guild/${guildId}/events/${eventId}/participants/${btn.dataset.uid}`, {
+      const res = await api('/api/guild/' + guildId + '/events/' + eventId + '/participants/' + btn.dataset.uid, {
         method: 'PUT',
         body: JSON.stringify({ approval_status: 'approved', auto_role_id: event.auto_role_id })
       });
       if (res && res.success) {
-        const p = participants.find(part => String(part.user_id) === String(btn.dataset.uid));
+        const p = participants.find((part) => String(part.user_id) === String(btn.dataset.uid));
         if (p) p.approval_status = 'approved';
         const row = btn.closest('tr');
         const cell = row?.querySelector('[data-col="approval"]');
@@ -3432,13 +3508,12 @@ async function openRosterModal(guildId, eventId) {
     });
   });
 
-  modal.querySelectorAll('.btn-checkin-user').forEach(btn => {
+  modal.querySelectorAll('.btn-checkin-user').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const p = participants.find(part => String(part.user_id) === String(btn.dataset.uid));
+      const p = participants.find((part) => String(part.user_id) === String(btn.dataset.uid));
       const isCheckedIn = Boolean(p?.check_in_time);
       const nextCheckIn = isCheckedIn ? null : Date.now();
-
-      const res = await api(`/api/guild/${guildId}/events/${eventId}/participants/${btn.dataset.uid}`, {
+      const res = await api('/api/guild/' + guildId + '/events/' + eventId + '/participants/' + btn.dataset.uid, {
         method: 'PUT',
         body: JSON.stringify({
           approval_status: p?.approval_status || 'approved',
@@ -3458,8 +3533,6 @@ async function openRosterModal(guildId, eventId) {
     });
   });
 }
-
-
 
 function loadTemplates(guildId, preFetched = null) {
   const tbody = document.querySelector('#templates-table tbody');
@@ -3487,7 +3560,7 @@ function loadTemplates(guildId, preFetched = null) {
       tr.innerHTML = `
         <td data-label="Template" style="font-weight:600;">${escapeHtml(tpl.name)}</td>
         <td data-label="Roles Preview">${rolePreview}</td>
-        <td data-label="Count" style="color:var(--text-muted); font-size:0.85rem; white-space:nowrap;">${roleCount} role${roleCount !== 1 ? 's' : ''}</td>
+        <td data-label="Count" style="color:var(--text-muted); font-size:var(--fs-85); white-space:nowrap;">${roleCount} role${roleCount !== 1 ? 's' : ''}</td>
         <td data-label="Actions" style="text-align:right;">
           <div class="flex gap-2 justify-end">
             <button class="btn btn-sm btn-secondary btn-tpl-edit" data-id="${escapeHtml(tpl.id)}">Edit</button>
@@ -3568,7 +3641,7 @@ async function openTemplateEditorModal(guildId, tpl, options = {}) {
     <div class="modal-header">
       <div>
         <h2 class="modal-title">${fromEditor ? 'Save as template' : (isNew ? 'New Template' : 'Edit Template')}</h2>
-        <p class="text-muted" style="font-size:0.82rem;margin:3px 0 0;">Define reusable roles that can be applied to any event.</p>
+        <p class="text-muted" style="font-size:var(--fs-82);margin:3px 0 0;">Define reusable roles that can be applied to any event.</p>
       </div>
       <button class="modal-close" id="tpl-close" aria-label="Close">✕</button>
     </div>
@@ -3609,7 +3682,7 @@ async function openTemplateEditorModal(guildId, tpl, options = {}) {
     const container = modal.querySelector('#tpl-roles-container');
     container.innerHTML = '';
     if (rolesState.length === 0) {
-      container.innerHTML = '<p style="color:var(--text-muted);font-size:0.85rem;">No roles yet. Click <strong>Add role</strong> to define who can sign up for events using this template.</p>';
+      container.innerHTML = '<p style="color:var(--text-muted);font-size:var(--fs-85);">No roles yet. Click <strong>Add role</strong> to define who can sign up for events using this template.</p>';
       return;
     }
     rolesState.forEach((r, idx) => {

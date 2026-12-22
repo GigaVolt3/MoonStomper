@@ -40,29 +40,35 @@ async function resolveUserNames(ids) {
 const NAV_MODEL = [
   {
     id: 'home', destination: 'home', label: 'Home', icon: 'home', route: 'home',
-    routes: ['home', 'codes', 'player-search', 'wwm', 'downloads', 'get-the-app'],
-    children: [
-      { id: 'home', label: 'Home', icon: 'home', route: 'home' },
-      { id: 'codes', label: 'Redeem Codes', icon: 'ticket', route: 'codes' },
-      { id: 'player-search', label: 'Player Search', icon: 'search', route: 'player-search', auth: true },
-      { id: 'wwm', label: 'WWM Builds', icon: 'swords', route: 'wwm', auth: true, keywords: 'where winds meet dps gear build' },
-      { id: 'downloads', label: 'Get the app', icon: 'download', route: 'downloads' },
-    ],
+    routes: ['home'], children: [],
+  },
+  {
+    id: 'codes', destination: 'codes', label: 'Redeem codes', short: 'Codes', icon: 'ticket', route: 'codes',
+    routes: ['codes'], children: [], phone: 'guest', keywords: 'gift free rewards',
   },
   {
     id: 'events', destination: 'events', label: 'Events', icon: 'calendar', route: 'user-events',
-    auth: true, routes: ['user-events', 'events', 'tournaments', 'guild-rewards'],
+    auth: true, routes: ['user-events', 'events', 'tournaments'],
     children: [
       { id: 'user-events', label: 'Events', icon: 'list', route: 'user-events', auth: true },
       { id: 'tournaments', label: 'Tournaments', icon: 'trophy', route: 'tournaments', auth: true },
-      { id: 'guild-rewards', label: 'Guild Rewards', icon: 'gift', route: 'guild-rewards', auth: true },
+    ],
+  },
+  {
+    id: 'guild', destination: 'guild', label: 'Guild', icon: 'users', route: 'guild-rewards',
+    auth: true, routes: ['guild-rewards', 'me-guild', 'my-guild', 'guild-public', 'player-search'],
+    children: [
+      { id: 'guild-rewards', label: 'Weekly rewards', icon: 'gift', route: 'guild-rewards', auth: true, keywords: 'screenshot upload points claim guild rewards' },
+      { id: 'me-guild', label: 'My guild', icon: 'users', route: 'me-guild', auth: true, keywords: 'join change guild' },
+      { id: 'player-search', label: 'Players', icon: 'search', route: 'player-search', auth: true, keywords: 'player search members' },
     ],
   },
   {
     id: 'wiki', destination: 'wiki', label: 'Wiki', icon: 'book-open', route: 'wiki',
-    routes: ['wiki', 'wiki-mobile'],
+    routes: ['wiki', 'wiki-mobile', 'wwm'],
     children: [
-      { id: 'wiki-hub', label: 'Wiki hub', icon: 'book', route: 'wiki' },
+      { id: 'wiki-hub', label: 'Guides', icon: 'book', route: 'wiki' },
+      { id: 'wwm', label: 'Builds', icon: 'swords', route: 'wwm', auth: true, keywords: 'where winds meet wwm dps gear build' },
     ],
   },
   {
@@ -71,24 +77,25 @@ const NAV_MODEL = [
     children: [
       { id: 'chat-servers', label: 'Servers', icon: 'server', route: 'chat?tab=servers', auth: true },
       { id: 'messages', label: 'Messages', icon: 'messages-square', route: 'chat?tab=messages', auth: true },
-      { id: 'user-chat', label: 'AI Chat', icon: 'bot', route: 'chat?tab=assistant', auth: true, keywords: 'assistant ai chat' },
+      { id: 'user-chat', label: 'AI assistant', icon: 'bot', route: 'chat?tab=assistant', auth: true, keywords: 'ai chat' },
     ],
   },
   {
     id: 'me', destination: 'me', label: 'Me', icon: 'user', route: 'me',
-    auth: true,
-    routes: ['me', 'profile', 'user-profile', 'me-guild', 'my-guild', 'user-notifications', 'notifications', 'notification-settings', 'invitations', 'settings', 'advanced', 'me-advanced', 'user-memory', 'user-activity', 'user-keys', 'guild-public'],
+    auth: true, phone: 'never',
+    routes: ['me', 'profile', 'user-profile', 'user-notifications', 'notifications', 'notification-settings', 'invitations', 'settings', 'advanced', 'me-advanced', 'user-memory', 'user-activity', 'user-keys', 'downloads', 'get-the-app'],
     children: [
-      { id: 'me-overview', label: 'Overview', icon: 'layout-dashboard', route: 'me', auth: true },
       { id: 'user-profile', label: 'Profile', icon: 'id-card', route: 'user-profile', auth: true },
-      { id: 'me-guild', label: 'My guild & rewards', icon: 'users', route: 'me-guild', auth: true },
-      { id: 'user-notifications', label: 'Inbox', icon: 'bell', route: 'user-notifications', auth: true },
+      { id: 'user-notifications', label: 'Inbox', icon: 'bell', route: 'user-notifications', auth: true, keywords: 'notifications alerts' },
       { id: 'invitations', label: 'Invitations', icon: 'mail', route: 'invitations', auth: true },
-      { id: 'settings', label: 'Settings', icon: 'settings', route: 'settings', auth: true, keywords: 'account notifications voice chat translation devices data offline developer api keys activity memories' },
+      { id: 'notification-settings', label: 'Notification settings', icon: 'bell-ring', route: 'notification-settings', auth: true, keywords: 'quiet hours sound push' },
+      { id: 'settings', label: 'Settings', icon: 'settings', route: 'settings', auth: true, keywords: 'account theme password voice chat translation devices data offline' },
+      { id: 'downloads', label: 'Get the app', icon: 'download', route: 'downloads', keywords: 'android windows apk pc' },
+      { id: 'me-advanced', label: 'Developer', icon: 'code', route: 'me-advanced', auth: true, keywords: 'api keys activity memories advanced' },
     ],
   },
   {
-    id: 'manage', destination: 'manage', entry: 'manage', label: 'Manage', icon: 'server', route: 'manage',
+    id: 'manage', destination: 'manage', entry: 'manage', label: 'Manage', icon: 'server', route: 'manage', phone: 'never',
     roles: ['server_admin', 'owner'],
     children: [
       { id: 'manage-overview', label: 'Overview', icon: 'layout-dashboard', route: 'manage-overview', roles: ['server_admin', 'owner'] },
@@ -98,13 +105,13 @@ const NAV_MODEL = [
       { id: 'manage-codes', label: 'Redeem codes', icon: 'ticket', route: 'manage-codes', roles: ['server_admin', 'owner'] },
       { id: 'manage-notifications', label: 'Notifications', icon: 'bell', route: 'manage-notifications', roles: ['server_admin', 'owner'] },
       { id: 'manage-modules', label: 'Modules', icon: 'puzzle', route: 'manage-modules', roles: ['server_admin', 'owner'] },
-      { id: 'manage-settings', label: 'Settings', icon: 'settings', route: 'manage-settings', roles: ['server_admin', 'owner'] },
-      { id: 'manage-insights', label: 'Insights', icon: 'bar-chart-3', route: 'manage-insights', roles: ['server_admin', 'owner'] },
+      { id: 'manage-settings', label: 'Server settings', icon: 'settings', route: 'manage-settings', roles: ['server_admin', 'owner'] },
+      { id: 'manage-insights', label: 'Insights', icon: 'bar-chart-3', route: 'manage-insights', roles: ['server_admin', 'owner'], keywords: 'stats analytics logs' },
       { id: 'wiki-admin', label: 'Wiki moderation', icon: 'flag', route: 'wiki-admin', roles: ['server_admin', 'owner'] },
     ],
   },
   {
-    id: 'admin', destination: 'admin', entry: 'admin', label: 'Admin', icon: 'shield', route: 'admin',
+    id: 'admin', destination: 'admin', entry: 'admin', label: 'Admin', icon: 'shield', route: 'admin', phone: 'never',
     roles: ['owner'],
     children: [
       { id: 'admin-status', label: 'Status', icon: 'activity', route: 'admin', roles: ['owner'] },
@@ -117,11 +124,11 @@ const NAV_MODEL = [
 ];
 
 const ROUTE_EXTRA_LABELS = {
-  'guild-public': 'Guild Overview',
-  'guild-rewards': 'Guild Rewards',
-  'user-chat': 'AI Chat',
+  'guild-public': 'Browse guilds',
+  'guild-rewards': 'Weekly rewards',
+  'user-chat': 'AI assistant',
   messages: 'Messages',
-  'me-advanced': 'Advanced',
+  'me-advanced': 'Developer',
   'notification-settings': 'Notification settings',
   'user-keys': 'Settings',
   'user-memory': 'Settings',
@@ -197,22 +204,17 @@ function _matchNavChild(dest, base, params) {
   if (base === 'user-chat') return children.find((c) => c.id === 'user-chat') || null;
   if (base === 'messages') return children.find((c) => c.id === 'messages') || null;
   if (base === 'user-events' && params.get('segment') === 'tournaments') return children.find((c) => c.id === 'tournaments') || null;
-  if (base === 'wiki' && params.get('page')) return null;
-  // Me sub-pages whose routes have no dedicated tab map onto the tab that
-  // owns them: notification settings live under Inbox, developer/legacy keys
-  // under Settings, and the public guild view under Overview.
-  if (base === 'notification-settings') return children.find((c) => c.id === 'user-notifications') || null;
-  if (base === 'me-advanced' || base === 'user-keys' || base === 'user-memory' || base === 'user-activity') {
-    return children.find((c) => c.id === 'settings') || null;
+  if (base === 'user-keys' || base === 'user-memory' || base === 'user-activity') {
+    return children.find((c) => c.id === 'me-advanced') || null;
   }
-  if (base === 'guild-public') return children.find((c) => c.id === 'me-overview') || null;
+  if (base === 'guild-public') return children.find((c) => c.id === 'me-guild') || null;
   return baseChild;
 }
 
 // Sections that render their own sub-nav (Manage chrome, Admin sectabs) never
-// get the shell tab strip. A section with fewer than two visible children has
-// nothing to switch between (Wiki hub only), so it gets no tabs either.
-const NO_SHELL_TABS = new Set(['manage', 'admin']);
+// get the shell tab strip. Me is a list page: its sub-pages link back to it.
+// A section with fewer than two visible children gets no tabs either.
+const NO_SHELL_TABS = new Set(['manage', 'admin', 'me']);
 function sectionTabsForDestination(role, destination) {
   if (!destination || NO_SHELL_TABS.has(destination.id)) return null;
   const modelDest = getNavModel(role).find((d) => d.id === destination.id);
@@ -238,18 +240,20 @@ function getRouteMeta(role, pageId) {
   } else if (base === 'messages' || base === 'user-chat') {
     isTopLevel = false;
   }
-  const tabbedDest = sectionTabsForDestination(role, destination);
+  const isGuide = base === 'wiki' && Boolean(params.get('page'));
   let pageLabel;
-  if (tabbedDest) pageLabel = tabbedDest.label;
-  else if (base === 'wiki' && params.get('page')) pageLabel = 'Article';
-  else if (isTopLevel) pageLabel = destination?.label || ROUTE_EXTRA_LABELS[base] || 'Dashboard';
-  else pageLabel = child?.label || ROUTE_EXTRA_LABELS[base] || destination?.label || 'Dashboard';
-  const hubIds = new Set(['admin']);
+  if (isGuide) pageLabel = 'Guide';
+  else if (base === 'guild-public') pageLabel = ROUTE_EXTRA_LABELS[base];
+  else if (child) pageLabel = child.label;
+  else if (isTopLevel) pageLabel = destination?.label || 'Dashboard';
+  else pageLabel = ROUTE_EXTRA_LABELS[base] || destination?.label || 'Dashboard';
   let back = null;
-  if (destination && hubIds.has(destination.id) && !isTopLevel) {
-    back = { label: destination.label, route: destination.route };
-  }
-  const crumbs = destination && !isTopLevel && !tabbedDest
+  if (isGuide) back = { label: 'Wiki', route: 'wiki' };
+  else if (base === 'guild-public') back = { label: 'My guild', route: 'me-guild' };
+  else if (base === 'notification-settings' || base === 'me-advanced') back = { label: 'Settings', route: 'settings' };
+  else if (destinationId === 'me' && !isTopLevel && State.user) back = { label: 'Me', route: 'me' };
+  const showCrumbs = (destinationId === 'manage' || destinationId === 'admin') && !isTopLevel;
+  const crumbs = showCrumbs
     ? [{ label: destination.label, route: destination.route }, { label: pageLabel }]
     : null;
   return {
@@ -265,6 +269,30 @@ function getRouteMeta(role, pageId) {
     back,
     crumbs,
   };
+}
+
+// 'ok' | 'signin' | 'denied' | 'unknown' for a route and the current role, so
+// the shell can say what happened instead of silently opening Home.
+const PUBLIC_ROUTES = new Set(['home', 'codes', 'wiki', 'downloads']);
+const HIDDEN_ROUTES = new Set(['chat', 'user-chat', 'messages', 'me', 'guild-public', 'user-keys', 'user-memory', 'user-activity']);
+function getRouteAccess(role, pageId) {
+  const base = String(pageId || '').split(/[?#]/)[0].toLowerCase().replace(/^\/+/, '');
+  if (!base) return 'ok';
+  const signedIn = Boolean(role && role !== 'guest');
+  const destId = getDestinationForRoute(base);
+  if (destId === 'manage' || destId === 'admin') {
+    const known = base === 'manage' || base === 'admin' || /^guild-(select|overview|members|logs|modules|analytics|events|advanced-roster)$/.test(base)
+      || base.startsWith('owner-') || base.startsWith('admin-')
+      || NAV_MODEL.some((d) => d.id === destId && d.children.some((c) => c.route === base));
+    if (!known) return 'unknown';
+    if (!signedIn) return 'signin';
+    const dest = NAV_MODEL.find((d) => d.id === destId);
+    return dest.roles.includes(role) ? 'ok' : 'denied';
+  }
+  const known = PUBLIC_ROUTES.has(base) || HIDDEN_ROUTES.has(base)
+    || NAV_MODEL.some((d) => d.route === base || d.children.some((c) => String(c.route).split('?')[0] === base));
+  if (!known) return 'unknown';
+  return signedIn || PUBLIC_ROUTES.has(base) ? 'ok' : 'signin';
 }
 
 function getSectionTabs(role, pageId) {
@@ -964,13 +992,15 @@ function showCommandPalette() {
   var model = getNavModel(State.user ? State.user.role : null);
   var allItems = [];
   model.forEach(function(dest) {
-    allItems.push({
+    // A section whose first page has the same address would be listed twice.
+    var hasTwin = (dest.children || []).some(function(child) { return child.route === dest.route; });
+    if (!hasTwin) allItems.push({
       id: dest.route,
       route: dest.route,
       label: dest.label,
       group: dest.label,
       kind: 'destination',
-      keywords: [dest.label, dest.id, dest.route].join(' '),
+      keywords: [dest.label, dest.id, dest.route, dest.keywords || ''].join(' '),
       sub: '',
     });
     (dest.children || []).forEach(function(child) {
@@ -990,9 +1020,9 @@ function showCommandPalette() {
   var overlay = document.createElement('div');
   overlay.id = 'cmd-palette-overlay';
   overlay.className = 'cmd-palette-overlay';
-  overlay.innerHTML = '<div class="cmd-palette" role="dialog" aria-modal="true" aria-label="Search guides and players">' +
+  overlay.innerHTML = '<div class="cmd-palette" role="dialog" aria-modal="true" aria-label="Search">' +
     '<div class="cmd-palette-header"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' +
-    '<input id="cmd-palette-input" class="cmd-palette-input" placeholder="Search guides and players" aria-label="Search guides and players" aria-controls="cmd-palette-results" autofocus></div>' +
+    '<input id="cmd-palette-input" class="cmd-palette-input" placeholder="Search" aria-label="Search" aria-controls="cmd-palette-results" autofocus></div>' +
     '<div class="cmd-palette-results" id="cmd-palette-results" role="listbox" aria-label="Search results"></div>' +
     '<div class="cmd-palette-footer"><span><kbd>&uarr;</kbd><kbd>&darr;</kbd> Navigate</span><span><kbd>Enter</kbd> Open</span><span><kbd>?</kbd> Keyboard shortcuts</span></div></div>';
 
@@ -1005,6 +1035,8 @@ function showCommandPalette() {
   var debounceTimer = null;
   var wikiHits = [];
   var playerHits = [];
+  var eventRows = null;
+  var codeRows = null;
 
   function paletteItems() {
     return Array.prototype.slice.call(results.querySelectorAll('.cmd-palette-item'));
@@ -1021,6 +1053,15 @@ function showCommandPalette() {
   }
 
   function esc(s) { return escapeHtml(String(s == null ? '' : s)); }
+
+  function isTournamentRow(r) { return String(r.type || r.event_type || '').toLowerCase() === 'tournament'; }
+
+  function matchRows(rows, q, fields) {
+    if (q.length < 2 || !Array.isArray(rows)) return [];
+    return rows.filter(function(r) {
+      return fields(r).some(function(v) { return String(v || '').toLowerCase().includes(q); });
+    }).slice(0, 5);
+  }
 
   function renderResults(query) {
     var q = query.trim().toLowerCase();
@@ -1044,6 +1085,16 @@ function showCommandPalette() {
     section('Help', filteredHelp.map(function(i) {
       return item({ attrs: 'data-action="shortcuts"', label: esc(i.label) });
     }).join(''));
+    section('Events', matchRows(eventRows, q, function(r) { return [r.title, r.guild_name]; }).map(function(r) {
+      return item({
+        attrs: 'data-event-id="' + esc(r.id) + '" data-event-kind="' + (isTournamentRow(r) ? 'tournament' : 'event') + '"',
+        label: esc(r.title || 'Event'),
+        sub: esc([formatBrowserLocalTime(r.start_time || r.timestamp), r.guild_name].filter(Boolean).join(' · '))
+      });
+    }).join(''));
+    section('Redeem codes', matchRows(codeRows, q, function(r) { return [r.code]; }).map(function(r) {
+      return item({ attrs: 'data-code="' + esc(r.code) + '"', label: esc(r.code), sub: 'Open in Redeem codes' });
+    }).join(''));
     section('Wiki guides', wikiHits.map(function(r) {
       return item({
         attrs: 'data-wiki-slug="' + esc(r.slug) + '"',
@@ -1060,7 +1111,7 @@ function showCommandPalette() {
       });
     }).join(''));
     if (!html) {
-      results.innerHTML = '<div class="cmd-palette-empty">' + (q ? 'No results for "' + esc(query.trim()) + '". Try a guide title or a player name.' : 'No results') +
+      results.innerHTML = '<div class="cmd-palette-empty">' + (q ? 'No results for "' + esc(query.trim()) + '". Try a guide, player, event or code.' : 'No results') +
         '<div class="cmd-palette-empty-actions"><button type="button" class="btn btn-secondary btn-sm" data-palette-action="clear">Clear search</button>' +
         '<button type="button" class="btn btn-ghost btn-sm" data-palette-action="browse">Browse all pages</button></div></div>';
       results.querySelectorAll('[data-palette-action]').forEach(function(btn) {
@@ -1084,6 +1135,14 @@ function showCommandPalette() {
         if (!window.navigate) return;
         var slug = btn.getAttribute('data-wiki-slug');
         var playerQ = btn.getAttribute('data-player-q');
+        var eventId = btn.getAttribute('data-event-id');
+        var code = btn.getAttribute('data-code');
+        if (eventId) {
+          if (btn.getAttribute('data-event-kind') === 'tournament') window.location.assign('/tournament/' + encodeURIComponent(eventId));
+          else window.navigate('user-events?signup=' + encodeURIComponent(eventId));
+          return;
+        }
+        if (code) { window.navigate('codes?q=' + encodeURIComponent(code)); return; }
         if (slug) { window.navigate('wiki?page=' + encodeURIComponent(slug)); return; }
         if (playerQ) { window.navigate('player-search?q=' + encodeURIComponent(playerQ)); return; }
         window.navigate(btn.getAttribute('data-page'));
@@ -1113,6 +1172,15 @@ function showCommandPalette() {
   }
 
   renderResults('');
+  // Events and codes are short lists, so they load once and filter locally.
+  function loadLocal(url, pick) {
+    api(url, { silent: true }).then(function(data) {
+      pick(data);
+      if (document.getElementById('cmd-palette-overlay') && input.value.trim().length >= 2) renderResults(input.value);
+    }).catch(function() {});
+  }
+  loadLocal('/api/codes?status=active', function(d) { codeRows = Array.isArray(d) ? d : (d && (d.codes || d.entries)) || []; });
+  if (State.user) loadLocal('/api/user-events', function(d) { eventRows = Array.isArray(d) ? d : (d && d.events) || []; });
   input.addEventListener('input', function() {
     wikiHits = []; playerHits = [];
     renderResults(input.value);
@@ -1175,9 +1243,9 @@ function formatShortcutKey(combo) {
 
 const STATIC_SHORTCUT_HELP = [
   { keyCombo: 'b', description: 'Toggle sidebar' },
-  { keyCombo: 'Ctrl+k', description: 'Command palette' },
-  { keyCombo: 'ArrowUp / ArrowDown', description: 'Move through command palette results' },
-  { keyCombo: 'Enter', description: 'Open the selected command palette result' },
+  { keyCombo: 'Ctrl+k', description: 'Search' },
+  { keyCombo: 'ArrowUp / ArrowDown', description: 'Move through search results' },
+  { keyCombo: 'Enter', description: 'Open the selected search result' },
   { keyCombo: '/', description: 'Focus search on Redeem Codes' },
   { keyCombo: '/', description: 'Focus search in Wiki' },
   { keyCombo: 'Ctrl+s', description: 'Save in the Wiki editor' },
@@ -1340,4 +1408,4 @@ if (typeof window !== 'undefined') {
   window.getNavModel = getNavModel;
 }
 
-export { State, UserNamesCache, resolveUserNames, NAV_MODEL, getNavModel, getDestinationForRoute, getRouteMeta, getSectionTabs, breadcrumbHtml, $, el, fmt, ago, fmtUptime, fmtBytes, formatBrowserLocalTime, showModal, showConfirmDialog, showPromptDialog, closeModal, enhanceModal, toast, showUndoToast, showOfflineBanner, hideOfflineBanner, openOverlay, closeOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm, showOverlayPrompt, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, initIcons, ErrorState, registerShortcut, showShortcutsHelp, showCommandPalette, animateStats, setTextAnimated, closeBackdrop, feedbackBtn };
+export { State, UserNamesCache, resolveUserNames, NAV_MODEL, getNavModel, getDestinationForRoute, getRouteMeta, getRouteAccess, getSectionTabs, breadcrumbHtml, $, el, fmt, ago, fmtUptime, fmtBytes, formatBrowserLocalTime, showModal, showConfirmDialog, showPromptDialog, closeModal, enhanceModal, toast, showUndoToast, showOfflineBanner, hideOfflineBanner, openOverlay, closeOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm, showOverlayPrompt, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, initIcons, ErrorState, registerShortcut, showShortcutsHelp, showCommandPalette, animateStats, setTextAnimated, closeBackdrop, feedbackBtn };

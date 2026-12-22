@@ -11,6 +11,20 @@ import { mountDeveloper } from './meAdvanced.js';
 const THEME_PREF_KEY = 'moonstomper_theme_pref';
 const OFFLINE_KEY = 'moonstomper_offline_reading';
 const TR_AUTO_KEY = 'ms_beta_tr_auto';
+const SETTINGS_SECTIONS = [
+  ['account', 'Account'],
+  ['notifications', 'Notifications'],
+  ['app', 'App and devices'],
+  ['developer', 'Developer'],
+];
+
+function resolveSettingsSection(raw) {
+  const value = String(raw || '').trim().toLowerCase();
+  if (value === 'notifications') return 'notifications';
+  if (value === 'app' || value === 'devices' || value === 'app-and-devices') return 'app';
+  if (value === 'developer' || value === 'dev') return 'developer';
+  return 'account';
+}
 
 let pwResendTimer = null;
 
@@ -151,11 +165,11 @@ function accountCard(meUser) {
 
     <div class="me-alert is-danger">
       <div class="me-row-main">
-        <span class="me-row-title">Sign out</span>
-        <span class="me-row-desc">Sign out on this device only. You can sign back in with Discord at any time.</span>
+        <span class="me-row-title">Log out</span>
+        <span class="me-row-desc">Log out on this device only. You can sign back in with Discord at any time.</span>
       </div>
     </div>
-    <div><button type="button" class="btn btn-danger" id="settings-signout">Sign out</button></div>
+    <div><button type="button" class="btn btn-danger" id="settings-signout">Log out</button></div>
   </section>`;
 }
 
@@ -242,41 +256,54 @@ export async function renderSettings() {
   const meUser = meRes.status === 'fulfilled' ? (meRes.value?.user || null) : null;
   const manifest = manifestRes.status === 'fulfilled' ? manifestRes.value : null;
   const langs = langsRes.status === 'fulfilled' ? (langsRes.value?.langs || {}) : {};
+  let activeSection = resolveSettingsSection(new URLSearchParams(window.location.search).get('section'));
+  let developerMounted = false;
 
   pc.innerHTML = `
     <div class="me-page">
       ${isOffline() ? offlineBannerHtml({ message: "You're offline - settings below still apply on this device." }) : ''}
       <div id="settings-header"></div>
-      <div class="me-grid">
-        <div class="me-page">
-          ${themeRow()}
-          ${accountCard(meUser)}
-          <section class="me-card">
-            <h2>Notifications</h2>
-            <p class="me-muted me-xs">Notification settings control quiet hours, categories, channels and the voice overlay. Your inbox holds mentions, voice invites and system updates.</p>
-            <div class="me-actions"><button type="button" class="btn btn-secondary" id="settings-open-notifications">Notification settings</button><button type="button" class="btn btn-ghost" id="settings-open-inbox">Open inbox</button></div>
-          </section>
-          <section class="me-card">
-            <h2>Voice</h2>
-            <p class="me-muted me-xs">Mute, deafen and leave live on the voice dock in Chat. The voice overlay and voice alert preferences live under Notification settings.</p>
-          </section>
-          ${translationCard(langs)}
-        </div>
-        <div class="me-page">
-          <section class="me-card">
-            <h2>Devices</h2>
-            <p class="me-muted me-xs">A new sign-in from an unknown device triggers a Discord DM and a system notification. Link the desktop or phone app with a one-time pairing code.</p>
-            ${typeof document !== 'undefined' && document.body.classList.contains('in-app') ? '<div class="me-row"><span class="me-row-main"><span class="me-row-title">Start with Windows</span><span class="me-row-desc">Available in the desktop app</span></span><span class="chip">App only</span></div>' : ''}
-            <div class="me-actions"><a class="btn btn-secondary" href="/auth/app-login" target="_blank" rel="noopener">Open pairing page</a></div>
-          </section>
-          ${dataCard()}
-          ${updatesCard(manifest)}
-        </div>
+      <div class="ds-tabs" role="tablist" aria-label="Settings sections" id="settings-tabs">
+        ${SETTINGS_SECTIONS.map(([id, label]) => `<button type="button" role="tab" aria-selected="${activeSection === id ? 'true' : 'false'}" aria-controls="settings-panel-${id}" id="settings-tab-${id}" data-settings-tab="${id}">${label}</button>`).join('')}
       </div>
-      <section class="me-card" id="settings-developer-card" aria-labelledby="settings-developer-title">
-        <div class="me-sec-head"><h2 id="settings-developer-title">Developer</h2><span class="chip">Power tools</span></div>
-        <p class="me-muted me-xs">API keys, AI memories, command activity and notification diagnostics for power users.</p>
-        <div id="settings-developer-body" aria-live="polite"><p class="me-muted me-xs">Loading developer tools...</p></div>
+      <section class="me-page" role="tabpanel" id="settings-panel-account" aria-labelledby="settings-tab-account" ${activeSection === 'account' ? '' : 'hidden'}>
+        ${themeRow()}
+        ${accountCard(meUser)}
+      </section>
+      <section class="me-page" role="tabpanel" id="settings-panel-notifications" aria-labelledby="settings-tab-notifications" ${activeSection === 'notifications' ? '' : 'hidden'}>
+        <section class="me-card">
+          <h2>Notifications</h2>
+          <p class="me-muted me-xs">Notification settings control quiet hours, categories, channels and the voice overlay. Your inbox holds mentions, voice invites and system updates.</p>
+          <div class="me-actions">
+            <a class="btn btn-secondary" href="/notification-settings" data-click="app.navigate" data-page="notification-settings" id="settings-open-notifications">Notification settings</a>
+            <button type="button" class="btn btn-ghost" id="settings-open-inbox">Open inbox</button>
+          </div>
+        </section>
+        <section class="me-card">
+          <h2>Voice</h2>
+          <p class="me-muted me-xs">Mute, deafen and leave live on the voice dock in Chat. The voice overlay and voice alert preferences live under Notification settings.</p>
+        </section>
+      </section>
+      <section class="me-page" role="tabpanel" id="settings-panel-app" aria-labelledby="settings-tab-app" ${activeSection === 'app' ? '' : 'hidden'}>
+        <section class="me-card">
+          <h2>Devices</h2>
+          <p class="me-muted me-xs">A new sign-in from an unknown device triggers a Discord DM and a system notification. Link the desktop or phone app with a one-time pairing code.</p>
+          ${typeof document !== 'undefined' && document.body.classList.contains('in-app') ? '<div class="me-row"><span class="me-row-main"><span class="me-row-title">Start with Windows</span><span class="me-row-desc">Available in the desktop app</span></span><span class="chip">App only</span></div>' : ''}
+          <div class="me-actions"><a class="btn btn-secondary" href="/auth/app-login" target="_blank" rel="noopener">Open pairing page</a></div>
+        </section>
+        ${translationCard(langs)}
+        ${dataCard()}
+        ${updatesCard(manifest)}
+      </section>
+      <section class="me-page" role="tabpanel" id="settings-panel-developer" aria-labelledby="settings-tab-developer" ${activeSection === 'developer' ? '' : 'hidden'}>
+        <section class="me-card" id="settings-developer-card" aria-labelledby="settings-developer-title">
+          <div class="me-sec-head">
+            <h2 id="settings-developer-title">Developer</h2>
+            <a class="btn btn-secondary btn-sm" href="/me-advanced" data-click="app.navigate" data-page="me-advanced" id="settings-open-developer">Open Developer page</a>
+          </div>
+          <p class="me-muted me-xs">API keys, AI memories, command activity and notification diagnostics for power users.</p>
+          <div id="settings-developer-body" aria-live="polite"><p class="me-muted me-xs">Loading developer tools...</p></div>
+        </section>
       </section>
     </div>`;
 
@@ -293,14 +320,54 @@ export async function renderSettings() {
 
   initIcons?.(pc);
 
-  $('settings-open-notifications')?.addEventListener('click', () => navigate('notification-settings'));
-  $('settings-open-inbox')?.addEventListener('click', () => navigate('user-notifications'));
   const developerRoot = $('settings-developer-body');
-  if (developerRoot) {
+  const ensureDeveloperMounted = () => {
+    if (developerMounted || !developerRoot) return;
+    developerMounted = true;
     mountDeveloper(developerRoot, {
       isActive: () => developerRoot.isConnected && (!State.currentPage || State.currentPage === 'settings'),
     });
-  }
+  };
+  const selectSection = (nextId, { updateUrl = true } = {}) => {
+    activeSection = resolveSettingsSection(nextId);
+    SETTINGS_SECTIONS.forEach(([id]) => {
+      const tab = $(`settings-tab-${id}`);
+      const panel = $(`settings-panel-${id}`);
+      const active = id === activeSection;
+      if (tab) tab.setAttribute('aria-selected', active ? 'true' : 'false');
+      if (panel) panel.hidden = !active;
+    });
+    if (activeSection === 'developer') ensureDeveloperMounted();
+    if (updateUrl) {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('section', activeSection);
+        window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+      } catch {}
+    }
+  };
+  const sectionTabs = Array.from(pc.querySelectorAll('[data-settings-tab]'));
+  sectionTabs.forEach((tab, idx) => {
+    tab.addEventListener('click', () => selectSection(tab.getAttribute('data-settings-tab')));
+    tab.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+      event.preventDefault();
+      const next = sectionTabs[(idx + (event.key === 'ArrowRight' ? 1 : -1) + sectionTabs.length) % sectionTabs.length];
+      next.focus();
+      selectSection(next.getAttribute('data-settings-tab'));
+    });
+  });
+  if (activeSection === 'developer') ensureDeveloperMounted();
+
+  $('settings-open-notifications')?.addEventListener('click', (event) => {
+    event.preventDefault();
+    navigate('notification-settings');
+  });
+  $('settings-open-developer')?.addEventListener('click', (event) => {
+    event.preventDefault();
+    navigate('me-advanced');
+  });
+  $('settings-open-inbox')?.addEventListener('click', () => navigate('user-notifications'));
 
   pc.querySelectorAll('[data-theme-pref]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -374,9 +441,9 @@ export async function renderSettings() {
 
   $('settings-signout')?.addEventListener('click', async () => {
     const ok = await confirmAction({
-      title: 'Sign out of MoonStomper?',
-      body: 'You will be signed out on this device only and returned to the login page.',
-      confirmLabel: 'Sign out',
+      title: 'Log out of MoonStomper?',
+      body: 'You will be logged out on this device only and returned to the login page.',
+      confirmLabel: 'Log out',
       danger: true,
     });
     if (ok) window.location.href = '/auth/logout';

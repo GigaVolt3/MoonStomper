@@ -1,6 +1,6 @@
 import { registry } from './blocks/registry.js';
 import { getActiveWikiPage, getActiveWikiBlocks, setActiveWikiBlocks, getWikiEditMode, setWikiEditMode, getWikiUserRole } from './state.js';
-import { wikiEscape, isWikiRouteActive } from './helpers.js';
+import { wikiEscape, isWikiRouteActive, wikiAttachOverlay, wikiCloseOverlay, wikiInitIcons } from './helpers.js';
 import { $, toast, showConfirmDialog } from './context.js';
 import { createRenderContext, wikiRenderBlockWithContext, wikiRenderBlocks, wikiInitLazyBlocks } from './render.js';
 import { pushHistory, undo, redo, clearHistory } from './editor/core.js';
@@ -25,7 +25,7 @@ function showBlockEditTab(tab) {
 
 delegate('click', {
   'wiki.editor.close-draft': () => {
-    document.getElementById('wiki-draft-overlay')?.remove();
+    wikiCloseOverlay('wiki-draft-overlay');
   },
   'wiki.editor.load-draft': () => {
     window.wikiLoadDraftAndEdit();
@@ -66,7 +66,7 @@ delegate('click', {
     showBlockEditTab('appearance');
   },
   'wiki.editor.close-block-modal': () => {
-    document.getElementById('wiki-block-edit-overlay')?.remove();
+    wikiCloseOverlay('wiki-block-edit-overlay');
   },
   'wiki.editor.save-block': (el) => {
     window.wikiSaveBlockEdit(parseInt(el.dataset.blockIndex, 10));
@@ -78,7 +78,7 @@ delegate('click', {
     window.wikiDoInsertSide(el.dataset.blockType, parseInt(el.dataset.blockIndex, 10), el.dataset.side);
   },
   'wiki.editor.close-json-diff': () => {
-    document.getElementById('wiki-json-diff-overlay')?.remove();
+    wikiCloseOverlay('wiki-json-diff-overlay');
   },
   'wiki.editor.json-submit': () => {
     window.wikiJsonSubmitEdit();
@@ -201,12 +201,14 @@ window.wikiCheckDraftAndEdit = function() {
   if (!hasDraftVal) { wikiEnterEditMode(); return; }
   var draft = loadDraft(page.id);
   if (!draft) { wikiEnterEditMode(); return; }
+  if (document.getElementById('wiki-draft-overlay')) wikiCloseOverlay('wiki-draft-overlay');
   var overlay = document.createElement('div');
   overlay.className = 'modal-overlay wiki-overlay';
   overlay.id = 'wiki-draft-overlay';
   var mins = Math.round((Date.now() - draft.savedAt) / 60000);
-  overlay.innerHTML = '<div class="wiki-edit-block-modal" style="max-width:420px;"><div class="wiki-edit-modal-header"><h3>Draft Found</h3><button class="btn btn-secondary btn-sm" data-click="wiki.editor.close-draft">\u2715</button></div><div class="wiki-edit-modal-body" style="padding:16px;"><p style="margin-bottom:12px;color:var(--text-secondary);font-size:0.9rem;">You have an unsaved draft from ' + (mins < 1 ? 'less than a minute' : mins + ' minutes') + ' ago.</p><div style="display:flex;flex-direction:column;gap:8px;"><button class="btn btn-primary" data-click="wiki.editor.load-draft" style="width:100%;">Continue Editing Draft</button><button class="btn btn-secondary" data-click="wiki.editor.reset-draft" style="width:100%;">Reset Draft & Start Fresh</button><button class="btn btn-secondary" data-click="wiki.editor.close-draft" style="width:100%;">Cancel</button></div></div></div>';
+  overlay.innerHTML = '<div class="wiki-edit-block-modal" style="max-width:420px;"><div class="wiki-edit-modal-header"><h3 class="ds-overlay-title">Draft Found</h3><button type="button" class="btn btn-secondary btn-sm ds-overlay-close" data-click="wiki.editor.close-draft" aria-label="Close">\u2715</button></div><div class="wiki-edit-modal-body" style="padding:16px;"><p style="margin-bottom:12px;color:var(--ds-text-muted);font-size:14px;">You have an unsaved draft from ' + (mins < 1 ? 'less than a minute' : mins + ' minutes') + ' ago.</p><div style="display:flex;flex-direction:column;gap:8px;"><button type="button" class="btn btn-primary" data-click="wiki.editor.load-draft" style="width:100%;">Continue Editing Draft</button><button type="button" class="btn btn-secondary" data-click="wiki.editor.reset-draft" style="width:100%;">Reset Draft & Start Fresh</button><button type="button" class="btn btn-secondary" data-click="wiki.editor.close-draft" style="width:100%;">Cancel</button></div></div></div>';
   document.body.appendChild(overlay);
+  wikiAttachOverlay(overlay, overlay.firstElementChild);
 };
 
 window.wikiLoadDraftAndEdit = function() {
@@ -216,14 +218,14 @@ window.wikiLoadDraftAndEdit = function() {
   if (draft && draft.blocks) {
     setActiveWikiBlocks(draft.blocks);
   }
-  document.getElementById('wiki-draft-overlay')?.remove();
+  wikiCloseOverlay('wiki-draft-overlay');
   wikiEnterEditMode();
 };
 
 window.wikiResetDraftAndEdit = function() {
   var page = getActiveWikiPage();
   if (page && page.id) clearDraft(page.id);
-  document.getElementById('wiki-draft-overlay')?.remove();
+  wikiCloseOverlay('wiki-draft-overlay');
   wikiEnterEditMode();
 };
 
@@ -662,6 +664,7 @@ function _doRenderEditBlocks() {
 
 
   wikiInitLazyBlocks(contentArea);
+  wikiInitIcons(contentArea);
 
   scheduleAutoSave();
 }
@@ -1476,7 +1479,7 @@ function wikiRenderEditSidebar(blocks) {
         '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="wiki-btn-icon"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>Back' +
       '</button>' +
       '<div class="wiki-add-block-wrap">' +
-        '<button class="btn btn-primary btn-sm wiki-edit-sidebar-btn" id="wiki-add-block-btn">' +
+        '<button class="btn btn-secondary btn-sm wiki-edit-sidebar-btn" id="wiki-add-block-btn">' +
           '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="wiki-btn-icon"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>Add Block' +
         '</button>' +
         '<div class="wiki-dropdown" id="wiki-add-block-dropdown">' + dropdownItems + '</div>' +
@@ -1485,7 +1488,7 @@ function wikiRenderEditSidebar(blocks) {
         '<button class="btn btn-secondary btn-sm" data-click="wiki.editor.undo" aria-label="Undo" title="Undo (Ctrl+Z)" style="flex:1;"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a5 5 0 015 5v2M3 10l4-4M3 10l4 4"/></svg> Undo</button>' +
         '<button class="btn btn-secondary btn-sm" data-click="wiki.editor.redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" style="flex:1;"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 10H11a5 5 0 00-5 5v2m10-7l-4-4m4 4l-4 4"/></svg> Redo</button>' +
       '</div>' +
-      '<div style="font-size:0.75rem;color:var(--text-muted);margin-bottom:6px;" id="wiki-edit-block-count">' + (blocks ? blocks.length : 0) + ' block' + (blocks && blocks.length !== 1 ? 's' : '') + '</div>' +
+      '<div style="font-size:12px;color:var(--ds-text-muted);margin-bottom:6px;" id="wiki-edit-block-count">' + (blocks ? blocks.length : 0) + ' block' + (blocks && blocks.length !== 1 ? 's' : '') + '</div>' +
       '<button class="btn btn-primary btn-sm wiki-edit-sidebar-btn" id="wiki-save-btn" data-click="wiki.editor.save" title="' + ((function(){ var r = getWikiUserRole(); return (r === 'trusted_editor' || r === 'moderator' || r === 'admin') ? 'Publish changes (Ctrl+S)' : 'Submit for review (Ctrl+S)'; })()) + '">' +
         '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="wiki-btn-icon"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>' + ((function(){ var r = getWikiUserRole(); return (r === 'trusted_editor' || r === 'moderator' || r === 'admin') ? 'Publish changes' : 'Submit for review'; })()) +
       '</button>' +
@@ -1498,8 +1501,8 @@ function wikiRenderEditSidebar(blocks) {
       '<button class="btn btn-secondary btn-sm wiki-edit-sidebar-btn" data-click="wiki.editor.json-help">' +
         '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="wiki-btn-icon"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>JSON Structure Help' +
       '</button>' +
-      '<div class="wiki-edit-sidebar-danger-zone" style="margin-top:16px;padding-top:10px;border-top:1px solid var(--danger-border, var(--red));">' +
-        '<div class="wiki-danger-zone-title" style="font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--red);margin-bottom:6px;">Danger zone</div>' +
+      '<div class="wiki-edit-sidebar-danger-zone" style="margin-top:16px;padding-top:10px;border-top:1px solid var(--ds-danger);">' +
+        '<div class="wiki-danger-zone-title" style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--ds-danger);margin-bottom:6px;">Danger zone</div>' +
         '<button class="btn btn-danger btn-sm wiki-edit-sidebar-btn wiki-clear-draft-btn" data-click="wiki.editor.clear-draft" aria-label="Clear Draft" title="Discard this local draft" style="width:auto;">' +
           '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="wiki-btn-icon"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>Clear Draft' +
         '</button>' +
@@ -1732,6 +1735,7 @@ window.wikiEditBlock = function(index, path) {
 
   var fieldMap = registry.editFields(type, d);
 
+  if (document.getElementById('wiki-block-edit-overlay')) wikiCloseOverlay('wiki-block-edit-overlay');
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay wiki-overlay';
   overlay.id = 'wiki-block-edit-overlay';
@@ -1752,7 +1756,7 @@ window.wikiEditBlock = function(index, path) {
     '</select></label>' +
     '</div>';
 
-  var tabHTML = '<div class="wiki-edit-tabs" style="display:flex;gap:10px;margin-bottom:15px;border-bottom:1px solid var(--border);padding-bottom:10px;">' +
+  var tabHTML = '<div class="wiki-edit-tabs" style="display:flex;gap:10px;margin-bottom:15px;border-bottom:1px solid var(--ds-border);padding-bottom:10px;">' +
       '<button type="button" class="btn btn-sm btn-secondary" data-click="wiki.editor.tab-content">Content</button>' +
       '<button type="button" class="btn btn-sm btn-secondary" data-click="wiki.editor.tab-appearance">Appearance</button>' +
     '</div>' +
@@ -1760,14 +1764,15 @@ window.wikiEditBlock = function(index, path) {
     '<div id="wiki-edit-tab-appearance" style="display:none;">' + appearanceHTML + '</div>';
 
   overlay.innerHTML = '<div class="wiki-edit-block-modal">' +
-    '<div class="wiki-edit-modal-header"><h3>Edit ' + type.replace(/_/g,' ') + '</h3><button class="btn btn-secondary btn-sm" data-click="wiki.editor.close-block-modal">\u2715</button></div>' +
+    '<div class="wiki-edit-modal-header"><h3 class="ds-overlay-title">Edit ' + type.replace(/_/g,' ') + '</h3><button type="button" class="btn btn-secondary btn-sm ds-overlay-close" data-click="wiki.editor.close-block-modal" aria-label="Close">\u2715</button></div>' +
     '<div class="wiki-edit-modal-body-split">' +
       '<div class="wiki-edit-modal-body wiki-ed-fields">' + tabHTML + '</div>' +
       '<div class="wiki-live-preview-pane" id="wiki-live-preview-pane"></div>' +
     '</div>' +
-    '<div class="wiki-edit-modal-footer"><button class="btn btn-secondary" data-click="wiki.editor.close-block-modal">Cancel</button><button class="btn btn-primary" data-click="wiki.editor.save-block" data-block-index="' + index + '">Save</button></div>' +
+    '<div class="wiki-edit-modal-footer"><button type="button" class="btn btn-secondary" data-click="wiki.editor.close-block-modal">Cancel</button><button type="button" class="btn btn-primary" data-click="wiki.editor.save-block" data-block-index="' + index + '">Save</button></div>' +
     '</div>';
   document.body.appendChild(overlay);
+  wikiAttachOverlay(overlay, overlay.firstElementChild);
   overlay._blockData = d;
   overlay._blockPath = (path && path.length) ? path : null;
 
@@ -1877,7 +1882,7 @@ window.wikiSaveBlockEdit = function(index) {
 
   Object.assign(block.data, saved);
 
-  document.getElementById('wiki-block-edit-overlay')?.remove();
+  wikiCloseOverlay('wiki-block-edit-overlay');
   pushHistory(getActiveWikiBlocks());
   wikiRenderEditBlocks();
   toast('Block updated', 'success');
@@ -2471,7 +2476,7 @@ window.wikiToggleJsonMode = async function() {
     if (!document.getElementById('json-editor-view')) {
       var jsonHtml = `
         <div id="json-editor-view" style="display:none; flex-direction:column; height:100%; width:100%;">
-          <div style="display:flex; justify-content:space-between; padding:10px; background:var(--bg-raised); border-bottom:1px solid rgba(var(--rgb-white), 0.1);">
+          <div style="display:flex; justify-content:space-between; padding:10px; background:var(--ds-surface-raised); border-bottom:1px solid var(--ds-border);">
             <div style="display:flex; gap:10px;">
               <button id="json-btn-format" class="btn btn-secondary btn-sm">Format</button>
               <button id="json-btn-validate" class="btn btn-secondary btn-sm">Validate</button>
@@ -2481,12 +2486,12 @@ window.wikiToggleJsonMode = async function() {
               <label class="btn btn-secondary btn-sm" style="margin:0;cursor:pointer;">
                 Upload .json <input type="file" id="json-upload" accept=".json" style="display:none;">
               </label>
-              <span aria-hidden="true" style="width:1px;height:20px;background:var(--border);display:inline-block;"></span>
+              <span aria-hidden="true" style="width:1px;height:20px;background:var(--ds-border);display:inline-block;"></span>
               <button id="json-btn-reset" class="btn btn-danger btn-sm">Reset</button>
             </div>
           </div>
-          <div id="json-media-section" style="display:none; padding:15px; background:var(--red-bg); border-bottom:1px solid var(--red-bg);">
-            <h4 style="margin-top:0; color:var(--red); margin-bottom:10px;">Missing Required Media Assets</h4>
+          <div id="json-media-section" style="display:none; padding:15px; background:var(--ds-danger-soft); border-bottom:1px solid var(--ds-danger);">
+            <h4 style="margin-top:0; color:var(--ds-danger); margin-bottom:10px;">Missing Required Media Assets</h4>
             <div id="json-media-list" style="display:flex; flex-direction:column; gap:10px;"></div>
           </div>
           <div id="json-editor-container" style="flex:1; width:100%; min-height:500px;"></div>
@@ -2673,8 +2678,8 @@ window.validateJsonContent = function(showToast) {
       var h = '';
       result.mediaMissing.forEach(function(m) {
         var title = m.parentId ? 'Gallery Image ' + (m.index + 1) + ' (Block ' + m.parentId + ')' : (m.type === 'video' ? 'Video' : 'Image') + ' Block ' + m.id;
-        h += '<div class="media-upload-item" style="display:flex; justify-content:space-between; align-items:center; background:var(--bg-raised); padding:10px; border-radius:4px;">';
-        h += '<div class="media-upload-info"><div style="font-weight:600; color:var(--text-primary);">' + esc(title) + '</div><div style="font-size:0.8rem; color:var(--red);">Missing media URL</div></div>';
+        h += '<div class="media-upload-item" style="display:flex; justify-content:space-between; align-items:center; background:var(--ds-surface-raised); padding:10px; border-radius:4px;">';
+        h += '<div class="media-upload-info"><div style="font-weight:600; color:var(--ds-text);">' + esc(title) + '</div><div style="font-size:12px; color:var(--ds-danger);">Missing media URL</div></div>';
         h += '<label class="btn btn-primary btn-sm" style="margin:0;cursor:pointer;">Upload<input type="file" id="json-media-upload-' + esc(m.id) + '" style="display:none;" accept="image/*,video/*" data-change="wiki.editor.media-upload" data-block-id="' + esc(m.id) + '" data-parent-id="' + esc(m.parentId || '') + '" data-media-index="' + (m.index !== undefined ? m.index : -1) + '"></label>';
         h += '</div>';
       });
@@ -2743,24 +2748,25 @@ window.wikiJsonShowDiff = function() {
   var h = '';
   diff.items.forEach(function(item) {
     var badgeClass, badgeColor, bgColor;
-    if (item.type === 'add') { badgeClass = 'ADD'; badgeColor = 'var(--green)'; bgColor = 'var(--green-bg)'; }
-    else if (item.type === 'mod') { badgeClass = 'MOD'; badgeColor = 'var(--yellow)'; bgColor = 'var(--yellow-bg)'; }
-    else { badgeClass = 'DEL'; badgeColor = 'var(--red)'; bgColor = 'var(--red-bg)'; }
+    if (item.type === 'add') { badgeClass = 'ADD'; badgeColor = 'var(--ds-success)'; bgColor = 'var(--ds-success-soft)'; }
+    else if (item.type === 'mod') { badgeClass = 'MOD'; badgeColor = 'var(--ds-warning)'; bgColor = 'var(--ds-warning-soft)'; }
+    else { badgeClass = 'DEL'; badgeColor = 'var(--ds-danger)'; bgColor = 'var(--ds-danger-soft)'; }
     h += '<div style="margin-bottom:8px; display:flex; align-items:center; gap:10px; background:' + bgColor + '; padding:8px; border-radius:4px;">';
-    h += '<span style="background:' + bgColor + '; color:' + badgeColor + '; padding:2px 6px; border-radius:4px; font-weight:600; font-size:0.75rem;">' + badgeClass + '</span>';
-    h += '<span style="color:var(--text-primary); font-size:0.9rem;"><strong>' + esc(item.blockType) + '</strong> ' + esc(item.label) + '</span>';
+    h += '<span style="background:' + bgColor + '; color:' + badgeColor + '; padding:2px 6px; border-radius:4px; font-weight:600; font-size:12px;">' + badgeClass + '</span>';
+    h += '<span style="color:var(--ds-text); font-size:14px;"><strong>' + esc(item.blockType) + '</strong> ' + esc(item.label) + '</span>';
     h += '</div>';
   });
 
+  if (document.getElementById('wiki-json-diff-overlay')) wikiCloseOverlay('wiki-json-diff-overlay');
   var overlay = document.createElement('div');
   overlay.className = 'modal-overlay wiki-overlay';
   overlay.id = 'wiki-json-diff-overlay';
   overlay.style.zIndex = '999999';
 
-  var sumHtml = '<div style="display:flex;gap:15px;margin-bottom:15px;font-weight:600;font-size:0.9rem;">';
-  sumHtml += '<div style="color:var(--green);">+ ' + diff.add + ' Added</div>';
-  sumHtml += '<div style="color:var(--yellow);">~ ' + diff.mod + ' Modified</div>';
-  sumHtml += '<div style="color:var(--red);">- ' + diff.del + ' Deleted</div>';
+  var sumHtml = '<div style="display:flex;gap:15px;margin-bottom:15px;font-weight:600;font-size:14px;">';
+  sumHtml += '<div style="color:var(--ds-success);">+ ' + diff.add + ' Added</div>';
+  sumHtml += '<div style="color:var(--ds-warning);">~ ' + diff.mod + ' Modified</div>';
+  sumHtml += '<div style="color:var(--ds-danger);">- ' + diff.del + ' Deleted</div>';
   sumHtml += '</div>';
 
   var jsonRoleForModal = getWikiUserRole();
@@ -2769,13 +2775,14 @@ window.wikiJsonShowDiff = function() {
   var jsonActionLabel = jsonTrustedForModal ? 'Publish changes' : 'Submit for review';
   var jsonReasonHtml = '<label>' + jsonReasonHint + '<textarea id="wiki-json-save-reason" class="wiki-input wiki-textarea" rows="3" placeholder="e.g. Added section on GvG builds"></textarea></label>';
 
-  overlay.innerHTML = '<div class="wiki-edit-block-modal" style="max-width:600px; max-height:80vh; display:flex; flex-direction:column;">' +
-    '<div class="wiki-edit-modal-header"><h3>Review JSON Changes</h3><button class="btn btn-secondary btn-sm" data-click="wiki.editor.close-json-diff">&#x2715;</button></div>' +
-    '<div class="wiki-edit-modal-body" style="padding:16px; overflow-y:auto; flex:1;">' + sumHtml + h + jsonReasonHtml + '</div>' +
-    '<div class="wiki-edit-modal-footer"><button class="btn btn-secondary" data-click="wiki.editor.close-json-diff">Cancel</button><button class="btn btn-primary" data-click="wiki.editor.json-submit">' + jsonActionLabel + '</button></div>' +
+  overlay.innerHTML = '<div class="wiki-edit-block-modal" style="max-width:600px;">' +
+    '<div class="wiki-edit-modal-header"><h3 class="ds-overlay-title">Review JSON Changes</h3><button type="button" class="btn btn-secondary btn-sm ds-overlay-close" data-click="wiki.editor.close-json-diff" aria-label="Close">&#x2715;</button></div>' +
+    '<div class="wiki-edit-modal-body">' + sumHtml + h + jsonReasonHtml + '</div>' +
+    '<div class="wiki-edit-modal-footer"><button type="button" class="btn btn-secondary" data-click="wiki.editor.close-json-diff">Cancel</button><button type="button" class="btn btn-primary" data-click="wiki.editor.json-submit">' + jsonActionLabel + '</button></div>' +
     '</div>';
 
   document.body.appendChild(overlay);
+  wikiAttachOverlay(overlay, overlay.firstElementChild);
 };
 
 window.wikiJsonSubmitEdit = function() {
@@ -2796,7 +2803,7 @@ window.wikiJsonSubmitEdit = function() {
     return;
   }
 
-  document.getElementById('wiki-json-diff-overlay').remove();
+  wikiCloseOverlay('wiki-json-diff-overlay');
 
   var payload = jsonTrusted
     ? {

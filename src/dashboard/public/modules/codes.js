@@ -254,9 +254,6 @@ function reportNote(item) {
   if (isQueuedMark(item)) {
     return 'Queued - this mark sends when you sign in. You keep your copy either way.';
   }
-  if (!state.authenticated && item.status === 'active') {
-    return 'Copying works as a guest. Marking used saves on this device and syncs when you sign in.';
-  }
   return '';
 }
 
@@ -319,9 +316,6 @@ function renderActiveCard(item) {
   else metaParts.push('No expiry listed');
 
   const note = reportNote(item);
-  const guestHelp = !state.authenticated && !usageUsed && !isReported && !isQueuedMark(item)
-    ? '<p class="code-note">Copying works as a guest. Marking used saves on this device and syncs when you sign in.</p>'
-    : '';
 
   return `
     <article class="code-card${usageUsed ? ' is-used' : ''}${isReported ? ' is-reported' : ''}" data-code="${escHtml(item.code)}">
@@ -332,7 +326,7 @@ function renderActiveCard(item) {
       <div class="code-meta">
         <span>${escHtml(metaParts.join(' · '))}</span>
       </div>
-      ${note ? `<p class="code-note">${escHtml(note)}</p>` : guestHelp}
+      ${note ? `<p class="code-note">${escHtml(note)}</p>` : ''}
       <div class="code-actions">
         <button type="button" class="btn btn-secondary btn-copy" data-action="copy" data-code="${escHtml(item.code)}">
           <i data-lucide="copy" aria-hidden="true"></i><span class="code-action-label">Copy</span>
@@ -386,12 +380,16 @@ function renderShellMarkup() {
         <h2 id="codes-page-heading" class="codes-sr-only">Redeem codes</h2>
         <div class="codes-hero-head">
           <div class="codes-hero-copy" aria-live="polite">
-            <span class="codes-counter-value" id="codes-counter">You used 0 of 0</span>
+            <span class="codes-counter-value" id="codes-counter">0 of 0 used</span>
+            <span class="codes-status-sep" aria-hidden="true">&middot;</span>
             <span class="codes-counter-meta" id="codes-meta">Checking latest codes…</span>
           </div>
-          <button type="button" id="codes-refresh-btn" class="codes-refresh-btn" title="Refresh codes" aria-label="Refresh codes">
-            <i data-lucide="refresh-cw" aria-hidden="true"></i>
-          </button>
+          <div class="codes-hero-actions">
+            <button type="button" id="codes-copy-next" class="btn btn-secondary btn-sm codes-copy-next-btn" disabled>Copy next unused</button>
+            <button type="button" id="codes-refresh-btn" class="codes-refresh-btn" title="Refresh codes" aria-label="Refresh codes">
+              <i data-lucide="refresh-cw" aria-hidden="true"></i>
+            </button>
+          </div>
         </div>
 
         <div class="codes-progress-row" aria-label="Progress through active codes">
@@ -404,20 +402,20 @@ function renderShellMarkup() {
           <span id="codes-pending-chip" class="chip chip-info" hidden>
             <i data-lucide="refresh-cw" aria-hidden="true"></i><span id="codes-pending-text"></span>
           </span>
-          <span id="codes-aggregate-note" class="chip code-chip-violet" hidden>
+          <span id="codes-aggregate-note" class="chip chip-info" hidden>
             <i data-lucide="users" aria-hidden="true"></i><span id="codes-aggregate-text"></span>
           </span>
         </div>
 
         <div id="anon-notice" class="codes-banner codes-banner-info" hidden>
           <div class="codes-banner-btn-row">
-            <span>Saved on this device only. Sign in to sync across web, PC, and Android.</span>
+            <span>Saved on this device. Sign in to sync.</span>
             <button type="button" id="codes-signin-btn" class="btn btn-primary btn-sm">Sign in</button>
           </div>
         </div>
 
         <div id="stale-banner" class="codes-banner codes-banner-warning" role="status" hidden>
-          <span id="stale-banner-text">Source last updated —</span>
+          <span id="stale-banner-text"></span>
         </div>
 
         <div id="codes-offline-banner" class="codes-banner codes-banner-info" role="status" hidden>
@@ -428,46 +426,14 @@ function renderShellMarkup() {
         </div>
       </section>
 
-      <section class="card codes-carousel" id="codes-carousel" aria-label="Quick copy next uncopied code">
-        <div class="codes-carousel-info">
-          <span class="codes-carousel-pos" id="codes-carousel-pos">Loading codes…</span>
-          <span class="chip code-chip-violet" id="codes-carousel-status" hidden></span>
-        </div>
-
-        <button type="button" class="codes-carousel-copy" id="codes-carousel-copy">
-          <strong class="codes-carousel-code" id="codes-carousel-code">----------</strong>
-          <span class="codes-carousel-hint" id="codes-carousel-hint">Tap to copy, mark used, and move to the next uncopied code</span>
-        </button>
-
-        <div class="codes-carousel-controls">
-          <button type="button" class="codes-carousel-arrow" id="codes-carousel-prev" aria-label="Previous code" title="Previous code">
-            <i data-lucide="chevron-left" aria-hidden="true"></i>
-          </button>
-          <button type="button" class="codes-carousel-report" id="codes-carousel-report" aria-label="Report code" disabled>Copy a code first</button>
-          <button type="button" class="codes-carousel-arrow" id="codes-carousel-next" aria-label="Next uncopied code" title="Next uncopied code">
-            <i data-lucide="chevron-right" aria-hidden="true"></i>
-          </button>
-        </div>
-      </section>
-
       <section class="codes-controls" aria-label="Filter, sort and search codes">
         <div class="codes-filter-row">
           <div class="codes-tabs" role="tablist" aria-label="Code status filter">
-            <button type="button" class="codes-tab is-active" role="tab" aria-selected="true" data-tab="all" id="tab-all" title="All codes (use Left and Right arrow keys to switch tabs)">
-              All (<span class="codes-tab-count" id="count-all">0</span>)
-            </button>
-            <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="new" id="tab-new" title="New codes (use Left and Right arrow keys to switch tabs)">
-              New (<span class="codes-tab-count" id="count-new">0</span>)
-            </button>
-            <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="unused" id="tab-unused" title="Not used codes (use Left and Right arrow keys to switch tabs)">
-              Not used (<span class="codes-tab-count" id="count-unused">0</span>)
-            </button>
-            <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="used" id="tab-used" title="Used codes (use Left and Right arrow keys to switch tabs)">
-              Used (<span class="codes-tab-count" id="count-used">0</span>)
-            </button>
-            <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="reported" id="tab-reported" title="Reported codes (use Left and Right arrow keys to switch tabs)">
-              Reported (<span class="codes-tab-count" id="count-reported">0</span>)
-            </button>
+            <button type="button" class="codes-tab is-active" role="tab" aria-selected="true" data-tab="all" id="tab-all" title="All codes (use Left and Right arrow keys to switch tabs)">All (<span class="codes-tab-count" id="count-all">0</span>)</button>
+            <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="new" id="tab-new" title="New codes (use Left and Right arrow keys to switch tabs)" hidden>New (<span class="codes-tab-count" id="count-new">0</span>)</button>
+            <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="unused" id="tab-unused" title="Not used codes (use Left and Right arrow keys to switch tabs)">Not used (<span class="codes-tab-count" id="count-unused">0</span>)</button>
+            <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="used" id="tab-used" title="Used codes (use Left and Right arrow keys to switch tabs)" hidden>Used (<span class="codes-tab-count" id="count-used">0</span>)</button>
+            <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="reported" id="tab-reported" title="Reported codes (use Left and Right arrow keys to switch tabs)" hidden>Reported (<span class="codes-tab-count" id="count-reported">0</span>)</button>
           </div>
 
           <div class="codes-search-wrap">
@@ -605,10 +571,13 @@ function renderView() {
   const newActiveCount = allActive.filter((c) => statusOf(c) === 'new').length;
   const reportedActiveCount = allActive.filter((c) => statusOf(c) === 'reported').length;
 
-  $('codes-counter').textContent = `You used ${usedActiveCount} of ${allActive.length}`;
-  $('codes-meta').textContent = state.offline
-    ? 'Offline - showing the last known list'
-    : (state.updatedAt ? `Source updated ${formatDateTime(state.updatedAt)}` : 'Waiting for source sync');
+  $('codes-counter').textContent = `${usedActiveCount} of ${allActive.length} used`;
+  const updatedText = state.offline
+    ? 'Offline - last known list'
+    : (state.updatedAt
+      ? `Updated ${formatDateTime(state.updatedAt)}${state.stale ? ' (last known)' : ''}`
+      : 'Waiting for source sync');
+  $('codes-meta').textContent = updatedText;
 
   const pct = allActive.length > 0 ? Math.round((usedActiveCount / allActive.length) * 100) : 0;
   const fill = $('codes-progress-fill');
@@ -616,11 +585,18 @@ function renderView() {
   const rem = $('codes-remaining-label');
   if (rem) rem.textContent = `${allActive.length - usedActiveCount} left`;
 
-  $('count-all').textContent = String(allActive.length);
-  $('count-new').textContent = String(newActiveCount);
-  $('count-unused').textContent = String(unusedActiveCount);
-  $('count-used').textContent = String(usedActiveCount);
-  $('count-reported').textContent = String(reportedActiveCount);
+  const tabCounts = {
+    all: allActive.length,
+    new: newActiveCount,
+    unused: unusedActiveCount,
+    used: usedActiveCount,
+    reported: reportedActiveCount,
+  };
+  $('count-all').textContent = String(tabCounts.all);
+  $('count-new').textContent = String(tabCounts.new);
+  $('count-unused').textContent = String(tabCounts.unused);
+  $('count-used').textContent = String(tabCounts.used);
+  $('count-reported').textContent = String(tabCounts.reported);
 
   $('anon-notice').hidden = state.authenticated;
 
@@ -645,12 +621,8 @@ function renderView() {
     }
   }
 
-  if (state.stale) {
-    $('stale-banner').hidden = false;
-    $('stale-banner-text').textContent = `Source last updated ${formatDateTime(state.updatedAt)} - showing last known codes.`;
-  } else {
-    $('stale-banner').hidden = true;
-  }
+  $('stale-banner').hidden = true;
+  $('stale-banner-text').textContent = '';
 
   const pendingCount = state.pendingReports.size + (state.authenticated ? 0 : state.localUsed.size);
   const pendingChip = $('codes-pending-chip');
@@ -673,12 +645,14 @@ function renderView() {
     heroBadges.hidden = !showPending && !showAgg;
   }
 
-  $('codes-carousel')?.removeAttribute('hidden');
   syncCarouselSelection(allActive);
-  renderCarousel(allActive);
+  renderCopyNextButton(allActive);
 
   root.querySelectorAll('.codes-tab').forEach((btn) => {
-    const selected = btn.dataset.tab === state.activeTab;
+    const id = btn.dataset.tab || 'all';
+    const selected = id === state.activeTab;
+    const count = tabCounts[id] ?? 0;
+    btn.hidden = id !== 'all' && !selected && count === 0;
     btn.classList.toggle('is-active', selected);
     btn.setAttribute('aria-selected', selected ? 'true' : 'false');
   });
@@ -770,129 +744,26 @@ function findNextUnusedAfter(allActive, fromCode) {
 }
 
 function syncCarouselSelection(allActive) {
-  if (state.carouselCode) {
-    const existing = allActive.find((c) => c.code === state.carouselCode);
-    if (existing) return;
-  }
   const unused = getUnusedActiveList(allActive);
+  if (state.carouselCode && unused.some((c) => c.code === state.carouselCode)) return;
   state.carouselCode = unused.length > 0 ? unused[0].code : null;
 }
 
-function moveCarousel(direction, { preferUnused = true } = {}) {
-  const allActive = getCarouselActiveList();
-  if (allActive.length === 0) {
-    state.carouselCode = null;
-    renderCarousel(allActive);
-    return;
-  }
-
-  const currentIdx = state.carouselCode
-    ? allActive.findIndex((c) => c.code === state.carouselCode)
-    : (direction < 0 ? allActive.length : -1);
-
-  for (let offset = 1; offset <= allActive.length; offset++) {
-    const idx = ((currentIdx + direction * offset) % allActive.length + allActive.length) % allActive.length;
-    const candidate = allActive[idx];
-    const isUnused = effectiveUsageState(candidate) !== 'used' && !effectiveReport(candidate);
-    if (!preferUnused || isUnused) {
-      state.carouselCode = candidate.code;
-      renderCarousel(allActive);
-      return;
-    }
-  }
-
+function renderCopyNextButton(allActive) {
+  const btn = $('codes-copy-next');
+  if (!btn) return;
   const unused = getUnusedActiveList(allActive);
-  state.carouselCode = preferUnused ? (unused[0]?.code || null) : allActive[0].code;
-  renderCarousel(allActive);
-}
-
-function renderCarousel(allActive) {
-  const section = $('codes-carousel');
-  if (!section) return;
-  section.hidden = false;
-
-  const posEl = $('codes-carousel-pos');
-  const statusEl = $('codes-carousel-status');
-  const copyBtn = $('codes-carousel-copy');
-  const codeEl = $('codes-carousel-code');
-  const hintEl = $('codes-carousel-hint');
-  const prevBtn = $('codes-carousel-prev');
-  const nextBtn = $('codes-carousel-next');
-  const reportBtn = $('codes-carousel-report');
-
-  const unused = getUnusedActiveList(allActive);
-  const currentItem = state.carouselCode
-    ? allActive.find((c) => c.code === state.carouselCode) || null
-    : null;
-  const isDone = !currentItem;
-
-  section.classList.toggle('is-done', isDone);
-  if (prevBtn) prevBtn.disabled = allActive.length === 0;
-  if (nextBtn) nextBtn.disabled = allActive.length === 0 || unused.length === 0;
-
-  if (isDone) {
-    posEl.textContent = allActive.length === 0 ? 'No active codes' : 'All Done!';
-    statusEl.hidden = false;
-    statusEl.className = 'chip chip-success';
-    statusEl.textContent = allActive.length === 0 ? 'Empty' : 'All done';
-    copyBtn.disabled = true;
-    copyBtn.removeAttribute('aria-label');
-    codeEl.textContent = allActive.length === 0 ? 'No active codes' : 'All Done ✓';
-    hintEl.textContent = allActive.length === 0
-      ? 'Check back later for newly synced codes.'
-      : 'All active codes have been marked used. Unmark one below to copy again.';
+  const next = state.carouselCode
+    ? allActive.find((c) => c.code === state.carouselCode) || unused[0] || null
+    : unused[0] || null;
+  if (!next || unused.length === 0) {
+    btn.disabled = true;
+    btn.textContent = allActive.length === 0 ? 'No codes' : 'All used';
+    btn.removeAttribute('title');
   } else {
-    const usage = effectiveUsageState(currentItem);
-    const isUsed = usage === 'used';
-    const isReported = Boolean(effectiveReport(currentItem));
-    const unusedIdx = unused.findIndex((c) => c.code === currentItem.code);
-    posEl.textContent = unusedIdx >= 0
-      ? `Uncopied ${unusedIdx + 1} of ${unused.length}`
-      : `Code ${allActive.findIndex((c) => c.code === currentItem.code) + 1} of ${allActive.length}`;
-
-    statusEl.hidden = false;
-    if (isUsed) {
-      statusEl.className = 'chip chip-success';
-      statusEl.textContent = 'Used';
-    } else if (isReported) {
-      statusEl.className = 'chip chip-danger';
-      statusEl.textContent = 'Reported';
-    } else if (isNewCode(currentItem)) {
-      statusEl.className = 'chip chip-info code-chip-new';
-      statusEl.textContent = 'New';
-    } else {
-      statusEl.className = 'chip code-chip-violet';
-      statusEl.textContent = 'Uncopied';
-    }
-
-    copyBtn.disabled = state.pendingCodes.has(currentItem.code);
-    copyBtn.setAttribute('aria-label', `Copy ${currentItem.code}`);
-    codeEl.textContent = currentItem.code;
-    hintEl.textContent = isUsed
-      ? 'Tap to copy this code again'
-      : (isReported
-        ? 'Reported - your copy stays usable. Tap to copy it again.'
-        : 'Tap to copy, mark used, and move to the next uncopied code');
-  }
-
-  if (reportBtn) {
-    const lastCopied = state.lastCopiedCode
-      ? state.codes.find((c) => c.code === state.lastCopiedCode) || null
-      : null;
-    if (!lastCopied) {
-      reportBtn.disabled = true;
-      reportBtn.textContent = 'Copy a code first';
-      reportBtn.title = 'Copy a code first to report it';
-      reportBtn.setAttribute('aria-label', 'Report code (copy a code first)');
-      reportBtn.removeAttribute('data-code');
-    } else {
-      const lastReported = Boolean(effectiveReport(lastCopied));
-      reportBtn.disabled = state.pendingCodes.has(lastCopied.code);
-      reportBtn.dataset.code = lastCopied.code;
-      reportBtn.textContent = lastReported ? 'View report' : `Report ${lastCopied.code}`;
-      reportBtn.title = state.authenticated ? 'Report or view report for this code' : 'Sign in to report this code';
-      reportBtn.setAttribute('aria-label', reportBtn.textContent);
-    }
+    btn.disabled = state.pendingCodes.has(next.code);
+    btn.textContent = 'Copy next unused';
+    btn.title = `Copy ${next.code}, mark used, and move to the next not used code`;
   }
 }
 
@@ -1268,7 +1139,7 @@ async function loadData(signal) {
 
 function bindModuleEvents(root, signal) {
   const tabs = Array.from(root.querySelectorAll('.codes-tab'));
-  tabs.forEach((tab, idx) => {
+  tabs.forEach((tab) => {
     tab.addEventListener('click', () => {
       state.activeTab = tab.dataset.tab || 'all';
       renderView();
@@ -1276,8 +1147,11 @@ function bindModuleEvents(root, signal) {
     tab.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         e.preventDefault();
+        const visibleTabs = tabs.filter((t) => !t.hidden);
+        const curIdx = Math.max(0, visibleTabs.indexOf(tab));
         const delta = e.key === 'ArrowRight' ? 1 : -1;
-        const next = tabs[(idx + delta + tabs.length) % tabs.length];
+        const next = visibleTabs[(curIdx + delta + visibleTabs.length) % visibleTabs.length];
+        if (!next) return;
         next.focus();
         state.activeTab = next.dataset.tab || 'all';
         renderView();
@@ -1355,22 +1229,8 @@ function bindModuleEvents(root, signal) {
     loadData(signal);
   });
 
-  $('codes-carousel-copy')?.addEventListener('click', () => {
+  $('codes-copy-next')?.addEventListener('click', () => {
     copyCarouselCode(signal);
-  });
-
-  $('codes-carousel-prev')?.addEventListener('click', () => {
-    moveCarousel(-1, { preferUnused: true });
-  });
-
-  $('codes-carousel-next')?.addEventListener('click', () => {
-    moveCarousel(1, { preferUnused: true });
-  });
-
-  $('codes-carousel-report')?.addEventListener('click', () => {
-    const btn = $('codes-carousel-report');
-    const code = btn?.dataset.code || state.lastCopiedCode;
-    if (code) openReportSheet(code, signal);
   });
 
   const onOffline = () => {

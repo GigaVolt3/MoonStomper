@@ -1,7 +1,7 @@
 import { getActiveWikiPage } from './state.js';
 import { api, toast, showConfirmDialog } from './context.js';
 import { wikiLoadPageContent } from './page-loader.js';
-import { wikiEscape, isWikiRouteActive } from './helpers.js';
+import { wikiEscape, isWikiRouteActive, wikiAttachOverlay, wikiCloseOverlay } from './helpers.js';
 import { delegate } from '../js/delegated.js';
 import { isWikiOffline } from './offline-cache.js';
 import { sortNewestFirst, sortSoonestFirst, firstDateMs } from '../modules/dateSort.js';
@@ -95,12 +95,13 @@ window.wikiOpenSuggestEdit = function() {
   }
   const page = getActiveWikiPage();
   if (!page) return;
+  if (document.getElementById('wiki-suggest-overlay')) wikiCloseOverlay('wiki-suggest-overlay');
   const overlay = document.createElement('div');
-  overlay.className = 'modal-overlay';
   overlay.id = 'wiki-suggest-overlay';
   overlay.className = 'modal-overlay wiki-overlay';
-  overlay.innerHTML = '<div class="wiki-edit-modal"><div class="wiki-edit-modal-header"><h3>Suggest Edit &mdash; ' + wikiEscape(page.title) + '</h3><button class="btn btn-secondary btn-sm" data-click="wiki.comments.close-suggest-overlay">\u2715</button></div><div class="wiki-edit-modal-body"><label>Describe your change *<textarea id="wiki-suggest-content" class="wiki-input wiki-textarea" rows="6" placeholder="Describe what should change and why..."></textarea></label><label>Reason *<input id="wiki-suggest-reason" class="wiki-input" placeholder="e.g. Patch 1.3 changed the scaling"></label><label>Sources (optional)<textarea id="wiki-suggest-sources" class="wiki-input wiki-textarea" rows="3" placeholder="Links or references"></textarea></label></div><div class="wiki-edit-modal-footer"><button class="btn btn-secondary" data-click="wiki.comments.close-suggest-overlay">Cancel</button><button class="btn btn-primary" data-click="wiki.comments.submit-suggest">Submit Suggestion</button></div></div>';
+  overlay.innerHTML = '<div class="wiki-edit-modal"><div class="wiki-edit-modal-header"><h3 class="ds-overlay-title">Suggest Edit &mdash; ' + wikiEscape(page.title) + '</h3><button type="button" class="btn btn-secondary btn-sm ds-overlay-close" data-click="wiki.comments.close-suggest-overlay" aria-label="Close">\u2715</button></div><div class="wiki-edit-modal-body"><label>Describe your change *<textarea id="wiki-suggest-content" class="wiki-input wiki-textarea" rows="6" placeholder="Describe what should change and why..."></textarea></label><label>Reason *<input id="wiki-suggest-reason" class="wiki-input" placeholder="e.g. Patch 1.3 changed the scaling"></label><label>Sources (optional)<textarea id="wiki-suggest-sources" class="wiki-input wiki-textarea" rows="3" placeholder="Links or references"></textarea></label></div><div class="wiki-edit-modal-footer"><button type="button" class="btn btn-secondary" data-click="wiki.comments.close-suggest-overlay">Cancel</button><button type="button" class="btn btn-primary" data-click="wiki.comments.submit-suggest">Submit Suggestion</button></div></div>';
   document.body.appendChild(overlay);
+  wikiAttachOverlay(overlay, overlay.firstElementChild);
 };
 
 window.wikiSubmitSuggest = async function() {
@@ -117,7 +118,7 @@ window.wikiSubmitSuggest = async function() {
     body: JSON.stringify({ new_content: content || '', new_content_blocks: null, reason: reason, base_version: page.version })
   });
   if (res?.success) {
-    document.getElementById('wiki-suggest-overlay')?.remove();
+    wikiCloseOverlay('wiki-suggest-overlay');
     toast('Suggestion submitted for review', 'success');
   } else {
     toast(res?.error || 'Failed to submit', 'error');
@@ -129,6 +130,6 @@ delegate('click', {
   'wiki.comments.reply': function(el) { window.wikiReplyTo(el.dataset.pageId, el.dataset.commentId, el); },
   'wiki.comments.submit-reply': function(el) { window.wikiSubmitReply(el.dataset.pageId, el.dataset.parentId, el); },
   'wiki.comments.cancel-reply': function(el) { el.closest('.wiki-inline-reply')?.remove(); },
-  'wiki.comments.close-suggest-overlay': function() { document.getElementById('wiki-suggest-overlay')?.remove(); },
+  'wiki.comments.close-suggest-overlay': function() { wikiCloseOverlay('wiki-suggest-overlay'); },
   'wiki.comments.submit-suggest': function() { window.wikiSubmitSuggest(); },
 });

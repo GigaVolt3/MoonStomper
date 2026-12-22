@@ -50,7 +50,7 @@ function applyColor(color) {
 
 function toolbarButton(cmd, label, title, icon, extraStyle) {
   return '<button type="button" data-cmd="' + cmd + '" title="' + title + '" aria-label="' + label + '" style="width:auto;padding:0 7px;gap:4px;' + (extraStyle || '') + '">' +
-    icon + '<span class="wiki-fmt-label" style="font-size:11px;line-height:1;white-space:nowrap;">' + label + '</span></button>';
+    icon + '<span class="wiki-fmt-label" style="font-size:12px;line-height:1;white-space:nowrap;">' + label + '</span></button>';
 }
 
 function createToolbarHTML() {
@@ -64,7 +64,7 @@ function createToolbarHTML() {
     toolbarButton('code', 'Code', 'Inline Code', ICONS.code) +
     '<div class="wiki-toolbar-divider"></div>' +
     '<div class="wiki-color-picker-wrap">' +
-      '<button type="button" class="wiki-color-btn" title="Text Color" aria-label="Text Color" style="color: var(--text-primary);width:auto;padding:0 7px;gap:4px;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2v20"/><path d="M2 12h20"/></svg><span class="wiki-fmt-label" style="font-size:11px;line-height:1;white-space:nowrap;">Color</span></button>' +
+      '<button type="button" class="wiki-color-btn" title="Text Color" aria-label="Text Color" style="color: var(--ds-text);width:auto;padding:0 7px;gap:4px;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2v20"/><path d="M2 12h20"/></svg><span class="wiki-fmt-label" style="font-size:12px;line-height:1;white-space:nowrap;">Color</span></button>' +
       '<div class="wiki-color-picker-menu">' +
         '<button type="button" data-cmd="color" data-val="var(--color-red-400)" style="background:var(--color-red-400)" title="Red" aria-label="Red"></button>' +
         '<button type="button" data-cmd="color" data-val="var(--color-blue-400)" style="background:var(--color-blue-400)" title="Blue" aria-label="Blue"></button>' +

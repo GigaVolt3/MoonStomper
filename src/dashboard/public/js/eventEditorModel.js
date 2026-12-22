@@ -92,7 +92,7 @@ export const STEPS = [
   { id: 'basics', number: 2, label: 'Basics', heading: 'Basics' },
   { id: 'schedule', number: 3, label: 'Schedule', heading: 'Schedule' },
   { id: 'signups', number: 4, label: 'Signups & roles', heading: 'Signups & roles' },
-  { id: 'typeSpecific', number: 5, label: 'Type-specific', heading: 'Type-specific' },
+  { id: 'typeSpecific', number: 5, label: 'Tournament and giveaway', heading: 'Tournament and giveaway' },
   { id: 'channels', number: 6, label: 'Channels & announcements', heading: 'Channels & announcements' },
   { id: 'advanced', number: 7, label: 'Advanced', heading: 'Advanced' }
 ];

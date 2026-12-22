@@ -43,18 +43,18 @@
         <p class="msg-eyebrow">MoonStomper</p>
         <h1>Messages</h1>
       </div>
-      <div class="msg-head-actions">
-        <button type="button" class="msg-icon-btn" id="msg-invites" title="Join or create group invite" aria-label="Group invite links">
-          <i data-lucide="link"></i>
-        </button>
-        <button type="button" class="msg-icon-btn" id="msg-new-dm" title="New direct message" aria-label="New direct message">
-          <i data-lucide="user-plus"></i>
-        </button>
-        <button type="button" class="msg-icon-btn" id="msg-new-group" title="New group chat" aria-label="New group chat">
-          <i data-lucide="users"></i>
-        </button>
-      </div>
     </header>
+    <div class="msg-new-row">
+      <button type="button" class="msg-btn msg-btn-primary" id="msg-new-dm" title="New message" aria-label="New message">
+        <i data-lucide="user-plus"></i><span>New message</span>
+      </button>
+      <button type="button" class="msg-btn" id="msg-new-group" title="New group chat" aria-label="New group chat">
+        <i data-lucide="users"></i><span>New group</span>
+      </button>
+      <button type="button" class="msg-btn msg-btn-ghost" id="msg-invites" title="Join or create group invite" aria-label="Group invite links">
+        <i data-lucide="link"></i><span>Invite links</span>
+      </button>
+    </div>
 
     <div class="msg-search-row">
       <i data-lucide="search" aria-hidden="true"></i>
@@ -84,8 +84,8 @@
         <a href="/chat?tab=messages" class="msg-icon-btn" title="Back to Chat" aria-label="Back to Chat">
           <i data-lucide="layout-dashboard"></i>
         </a>
-        <button type="button" class="msg-icon-btn" id="msg-logout" title="Sign out" aria-label="Sign out">
-          <i data-lucide="log-out"></i>
+        <button type="button" class="msg-icon-btn msg-logout-btn" id="msg-logout" title="Log out" aria-label="Log out">
+          <i data-lucide="log-out"></i><span>Log out</span>
         </button>
       </div>
     </footer>
@@ -96,9 +96,9 @@
       <div class="msg-empty-art" aria-hidden="true">
         <i data-lucide="message-square"></i>
       </div>
-      <h2>Your conversations live here</h2>
-      <p>Open a chat, start a direct message, or gather your party in a group.</p>
-      <button type="button" class="msg-btn msg-btn-primary" id="msg-empty-new">Start a conversation</button>
+      <h2>No messages yet</h2>
+      <p>Start a message to talk to someone, or gather your party in a group.</p>
+      <button type="button" class="msg-btn" id="msg-empty-new">Start a message</button>
     </section>
 
     <section id="msg-active" class="msg-active hidden" aria-label="Active conversation">
@@ -235,9 +235,7 @@
 <div id="toast-container" class="msg-toasts" role="status" aria-live="polite"></div>
 <div id="modal-root"></div>
 
-<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"
-        integrity="sha384-ieG+IKD0d/ZPXyCBTMVAbqsQdns8QGJR/e26WMw7M4fkaI/rHcS/YIoi+ah9WGge"
-        crossorigin="anonymous" defer></script>
+<script src="/vendor/lucide-0.460.0.min.js" defer></script>
 <script type="module" src="/messages.js"></script>
 <script type="module" src="/js/voiceDock.js"></script>
 <script type="module" src="/js/voiceOverlay.js"></script>

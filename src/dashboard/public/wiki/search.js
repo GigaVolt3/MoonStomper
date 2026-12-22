@@ -1,11 +1,11 @@
 import { api } from './context.js';
-import { wikiEscape } from './helpers.js';
+import { wikiEscape, wikiAttachOverlay, wikiCloseOverlay } from './helpers.js';
 import { getTemplates } from './templates.js';
 import { delegate } from '../js/delegated.js';
 
 delegate('click', {
   'wiki.search.close-overlay': function (el) {
-    document.getElementById(el.dataset.overlayId)?.remove();
+    wikiCloseOverlay(el.dataset.overlayId);
   },
   'wiki.search.navigate': function (el) { window.wikiSearchNavigate(el.dataset.slug); },
   'wiki.search.clear-filters': function () {
@@ -31,7 +31,7 @@ delegate('click', {
 
 window.wikiShowSearch = async function() {
   const categories = await api('/api/wiki/categories') || [];
-  if (document.getElementById('wiki-search-overlay')) document.getElementById('wiki-search-overlay').remove();
+  if (document.getElementById('wiki-search-overlay')) wikiCloseOverlay('wiki-search-overlay');
   const catOptions = categories.map(function(c) { return '<option value="' + wikiEscape(c.name) + '">' + wikiEscape(c.name) + '</option>'; }).join('');
 
   // Page types come from the same templates the create dialog offers, plus
@@ -55,11 +55,11 @@ window.wikiShowSearch = async function() {
   }).join('');
 
   const overlay = document.createElement('div');
-  overlay.className = 'modal-overlay';
   overlay.id = 'wiki-search-overlay';
   overlay.className = 'modal-overlay wiki-overlay wiki-overlay-start';
-  overlay.innerHTML = '<div class="wiki-search-modal" role="dialog" aria-label="Search wiki pages"><div class="wiki-search-header"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="20" height="20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg><input type="text" id="wiki-search-input" class="wiki-search-input" placeholder="Search wiki pages..." autofocus><button class="btn btn-secondary btn-sm" data-click="wiki.search.close-overlay" data-overlay-id="wiki-search-overlay">\u2715</button></div><div class="wiki-search-filters"><select id="wiki-search-cat"><option value="">All Categories</option>' + catOptions + '</select><select id="wiki-search-type"><option value="">All Types</option>' + typeOptions + '</select><input id="wiki-search-tag" class="wiki-search-tag-input" placeholder="Tag filter..."><label class="wiki-search-check"><input type="checkbox" id="wiki-search-pve"> PvE</label><label class="wiki-search-check"><input type="checkbox" id="wiki-search-beginner"> Beginner</label></div><div class="wiki-search-results" id="wiki-search-results"><p class="wiki-muted" style="padding:16px;">Type to search...</p></div></div>';
+  overlay.innerHTML = '<div class="wiki-search-modal" aria-label="Search wiki pages"><div class="wiki-search-header"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg><input type="text" id="wiki-search-input" class="wiki-search-input" placeholder="Search wiki pages..." aria-label="Search wiki pages"><button type="button" class="btn btn-secondary btn-sm ds-overlay-close" data-click="wiki.search.close-overlay" data-overlay-id="wiki-search-overlay" aria-label="Close">\u2715</button></div><div class="wiki-search-filters"><select id="wiki-search-cat" aria-label="Category filter"><option value="">All Categories</option>' + catOptions + '</select><select id="wiki-search-type" aria-label="Type filter"><option value="">All Types</option>' + typeOptions + '</select><input id="wiki-search-tag" class="wiki-search-tag-input" placeholder="Tag filter..." aria-label="Tag filter"><label class="wiki-search-check"><input type="checkbox" id="wiki-search-pve"> PvE</label><label class="wiki-search-check"><input type="checkbox" id="wiki-search-beginner"> Beginner</label></div><div class="wiki-search-results" id="wiki-search-results"><p class="wiki-muted" style="padding:16px;">Type to search...</p></div></div>';
   document.body.appendChild(overlay);
+  wikiAttachOverlay(overlay, overlay.firstElementChild);
 
   var debounceTimer;
   const doSearch = async function() {
@@ -102,8 +102,7 @@ window.wikiShowSearch = async function() {
 };
 
 window.wikiSearchNavigate = function(slug) {
-  var so = document.getElementById('wiki-search-overlay');
-  if (so) so.remove();
+  wikiCloseOverlay('wiki-search-overlay');
   const navItem = Array.from(document.querySelectorAll('.wiki-nav-item')).find(function(item) { return item.dataset.slug === slug; });
   if (navItem) navItem.click();
 };

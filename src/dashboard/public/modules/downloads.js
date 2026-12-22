@@ -55,12 +55,6 @@ export async function renderDownloads() {
 
   $('page-content').innerHTML = `
     <div class="me-page">
-      ${signedIn
-        ? '<button type="button" class="btn btn-ghost btn-sm me-back" id="downloads-back"><i data-lucide="chevron-left"></i> Back to Me</button>'
-        : `<div class="me-actions" style="justify-content:flex-start">
-            <button type="button" class="btn btn-ghost btn-sm me-back" id="downloads-home-back"><i data-lucide="chevron-left"></i> Home</button>
-            <button type="button" class="btn btn-ghost btn-sm me-back" id="downloads-wiki-back"><i data-lucide="chevron-left"></i> Wiki</button>
-          </div>`}
       <div class="page-head"><h1>Get the app</h1><p>The same account works on PC, Android and the web app.</p></div>
 
       ${infoFailed ? `
@@ -135,10 +129,6 @@ export async function renderDownloads() {
     </div>`;
 
   initIcons?.();
-
-  $('downloads-back')?.addEventListener('click', () => navigate('me'));
-  $('downloads-home-back')?.addEventListener('click', () => navigate('home'));
-  $('downloads-wiki-back')?.addEventListener('click', () => navigate('wiki'));
 
   $('downloads-open-web')?.addEventListener('click', (event) => {
     event.preventDefault();

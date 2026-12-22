@@ -1,6 +1,6 @@
 import { getActiveWikiPage, getWikiUserRole, getActiveWikiBlocks } from './state.js';
 import { api, toast } from './context.js';
-import { wikiEscape, wikiDate, isWikiRouteActive } from './helpers.js';
+import { wikiEscape, wikiDate, isWikiRouteActive, wikiAttachOverlay, wikiCloseOverlay } from './helpers.js';
 import { wikiLoadPageContent } from './page-loader.js';
 import { renderVersionTimeline } from './version-timeline.js';
 import { wikiRenderBlocks, wikiInitLazyBlocks } from './render.js';
@@ -10,7 +10,7 @@ import { delegate } from '../js/delegated.js';
 
 delegate('click', {
   'wiki.history.close-overlay': function (el) {
-    document.getElementById(el.dataset.overlayId)?.remove();
+    wikiCloseOverlay(el.dataset.overlayId);
   }
 });
 
@@ -21,12 +21,13 @@ window.wikiShowHistory = async function(pageId) {
   var wikiUserRole = getWikiUserRole();
   var canRestore = ['moderator','admin'].indexOf(wikiUserRole) >= 0;
   var timelineHtml = renderVersionTimeline(versions, { canRestore: canRestore, pageId: pageId });
+  if (document.getElementById('wiki-history-overlay')) wikiCloseOverlay('wiki-history-overlay');
   const overlay = document.createElement('div');
-  overlay.className = 'modal-overlay';
   overlay.id = 'wiki-history-overlay';
   overlay.className = 'modal-overlay wiki-overlay';
-  overlay.innerHTML = '<div class="wiki-history-modal" role="dialog" aria-label="Version history"><div class="wiki-edit-modal-header"><h3>Revision History</h3><button class="btn btn-secondary btn-sm" data-click="wiki.history.close-overlay" data-overlay-id="wiki-history-overlay">\u2715</button></div><div class="wiki-history-list" id="wiki-history-list">' + timelineHtml + '</div></div>';
+  overlay.innerHTML = '<div class="wiki-history-modal"><div class="wiki-edit-modal-header"><h3 class="ds-overlay-title">Revision History</h3><button type="button" class="btn btn-secondary btn-sm ds-overlay-close" data-click="wiki.history.close-overlay" data-overlay-id="wiki-history-overlay" aria-label="Close">\u2715</button></div><div class="wiki-history-list" id="wiki-history-list">' + timelineHtml + '</div></div>';
   document.body.appendChild(overlay);
+  wikiAttachOverlay(overlay, overlay.firstElementChild);
 };
 
 window.wikiViewVersion = async function(versionId) {
@@ -36,8 +37,8 @@ window.wikiViewVersion = async function(versionId) {
   if (version.snapshot_blocks) {
     try { blocks = typeof version.snapshot_blocks === 'string' ? JSON.parse(version.snapshot_blocks) : version.snapshot_blocks; } catch {}
   }
+  if (document.getElementById('wiki-version-overlay')) wikiCloseOverlay('wiki-version-overlay');
   const overlay = document.createElement('div');
-  overlay.className = 'modal-overlay';
   overlay.id = 'wiki-version-overlay';
   overlay.className = 'modal-overlay wiki-overlay';
   var content = version.snapshot || '';
@@ -46,9 +47,10 @@ window.wikiViewVersion = async function(versionId) {
       content = wikiRenderBlocks(blocks, true);
     } catch(e) { content = wikiEscape(version.snapshot || 'No content'); }
   }
-  overlay.innerHTML = '<div class="wiki-version-modal" role="dialog" aria-label="Version view"><div class="wiki-edit-modal-header"><h3>Version ' + version.version + '</h3><button class="btn btn-secondary btn-sm" data-click="wiki.history.close-overlay" data-overlay-id="wiki-version-overlay">\u2715</button></div><div class="wiki-version-content">' + content + '</div></div>';
+  overlay.innerHTML = '<div class="wiki-version-modal"><div class="wiki-edit-modal-header"><h3 class="ds-overlay-title">Version ' + wikiEscape(version.version) + '</h3><button type="button" class="btn btn-secondary btn-sm ds-overlay-close" data-click="wiki.history.close-overlay" data-overlay-id="wiki-version-overlay" aria-label="Close">\u2715</button></div><div class="wiki-version-content">' + content + '</div></div>';
   document.body.appendChild(overlay);
   wikiInitLazyBlocks(overlay);
+  wikiAttachOverlay(overlay, overlay.firstElementChild);
 };
 
 function wikiBlockDiffHtml(entries) {
@@ -98,8 +100,8 @@ window.wikiCompareVersions = async function(v1Id, v2Id) {
     api('/api/wiki/versions/' + v2Id)
   ]);
   if (!v1 || !v2) { toast('Failed to load versions.', 'error'); return; }
+  if (document.getElementById('wiki-diff-overlay')) wikiCloseOverlay('wiki-diff-overlay');
   const overlay = document.createElement('div');
-  overlay.className = 'modal-overlay';
   overlay.id = 'wiki-diff-overlay';
   overlay.className = 'modal-overlay wiki-overlay';
   var diffHtml = '<div class="wiki-diff-header">Comparing v' + v1.version + ' \u2192 v' + v2.version + '</div>';
@@ -115,8 +117,9 @@ window.wikiCompareVersions = async function(v1Id, v2Id) {
     }
     diffHtml += wikiTextDiffHtml(v1.snapshot || '', v2.snapshot || '');
   }
-  overlay.innerHTML = '<div class="wiki-diff-modal" role="dialog" aria-label="Version diff"><div class="wiki-edit-modal-header"><h3>Version Diff</h3><button class="btn btn-secondary btn-sm" data-click="wiki.history.close-overlay" data-overlay-id="wiki-diff-overlay">\u2715</button></div><div class="wiki-diff-viewer">' + diffHtml + '</div></div>';
+  overlay.innerHTML = '<div class="wiki-diff-modal"><div class="wiki-edit-modal-header"><h3 class="ds-overlay-title">Version Diff</h3><button type="button" class="btn btn-secondary btn-sm ds-overlay-close" data-click="wiki.history.close-overlay" data-overlay-id="wiki-diff-overlay" aria-label="Close">\u2715</button></div><div class="wiki-diff-viewer">' + diffHtml + '</div></div>';
   document.body.appendChild(overlay);
+  wikiAttachOverlay(overlay, overlay.firstElementChild);
 };
 
 function wikiLiveExcerpt() {
@@ -155,7 +158,7 @@ window.wikiRollback = async function(pageId, targetVersion) {
   });
   if (res?.success) {
     toast('Rolled back. The page now shows v' + targetVersion + '.', 'success');
-    document.getElementById('wiki-history-overlay')?.remove();
+    wikiCloseOverlay('wiki-history-overlay');
     const fresh = await api('/api/wiki/pages/' + (page ? page.slug : pageId));
     if (fresh && isWikiRouteActive()) wikiLoadPageContent(fresh);
   } else {

@@ -1,0 +1,564 @@
+/* Member pages redesign styles (events, tournaments, my guild, weekly rewards).
+   Uses --ds-* tokens exclusively so dark and light themes switch automatically. */
+
+.mp-page-title {
+  margin: 0;
+  font-family: 'Outfit', 'Inter', sans-serif;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ds-text);
+}
+
+.mp-page-sub {
+  margin: var(--ds-sp-1) 0 0;
+  font-size: 14px;
+  color: var(--ds-text-muted);
+}
+
+.mp-muted-copy {
+  margin: 0 0 var(--ds-sp-3);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ds-text-muted);
+}
+
+.mp-meta-text {
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.mp-icon-inline {
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
+  flex-shrink: 0;
+}
+
+.mp-server-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--ds-r-full);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.mp-role-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--ds-r-control);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.mp-role-icon-lg {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--ds-r-control);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.mp-role-emoji {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.mp-btn-full {
+  width: 100%;
+  min-height: var(--ds-touch-target);
+  justify-content: center;
+  text-align: center;
+}
+
+.mp-btn-grow {
+  flex: 1 1 auto;
+  justify-content: center;
+  text-align: center;
+}
+
+.mp-btn-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-sp-2);
+}
+
+.mp-narrow-card {
+  max-width: 540px;
+}
+
+/* Events & type filter chips */
+.mp-events-header {
+  padding: 0 0 var(--ds-sp-3);
+}
+
+.mp-tournaments-panel {
+  margin-top: var(--ds-sp-4);
+}
+
+.events-type-filter .mp-type-chip {
+  min-height: 36px;
+  padding: var(--ds-sp-1) var(--ds-sp-3);
+  border-radius: var(--ds-r-full);
+  font-size: 12px;
+  background: var(--ds-surface);
+  color: var(--ds-text-muted);
+  border: 1px solid var(--ds-border-control);
+}
+
+.events-type-filter .mp-type-chip.is-active,
+.events-type-filter .mp-type-chip[aria-pressed="true"] {
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent);
+  border-color: var(--ds-accent);
+  font-weight: 600;
+}
+
+.mp-no-signups {
+  margin: var(--ds-sp-2) 0 0;
+  font-size: 14px;
+  color: var(--ds-text-muted);
+}
+
+.mp-empty-state {
+  padding: var(--ds-sp-7) var(--ds-sp-4);
+}
+
+.mp-empty-action {
+  margin-top: var(--ds-sp-4);
+}
+
+.event-card .event-card-actions {
+  flex-wrap: wrap;
+}
+
+.event-card .event-card-actions > .btn {
+  min-height: var(--ds-touch-target);
+  font-size: 14px;
+}
+
+/* Event sign-up overlay with always-visible sticky footer */
+.ds-overlay.mp-signup-overlay {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-height: 92dvh;
+}
+
+.mp-signup-overlay .ds-overlay-header {
+  flex: 0 0 auto;
+}
+
+.mp-signup-overlay .ds-overlay-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mp-signup-footer {
+  flex: 0 0 auto;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--ds-surface);
+  border-top: 1px solid var(--ds-border);
+  padding: var(--ds-sp-3) var(--ds-sp-5) calc(var(--ds-sp-4) + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ds-sp-3);
+  flex-wrap: wrap;
+}
+
+.mp-signup-footer .btn {
+  min-height: var(--ds-touch-target);
+}
+
+.mp-sheet-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-sp-2);
+  margin-top: var(--ds-sp-3);
+}
+
+.mp-role-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ds-sp-2);
+  flex-wrap: wrap;
+}
+
+.mp-signup-overlay #reg-role-group.has-error .role-option {
+  border-color: var(--ds-danger);
+}
+
+.mp-custom-fields {
+  border-top: 1px solid var(--ds-border);
+  padding-top: var(--ds-sp-4);
+}
+
+.mp-check-label {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-sp-2);
+  cursor: pointer;
+  min-height: var(--ds-touch-target);
+  font-size: 14px;
+  color: var(--ds-text);
+}
+
+.mp-organizer-box {
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-r-card);
+  padding: var(--ds-sp-3);
+  margin: var(--ds-sp-3) 0;
+  background: var(--ds-surface-raised);
+}
+
+.mp-organizer-box h3 {
+  margin: 0 0 var(--ds-sp-2);
+  font-size: 16px;
+}
+
+.mp-roster-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-sp-2);
+  margin: var(--ds-sp-3) 0;
+}
+
+/* Tournaments directory */
+.mp-tournament-search {
+  min-width: min(100%, 260px);
+  flex: 1 1 240px;
+}
+
+.mp-tournament-filters {
+  margin: var(--ds-sp-2) 0 var(--ds-sp-4);
+}
+
+.mp-tournament-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: var(--ds-sp-4);
+}
+
+.mp-tournament-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-sp-3);
+  padding: var(--ds-sp-4);
+  min-width: 0;
+}
+
+.mp-tournament-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--ds-sp-3);
+}
+
+.mp-tournament-title-wrap {
+  min-width: 0;
+}
+
+.mp-tournament-title {
+  margin: 0 0 var(--ds-sp-1);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: break-word;
+}
+
+.mp-chip-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-sp-2);
+}
+
+.mp-reward-line {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-sp-2);
+  font-size: 14px;
+  color: var(--ds-text);
+}
+
+.mp-tournament-desc {
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: break-word;
+}
+
+.mp-tournament-desc.is-champion {
+  font-weight: 700;
+  color: var(--ds-text);
+}
+
+.mp-tournament-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-sp-2);
+  border-top: 1px solid var(--ds-border);
+  padding-top: var(--ds-sp-3);
+  margin-top: auto;
+}
+
+.mp-tournament-actions .mp-btn-full {
+  flex: 1 1 100%;
+}
+
+/* My guild & Public guilds */
+.mp-guild-row {
+  flex-wrap: wrap;
+  gap: var(--ds-sp-2) var(--ds-sp-3);
+  cursor: default;
+}
+
+.mp-guild-row:hover {
+  background: transparent;
+}
+
+.mp-guild-name {
+  min-width: 0;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  color: var(--ds-text);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.mp-guild-row-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-sp-2);
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.mp-public-guild-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--ds-sp-3);
+  flex-wrap: wrap;
+}
+
+/* Weekly rewards */
+.mp-field-label {
+  display: block;
+  margin: var(--ds-sp-3) 0 var(--ds-sp-2);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ds-text);
+}
+
+.mp-field-label .input {
+  width: 100%;
+  margin-top: var(--ds-sp-1);
+}
+
+.mp-field-title {
+  display: block;
+  font-weight: 600;
+  margin-bottom: var(--ds-sp-1);
+}
+
+.mp-field-help {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ds-text-muted);
+  margin-top: var(--ds-sp-1);
+  line-height: 1.4;
+}
+
+.mp-alt-options {
+  border-top: 1px solid var(--ds-border);
+  margin-top: var(--ds-sp-4);
+  padding-top: var(--ds-sp-3);
+}
+
+.mp-alt-title {
+  margin: 0 0 var(--ds-sp-2);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ds-text-muted);
+}
+
+.mp-gr-header {
+  padding-bottom: var(--ds-sp-4);
+}
+
+.mp-gr-deadline {
+  margin: var(--ds-sp-1) 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ds-warning);
+}
+
+.mp-gr-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-sp-2);
+  flex-wrap: wrap;
+}
+
+.mp-gr-guild-chip {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ds-text);
+}
+
+.mp-gr-steps-card {
+  margin-bottom: var(--ds-sp-4);
+}
+
+.mp-gr-section-label {
+  margin: var(--ds-sp-3) 0 var(--ds-sp-1);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ds-text-muted);
+}
+
+.mp-gr-manual {
+  margin-top: var(--ds-sp-4);
+  padding-top: var(--ds-sp-3);
+  border-top: 1px solid var(--ds-border);
+}
+
+.mp-score-lead {
+  margin: 0 0 var(--ds-sp-2);
+  font-size: 14px;
+}
+
+.gr-joinrow.mp-gr-joinrow,
+.gr-joinrow.mp-gr-pickrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-sp-2);
+  padding: var(--ds-sp-2) var(--ds-sp-3);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-r-control);
+  background: var(--ds-surface-raised);
+  min-width: 0;
+}
+
+.mp-gr-pickmain {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.gr-joinrow.mp-gr-joinrow > span,
+.gr-joinrow.mp-gr-pickrow .mp-guild-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.gr-sstep .gr-joinrow .btn.mp-gr-rowbtn,
+.gr-joinrow .btn.mp-gr-rowbtn {
+  width: auto;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: var(--ds-sp-2) var(--ds-sp-3);
+  font-size: 12px;
+  min-height: var(--ds-touch-target);
+}
+
+.gr-sstep.is-blocked .gr-snum {
+  border-color: var(--ds-danger);
+  color: var(--ds-danger);
+}
+
+/* Focus outline & phone spacing */
+.mp-signup-overlay :focus-visible,
+.mp-tournament-card :focus-visible,
+.mp-me-guild-page :focus-visible,
+.mp-gr-steps-card :focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 2px;
+}
+
+@media (min-width: 600px) {
+  .ds-overlay.mp-signup-overlay {
+    max-height: 90dvh;
+  }
+}
+
+@media (max-width: 599px) {
+  .mp-me-guild-page,
+  .mp-tournaments-panel,
+  #user-events-grid,
+  .gr-layout {
+    padding-bottom: calc(64px + var(--ds-sp-5));
+  }
+
+  .events-type-filter .mp-type-chip {
+    min-height: var(--ds-touch-target);
+  }
+
+  .mp-guild-row-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .mp-signup-footer {
+    padding: var(--ds-sp-3) var(--ds-sp-4) calc(var(--ds-sp-4) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .mp-signup-footer .btn {
+    flex: 1 1 auto;
+  }
+
+  .mp-gr-header-actions {
+    width: 100%;
+  }
+}
+
+/* Phones: every control people tap is at least 44px tall. */
+@media (max-width: 768px) {
+  .btn,
+  .btn.btn-sm,
+  .btn-icon,
+  .form-control,
+  .form-input,
+  .input,
+  .global-search-btn,
+  .codes-search,
+  .codes-tab,
+  .codes-sort-chip,
+  .events-type-filter .mp-type-chip,
+  .cs-layout .cs-channel,
+  .cs-layout .cs-icon-btn,
+  .auth-step-tab,
+  #page-content [role="group"] > button,
+  #page-content [role="tablist"] > button,
+  #page-content select,
+  #page-content input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+  #page-content button.sel,
+  #manage-chrome select { min-height: 44px; }
+  .btn-icon,
+  .global-search-btn { min-width: 44px; }
+  /* The back link stays small in the bar; its tap area reaches further. */
+  .topbar-back-link { position: relative; }
+  .topbar-back-link::after { content: ""; position: absolute; inset: -14px -12px -11px; }
+}
+
+/* One visible keyboard outline for every button, whatever its own style sets. */
+.btn:focus-visible { outline: 2px solid var(--ds-focus) !important; outline-offset: 2px; }

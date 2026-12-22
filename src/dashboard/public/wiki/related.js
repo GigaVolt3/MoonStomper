@@ -1,12 +1,12 @@
 import { delegate } from '../js/delegated.js';
-import { wikiEscape } from './helpers.js';
+import { wikiEscape, wikiParseTags } from './helpers.js';
 
 delegate('click', {
   'wiki.related.navigate': function (el) { window.wikiSearchNavigate(el.dataset.slug); }
 });
 
 export function findRelatedPages(currentPage, allPages) {
-  var currentTags = (currentPage.tags || '').split(',').map(function(t) { return t.trim().toLowerCase(); }).filter(Boolean);
+  var currentTags = wikiParseTags(currentPage.tags).map(function(t) { return t.toLowerCase(); });
   var currentCat = (currentPage.category || '').toLowerCase();
   var currentPageType = currentPage.page_type || '';
 
@@ -17,7 +17,7 @@ export function findRelatedPages(currentPage, allPages) {
     .map(function(p) {
       var score = 0;
       if ((p.category || '').toLowerCase() === currentCat) score += 3;
-      var pTags = (p.tags || '').split(',').map(function(t) { return t.trim().toLowerCase(); }).filter(Boolean);
+      var pTags = wikiParseTags(p.tags).map(function(t) { return t.toLowerCase(); });
       currentTags.forEach(function(t) {
         if (pTags.indexOf(t) >= 0) score += 2;
       });
@@ -32,7 +32,7 @@ export function findRelatedPages(currentPage, allPages) {
 export function renderRelatedPages(currentPage, allPages) {
   var related = findRelatedPages(currentPage, allPages);
   if (related.length === 0) return '';
-  return '<div class="wiki-related-section" style="margin-top:2rem;border-top:1px solid var(--border);padding-top:1.5rem;"><h3 class="wiki-section-title" style="font-family:\'Cinzel\',serif;font-size:1rem;font-weight:700;color:var(--text-primary);margin-bottom:0.75rem;">Related Pages</h3><div class="wiki-data-grid">' + related.map(function(item) {
+  return '<div class="wiki-related-section" style="margin-top:2rem;border-top:1px solid var(--ds-border);padding-top:1.5rem;"><h3 class="wiki-section-title" style="font-family:var(--font-heading);font-size:16px;font-weight:700;color:var(--ds-text);margin-bottom:0.75rem;">Related Pages</h3><div class="wiki-data-grid">' + related.map(function(item) {
     var p = item.page;
     var summary = p.summary ? ' \u2014 ' + String(p.summary).substring(0, 80) + '...' : '';
     return '<button class="wiki-data-card" data-click="wiki.related.navigate" data-slug="' + wikiEscape(String(p.slug)) + '" style="cursor:pointer;text-align:left;"><div class="wiki-card-head"><h3>' + String(p.title).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</h3><p>' + String(p.category || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + summary + '</p></div></button>';

@@ -24,9 +24,7 @@ const LOADERS = {
 
 let homeState = null;
 let renderSeq = 0;
-let evCarouselIndex = 0;
-let evCarouselTimer = null;
-const EV_ROTATE_MS = 4000;
+const HOME_EVENT_LIMIT = 3;
 
 function emptyState() {
   const out = {};
@@ -180,7 +178,7 @@ function renderPageError() {
   container.innerHTML = `
     <div class="page-header home-header">
       <div>
-        <h1 class="page-header-title">Home</h1>
+        <h2 class="page-header-title">Home</h2>
         <p class="page-header-sub">Here is what is happening in your guild.</p>
       </div>
     </div>
@@ -209,7 +207,7 @@ function renderPage() {
   const header = guest
     ? { title: 'Welcome to MoonStomper', sub: 'Redeem codes and the wiki are open to everyone. Sign in for events and rewards.' }
     : {
-        title: `Welcome back, ${State.user?.username || 'Wanderer'}`,
+        title: `${newMember ? 'Welcome' : 'Welcome back'}, ${State.user?.username || 'Wanderer'}`,
         sub: newMember ? 'Three quick steps to get set up.' : "Here's what needs you this week.",
       };
 
@@ -225,7 +223,7 @@ function renderPage() {
     body = `
       <div class="home-grid">
         <div class="home-col">
-          ${stepCardHtml(1, 'users', 'Join your guild', 'Search for your guild by name. An admin approves you, usually within a day.', 'Find my guild', 'guild-rewards', true)}
+          ${stepCardHtml(1, 'users', 'Join your guild', 'Search for your guild by name. An admin approves you, usually within a day.', 'Find my guild', 'me-guild', true)}
           ${stepCardHtml(2, 'calendar', 'Sign up for an event', 'Pick a role (Tank, Healer, DPS or Substitute) for the next guild event.', 'See events', 'user-events', false)}
           ${stepCardHtml(3, 'book-open', 'Browse the wiki', 'Builds, bosses and weekly guides, searchable and always up to date.', 'Open wiki', 'wiki', false)}
         </div>
@@ -254,7 +252,7 @@ function renderPage() {
   container.innerHTML = `
     <div class="page-header home-header">
       <div>
-        <h1 class="page-header-title">${escHtml(header.title)}</h1>
+        <h2 class="page-header-title">${escHtml(header.title)}</h2>
         <p class="page-header-sub">${escHtml(header.sub)}</p>
       </div>
     </div>
@@ -325,7 +323,7 @@ function registrationChip(ev) {
   return { chipClass: 'chip', chipLabel: 'Signed up', signedUp: true };
 }
 
-function eventSlideHtml(ev, stale) {
+function eventSlideHtml(ev) {
   const start = formatBrowserLocalTime(ev.start_time || ev.timestamp);
   const { chipClass, chipLabel, signedUp } = registrationChip(ev);
   const participants = Number(ev.participant_count) || 0;
@@ -343,10 +341,9 @@ function eventSlideHtml(ev, stale) {
     <div class="home-card-actions">
       ${signedUp
         ? `<button type="button" class="btn btn-secondary" data-home-event="${idAttr}">View details</button>
-           <button type="button" class="btn btn-ghost" data-home-cancel="${idAttr}">Cancel signup</button>`
+           <button type="button" class="btn btn-ghost" data-home-cancel="${idAttr}">Cancel sign-up</button>`
         : `<button type="button" class="btn btn-primary" data-home-event="${idAttr}">Sign up</button>`}
     </div>
-    ${stale ? '<p class="home-stale-note">Saved from your last visit.</p>' : ''}
   `;
 }
 
@@ -358,39 +355,27 @@ function eventsCardHtml() {
   const list = state.data?.carousel?.length
     ? state.data.carousel
     : (state.data?.next ? [state.data.next] : []);
-  const tournamentsLink = '<button type="button" class="btn btn-ghost btn-sm" data-home-nav="user-events?segment=tournaments">Browse tournaments</button>';
   if (!list.length) {
     return cardShell('home-next-title', 'Next event', 'Nothing on your calendar yet', `
       <p class="home-card-sub">Sign up for a guild event and it will show up here with your role.</p>
       <div class="home-card-actions">
         <button type="button" class="btn btn-secondary" data-home-nav="user-events">Browse events</button>
-        ${tournamentsLink}
       </div>
     `);
   }
 
-  const [first] = list;
-  if (list.length === 1) {
-    return cardShell('home-next-title', first.my_registration ? 'Next event' : 'Upcoming event', first.title || 'Guild event', `${eventSlideHtml(first, state.stale)}<div class="home-card-actions">${tournamentsLink}</div>`);
-  }
-
-  // Multiple upcoming events (signed-up and not-yet-joined) rotate in this
-  // one card: auto-advance every few seconds, transparent arrows on both
-  // edges of the card, dots below. See bindHomeEvents for the timer.
-  const slides = list.map((ev) => `<div class="home-ev-slide" role="group" aria-label="${escHtml(ev.title || 'Guild event')}">${eventSlideHtml(ev, state.stale)}</div>`).join('');
-  const dots = list.map((ev, i) => `<button type="button" class="home-ev-dot${i === 0 ? ' on' : ''}" data-home-ev-dot="${i}" aria-label="Show ${escHtml(ev.title || 'event')}"><span></span></button>`).join('');
-  const counter = `<span class="home-ev-count" data-home-ev-count>1 / ${list.length}</span>`;
-  return cardShell('home-next-title', 'Your events', first.title || 'Guild event', `
-    <div class="home-ev-carousel" data-home-ev-carousel>
-      <div class="home-ev-viewport">
-        <div class="home-ev-track" data-home-ev-track>${slides}</div>
-      </div>
-      <button type="button" class="home-ev-arrow home-ev-prev" data-home-ev-prev aria-label="Previous event">‹</button>
-      <button type="button" class="home-ev-arrow home-ev-next" data-home-ev-next aria-label="Next event">›</button>
-      <div class="home-ev-dots">${dots}</div>
+  const rows = list.slice(0, HOME_EVENT_LIMIT).map((ev) => `
+    <li class="home-event-row">
+      <h3 class="home-event-title">${escHtml(ev.title || 'Guild event')}</h3>
+      ${eventSlideHtml(ev)}
+    </li>`).join('');
+  return cardShell('home-next-title', 'Events', list.length === 1 ? 'Next event' : 'Next events', `
+    <ul class="home-event-list">${rows}</ul>
+    <div class="home-card-actions">
+      <button type="button" class="home-text-link" data-home-nav="user-events">See all events</button>
     </div>
-    <div class="home-card-actions">${tournamentsLink}</div>
-  `, counter);
+    ${state.stale ? '<p class="home-stale-note">Saved from your last visit.</p>' : ''}
+  `);
 }
 
 function rewardsCardHtml() {
@@ -404,7 +389,7 @@ function rewardsCardHtml() {
     return cardShell('home-rewards-title', 'Guild rewards', 'Join a guild to earn weekly rewards', `
       <p class="home-card-sub">A guild leader accepts you once. Then upload your weekly screenshot from this card.</p>
       <div class="home-card-actions">
-        <button type="button" class="btn btn-secondary" data-home-nav="guild-rewards">Find my guild</button>
+        <button type="button" class="btn btn-secondary" data-home-nav="me-guild">Find my guild</button>
       </div>
     `);
   }
@@ -451,7 +436,7 @@ function tournamentCardHtml() {
     return cardShell('home-tournament-title', 'Tournament', 'No tournament live right now', `
       <p class="home-card-sub">Brackets, standings and rules for every guild tournament live under Events.</p>
       <div class="home-card-actions">
-        <button type="button" class="btn btn-secondary" data-home-nav="user-events?segment=tournaments">Browse tournaments</button>
+        <button type="button" class="btn btn-secondary" data-home-nav="tournaments">Browse tournaments</button>
       </div>
     `);
   }
@@ -459,7 +444,7 @@ function tournamentCardHtml() {
   const status = String(live.status || '').toLowerCase();
   const isLive = status === 'in_progress' || status === 'live' || status === 'active';
   const isPaused = status === 'paused';
-  const chipLabel = isLive ? 'Live' : (isPaused ? 'Paused' : 'Registration Open');
+  const chipLabel = isLive ? 'Live' : (isPaused ? 'Paused' : 'Sign-up open');
   const chipClass = isLive ? 'chip-danger' : (isPaused ? 'chip-warning' : 'chip-success');
   const format = live.tournament_format || '1v1';
   const players = Number(live.participant_count) || 0;
@@ -467,14 +452,14 @@ function tournamentCardHtml() {
   const meta = `${format} · ${players} players · ${matches} matches`;
   const mine = (homeState.events?.data?.items || []).find(e => String(e.id) === String(live.id));
   const reg = mine?.my_registration;
-  const regLabel = reg && reg.status !== 'declined' ? 'Edit registration' : 'Register';
+  const regLabel = reg && reg.status !== 'declined' ? 'Edit sign-up' : 'Sign up';
   return cardShell('home-tournament-title', 'Tournament', live.title || 'Tournament', `
     <p class="home-card-sub">${escHtml(meta)}</p>
     ${live.reward ? `<p class="home-card-sub">Reward: ${escHtml(live.reward)}</p>` : ''}
     <div class="home-card-actions">
       <button type="button" class="btn btn-primary btn-sm" data-home-event="${escHtml(encodeURIComponent(live.id))}">${regLabel}</button>
       <a class="btn btn-secondary" href="/tournament/${encodeURIComponent(live.id)}">View bracket</a>
-      <button type="button" class="btn btn-ghost btn-sm" data-home-nav="user-events?segment=tournaments">Browse tournaments</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-home-nav="tournaments">Browse tournaments</button>
     </div>
     ${state.stale ? '<p class="home-stale-note">Saved from your last visit.</p>' : ''}
   `, `<span class="chip ${chipClass}">${isLive ? '<span class="live-dot" aria-hidden="true"></span> ' : ''}${chipLabel}</span>`);
@@ -586,7 +571,7 @@ function homeSkeletonHtml(guest) {
   return `
     <div class="page-header home-header">
       <div>
-        <h1 class="page-header-title">${guest ? 'Welcome to MoonStomper' : `Welcome back, ${escHtml(State.user?.username || 'Wanderer')}`}</h1>
+        <h2 class="page-header-title">${guest ? 'Welcome to MoonStomper' : `Hello, ${escHtml(State.user?.username || 'Wanderer')}`}</h2>
         <p class="page-header-sub">Loading your home...</p>
       </div>
     </div>
@@ -621,10 +606,10 @@ async function cancelSignup(id) {
   if (!ev) return;
   const res = await api(`/api/user-events/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
   if (!res || res.success !== true) {
-    toast(res?.error || 'Could not cancel this signup.', 'error');
+    toast(res?.error || 'Could not cancel this sign-up.', 'error');
     return;
   }
-  showUndoToast(`Registration cancelled for "${ev.title}".`, () => restoreSignup(ev));
+  showUndoToast(`Sign-up cancelled for "${ev.title}".`, () => restoreSignup(ev));
   if (onHomeRoute()) await refreshCard('events');
 }
 
@@ -643,9 +628,9 @@ async function restoreSignup(ev) {
     body: JSON.stringify(body),
   });
   if (res && res.success) {
-    toast('Registration restored.');
+    toast('Sign-up restored.');
   } else {
-    toast(res?.error || 'Could not restore your registration.', 'error');
+    toast(res?.error || 'Could not restore your sign-up.', 'error');
   }
   if (onHomeRoute()) await refreshCard('events');
 }
@@ -678,56 +663,9 @@ async function refreshCard(key) {
   renderPage();
 }
 
-// Home events carousel: rotates through signed-up + upcoming events in the
-// one card. Auto-advances every few seconds; transparent edge arrows and
-// dots jump manually. Pauses on hover/focus and for reduced-motion users.
-function wireEventsCarousel(container) {
-  clearInterval(evCarouselTimer);
-  evCarouselTimer = null;
-  const track = container.querySelector('[data-home-ev-track]');
-  if (!track) return;
-  const slides = [...track.children];
-  if (slides.length < 2) return;
-  const titleEl = container.querySelector('#home-next-title');
-  const countEl = container.querySelector('[data-home-ev-count]');
-  const dots = [...container.querySelectorAll('[data-home-ev-dot]')];
-  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-
-  const show = (i) => {
-    evCarouselIndex = ((i % slides.length) + slides.length) % slides.length;
-    track.style.transform = `translateX(-${evCarouselIndex * 100}%)`;
-    const label = slides[evCarouselIndex].getAttribute('aria-label');
-    if (titleEl && label) titleEl.textContent = label;
-    if (countEl) countEl.textContent = `${evCarouselIndex + 1} / ${slides.length}`;
-    dots.forEach((d, di) => d.classList.toggle('on', di === evCarouselIndex));
-  };
-  const start = () => {
-    clearInterval(evCarouselTimer);
-    if (reduced) return;
-    evCarouselTimer = setInterval(() => {
-      if (document.hidden || !document.contains(track)) { clearInterval(evCarouselTimer); evCarouselTimer = null; return; }
-      show(evCarouselIndex + 1);
-    }, EV_ROTATE_MS);
-  };
-  const restart = () => { show(evCarouselIndex); start(); };
-
-  container.querySelector('[data-home-ev-prev]')?.addEventListener('click', () => { show(evCarouselIndex - 1); start(); });
-  container.querySelector('[data-home-ev-next]')?.addEventListener('click', () => { show(evCarouselIndex + 1); start(); });
-  dots.forEach((d) => d.addEventListener('click', () => { show(Number(d.getAttribute('data-home-ev-dot')) || 0); start(); }));
-  const carousel = container.querySelector('[data-home-ev-carousel]');
-  carousel?.addEventListener('mouseenter', () => clearInterval(evCarouselTimer));
-  carousel?.addEventListener('mouseleave', start);
-  carousel?.addEventListener('focusin', () => clearInterval(evCarouselTimer));
-  carousel?.addEventListener('focusout', restart);
-
-  show(evCarouselIndex);
-  start();
-}
-
 function bindHomeEvents() {
   const container = $('page-content');
   if (!container) return;
-  wireEventsCarousel(container);
 
   container.querySelectorAll('[data-home-retry]').forEach((btn) => {
     btn.addEventListener('click', () => {

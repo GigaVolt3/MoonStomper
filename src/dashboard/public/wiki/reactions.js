@@ -1,6 +1,6 @@
 import { api, toast, getState } from './context.js';
 import { getActiveWikiPage } from './state.js';
-import { wikiEscape } from './helpers.js';
+import { wikiEscape, wikiInitIcons } from './helpers.js';
 import { delegate } from '../js/delegated.js';
 
 delegate('click', {
@@ -10,9 +10,9 @@ delegate('click', {
 });
 
 const REACTIONS = [
-  { key: 'like', label: 'Like', icon: '\uD83D\uDC4D' },
-  { key: 'dislike', label: 'Dislike', icon: '\uD83D\uDC4E' },
-  { key: 'heart', label: 'Heart', icon: '\u2764\uFE0F' }
+  { key: 'like', label: 'Like', icon: 'thumbs-up' },
+  { key: 'dislike', label: 'Dislike', icon: 'thumbs-down' },
+  { key: 'heart', label: 'Heart', icon: 'heart' }
 ];
 
 export function renderReactions(pageId, data, container) {
@@ -29,28 +29,32 @@ export function renderReactions(pageId, data, container) {
 
   var html = '<div class="wiki-reactions">';
   REACTIONS.forEach(function(r) {
-    var active = userReactions.indexOf(r.key) >= 0 ? ' active' : '';
+    var isActive = userReactions.indexOf(r.key) >= 0;
+    var active = isActive ? ' active' : '';
     var count = countMap[r.key] || 0;
-    html += '<button class="wiki-reaction-btn' + active + '" data-reaction="' + r.key + '" data-page-id="' + wikiEscape(pageId) + '" data-click="wiki.reactions.toggle" title="' + r.label + '" aria-label="' + r.label + '"><span class="wiki-reaction-icon">' + r.icon + '</span><span class="wiki-reaction-count">' + (count || '') + '</span></button>';
+    html += '<button type="button" class="wiki-reaction-btn' + active + '" data-reaction="' + r.key + '" data-page-id="' + wikiEscape(pageId) + '" data-click="wiki.reactions.toggle" aria-pressed="' + (isActive ? 'true' : 'false') + '" title="' + r.label + '" aria-label="' + r.label + '"><span class="wiki-reaction-icon"><i data-lucide="' + r.icon + '" aria-hidden="true"></i></span><span class="wiki-reaction-label">' + r.label + '</span><span class="wiki-reaction-count">' + (count || '') + '</span></button>';
   });
   html += '</div>';
   container.innerHTML = html;
+  wikiInitIcons(container);
 }
 
 window.wikiToggleReaction = async function(pageId, reaction, btn) {
   var state = typeof getState === 'function' ? getState() : null;
   if (!state || !state.user) { return; }
-  btn.classList.toggle('active');
+  var nowActive = btn.classList.toggle('active');
+  btn.setAttribute('aria-pressed', nowActive ? 'true' : 'false');
   var countEl = btn.querySelector('.wiki-reaction-count');
   var current = parseInt(countEl.textContent) || 0;
-  countEl.textContent = btn.classList.contains('active') ? (current + 1) : (current > 1 ? current - 1 : '');
+  countEl.textContent = nowActive ? (current + 1) : (current > 1 ? current - 1 : '');
 
   const res = await api('/api/wiki/pages/' + pageId + '/reactions', {
     method: 'POST',
     body: JSON.stringify({ reaction: reaction })
   });
   if (!res || !res.success) {
-    btn.classList.toggle('active');
+    var reverted = btn.classList.toggle('active');
+    btn.setAttribute('aria-pressed', reverted ? 'true' : 'false');
     countEl.textContent = current || '';
     toast(res?.error || 'Failed to react', 'error');
   }

@@ -124,6 +124,7 @@ function currentIsoWeek(date = new Date()) {
 
 export function registerGuildRewardRoutes(app, ctx) {
   const { requireAuth, requireGuildAccess, getClientInstance } = ctx;
+  const optionalAuth = ctx.optionalAuth || ((req, res, next) => next());
   const lastSubmitByUser = new Map();
   // Screenshot reading runs one at a time (memory gate). Cap how many wait so a
   // burst of uploads cannot pile up buffers and OCR time.
@@ -1329,16 +1330,20 @@ export function registerGuildRewardRoutes(app, ctx) {
   // Public Guild Overview: approved servers only, no Discord IDs, no
   // membership/approval state, short cache so anonymous traffic is cheap.
   const publicRosterCache = new Map();
-  app.get('/api/public/guilds/:guildId/roster', async (req, res) => {
+  app.get('/api/public/guilds/:guildId/roster', optionalAuth, async (req, res) => {
     try {
       const guildId = String(req.params.guildId || '');
+      // Added per request and never cached: the roster below is shared by
+      // every visitor, but the link back to Manage is only for its admins.
+      const canManage = isGuildAdminUser(req.user, guildId);
+      res.setHeader('Cache-Control', 'private, no-store');
       const approval = getGuildApproval(guildId);
       if (!approval || approval.status !== 'approved') return res.status(404).json({ error: 'Guild not found.' });
       const weekParam = req.query.week || null;
       if (weekParam && !parseWeekKey(weekParam)) return res.status(400).json({ error: 'week must look like 2026-W01' });
       const cacheKey = `${guildId}:${weekParam || 'latest'}`;
       const cached = publicRosterCache.get(cacheKey);
-      if (cached && Date.now() - cached.at < 30000) return res.json(cached.data);
+      if (cached && Date.now() - cached.at < 30000) return res.json({ ...cached.data, canManage });
       // Everyone the screenshots read is listed, not only registered players:
       // a guild page that shows one person out of 78 is useless. Players whose
       // name and UID matched a registered nameplate carry `verified: true`
@@ -1387,7 +1392,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       };
       publicRosterCache.set(cacheKey, { at: Date.now(), data: payload });
       if (publicRosterCache.size > 50) publicRosterCache.delete(publicRosterCache.keys().next().value);
-      return res.json(payload);
+      return res.json({ ...payload, canManage });
     } catch (err) {
       return sendError(res, err);
     }

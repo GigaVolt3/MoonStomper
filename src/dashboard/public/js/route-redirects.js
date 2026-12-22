@@ -3,11 +3,13 @@
 // both layers agree. Pure module: no DOM access.
 //
 // Destinations (one nav model lives in core.js):
-//   Home   -> home         (public hub; Redeem Codes, Player Search, Get the app)
-//   Events -> user-events  (Events list, Tournaments, Guild Rewards)
-//   Wiki   -> wiki         (hub, articles, Bookmarks)
-//   Chat   -> chat         (Servers, Messages, AI Chat)
-//   Me     -> me           (Profile, My guild & rewards, Inbox, Invitations, Settings)
+//   Home   -> home
+//   Codes  -> codes         (public)
+//   Events -> user-events   (Events, Tournaments)
+//   Guild  -> guild-rewards (Weekly rewards, My guild, Players)
+//   Wiki   -> wiki          (Guides, Builds)
+//   Chat   -> chat          (Servers, Messages, AI assistant)
+//   Me     -> me            (Profile, Inbox, Invitations, Settings, Get the app)
 //   Manage -> manage       (server_admin/owner)
 //   Admin  -> admin        (owner)
 //
@@ -62,15 +64,15 @@ export const SERVER_PAGE_REDIRECTS = [
 // Which shell destination a route belongs to (for active nav state).
 export const ROUTE_DESTINATION = {
   home: 'home',
-  codes: 'home',
-  'player-search': 'home',
-  wwm: 'home',
-  downloads: 'home',
-  'get-the-app': 'home',
+  codes: 'codes',
+  'player-search': 'guild',
+  wwm: 'wiki',
+  downloads: 'me',
+  'get-the-app': 'me',
   'user-events': 'events',
   events: 'events',
   tournaments: 'events',
-  'guild-rewards': 'events',
+  'guild-rewards': 'guild',
   wiki: 'wiki',
   'wiki-mobile': 'wiki',
   'wiki-admin': 'manage',
@@ -85,15 +87,15 @@ export const ROUTE_DESTINATION = {
   notifications: 'me',
   'notification-settings': 'me',
   invitations: 'me',
-  'me-guild': 'me',
-  'my-guild': 'me',
+  'me-guild': 'guild',
+  'my-guild': 'guild',
   settings: 'me',
   advanced: 'me',
   'me-advanced': 'me',
   'user-memory': 'me',
   'user-activity': 'me',
   'user-keys': 'me',
-  'guild-public': 'me',
+  'guild-public': 'guild',
   manage: 'manage',
   'manage-overview': 'manage',
   'manage-members': 'manage',

@@ -1,29 +1,31 @@
 import { api, toast } from './context.js';
-import { wikiEscape } from './helpers.js';
+import { wikiEscape, wikiAttachOverlay, wikiCloseOverlay } from './helpers.js';
 import { delegate } from '../js/delegated.js';
 import { confirmAction } from '../js/ui-kit.js';
 
 delegate('click', {
   'wiki.media.close-overlay': function (el) {
-    document.getElementById(el.dataset.overlayId)?.remove();
+    wikiCloseOverlay(el.dataset.overlayId);
   }
 });
 
 var mediaState = { items: [], total: 0, page: 0, loading: false, search: '' };
 
 export function openMediaLibrary(onSelect) {
+  if (document.getElementById('wiki-media-overlay')) wikiCloseOverlay('wiki-media-overlay');
   var overlay = document.createElement('div');
   overlay.className = 'modal-overlay wiki-overlay';
   overlay.id = 'wiki-media-overlay';
   overlay.innerHTML = '<div class="wiki-media-modal">' +
-    '<div class="wiki-media-header"><h3>Media Library</h3><div class="wiki-media-actions">' +
+    '<div class="wiki-media-header"><h3 class="ds-overlay-title">Media Library</h3><div class="wiki-media-actions">' +
     '<label class="wiki-media-upload-btn btn btn-primary btn-sm">Upload File<input type="file" id="wiki-media-file-input" style="display:none"></label>' +
-    '<button class="btn btn-secondary btn-sm" data-click="wiki.media.close-overlay" data-overlay-id="wiki-media-overlay">Close</button></div></div>' +
-    '<div class="wiki-media-search"><input type="text" id="wiki-media-search-input" placeholder="Search media..." class="wiki-input"></div>' +
+    '<button type="button" class="btn btn-secondary btn-sm ds-overlay-close" data-click="wiki.media.close-overlay" data-overlay-id="wiki-media-overlay" aria-label="Close">Close</button></div></div>' +
+    '<div class="wiki-media-search"><input type="text" id="wiki-media-search-input" placeholder="Search media..." aria-label="Search media" class="wiki-input"></div>' +
     '<div class="wiki-media-grid" id="wiki-media-grid"><div class="wiki-skeleton wiki-skeleton-card" style="height:120px"></div></div>' +
     '<div class="wiki-media-pagination" id="wiki-media-pagination"></div>' +
     '</div>';
   document.body.appendChild(overlay);
+  wikiAttachOverlay(overlay, overlay.firstElementChild);
 
   var grid = overlay.querySelector('#wiki-media-grid');
   var searchInput = overlay.querySelector('#wiki-media-search-input');
@@ -51,7 +53,7 @@ export function openMediaLibrary(onSelect) {
     var id = item.dataset.id;
     if (onSelect) {
       onSelect({ url: url, id: id, filename: item.dataset.filename });
-      overlay.remove();
+      wikiCloseOverlay(overlay);
     }
   });
 

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { MANAGE_SECTIONS, sectionForRoute, isManageRoute } from './modules/manageShell.js';
+import { MANAGE_SECTIONS, MANAGE_TABS, MANAGE_SETTINGS_TABS, manageTabForSection, sectionForRoute, isManageRoute } from './modules/manageShell.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = __dirname;
@@ -114,8 +114,16 @@ describe('M3 Manage shell wiring', () => {
     expect(shell).toContain("const CHROME_ID = 'manage-chrome';");
     expect(shell).toContain("api('/api/my-guilds')");
     expect(shell).toContain('aria-label="Manage sections"');
-    expect(shell).toContain("data-page=\"wiki-admin\"");
-    expect(shell).toContain('export function renderManageHome()');
+  });
+  it('shows five tabs and keeps every section reachable under one of them', () => {
+    expect(MANAGE_TABS.map((t) => t.label)).toEqual(['Overview', 'Members', 'Events', 'Rewards', 'Settings']);
+    expect(MANAGE_SETTINGS_TABS.map((t) => t.route)).toContain('wiki-admin');
+    const reachable = new Set([...MANAGE_TABS, ...MANAGE_SETTINGS_TABS].map((t) => t.route));
+    for (const section of MANAGE_SECTIONS) expect(reachable.has(section.route), section.id).toBe(true);
+    expect(manageTabForSection('insights')).toBe('settings');
+    expect(manageTabForSection('wiki')).toBe('settings');
+    expect(manageTabForSection('members')).toBe('members');
+    expect(manageTabForSection(null)).toBeNull();
   });
 
   it('styles the shell with tokens only: compact horizontal bar at all widths', () => {

@@ -49,9 +49,11 @@ describe('C1-C3 Chat, Me routes and legacy aliases', () => {
   it('me hub links the existing pages without removing them', () => {
     const me = read('modules/me.js');
     expect(me).toContain('renderMe');
-    for (const id of ['user-profile', 'me-guild', 'user-notifications', 'settings', 'downloads']) {
+    for (const id of ['user-profile', 'user-notifications', 'invitations', 'notification-settings', 'settings', 'codes', 'downloads']) {
       expect(me).toContain(id);
     }
+    expect(me).not.toContain('me-guild');
+    expect(me).toContain('/auth/logout');
   });
 
   it('legacy routes stay registered in the SPA router', () => {

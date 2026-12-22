@@ -435,7 +435,6 @@
     padding: 0 0.85rem;
   }
 
-  .topbar-right,
   .connection-status .status-text {
     display: none;
   }
@@ -487,7 +486,7 @@
   .wuxia-btn,
   .rpg-btn-action,
   .page-btn {
-    min-height: 40px;
+    min-height: 44px;
   }
 
   .btn {
@@ -699,4 +698,15 @@
     align-items: flex-start;
     overflow-y: auto;
   }
+}
+
+/* Stacked card headers: the search box keeps its own height. */
+@media (max-width: 768px) {
+  .card-header > .search-field { flex: 0 0 auto; width: 100%; max-width: none; }
+}
+/* Short number tiles sit two across on small screens instead of one per row. */
+@media (max-width: 768px) {
+  .grid-4:has(> .stat-card),
+  .grid-3:has(> .stat-card) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+  .page-content .stat-card { min-height: 0; padding: 0.85rem; }
 }

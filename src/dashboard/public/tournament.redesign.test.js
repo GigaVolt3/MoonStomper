@@ -60,7 +60,7 @@ describe('TOUR-2 bracket, rounds, standings and rules tabs', () => {
   });
 
   it('keeps the shared shell destinations and the existing bracket controls', () => {
-    for (const href of ['/codes', '/user-events', '/wiki', '/user-chat', '/user-profile']) {
+    for (const href of ['/home', '/user-events', '/me-guild', '/wiki', '/chat', '/me']) {
       expect(page).toContain(`href="${href}"`);
     }
     expect(page).toContain('data-destination="events" aria-current="page"');

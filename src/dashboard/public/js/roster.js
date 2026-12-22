@@ -79,6 +79,10 @@ document.addEventListener('click', function (ev) {
 
   const { event, participants = [], eventRoles = [] } = data;
 
+  const backManageEl = document.getElementById('roster-back-manage');
+  if (backManageEl) {
+    backManageEl.hidden = data.canManage !== true;
+  }
 
   document.title = `${event.title} — Event Roster`;
 
@@ -144,13 +148,40 @@ document.addEventListener('click', function (ev) {
   }
 
 
-  const statusClass = event.status === 'paused' ? 'status-chip paused' : 'status-chip';
-  const statusLabel = { published: 'Live', paused: 'Paused', completed: 'Completed' }[event.status] || esc(event.status);
+  function computeEventStatus(ev) {
+    const s = String(ev?.status || '').toLowerCase();
+    const now = Date.now();
+    const startMs = signupTimeMs(ev?.start_time ?? ev?.timestamp);
+    const endMs = signupTimeMs(ev?.end_time);
+    if (['completed', 'ended', 'archived', 'finished', 'cancelled'].includes(s)) {
+      return { label: 'Finished', cls: 'status-chip finished' };
+    }
+    if (endMs > 0 && now >= endMs) {
+      return { label: 'Finished', cls: 'status-chip finished' };
+    }
+    if (s === 'paused') {
+      return { label: 'Paused', cls: 'status-chip paused' };
+    }
+    if (['in_progress', 'live', 'active'].includes(s)) {
+      return { label: 'Live', cls: 'status-chip live' };
+    }
+    if (startMs > 0 && now < startMs) {
+      return { label: 'Upcoming', cls: 'status-chip upcoming' };
+    }
+    if (['upcoming', 'scheduled'].includes(s) && startMs === 0) {
+      return { label: 'Upcoming', cls: 'status-chip upcoming' };
+    }
+    return { label: 'Live', cls: 'status-chip live' };
+  }
+
+  const statusInfo = computeEventStatus(event);
+  const statusClass = statusInfo.cls;
+  const statusLabel = statusInfo.label;
 
 
   const slotsChip = event.max_participants > 0
     ? `<span class="meta-chip">${accepted.length} / ${event.max_participants} slots</span>`
-    : `<span class="meta-chip">${accepted.length} registered</span>`;
+    : `<span class="meta-chip">${accepted.length} signed up</span>`;
 
 
   const eventCardHtml = `
@@ -181,8 +212,10 @@ document.addEventListener('click', function (ev) {
     rosterHtml += `<div class="section-title">Signed-Up Classes &amp; Roles</div>`;
     for (const role of eventRoles) {
       const roleParticipants = accepted.filter(p => p.role_selected === role.name);
-      const maxStr = role.max_slots > 0 ? `${roleParticipants.length}/${role.max_slots}` : `${roleParticipants.length}`;
       const isFull = role.max_slots > 0 && roleParticipants.length >= role.max_slots;
+      const slotsText = role.max_slots > 0
+        ? `${roleParticipants.length}/${role.max_slots} slots${isFull ? ' · Full' : ''}`
+        : `${roleParticipants.length} signed up`;
       const roleIconHtml = role.emoji && (role.emoji.startsWith('http') || role.emoji.startsWith('/uploads') || role.emoji.startsWith('data:'))
         ? `<img src="${esc(role.emoji)}" alt="Icon" />`
         : `<span class="emoji">${esc(role.emoji || '')}</span>`;
@@ -195,7 +228,7 @@ document.addEventListener('click', function (ev) {
         <div class="role-block">
           <div class="role-header">
             <div class="role-name">${roleIconHtml}<span>${esc(role.name)}</span></div>
-            <span class="role-slots ${isFull ? 'full' : ''}">${maxStr} slots${isFull ? ' · Full' : ''}</span>
+            <span class="role-slots ${isFull ? 'full' : ''}">${slotsText}</span>
           </div>
           <div class="participants">
             ${roleParticipants.length > 0 ? chips : '<span class="empty-msg">No participants for this role yet.</span>'}
@@ -215,7 +248,7 @@ document.addEventListener('click', function (ev) {
     }
     rosterHtml += `</div></div>`;
   } else {
-    rosterHtml += `<div class="role-block"><span class="empty-msg" style="display:block; padding:4px 0;">No signups yet — be the first to register!</span></div>`;
+    rosterHtml += `<div class="role-block"><span class="empty-msg" style="display:block; padding:4px 0;">No signups yet — be the first to sign up!</span></div>`;
   }
 
 
@@ -238,9 +271,9 @@ document.addEventListener('click', function (ev) {
     <div class="cta-banner">
       <div class="cta-text">
         <h3>Want to join this event?</h3>
-        <p>Log in to the MoonStomper Dashboard to register, pick your role, and manage your signup.</p>
+        <p>Log in to MoonStomper to sign up, pick your role, and manage your signup.</p>
       </div>
-      <a class="btn-primary" href="/user-events">Sign Up on Dashboard →</a>
+      <a class="btn-primary" href="/user-events?signup=${encodeURIComponent(event.id)}">Sign up</a>
     </div>
   `;
 

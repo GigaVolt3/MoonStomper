@@ -339,7 +339,7 @@ function vacationCard(prof) {
           <input type="checkbox" id="me-vac-private" />
           <span class="me-row-main"><span class="me-row-title">Keep the reason private</span><span class="me-row-desc">Private reasons stay on this page only.</span></span>
         </label>
-        <div><button type="submit" class="btn btn-primary">Start vacation</button></div>
+        <div><button type="submit" class="btn btn-secondary">Start vacation</button></div>
       </form>
     </section>`;
 }
@@ -487,13 +487,15 @@ async function renderUserProfile() {
     const host = $('profile-edit-host');
     const basicsCard = $('profile-basics-card');
     const innerCard = $('profile-innerways-card');
+    const editBtn = $('me-edit-profile');
     if (!host) return;
+    if (editBtn) editBtn.hidden = true;
     host.hidden = false;
     if (basicsCard) basicsCard.hidden = true;
     if (innerCard) innerCard.hidden = true;
     host.innerHTML = `
       <form id="profile-edit-form" class="me-card" novalidate>
-        <div class="me-sec-head"><h2>Edit profile</h2><span class="chip">Inline</span></div>
+        <div class="me-sec-head"><h2>Edit profile</h2></div>
         <div class="me-grid">
           <section class="me-page">
             <h3 class="me-xs">Basics</h3>
@@ -503,7 +505,7 @@ async function renderUserProfile() {
             ${innerWaysBody(prof, iList)}
           </section>
         </div>
-        <div style="position:sticky;bottom:0;display:flex;justify-content:flex-end;gap:8px;padding:12px 0;background:var(--bg-surface, var(--ds-surface))">
+        <div class="me-save-bar">
           <button type="button" class="btn btn-secondary" id="profile-edit-cancel">Cancel</button>
           <button type="submit" class="btn btn-primary" id="profile-edit-save">Save profile</button>
         </div>
@@ -515,7 +517,8 @@ async function renderUserProfile() {
       host.innerHTML = '';
       if (basicsCard) basicsCard.hidden = false;
       if (innerCard) innerCard.hidden = false;
-      $('me-edit-profile')?.focus?.();
+      if (editBtn) editBtn.hidden = false;
+      editBtn?.focus?.();
     });
     $('profile-edit-form')?.addEventListener('submit', async (event) => {
       event.preventDefault();

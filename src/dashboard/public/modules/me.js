@@ -1,5 +1,6 @@
 import { State, $, escHtml, api, initIcons, toast } from '../core.js';
 import { navigate } from '../app.js';
+import { confirmAction } from '../js/ui-kit.js';
 
 // M1: Me is a list hub. Every row opens an existing page; Profile is now a
 // flattened page (modules/userProfile.js) and the other Me pages are their
@@ -25,7 +26,6 @@ function vacationChip(profile) {
 function rowsForRole(user, unread, inviteCount = 0) {
   const rows = [
     { id: 'user-profile', icon: 'user', label: 'Profile', detail: 'Name, UID, weapons, Inner Ways and nameplate' },
-    { id: 'me-guild', icon: 'users', label: 'My guild and rewards', detail: 'Current guild, points and join requests' },
     {
       id: 'user-notifications',
       icon: 'bell',
@@ -44,6 +44,7 @@ function rowsForRole(user, unread, inviteCount = 0) {
     },
     { id: 'notification-settings', icon: 'bell-ring', label: 'Notification settings', detail: 'Quiet hours, categories, channels and voice overlay' },
     { id: 'settings', icon: 'settings', label: 'Settings', detail: 'Account, appearance, devices, chat translation and developer tools' },
+    { id: 'codes', icon: 'ticket', label: 'Redeem codes', detail: 'Copy active game codes and track used ones' },
     { id: 'downloads', icon: 'download', label: 'Get the app', detail: 'PC, Android and web app for this account' },
   ];
   if (user?.role === 'server_admin' || user?.role === 'owner') {
@@ -52,6 +53,7 @@ function rowsForRole(user, unread, inviteCount = 0) {
   if (user?.role === 'owner') {
     rows.push({ id: 'owner-overview', icon: 'shield', label: 'Admin', detail: 'Owner only - servers, console and storage', chip: 'Owner' });
   }
+  rows.push({ id: 'logout', action: 'logout', icon: 'log-out', label: 'Log out', detail: 'Log out on this device', danger: true });
   return rows;
 }
 
@@ -130,7 +132,7 @@ export async function renderMe() {
 
       <div class="me-list">
         ${rows.map((row) => `
-          <button type="button" class="me-row" data-me-go="${escHtml(row.id)}">
+          <button type="button" class="me-row${row.danger ? ' me-row-danger' : ''}" ${row.action ? `data-me-action="${escHtml(row.action)}"` : `data-me-go="${escHtml(row.id)}"`}>
             <span class="me-row-icon" aria-hidden="true"><i data-lucide="${escHtml(row.icon)}"></i></span>
             <span class="me-row-main"><span class="me-row-title">${escHtml(row.label)}</span><span class="me-row-desc">${escHtml(row.detail)}</span></span>
             ${row.badge ? `<span class="chip chip-danger" aria-label="${escHtml(row.badgeAria || row.badge)}">${escHtml(row.badge)}</span>` : ''}
@@ -141,7 +143,7 @@ export async function renderMe() {
 
       <section class="me-card" aria-label="Account security">
         <h2>Account security</h2>
-        <p class="me-muted me-xs">Signed in as ${user.username ? `@${escHtml(user.username)}` : 'a member'}. A new sign-in from an unknown device triggers a Discord DM and a system notification. Manage devices and sign out from <button type="button" class="btn btn-ghost btn-sm" data-me-go="settings">Settings</button>.</p>
+        <p class="me-muted me-xs">Signed in as ${user.username ? `@${escHtml(user.username)}` : 'a member'}. A new sign-in from an unknown device triggers a Discord DM and a system notification. Manage devices from <button type="button" class="btn btn-ghost btn-sm" data-me-go="settings">Settings</button>.</p>
       </section>
     </div>`;
 
@@ -150,6 +152,15 @@ export async function renderMe() {
       const target = btn.getAttribute('data-me-go');
       if (target) navigate(target);
     });
+  });
+  pc.querySelector('[data-me-action="logout"]')?.addEventListener('click', async () => {
+    const ok = await confirmAction({
+      title: 'Log out?',
+      body: 'You will be logged out on this device and returned to the login page.',
+      confirmLabel: 'Log out',
+      danger: true,
+    });
+    if (ok) window.location.href = '/auth/logout';
   });
   initIcons?.(pc);
 }

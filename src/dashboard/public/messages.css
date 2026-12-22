@@ -34,10 +34,7 @@
   align-items: center;
   justify-content: center;
   padding: 1.5rem;
-  background:
-    radial-gradient(circle at 18% 15%, var(--purple-bg), transparent 42%),
-    radial-gradient(circle at 82% 85%, var(--green-bg), transparent 38%),
-    var(--bg-base);
+  background: var(--ds-bg);
 }
 
 .msg-boot-card {
@@ -92,8 +89,6 @@
 .msg-details {
   min-width: 0;
   background: var(--bg-surface);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 
 .msg-sidebar {
@@ -164,9 +159,23 @@
 .conv-item:focus-visible,
 .msg-action:focus-visible,
 .emoji-btn:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--ds-focus);
   outline-offset: 2px;
 }
+.msg-search-row input:focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 2px;
+}
+.msg-new-row {
+  display: flex;
+  gap: var(--ds-sp-2);
+  padding: 0 var(--ds-sp-4) var(--ds-sp-3);
+  flex-wrap: wrap;
+}
+.msg-new-row .msg-btn { flex: 1 1 auto; min-height: 44px; }
+.msg-new-row .msg-btn-primary { flex: 1 1 100%; }
+.msg-logout-btn { width: auto; gap: var(--ds-sp-1); padding: 0 var(--ds-sp-2); }
+.msg-logout-btn span { font-size: var(--fs-80); font-weight: 700; }
 
 .msg-icon-btn svg {
   width: 18px;
@@ -186,7 +195,7 @@
 
 .msg-search-row:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-glow);
+  outline: 2px solid var(--ds-focus); outline-offset: 2px;
 }
 
 .msg-search-row svg {
@@ -241,7 +250,7 @@
 
 .msg-tab.is-active {
   color: var(--text-primary);
-  background: var(--purple-bg);
+  background: var(--ds-accent-soft);
 }
 
 .conv-list {
@@ -274,8 +283,8 @@
 }
 
 .conv-item.is-active {
-  background: var(--purple-bg);
-  border-color: rgba(var(--rgb-purple-500), 0.35);
+  background: var(--ds-accent-soft);
+  border-color: var(--ds-accent);
 }
 
 .conv-main {
@@ -430,9 +439,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background:
-    radial-gradient(circle at 50% 0%, var(--purple-bg), transparent 45%),
-    var(--bg-base);
+  background: var(--ds-bg);
 }
 
 .msg-empty {
@@ -491,8 +498,6 @@
   padding: 0.7rem 0.9rem;
   border-bottom: 1px solid var(--border);
   background: var(--bg-surface);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   z-index: 2;
 }
 
@@ -670,9 +675,9 @@
 }
 
 .msg-row.mine .msg-bubble {
-  border-color: rgba(var(--rgb-purple-500), 0.32);
+  border-color: var(--ds-accent);
   border-radius: 14px 14px 4px 14px;
-  background: var(--purple-bg);
+  background: var(--ds-accent-soft);
 }
 
 .msg-bubble.is-deleted {
@@ -829,7 +834,7 @@ button.msg-reply-quote:focus-visible { outline: none; box-shadow: var(--focus-ri
 
 .reaction-chip.mine {
   border-color: var(--accent);
-  background: var(--purple-bg);
+  background: var(--ds-accent-soft);
   color: var(--text-primary);
 }
 
@@ -1074,8 +1079,8 @@ button.msg-reply-quote:focus-visible { outline: none; box-shadow: var(--focus-ri
 }
 
 .msg-composer:focus-within {
-  border-color: rgba(var(--rgb-purple-500), 0.5);
-  box-shadow: 0 0 0 3px var(--accent-glow);
+  border-color: var(--ds-accent);
+  outline: 2px solid var(--ds-focus); outline-offset: 2px;
 }
 
 .msg-composer textarea {
@@ -1301,7 +1306,7 @@ button.msg-reply-quote:focus-visible { outline: none; box-shadow: var(--focus-ri
 .member-role {
   padding: 0.1rem 0.35rem;
   border-radius: 20px;
-  background: var(--purple-bg);
+  background: var(--ds-accent-soft);
   color: var(--accent);
   font-size: var(--fs-62);
   font-weight: 800;
@@ -1371,7 +1376,7 @@ button.msg-reply-quote:focus-visible { outline: none; box-shadow: var(--focus-ri
 
 .msg-btn:hover {
   border-color: var(--accent);
-  background: var(--purple-bg);
+  background: var(--ds-accent-soft);
 }
 
 .msg-btn:disabled {
@@ -1380,15 +1385,15 @@ button.msg-reply-quote:focus-visible { outline: none; box-shadow: var(--focus-ri
 }
 
 .msg-btn-primary {
-  border-color: transparent;
-  background: linear-gradient(135deg, var(--color-purple-500), var(--color-indigo-600));
-  color: var(--color-white);
+  border-color: var(--ds-accent);
+  background: var(--ds-accent);
+  color: var(--ds-on-accent);
 }
 
 .msg-btn-primary:hover {
-  border-color: transparent;
-  background: linear-gradient(135deg, var(--color-purple-500), var(--color-indigo-600));
-  filter: brightness(1.08);
+  border-color: var(--ds-accent-strong);
+  background: var(--ds-accent-strong);
+  color: var(--ds-on-accent);
 }
 
 .msg-btn-ghost {
@@ -1577,8 +1582,8 @@ button.msg-reply-quote:focus-visible { outline: none; box-shadow: var(--focus-ri
 }
 
 .user-choice.is-selected {
-  border-color: rgba(var(--rgb-purple-500), 0.45);
-  background: var(--purple-bg);
+  border-color: var(--ds-accent);
+  background: var(--ds-accent-soft);
 }
 
 .user-choice .msg-avatar {
@@ -1634,9 +1639,9 @@ button.msg-reply-quote:focus-visible { outline: none; box-shadow: var(--focus-ri
   align-items: center;
   gap: 0.3rem;
   padding: 0.15rem 0.45rem;
-  border: 1px solid rgba(var(--rgb-purple-500), 0.4);
+  border: 1px solid var(--ds-accent);
   border-radius: 20px;
-  background: var(--purple-bg);
+  background: var(--ds-accent-soft);
   color: var(--text-primary);
   font-size: var(--fs-72);
 }
@@ -1664,7 +1669,7 @@ button.msg-reply-quote:focus-visible { outline: none; box-shadow: var(--focus-ri
 .msg-input:focus {
   outline: 0;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-glow);
+  outline: 2px solid var(--ds-focus); outline-offset: 2px;
 }
 
 .msg-modal-label {
@@ -1747,7 +1752,7 @@ button.msg-reply-quote:focus-visible { outline: none; box-shadow: var(--focus-ri
 
 .msg-row.is-highlight .msg-bubble {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-glow);
+  outline: 2px solid var(--ds-accent); outline-offset: 1px;
 }
 
 .msg-toast.is-leaving {
@@ -1830,12 +1835,6 @@ button.msg-reply-quote:focus-visible { outline: none; box-shadow: var(--focus-ri
   color: var(--color-red-300);
   border-color: rgba(var(--rgb-red-500), 0.5);
   background: rgba(var(--rgb-red-500), 0.12);
-  animation: recordPulse 1.3s ease-in-out infinite;
-}
-
-@keyframes recordPulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(var(--rgb-red-500), 0.25); }
-  50% { box-shadow: 0 0 0 4px rgba(var(--rgb-red-500), 0); }
 }
 
 @media (max-width: 1180px) {
@@ -1971,19 +1970,7 @@ button.msg-reply-quote:focus-visible { outline: none; box-shadow: var(--focus-ri
 /* Skeleton loading states, optimistic sends, receipts, and shared files */
 .msg-skeleton {
   border-radius: 8px;
-  background: linear-gradient(
-    90deg,
-    rgba(var(--rgb-white), 0.04) 25%,
-    rgba(var(--rgb-white), 0.09) 50%,
-    rgba(var(--rgb-white), 0.04) 75%
-  );
-  background-size: 200% 100%;
-  animation: msgSkeletonShimmer 1.3s ease-in-out infinite;
-}
-
-@keyframes msgSkeletonShimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
+  background: var(--ds-surface-raised);
 }
 
 .msg-skeleton-conv {
@@ -2213,8 +2200,6 @@ button.msg-reply-quote:focus-visible { outline: none; box-shadow: var(--focus-ri
    Recording indicator becomes static (colour/border kept, pulse removed). */
 @media (prefers-reduced-motion: reduce) {
   .typing-dots span { animation: none !important; }
-  .msg-icon-btn.is-recording { animation: none !important; }
-  .msg-skeleton { animation: none !important; }
   .msg-spinner { animation: none !important; }
 }
 
@@ -2229,6 +2214,16 @@ button.msg-reply-quote:focus-visible { outline: none; box-shadow: var(--focus-ri
 .invite-tabs { display: flex; gap: 0.35rem; margin-bottom: 0.75rem; border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; }
 .invite-tab { flex: 1; min-height: 36px; border: 1px solid var(--border); border-radius: var(--radius); background: transparent; color: var(--text-secondary); font: inherit; font-size: var(--fs-80); cursor: pointer; }
 .invite-tab[aria-selected="true"], .invite-tab.is-active { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast, var(--bg-surface)); font-weight: 700; }
-.invite-tab:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-glow); }
+.invite-tab:focus-visible { outline: none; outline: 2px solid var(--ds-focus); outline-offset: 2px; }
 .details-add-member-panel { margin-top: 0.6rem; padding: 0.6rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-raised); display: grid; gap: 0.4rem; }
 .details-add-member-panel .msg-modal-label { margin-bottom: 0; }
+
+/* Phones: conversation controls are at least 44px tall. */
+@media (max-width: 768px) {
+  /* Four actions share this row, so they grow in height and leave the name room. */
+  .msg-icon-btn { min-width: 36px; min-height: 44px; }
+  .msg-tab,
+  .msg-search-row input,
+  .msg-composer textarea,
+  .msg-btn { min-height: 44px; }
+}

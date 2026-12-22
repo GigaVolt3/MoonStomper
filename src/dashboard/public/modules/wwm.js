@@ -74,41 +74,41 @@ function ensureStyles() {
     .wwm-card { background:var(--bg-surface); border:1px solid var(--border); border-radius:var(--radius-lg); padding:.9rem 1rem; cursor:pointer; transition:border-color var(--transition), transform var(--transition); text-align:left; width:100%; color:inherit; font:inherit; }
     .wwm-card:hover, .wwm-card:focus-visible { border-color:var(--color-gold-500); }
     .wwm-row { display:flex; gap:.8rem; align-items:flex-start; }
-    .wwm-rank { flex:none; width:2.5rem; height:2.5rem; border-radius:.7rem; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:.9rem; color:var(--color-gold-400); border:1.5px solid var(--color-gold-500); background:color-mix(in srgb, var(--color-gold-500) 18%, transparent); }
+    .wwm-rank { flex:none; width:2.5rem; height:2.5rem; border-radius:.7rem; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:var(--fs-90); color:var(--color-gold-400); border:1.5px solid var(--color-gold-500); background:color-mix(in srgb, var(--color-gold-500) 18%, transparent); }
     .wwm-main { flex:1; min-width:0; }
     .wwm-title { font-weight:700; font-size:1rem; color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .wwm-meta { display:flex; flex-wrap:wrap; gap:.25rem .5rem; font-size:.8rem; color:var(--text-secondary); margin-top:.15rem; }
+    .wwm-meta { display:flex; flex-wrap:wrap; gap:.25rem .5rem; font-size:var(--fs-80); color:var(--text-secondary); margin-top:.15rem; }
     .wwm-meta b { font-weight:600; }
     .wwm-perfect { color:var(--green); }
-    .wwm-sub { font-size:.8rem; color:var(--text-secondary); margin-top:.2rem; }
-    .wwm-muted { font-size:.76rem; color:var(--text-muted); margin-top:.2rem; }
+    .wwm-sub { font-size:var(--fs-80); color:var(--text-secondary); margin-top:.2rem; }
+    .wwm-muted { font-size:var(--fs-76); color:var(--text-muted); margin-top:.2rem; }
     .wwm-badges { display:flex; gap:.35rem; flex-wrap:wrap; margin-top:.45rem; }
-    .wwm-badge { font-size:.72rem; font-weight:600; padding:.15rem .55rem; border-radius:999px; border:1px solid var(--border); color:var(--text-secondary); }
+    .wwm-badge { font-size:var(--fs-72); font-weight:600; padding:.15rem .55rem; border-radius:999px; border:1px solid var(--border); color:var(--text-secondary); }
     .wwm-badge.current { color:var(--color-blue-400); border-color:color-mix(in srgb, var(--color-blue-400) 50%, transparent); background:color-mix(in srgb, var(--color-blue-400) 12%, transparent); }
     .wwm-badge.pinned { color:var(--purple); border-color:color-mix(in srgb, var(--purple) 50%, transparent); }
     .wwm-badge.path { color:var(--color-blue-400); }
     .wwm-badge.perfect { color:var(--green); border-color:color-mix(in srgb, var(--green) 50%, transparent); }
     .wwm-dps { flex:none; text-align:right; }
     .wwm-dps-num { font-size:1.45rem; font-weight:700; color:var(--color-gold-400); font-variant-numeric:tabular-nums; line-height:1.1; }
-    .wwm-dps-unit { font-size:.72rem; color:var(--text-muted); }
+    .wwm-dps-unit { font-size:var(--fs-72); color:var(--text-muted); }
     .wwm-bar { height:6px; border-radius:4px; background:var(--border); overflow:hidden; margin-top:.7rem; }
     .wwm-bar > span { display:block; height:100%; background:var(--color-gold-600); }
-    .wwm-seen { font-size:.72rem; color:var(--text-muted); margin-top:.6rem; }
+    .wwm-seen { font-size:var(--fs-72); color:var(--text-muted); margin-top:.6rem; }
     .wwm-empty { text-align:center; padding:2rem 1rem; color:var(--text-secondary); }
 
     .wwm-detail { display:flex; flex-direction:column; gap:1rem; max-width:860px; }
-    .wwm-section-title { font-size:.75rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--text-secondary); margin:0 0 .45rem; }
+    .wwm-section-title { font-size:var(--fs-75); font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--text-secondary); margin:0 0 .45rem; }
     .wwm-box { background:var(--bg-surface); border:1px solid var(--border); border-radius:var(--radius-lg); padding:.4rem .9rem; }
     .wwm-hero { padding:.9rem 1rem; display:flex; align-items:baseline; justify-content:space-between; }
     .wwm-hero .wwm-dps-num { font-size:2.2rem; }
-    .wwm-kv { display:flex; gap:1rem; justify-content:space-between; align-items:flex-start; padding:.45rem 0; font-size:.85rem; border-bottom:1px solid var(--border-light); }
+    .wwm-kv { display:flex; gap:1rem; justify-content:space-between; align-items:flex-start; padding:.45rem 0; font-size:var(--fs-85); border-bottom:1px solid var(--border-light); }
     .wwm-kv:last-child { border-bottom:none; }
     .wwm-kv > span:first-child { color:var(--text-secondary); flex:none; }
     .wwm-kv > span:last-child { color:var(--text-primary); font-weight:600; text-align:right; font-variant-numeric:tabular-nums; }
     .wwm-iw { padding:.45rem 0; }
-    .wwm-iw-row { display:flex; justify-content:space-between; align-items:center; gap:.6rem; padding:.2rem 0; font-size:.85rem; font-weight:600; color:var(--text-primary); }
-    .wwm-chip { font-size:.72rem; font-weight:600; padding:.1rem .5rem; border-radius:999px; border:1px solid var(--border); color:var(--text-secondary); }
-    .wwm-notes { margin:0; padding:.5rem 0 .5rem 1.1rem; font-size:.82rem; color:var(--text-secondary); }
+    .wwm-iw-row { display:flex; justify-content:space-between; align-items:center; gap:.6rem; padding:.2rem 0; font-size:var(--fs-85); font-weight:600; color:var(--text-primary); }
+    .wwm-chip { font-size:var(--fs-72); font-weight:600; padding:.1rem .5rem; border-radius:999px; border:1px solid var(--border); color:var(--text-secondary); }
+    .wwm-notes { margin:0; padding:.5rem 0 .5rem 1.1rem; font-size:var(--fs-82); color:var(--text-secondary); }
     .wwm-share { height:4px; border-radius:3px; background:var(--border); overflow:hidden; margin-top:.25rem; }
     .wwm-share > span { display:block; height:100%; background:var(--color-gold-500); }
 
@@ -116,16 +116,16 @@ function ensureStyles() {
     .wwm-g { background:var(--bg-surface); border:1px solid var(--wwm-rc); border-radius:var(--radius-lg); padding:.6rem .7rem; }
     .wwm-g-head { display:flex; gap:.6rem; align-items:center; width:100%; background:none; border:0; padding:0; color:inherit; font:inherit; text-align:left; cursor:default; }
     .wwm-g.has-stats .wwm-g-head { cursor:pointer; }
-    .wwm-g-icon { flex:none; width:2.5rem; height:2.5rem; border-radius:50%; border:1.5px solid var(--wwm-rc); background:var(--bg-raised); object-fit:cover; display:flex; align-items:center; justify-content:center; font-size:.7rem; font-weight:700; color:var(--wwm-rc); }
-    .wwm-g-name { font-weight:600; font-size:.88rem; color:var(--text-primary); }
-    .wwm-g-sub { font-size:.74rem; display:flex; gap:.45rem; }
+    .wwm-g-icon { flex:none; width:2.5rem; height:2.5rem; border-radius:50%; border:1.5px solid var(--wwm-rc); background:var(--bg-raised); object-fit:cover; display:flex; align-items:center; justify-content:center; font-size:var(--fs-70); font-weight:700; color:var(--wwm-rc); }
+    .wwm-g-name { font-weight:600; font-size:var(--fs-88); color:var(--text-primary); }
+    .wwm-g-sub { font-size:var(--fs-74); display:flex; gap:.45rem; }
     .wwm-g-sub b { color:var(--wwm-rc); font-weight:600; }
     .wwm-g-sub span { color:var(--text-muted); }
     .wwm-g-chev { flex:none; margin-left:auto; color:var(--text-muted); transition:transform var(--transition); }
     .wwm-g.open .wwm-g-chev { transform:rotate(180deg); }
     .wwm-g-stats { display:none; border-top:1px solid var(--border); margin-top:.55rem; padding-top:.45rem; }
     .wwm-g.open .wwm-g-stats { display:block; }
-    .wwm-s { display:flex; justify-content:space-between; gap:.5rem; font-size:.78rem; padding:.12rem 0; }
+    .wwm-s { display:flex; justify-content:space-between; gap:.5rem; font-size:var(--fs-78); padding:.12rem 0; }
     .wwm-s > span:first-child { color:var(--text-secondary); }
     .wwm-s > span:last-child { color:var(--text-primary); font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
     .wwm-s .tier { color:var(--text-muted); font-weight:400; margin-right:.35rem; }
@@ -329,12 +329,12 @@ async function renderWwm() {
   $('page-content').innerHTML = `<div id="wwm-page">
     <div class="page-header mb-2">
       <div>
-        <h1 class="page-header-title">Where Winds Meet builds</h1>
+        <h2 class="page-header-title">Where Winds Meet builds</h2>
         <p class="page-header-sub">Your builds, DPS and gear stats from the MoonStomper app. Calculate a build in the app and it appears here.</p>
       </div>
     </div>
     <div class="wwm-toolbar mb-2">
-      <label class="text-secondary" style="font-size:.82rem;display:flex;gap:.5rem;align-items:center">Sort
+      <label class="text-secondary" style="font-size:var(--fs-82);display:flex;gap:.5rem;align-items:center">Sort
         <select id="wwm-sort" class="input" style="width:auto;min-height:34px">
           <option value="dps">Highest DPS</option>
           <option value="recent">Most recent</option>

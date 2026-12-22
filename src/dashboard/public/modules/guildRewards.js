@@ -1,4 +1,4 @@
-import { $, api, State, toast } from '../core.js';
+import { $, api, State, toast, openOverlay } from '../core.js';
 import { escapeHtml } from '../js/render-safe.js';
 import { sortNewestFirst, sortSoonestFirst, campaignTimeMs } from './dateSort.js';
 import {
@@ -143,7 +143,7 @@ export async function renderGuildRewards() {
   let queuedUpload = null;
   let resumeError = '';
   let restoringUpload = false;
-  container.innerHTML = '<div class="loading-spinner-wrap"><div class="loading-spinner"></div><p>Loading guild rewards…</p></div>';
+  container.innerHTML = '<div class="loading-spinner-wrap"><div class="loading-spinner"></div><p>Loading weekly rewards…</p></div>';
 
   const nameplateRes = await api('/api/guild-rewards/nameplate');
   if (!stillActive()) return;
@@ -225,35 +225,36 @@ export async function renderGuildRewards() {
     container.innerHTML = `
       <div class="page-header">
         <div>
-          <h2 style="margin:0;">Weekly rewards</h2>
-          <p style="color:var(--text-muted);margin:4px 0 0;font-size:13px;">Step 1 of 4 — complete your player profile before uploading screenshots</p>
+          <h2 class="mp-page-title sr-only">Weekly rewards</h2>
+          <p class="mp-page-sub">Complete your player profile before uploading screenshots.</p>
         </div>
-        ${isAdmin && guildId ? '<button class="btn btn-secondary" id="gr-manage-shortcut" type="button">Open Manage &gt; Rewards</button>' : ''}
+        <div class="page-header-actions">
+          ${isAdmin && guildId ? '<button class="btn btn-secondary" id="gr-manage-shortcut" type="button">Open Manage &gt; Rewards</button>' : ''}
+        </div>
       </div>
-      ${stepperHtml(['cur', 'todo', 'todo', 'todo'])}
-      <div class="card" style="max-width:540px;">
+      <div class="card mp-narrow-card">
         <h3 class="card-header-title">Set up your player profile first</h3>
-        <p style="color:var(--text-muted);font-size:14px;margin:0 0 14px;">
+        <p class="mp-muted-copy">
           You need your <b>${escapeHtml(missingLabel)}</b> saved so we can match your weekly screenshot to your account.
-          Once saved, you'll be able to join your guild and upload screenshots right here.
+          Once saved, you can join your guild and upload screenshots right here.
         </p>
         <form id="gr-inline-profile-form">
-          <label style="display:block;margin-bottom:12px;">
-            <span style="display:block;font-weight:600;margin-bottom:4px;">In-game name (IGN)</span>
-            <input id="gr-profile-ign" class="input" type="text" maxlength="32" value="${escapeHtml(curIgn)}" placeholder="Exact name shown in Guild Members" autocomplete="nickname" required style="width:100%;">
-            <span style="display:block;color:var(--text-muted);font-size:12px;margin-top:4px;">Must match your name in your weekly screenshot.</span>
+          <label class="mp-field-label">
+            <span class="mp-field-title">In-game name (IGN)</span>
+            <input id="gr-profile-ign" class="input" type="text" maxlength="32" value="${escapeHtml(curIgn)}" placeholder="Exact name shown in Guild Members" autocomplete="nickname" required>
+            <span class="mp-field-help">Must match your name in your weekly screenshot.</span>
           </label>
-          <label style="display:block;margin-bottom:12px;">
-            <span style="display:block;font-weight:600;margin-bottom:4px;">In-game UID (10 digits)</span>
-            <input id="gr-profile-uid" class="input" type="text" inputmode="numeric" maxlength="10" value="${escapeHtml(curUid)}" placeholder="e.g. 0019608928" required style="width:100%;">
-            <span style="display:block;color:var(--text-muted);font-size:12px;margin-top:4px;">10 digits, numbers only (bottom-left of your game screen or profile card).</span>
+          <label class="mp-field-label">
+            <span class="mp-field-title">In-game UID (10 digits)</span>
+            <input id="gr-profile-uid" class="input" type="text" inputmode="numeric" maxlength="10" value="${escapeHtml(curUid)}" placeholder="e.g. 0019608928" required>
+            <span class="mp-field-help">10 digits, numbers only (bottom-left of your game screen or profile card).</span>
           </label>
-          <p id="gr-profile-err" style="color:var(--danger);font-size:13px;margin:0 0 10px;" hidden></p>
-          <button class="btn btn-primary" id="gr-profile-save" type="submit" style="width:100%;padding:12px;">Save &amp; continue</button>
+          <p id="gr-profile-err" class="field-error" hidden></p>
+          <button class="btn btn-primary mp-btn-full" id="gr-profile-save" type="submit">Save &amp; continue</button>
         </form>
-        <div style="border-top:1px solid var(--border);margin-top:16px;padding-top:12px;">
-          <p style="color:var(--text-muted);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;margin:0 0 8px;">Other options</p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <div class="mp-alt-options">
+          <p class="mp-alt-title">Other options</p>
+          <div class="mp-btn-wrap">
             <button class="btn btn-secondary" type="button" id="gr-goto-profile">Open full player card</button>
             <button class="btn btn-ghost" type="button" id="gr-profile-refresh">Already updated? Refresh</button>
           </div>
@@ -287,7 +288,7 @@ export async function renderGuildRewards() {
         return;
       }
       if (State.user) { State.user.game_username = ign; State.user.game_uid = uid; }
-      toast('Profile saved! Continuing to Guild Rewards…', 'success');
+      toast('Profile saved! Continuing to Weekly rewards…', 'success');
       if (routeStill(pageAtRender)) renderGuildRewards();
     });
     return;
@@ -302,40 +303,50 @@ export async function renderGuildRewards() {
     const pickButtonsHtml = (filter) => {
       const q = String(filter || '').trim().toLowerCase();
       const match = (g) => !q || String(g.name || '').toLowerCase().includes(q);
-      const btn = (g, suffix, primary) =>
-        `<button class="btn ${primary ? 'btn-primary' : 'btn-secondary'}" type="button" data-gr-pick="${escapeHtml(g.id)}" style="width:100%;margin:6px 0;padding:14px;">${escapeHtml(g.name)}${suffix}</button>`;
+      const row = (g, desc, btnLabel) =>
+        `<div class="gr-joinrow mp-gr-pickrow">
+          <div class="mp-gr-pickmain">
+            <span class="mp-guild-name">${escapeHtml(g.name)}</span>
+            ${desc ? `<span class="mp-field-help">${escapeHtml(desc)}</span>` : ''}
+          </div>
+          <button class="btn btn-secondary btn-sm mp-gr-rowbtn" type="button" data-gr-pick="${escapeHtml(g.id)}">${escapeHtml(btnLabel)}</button>
+        </div>`;
       const sections = [
-        [approvedGuilds, 'Accepted guilds', (g) => btn(g, g.acceptedViaLeader ? ' (you lead this guild)' : '', true)],
-        [joinedNotAccepted, 'Joined guilds — not accepted yet', (g) => btn(g, ' — needs leader approval', false)],
-        [notJoined, 'More guilds', (g) => btn(g, ' — not joined', false)],
-      ].filter(([list]) => list.some(match)).map(([list, heading, renderBtn]) =>
-        `<p style="color:var(--text-muted);font-size:13px;font-weight:700;margin:10px 0 4px;">${heading}</p>` + list.filter(match).map(renderBtn).join(''));
+        [approvedGuilds, 'Accepted guilds', (g) => row(g, g.acceptedViaLeader ? 'You lead this guild' : 'Accepted', 'Choose')],
+        [joinedNotAccepted, 'In the Discord server — not accepted yet', (g) => row(g, 'Needs leader approval', 'Choose')],
+        [notJoined, 'More guilds', (g) => row(g, 'Not joined yet', 'Choose')],
+      ].filter(([list]) => list.some(match)).map(([list, heading, renderRow]) =>
+        `<p class="mp-gr-section-label">${heading}</p><div class="gr-joinlist">` + list.filter(match).map(renderRow).join('') + '</div>');
       if (sections.length) return sections.join('');
       return q
-        ? '<p style="color:var(--text-muted);">No guilds match that name. Check the spelling, or ask your guild leader for the exact name.</p>'
-        : '<p style="color:var(--text-muted);">No guilds found automatically. Paste your Guild ID below.</p>';
+        ? '<p class="mp-muted-copy">No guilds match that name. Check the spelling, or ask your guild leader for the exact name.</p>'
+        : '<p class="mp-muted-copy">No guilds found automatically. Paste your Guild ID below.</p>';
     };
     container.innerHTML = `
-      <div class="page-header"><div>
-        <h2 style="margin:0;">Guild Rewards</h2>
-        <p style="color:var(--text-muted);margin:4px 0 0;">Upload your weekly screenshot to earn this week's rewards.</p>
-      </div></div>
+      <div class="page-header">
+        <div>
+          <h2 class="mp-page-title sr-only">Weekly rewards</h2>
+          <p class="mp-page-sub">Upload your weekly screenshot to earn this week's rewards.</p>
+        </div>
+        <div class="page-header-actions">
+        </div>
+      </div>
       ${stepperHtml(['cur', 'todo', 'todo', 'todo'])}
       <div class="card">
         <h3 class="card-header-title">Find your guild</h3>
-        <p style="color:var(--text-muted);font-size:13px;">Search by name. An admin approves new members, usually within a day. This becomes your main guild.</p>
-        <label style="display:block;margin:12px 0 8px;">Guild name
-          <input id="gr-guild-search" class="input" type="search" placeholder="Search detected guilds by name" autocomplete="off" style="width:100%;" aria-describedby="gr-guild-search-help">
-          <span id="gr-guild-search-help" style="color:var(--text-muted);font-size:12px;">Not sure? Ask your guild leader for the exact name.</span>
+        <p class="mp-muted-copy">Search by name. An admin approves new members, usually within a day. This becomes your main guild.</p>
+        <label class="mp-field-label">Guild name
+          <input id="gr-guild-search" class="input" type="search" placeholder="Search guilds by name" autocomplete="off" aria-describedby="gr-guild-search-help">
+          <span id="gr-guild-search-help" class="mp-field-help">Not sure? Ask your guild leader for the exact name.</span>
         </label>
         <div id="gr-guild-list">${pickButtonsHtml('')}</div>
-        <div style="margin-top:12px;">
-          <label style="display:block;margin:12px 0 8px;">Guild ID
-            <input id="gr-guild-input2" class="input" type="text" inputmode="numeric" placeholder="Paste guild ID" style="width:100%;" aria-describedby="gr-guild-id-help">
-            <span id="gr-guild-id-help" style="color:var(--text-muted);font-size:12px;">No guild in the list? Paste its numeric Guild ID instead.</span>
+        <div class="mp-gr-manual">
+          <label class="mp-field-label">Guild ID
+            <input id="gr-guild-input2" class="input" type="text" inputmode="numeric" placeholder="Paste guild ID" aria-describedby="gr-guild-id-help">
+            <span id="gr-guild-id-help" class="mp-field-help">No guild in the list? Paste its numeric Guild ID instead.</span>
           </label>
-          <p id="gr-guild-manual-err" role="alert" style="color:var(--danger);font-size:13px;margin:0 0 8px;" hidden>Enter a guild ID to continue.</p>
-          <button class="btn btn-primary" id="gr-guild-manual" type="button" style="width:100%;padding:12px;">Continue with this guild</button>
+          <p id="gr-guild-manual-err" role="alert" class="field-error" hidden>Enter a guild ID to continue.</p>
+          <button class="btn btn-primary mp-btn-full" id="gr-guild-manual" type="button">Continue with this guild</button>
         </div>
       </div>`;
     const selectMain = async (id) => {
@@ -384,19 +395,18 @@ export async function renderGuildRewards() {
   const currentGuildName = userGuilds.find((g) => g.id === String(guildId))?.name
     || guildOptions.find((g) => g.id === guildId)?.name
     || `•••${String(guildId).slice(-4)}`;
-  const guildPicker = `<span id="gr-guild-chip" style="font-weight:700;font-size:16px;">Guild: ${escapeHtml(currentGuildName)}</span>
-    <button class="btn btn-secondary" id="gr-guild-change" type="button">Change</button>`;
+  const guildPicker = `<span id="gr-guild-chip" class="mp-gr-guild-chip">Guild: ${escapeHtml(currentGuildName)}</span>
+    <button class="btn btn-secondary btn-sm" id="gr-guild-change" type="button">Change guild</button>`;
 
   container.innerHTML = `
-    <div class="page-header">
+    <div class="page-header mp-gr-header">
       <div>
-        <p style="color:var(--text-muted);margin:0;font-size:13px;">${escapeHtml(currentGuildName)}</p>
-        <h2 style="margin:2px 0 0;">Weekly rewards</h2>
-        <p id="gr-week-close" style="color:var(--warning);margin:6px 0 0;font-size:14px;font-weight:600;">Loading week close…</p>
+        <h2 class="mp-page-title sr-only">Weekly rewards</h2>
+        <p id="gr-week-close" class="mp-gr-deadline">Loading week close…</p>
       </div>
-      <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
+      <div class="mp-gr-header-actions">
         ${guildPicker}
-        ${isAdmin && !manageMode ? '<button class="btn btn-secondary" id="gr-manage-btn" type="button">Open Manage &gt; Rewards</button>' : ''}
+        ${isAdmin && !manageMode ? '<button class="btn btn-secondary btn-sm" id="gr-manage-btn" type="button">Open Manage &gt; Rewards</button>' : ''}
       </div>
     </div>
 
@@ -405,12 +415,12 @@ export async function renderGuildRewards() {
     <div class="gr-layout">
       <div class="card">
         <h3 class="card-header-title">Your score</h3>
-        <div id="gr-score-body"><p style="color:var(--text-muted);">Loading…</p></div>
+        <div id="gr-score-body"><p class="mp-muted-copy">Loading…</p></div>
       </div>
 
       <div class="card">
         <h3 class="card-header-title">Rewards</h3>
-        <div id="gr-campaigns"><p style="color:var(--text-muted);">Loading rewards…</p></div>
+        <div id="gr-campaigns"><p class="mp-muted-copy">Loading rewards…</p></div>
       </div>
     </div>
     <input id="gr-file-persistent" type="file" accept="image/*" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;" aria-hidden="true" tabindex="-1">
@@ -585,10 +595,10 @@ export async function renderGuildRewards() {
     if (!list.length) return '';
     return `<div class="gr-joinlist">${list.map((g) => {
       const st = g.membershipStatus;
-      const label = st === 'pending' ? 'Waiting for leader' : st === 'rejected' ? 'Ask again' : 'Ask to join';
+      const label = st === 'pending' ? 'Waiting' : st === 'rejected' ? 'Ask again' : 'Ask to join';
       const hint = st === 'pending' ? ' title="A guild leader has not reviewed your request yet."' : '';
-      return `<div class="gr-joinrow"><span>${escapeHtml(g.name)}</span>
-        <button class="btn btn-secondary" type="button" data-gr-joinid="${escapeHtml(g.id)}"${st === 'pending' ? ' disabled' : ''}${hint}>${label}</button></div>`;
+      return `<div class="gr-joinrow mp-gr-joinrow"><span class="mp-guild-name">${escapeHtml(g.name)}</span>
+        <button class="btn btn-secondary btn-sm mp-gr-rowbtn" type="button" data-gr-joinid="${escapeHtml(g.id)}"${st === 'pending' ? ' disabled' : ''}${hint}>${label}</button></div>`;
     }).join('')}</div>`;
   }
   async function requestMembershipFor(id) {
@@ -601,74 +611,79 @@ export async function renderGuildRewards() {
     if (String(id) === String(guildId)) renderGuildRewards(); else renderSteps();
   }
 
-  // One checklist that always says what to do next. Each step reuses the
-  // existing forms/handlers below; this only guides and triggers them.
+  // Single step counter matching REWARD_STEPS (1 Join guild -> 2 Prepare -> 3 Upload -> 4 Claim).
   function renderSteps() {
     const host = $('gr-steps');
     if (!host) return;
-    const nameDone = Boolean(nameplate.ign && nameplate.uid);
     const pending = membership.status === 'pending';
+    const tipsSeenNow = localStorage.getItem(TIPS_SEEN_KEY) === '1';
     const hasActiveClaim = myClaims.some((cl) => ['not_eligible', 'applied', 'reserved', 'pending_confirmation', 'waitlisted', 'distributed', 'received'].includes(cl.status));
     const openCount = (cachedCampaignData.open || []).length;
-    const steps = [];
-    steps.push({
-      title: 'Name and UID on your player card',
-      state: nameDone ? 'done' : 'now',
-      hint: nameDone ? escapeHtml(nameplate.ign) : 'Taken from your player card. Fill it in there once.',
-      action: nameDone ? null : { label: 'Open player card', id: 'name' },
-    });
-    steps.push({
-      title: 'Join this guild',
-      state: isApproved ? 'done' : !nameDone ? 'todo' : pending ? 'wait' : 'now',
-      hint: isApproved ? 'You are accepted.'
-        : pending ? 'Request sent. A guild leader has to accept you. This page updates by itself.'
-          : membership.status === 'rejected' ? 'Your last request was declined. You can ask again.'
-            : 'A leader accepts you once. Then you can upload and reserve.',
-      action: !isApproved && nameDone && !joinCandidates().length ? (pending ? { label: 'Check again', id: 'refresh' } : { label: 'Ask to join', id: 'join' }) : null,
-      extra: !isApproved && nameDone ? joinListHtml() : '',
-    });
-    steps.push({
-      title: 'Upload your screenshot',
-      state: hasScoreNow ? 'done' : !isApproved ? 'todo' : 'now',
-      hint: hasScoreNow ? 'Your points are saved.'
-        : scoreReport && ['awaiting_confirm', 'flagged'].includes(scoreReport.status) ? 'Check your result below, then press Correct, submit.'
-          : 'The guild members page, full screen. We read your points from it.',
-      action: !hasScoreNow && isApproved && !scoreReport ? { label: 'Choose screenshot', id: 'upload' } : null,
-    });
-    let s4;
-    if (hasActiveClaim) s4 = { state: 'done', hint: 'Your choices are on the list. See the Rewards card.' };
-    else if (!openCount) s4 = { state: 'todo', hint: isAdmin ? 'No reward is open. Use Manage rewards, add a reward, then Close week.' : 'No reward is open yet. A leader adds them.' };
-    else if (!hasScoreNow) s4 = { state: 'todo', hint: 'Upload your screenshot first.' };
-    else s4 = { state: 'now', hint: 'Press Reserve on a reward you qualify for. If it says the week is not closed yet, a leader still has to close it.' };
-    steps.push({ title: 'Reserve a reward', ...s4 });
-    // R1: the shared stepper is always visible; the checklist below it
-    // keeps the existing guidance and actions.
-    const tipsSeenNow = localStorage.getItem(TIPS_SEEN_KEY) === '1';
-    const stepper = stepperHtml(rewardStepperStates({
+    const states = rewardStepperStates({
       approved: isApproved,
       pending,
       rejected: membership.status === 'rejected',
       tipsSeen: tipsSeenNow,
       hasScore: hasScoreNow,
       hasClaim: hasActiveClaim,
-    }));
-    if (steps.every((x) => x.state === 'done')) { host.innerHTML = stepper; return; }
-    const nowIdx = steps.findIndex((x) => x.state === 'now' || x.state === 'wait');
-    host.innerHTML = `${stepper}<div class="card gr-setup"><h3 class="card-header-title">Get your reward in 4 steps</h3>${steps.map((x, i) => `
-      <div class="gr-sstep ${x.state}${i === nowIdx ? ' current' : ''}">
-        <span class="gr-snum">${x.state === 'done' ? '✓' : i + 1}</span>
+    });
+    if (states.every((st) => st === 'done')) {
+      host.innerHTML = stepperHtml(states);
+      return;
+    }
+    const candidates = !isApproved ? joinCandidates() : [];
+    const stepMeta = [
+      {
+        title: 'Join guild',
+        hint: isApproved ? 'You are accepted.'
+          : pending ? 'Request sent. A guild leader has to accept you. This page updates by itself.'
+            : membership.status === 'rejected' ? 'Your last request was declined. You can ask again.'
+              : 'A leader accepts you once. Then you can upload and claim.',
+        action: !isApproved && !candidates.length ? (pending ? { label: 'Check again', id: 'refresh' } : { label: 'Ask to join', id: 'join' }) : null,
+        extra: !isApproved ? joinListHtml() : '',
+      },
+      {
+        title: 'Prepare',
+        hint: tipsSeenNow || hasScoreNow
+          ? 'Screenshot tips ready.'
+          : 'Open the in-game Guild Roster page full screen so your name and points are visible.',
+        action: null,
+        extra: '',
+      },
+      {
+        title: 'Upload',
+        hint: hasScoreNow ? 'Your points are saved.'
+          : scoreReport && ['awaiting_confirm', 'flagged'].includes(scoreReport.status) ? 'Check your result below, then press Correct, submit.'
+            : 'Choose your Guild Roster screenshot and send it for checking.',
+        action: !hasScoreNow && isApproved && !scoreReport ? { label: 'Choose screenshot', id: 'upload' } : null,
+        extra: '',
+      },
+      {
+        title: 'Claim',
+        hint: hasActiveClaim ? 'Your choices are on the list. See the Rewards card.'
+          : !openCount ? (isAdmin ? 'No reward is open. Use Manage rewards, add a reward, then Close week.' : 'No reward is open yet. A leader adds them.')
+            : !hasScoreNow ? 'Upload your screenshot first.'
+              : 'Pick a reward you qualify for in the Rewards card.',
+        action: null,
+        extra: '',
+      },
+    ];
+    host.innerHTML = `<div class="card gr-setup mp-gr-steps-card" aria-label="Progress"><h3 class="card-header-title">Get your reward in 4 steps</h3>${stepMeta.map((x, i) => {
+      const st = states[i] || 'todo';
+      const rowCls = st === 'done' ? 'done' : st === 'cur' ? (pending && i === 0 ? 'wait current' : 'now current') : st === 'blocked' ? 'is-blocked current' : 'todo';
+      return `
+      <div class="gr-sstep ${rowCls}"${st === 'cur' ? ' aria-current="step"' : ''}>
+        <span class="gr-snum">${st === 'done' ? '✓' : i + 1}</span>
         <div class="gr-sbody"><b>${escapeHtml(x.title)}</b><div class="gr-muted">${x.hint}</div>${x.extra || ''}</div>
-        ${x.action ? `<button class="btn ${i === nowIdx ? 'btn-primary' : 'btn-secondary'}" type="button" data-gr-step="${x.action.id}">${escapeHtml(x.action.label)}</button>` : ''}
-      </div>`).join('')}</div>`;
+        ${x.action ? `<button class="btn ${st === 'cur' ? 'btn-primary' : 'btn-secondary'} btn-sm" type="button" data-gr-step="${x.action.id}">${escapeHtml(x.action.label)}</button>` : ''}
+      </div>`;
+    }).join('')}</div>`;
     host.querySelectorAll('[data-gr-joinid]').forEach((b) => b.addEventListener('click', () => requestMembershipFor(b.getAttribute('data-gr-joinid'))));
     host.querySelectorAll('[data-gr-step]').forEach((b) => b.addEventListener('click', () => {
       const id = b.getAttribute('data-gr-step');
-      if (id === 'name') window.navigate?.('user-profile');
-      else if (id === 'join') requestMembership();
+      if (id === 'join') requestMembership();
       else if (id === 'refresh') renderGuildRewards();
-      else if (id === 'upload') {
-        openFilePicker();
-      }
+      else if (id === 'upload') openFilePicker();
     }));
   }
 
@@ -790,11 +805,14 @@ export async function renderGuildRewards() {
         }
       } else {
         const rejectReason = membership.review_reason || membership.reason || '';
+        const hasJoinRowForCurrent = joinCandidates().some((g) => String(g.id) === String(guildId));
         body.innerHTML = `
           ${membership.status === 'rejected'
-            ? `<p style="color:var(--danger);font-size:13px;"><b>${escapeHtml(currentGuildName)} declined your request.</b>${rejectReason ? `<br>Reason from the admin: "${escapeHtml(rejectReason)}"` : '<br>Check your in-game name on your player card, then request to join again.'}</p>`
-            : '<p style="margin:0 0 6px;"><b>Join this guild before uploading screenshots.</b></p><p style="color:var(--text-muted);font-size:13px;">Once a guild leader approves your request, the <b>Upload screenshot</b> button will unlock right here.</p>'}
-          <button class="btn btn-primary" id="gr-request-membership" type="button" style="width:100%;padding:12px;">${membership.status === 'rejected' ? 'Request to join again' : 'Ask to join this guild'}</button>`;
+            ? `<p class="field-error"><b>${escapeHtml(currentGuildName)} declined your request.</b>${rejectReason ? `<br>Reason from the admin: "${escapeHtml(rejectReason)}"` : '<br>Check your in-game name on your player card, then request to join again.'}</p>`
+            : '<p class="mp-score-lead"><b>Join this guild before uploading screenshots.</b></p><p class="mp-muted-copy">Once a guild leader approves your request, screenshot upload will unlock right here.</p>'}
+          ${hasJoinRowForCurrent
+            ? '<p class="mp-field-help">Use <b>Ask to join</b> in step 1 above.</p>'
+            : `<button class="btn btn-primary mp-btn-full" id="gr-request-membership" type="button">${membership.status === 'rejected' ? 'Request to join again' : 'Ask to join this guild'}</button>`}`;
         $('gr-request-membership')?.addEventListener('click', requestMembership);
       }
       return;
@@ -880,7 +898,7 @@ export async function renderGuildRewards() {
       ['Position', myWeekly.position], ['Level', myWeekly.level],
     ].filter(([, v]) => v !== null && v !== undefined && v !== '') : [];
     const cardHtml = cardRows.length
-      ? `<div style="margin:0 0 12px;">${cardRows.map(([k, v]) => `<div style="display:flex;justify-content:space-between;gap:12px;padding:.3rem 0;border-top:1px solid var(--border);font-size:.85rem"><span class="text-muted">${escapeHtml(k)}</span><b>${escapeHtml(String(v))}</b></div>`).join('')}</div>`
+      ? `<div style="margin:0 0 12px;">${cardRows.map(([k, v]) => `<div style="display:flex;justify-content:space-between;gap:12px;padding:.3rem 0;border-top:1px solid var(--border);font-size:var(--fs-85)"><span class="text-muted">${escapeHtml(k)}</span><b>${escapeHtml(String(v))}</b></div>`).join('')}</div>`
       : '';
     // R2: tips before picking (remembered), then a local pick only.
     // Nothing is sent until "Send for checking" (G2).
@@ -1444,47 +1462,47 @@ export async function renderGuildRewards() {
   }
 
   function openGuildPicker() {
-    const overlay = document.createElement('div');
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(var(--rgb-black), .72);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:18px;';
-    const card = document.createElement('div');
-    card.style.cssText = 'background:var(--bg-raised);border:1px solid var(--border);border-radius:12px;padding:18px;max-width:520px;width:100%;margin-top:8vh;';
     const approvedGuilds = userGuilds.filter((g) => g.approved);
     const joinedNotAccepted = userGuilds.filter((g) => !g.approved && g.joined);
     const notJoined = userGuilds.filter((g) => !g.approved && !g.joined);
-    const pickBtn = (g, suffix, primary) =>
-      `<button class="btn ${primary ? 'btn-primary' : 'btn-secondary'}" type="button" data-gr-pick="${escapeHtml(g.id)}" style="width:100%;margin:6px 0;padding:14px;">${escapeHtml(g.name)}${suffix}</button>`;
-    card.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
-        <h3 style="margin:0;">Choose your guild</h3>
-        <button class="btn btn-secondary" type="button" data-gr-close-picker>Close</button>
-      </div>
-      <p style="color:var(--text-muted);font-size:13px;">This becomes your main guild. If you are not accepted there yet, that guild's leader needs to approve you first.</p>
-      <label style="display:block;margin:12px 0 8px;">Search by name
-        <input id="gr-picker-search" class="input" type="search" placeholder="Search guilds by name" autocomplete="off" style="width:100%;">
+    const pickRow = (g, desc, btnLabel) =>
+      `<div class="gr-joinrow mp-gr-pickrow" data-gr-pick-row data-name="${escapeHtml(String(g.name || '').toLowerCase())}">
+        <div class="mp-gr-pickmain">
+          <span class="mp-guild-name">${escapeHtml(g.name)}</span>
+          ${desc ? `<span class="mp-field-help">${escapeHtml(desc)}</span>` : ''}
+        </div>
+        <button class="btn btn-secondary btn-sm mp-gr-rowbtn" type="button" data-gr-pick="${escapeHtml(g.id)}">${escapeHtml(btnLabel)}</button>
+      </div>`;
+    const bodyHtml = `
+      <p class="mp-muted-copy">This becomes your main guild. If you are not accepted there yet, that guild's leader needs to approve you first.</p>
+      <label class="mp-field-label">Search by name
+        <input id="gr-picker-search" class="input" type="search" placeholder="Search guilds by name" autocomplete="off">
       </label>
-      ${approvedGuilds.length ? '<p style="font-weight:700;font-size:13px;margin:12px 0 4px;">Accepted guilds</p>' + approvedGuilds.map((g) => pickBtn(g, g.acceptedViaLeader ? ' (you lead this guild)' : '', true)).join('') : ''}
-      ${joinedNotAccepted.length ? '<p style="font-weight:700;font-size:13px;margin:12px 0 4px;">Joined guilds — not accepted yet</p>' + joinedNotAccepted.map((g) => pickBtn(g, ' — needs leader approval', false)).join('') : ''}
-      ${notJoined.length ? '<p style="font-weight:700;font-size:13px;margin:12px 0 4px;">More guilds</p>' + notJoined.map((g) => pickBtn(g, ' — not joined', false)).join('') : ''}
-      ${!userGuilds.length ? '<p style="color:var(--text-muted);">No guilds found automatically. Paste a Guild ID below.</p>' : ''}
-      <label style="display:block;margin:12px 0 8px;">Guild ID
-        <input id="gr-picker-input" class="input" type="text" inputmode="numeric" placeholder="Paste guild ID" style="width:100%;">
-      </label>
-      <p id="gr-picker-manual-err" role="alert" style="color:var(--danger);font-size:13px;margin:0 0 8px;" hidden>Enter a guild ID to continue.</p>
-      <button class="btn btn-primary" type="button" data-gr-picker-manual style="width:100%;padding:12px;">Continue with this guild</button>`;
-    overlay.appendChild(card);
-    document.body.appendChild(overlay);
-    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
-    const close = () => { document.removeEventListener('keydown', onKey); overlay.remove(); };
-    document.addEventListener('keydown', onKey);
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
-    card.querySelector('[data-gr-close-picker]')?.addEventListener('click', close);
+      ${approvedGuilds.length ? '<p class="mp-gr-section-label">Accepted guilds</p><div class="gr-joinlist">' + approvedGuilds.map((g) => pickRow(g, g.acceptedViaLeader ? 'You lead this guild' : 'Accepted', 'Choose')).join('') + '</div>' : ''}
+      ${joinedNotAccepted.length ? '<p class="mp-gr-section-label">In the Discord server — not accepted yet</p><div class="gr-joinlist">' + joinedNotAccepted.map((g) => pickRow(g, 'Needs leader approval', 'Choose')).join('') + '</div>' : ''}
+      ${notJoined.length ? '<p class="mp-gr-section-label">More guilds</p><div class="gr-joinlist">' + notJoined.map((g) => pickRow(g, 'Not joined yet', 'Choose')).join('') + '</div>' : ''}
+      ${!userGuilds.length ? '<p class="mp-muted-copy">No guilds found automatically. Paste a Guild ID below.</p>' : ''}
+      <div class="mp-gr-manual">
+        <label class="mp-field-label">Guild ID
+          <input id="gr-picker-input" class="input" type="text" inputmode="numeric" placeholder="Paste guild ID">
+        </label>
+        <p id="gr-picker-manual-err" role="alert" class="field-error" hidden>Enter a guild ID to continue.</p>
+        <button class="btn btn-primary mp-btn-full" type="button" data-gr-picker-manual>Continue with this guild</button>
+      </div>`;
+    const handle = openOverlay({
+      title: 'Choose your guild',
+      bodyHtml,
+      cancelLabel: 'Close',
+      initialFocus: '#gr-picker-search',
+    });
+    const card = handle.element;
     const selectMain = async (id) => {
       guildId = String(id);
       State.currentGuildId = guildId;
       localStorage.setItem('moonstomper_guild', guildId);
       localStorage.setItem('gr_guild_id', guildId);
       await api('/api/guild-rewards/main-guild', { method: 'POST', body: JSON.stringify({ guildId }) });
-      close();
+      handle.close(true);
       if (routeStill(pageAtRender)) renderGuildRewards();
     };
     card.querySelectorAll('[data-gr-pick]').forEach((b) => {
@@ -1492,8 +1510,8 @@ export async function renderGuildRewards() {
     });
     card.querySelector('#gr-picker-search')?.addEventListener('input', (e) => {
       const q = String(e.target.value || '').trim().toLowerCase();
-      card.querySelectorAll('[data-gr-pick]').forEach((b) => {
-        b.style.display = !q || b.textContent.toLowerCase().includes(q) ? '' : 'none';
+      card.querySelectorAll('[data-gr-pick-row]').forEach((row) => {
+        row.hidden = Boolean(q && !(row.getAttribute('data-name') || '').includes(q));
       });
     });
     card.querySelector('[data-gr-picker-manual]')?.addEventListener('click', () => {

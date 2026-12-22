@@ -82,15 +82,13 @@ function targetFor(row) {
 
 function updateUnreadBadge(count) {
   unreadCount = Math.max(0, Number(count) || 0);
-  document.querySelectorAll('.nav-item[data-page="notifications"], .nav-item[data-page="user-notifications"], .nav-item[data-page="me"]').forEach((node) => {
-    if (node.dataset.page === 'me') return; // Me hub carries its own summary
+  document.querySelectorAll('[data-unread-badge]').forEach((node) => {
     let badge = node.querySelector('.mn-unread-badge');
     if (!unreadCount) { if (badge) badge.remove(); return; }
     if (!badge) {
       badge = document.createElement('span');
       badge.className = 'mn-unread-badge';
-      const label = node.querySelector('.nav-label') || node;
-      label.appendChild(badge);
+      node.appendChild(badge);
     }
     badge.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
     badge.setAttribute('aria-label', `${unreadCount} unread notifications`);

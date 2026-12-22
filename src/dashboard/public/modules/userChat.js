@@ -20,7 +20,7 @@ var _skipTyping = null;
 async function renderUserChat(target, options = {}) {
   const host = target && target.nodeType === 1 ? target : null;
   if (host) {
-    host.innerHTML = '<p class="help" role="status">Loading assistant...</p>';
+    host.innerHTML = '<p class="help" role="status">Loading AI assistant...</p>';
   } else {
     setLoading();
   }
@@ -28,7 +28,7 @@ async function renderUserChat(target, options = {}) {
   const navSignal = getNavigationSignal();
   const data = await api('/api/user/chat/history');
   if (!data) {
-    if (host) host.innerHTML = '<p class="help" role="alert">The assistant could not load. Please retry.</p>';
+    if (host) host.innerHTML = '<p class="help" role="alert">The AI assistant could not load. Please retry.</p>';
     return;
   }
 
@@ -74,7 +74,7 @@ async function renderUserChat(target, options = {}) {
         <div class="chat-bot-info">
           <div class="chat-avatar-large"><i data-lucide="bot"></i></div>
           <div>
-            <div class="chat-bot-name">MoonStomper AI</div>
+            <div class="chat-bot-name">AI assistant</div>
             <div class="chat-bot-status">
               <span class="status-dot online"></span>
               Online & ready to chat
@@ -90,14 +90,14 @@ async function renderUserChat(target, options = {}) {
             </select>
             ${isContributor ? '' : '<span class="help muted" style="font-size:var(--fs-80)">Contribute to unlock model selection</span>'}
           </div>
-          <button type="button" id="chat-memories-btn" class="btn btn-secondary btn-sm" title="Open AI memories">
+          <button type="button" id="chat-memories-btn" class="btn btn-secondary btn-sm" title="Open AI assistant memories">
             <i data-lucide="brain" class="icon-sm"></i> Memories
           </button>
           <button type="button" id="chat-regenerate-btn" class="btn btn-secondary btn-sm" title="Generate the last answer again">
             <i data-lucide="refresh-cw" class="icon-sm"></i> Regenerate
           </button>
-          <button id="clear-chat-btn" class="btn-clear-chat btn btn-secondary btn-sm">
-            <i data-lucide="trash-2" class="icon-sm"></i> Clear History
+          <button type="button" id="clear-chat-btn" class="btn-clear-chat btn btn-ghost btn-sm" aria-label="Clear history" title="Clear history">
+            <i data-lucide="trash-2" class="icon-sm"></i> Clear history
           </button>
         </div>
       </div>
@@ -115,13 +115,13 @@ async function renderUserChat(target, options = {}) {
       </div>
 
       <form id="chat-input-form" class="chat-input-wrap">
-        <label class="sr-only" for="chat-mode-select">Assistant mode</label>
-        <select id="chat-mode-select" class="wuxia-input-select" aria-label="Assistant mode">
+        <label class="sr-only" for="chat-mode-select">AI assistant mode</label>
+        <select id="chat-mode-select" class="wuxia-input-select" aria-label="AI assistant mode">
           <option value="chat">Chat</option>
           <option value="wiki">Wiki guide search</option>
         </select>
-        <label class="sr-only" for="chat-input">Message the assistant</label>
-        <input type="text" id="chat-input" placeholder="Message MoonStomper..." autocomplete="off" required />
+        <label class="sr-only" for="chat-input">Message AI assistant</label>
+        <input type="text" id="chat-input" placeholder="Message AI assistant..." autocomplete="off" required />
         <button type="button" id="chat-stop-btn" class="chat-send-btn chat-stop-btn" title="Stop generating" style="display:none" aria-label="Stop generating">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>
         </button>

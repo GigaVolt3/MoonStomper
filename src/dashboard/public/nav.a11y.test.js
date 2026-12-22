@@ -209,9 +209,10 @@ describe('SH2 shell: five destinations, bottom bar / rail / sidebar', () => {
 
   it('renders only top-level sidebar links and keeps the whole-sidebar collapse', () => {
     expect(app).toContain("nav-destinations");
-    expect(app).toContain('for (const item of destinations) destGroup.appendChild(sidebarDestination(item));');
+    expect(app).toContain('for (const item of destinations.filter((d) => d.id !== \'me\')) destGroup.appendChild(sidebarDestination(item));');
+    expect(html).toContain('id="sidebar-user" data-click="app.navigate" data-page="me"');
+    expect(html).toContain('id="topbar-account" data-click="app.navigate" data-page="me"');
     expect(app).toContain('for (const item of entries) sectionGroup.appendChild(sidebarDestination(item));');
-    expect(app).toContain("menuBtn.id = 'mobile-menu-btn'");
     expect(app).not.toContain("el('div', 'nav-children')");
     expect(app).not.toContain('nav-section-toggle');
     expect(app).not.toContain('getNavSectionState');

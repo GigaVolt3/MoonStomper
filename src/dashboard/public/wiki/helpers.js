@@ -1,4 +1,57 @@
 import { escapeHtml } from '../js/render-safe.js';
+import { enhanceOverlay } from '../js/overlay.js';
+
+export function wikiInitIcons(root) {
+  try {
+    if (typeof window !== 'undefined' && window.lucide && typeof window.lucide.createIcons === 'function') {
+      window.lucide.createIcons({ root: root || document.body });
+    }
+  } catch {}
+}
+
+export function wikiParseTags(tags) {
+  if (Array.isArray(tags)) {
+    return tags.map(function(t) { return String(t == null ? '' : t).trim(); }).filter(Boolean);
+  }
+  var raw = String(tags == null ? '' : tags).trim();
+  if (!raw) return [];
+  if (raw.charAt(0) === '[') {
+    try {
+      var parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map(function(t) { return String(t == null ? '' : t).trim(); }).filter(Boolean);
+      }
+    } catch {}
+  }
+  return raw.split(',').map(function(t) { return t.trim(); }).filter(Boolean);
+}
+
+export function wikiAttachOverlay(overlay, panel, onClose) {
+  if (!overlay) return function() {};
+  var target = panel || overlay.firstElementChild || overlay;
+  var closed = false;
+  var cleanup = function() {};
+  function close() {
+    if (closed) return;
+    closed = true;
+    cleanup();
+    if (typeof onClose === 'function') onClose();
+    if (overlay.isConnected) overlay.remove();
+  }
+  cleanup = enhanceOverlay(target, close);
+  overlay._wikiClose = close;
+  overlay.addEventListener('click', function(e) {
+    if (e.target === overlay) close();
+  });
+  return close;
+}
+
+export function wikiCloseOverlay(idOrEl) {
+  var el = typeof idOrEl === 'string' ? document.getElementById(idOrEl) : idOrEl;
+  if (!el) return;
+  if (typeof el._wikiClose === 'function') el._wikiClose();
+  else el.remove();
+}
 
 export function wikiSlug(text) {
   return String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');

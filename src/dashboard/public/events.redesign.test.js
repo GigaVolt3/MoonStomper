@@ -52,12 +52,12 @@ describe('EVT-1 events list + tournaments view', () => {
 
   it('shows all eight registration/event status badges', () => {
     for (const label of [
-      'Not registered',
+      'Not signed up',
       'Pending approval',
       'Waitlist',
       'Tentative',
       'Declined',
-      'Missed',
+      'Did not join',
       'Paused'
     ]) {
       expect(src).toContain(`>${label}<`);

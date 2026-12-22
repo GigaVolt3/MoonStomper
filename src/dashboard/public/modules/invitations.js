@@ -165,7 +165,7 @@ function renderPage(data) {
         <h2 id="inv-mine">Your guild requests</h2>
         ${mine.length
           ? `<div class="me-list" role="list">${mine.map(myRequestRow).join('')}</div>`
-          : emptyBlock('No guild requests', 'Find a guild in Me > My guild and send a join request.', 'Find a guild', 'me-guild')}
+          : emptyBlock('No guild requests', 'Find a guild in Guild > My guild and send a join request.', 'Find a guild', 'me-guild')}
       </section>
 
       <details class="me-card me-details">

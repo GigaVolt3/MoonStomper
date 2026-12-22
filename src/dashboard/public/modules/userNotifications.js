@@ -178,6 +178,30 @@ function dismissNotification(id) {
   arm();
 }
 
+function formatNotifMessage(raw) {
+  const text = String(raw || '');
+  if (!text) return '';
+  return text.replace(/https?:\/\/[^\s<>'"]+/gi, (url) => {
+    const clean = url.replace(/[.,);!?]+$/, '');
+    const trail = url.slice(clean.length);
+    let parsed = null;
+    try { parsed = new URL(clean); } catch {}
+    const host = (parsed?.hostname || '').toLowerCase();
+    const path = (parsed?.pathname || '').toLowerCase();
+    const isImageExt = /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/i.test(path);
+    const isImageCdn = /(^|\.)(cdn\.discordapp\.com|media\.discordapp\.net|images-ext-\d+\.discordapp\.net|i\.imgur\.com|imgur\.com)$/.test(host)
+      && (isImageExt || path.includes('/attachments/') || path.includes('/external/') || path.includes('/avatars/'));
+    if (isImageExt || isImageCdn) return `Image${trail}`;
+    if (clean.length > 42) {
+      const shortPath = parsed && parsed.pathname && parsed.pathname !== '/'
+        ? parsed.pathname.slice(0, 18) + (parsed.pathname.length > 18 ? '…' : '')
+        : '';
+      return `${host || clean.slice(0, 24)}${shortPath || '…'}${trail}`;
+    }
+    return clean + trail;
+  });
+}
+
 function renderInboxBody() {
   updateUnreadChip();
   const rows = sortNewestFirst(
@@ -198,16 +222,21 @@ function renderInboxBody() {
       const unread = !row.isRead;
       const target = targetFor(row);
       const title = row.title || label || 'Notification';
+      const bodyText = formatNotifMessage(row.message || '');
       return `<div class="me-notif-row ${unread ? 'is-unread' : ''}" data-notif-row="${escHtml(String(row.id))}">
-        <span class="me-avatar me-avatar-sm" aria-hidden="true"><i data-lucide="${unread ? 'bell' : 'bell-off'}"></i></span>
-        <span class="me-row-main">
-          <span class="me-row-title">${escHtml(title)}</span>
-          <span class="me-row-desc">${escHtml(row.message || '')}${row.createdAt ? ` &middot; ${escHtml(timeAgo(row.createdAt))}` : ''}</span>
-        </span>
-        ${unread ? '<span class="me-unread-dot" aria-hidden="true"></span><span class="chip chip-danger">Unread</span>' : '<span class="chip">Read</span>'}
+        <div class="me-notif-top">
+          <span class="me-avatar me-avatar-sm" aria-hidden="true"><i data-lucide="${unread ? 'bell' : 'bell-off'}"></i></span>
+          <span class="me-row-main">
+            <span class="me-notif-title-row">
+              <span class="me-row-title">${escHtml(title)}</span>
+              ${unread ? '<span class="me-unread-dot" aria-hidden="true"></span><span class="chip chip-danger">Unread</span>' : '<span class="chip">Read</span>'}
+            </span>
+            <span class="me-row-desc me-notif-desc">${escHtml(bodyText)}${row.createdAt ? ` &middot; ${escHtml(timeAgo(row.createdAt))}` : ''}</span>
+          </span>
+        </div>
         <span class="me-notif-actions">
           <button type="button" class="btn btn-secondary btn-sm" data-notif-open="${escHtml(String(row.id))}" ${target ? '' : 'disabled title="This notification has no page to open" aria-label="Open (no destination) ' + escHtml(title) + '"'}>Open</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-notif-more="${escHtml(String(row.id))}" aria-haspopup="menu" aria-label="More actions for ${escHtml(title)}">&#8943; More</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-notif-more="${escHtml(String(row.id))}" aria-haspopup="menu" aria-label="More actions for ${escHtml(title)}"><i data-lucide="more-horizontal" aria-hidden="true"></i> More</button>
         </span>
       </div>`;
     }).join('')
@@ -222,7 +251,7 @@ function renderInboxBody() {
     <div class="me-tabs" role="tablist" aria-label="Notification filter">
       ${tabs.map(([id, label]) => `<button type="button" role="tab" aria-selected="${inboxTab === id}" data-ntab="${id}">${label}</button>`).join('')}
     </div>
-    <div class="me-notif-actions">
+    <div class="me-notif-actions me-inbox-tools">
       <button type="button" class="btn btn-secondary" id="notif-mark-all" ${inboxUnread ? '' : 'disabled'}>Mark all read</button>
       <button type="button" class="btn btn-ghost" id="notif-clear">Clear read history</button>
       <button type="button" class="btn btn-ghost" id="notif-settings">Notification settings</button>
@@ -425,6 +454,8 @@ function setPath(obj, path, value) {
 
 function markDirty() {
   settingsDirty = true;
+  const bar = $('ns-save-bar');
+  if (bar) bar.hidden = false;
   const btn = $('ns-save');
   if (!btn) return;
   btn.disabled = false;
@@ -445,6 +476,8 @@ async function saveSettingsNow() {
   else {
     settingsDirty = false;
     settingsBaseline = cloneSettings(settingsState);
+    const bar = $('ns-save-bar');
+    if (bar) bar.hidden = true;
     toast('Notification settings saved.', 'success');
     window.dispatchEvent(new CustomEvent('moon-notifications:settings-changed'));
   }
@@ -469,10 +502,29 @@ function miniToggle(path, label, checked) {
   return `<button type="button" class="btn ${checked ? 'btn-secondary' : 'btn-ghost'} btn-sm" data-ns-toggle="${escHtml(path)}" data-mini="1" aria-pressed="${checked}">${escHtml(label)} ${checked ? 'On' : 'Off'}</button>`;
 }
 
+function nearestOptionValue(options, value) {
+  if (options.some(([val]) => String(val) === String(value))) return String(value);
+  const num = Number(value);
+  if (Number.isFinite(num) && value !== '' && value != null) {
+    const numericOpts = options.map(([val]) => Number(val)).filter((n) => Number.isFinite(n));
+    if (numericOpts.length === options.length && options.length > 0) {
+      let best = options[0][0];
+      let bestDist = Math.abs(Number(best) - num);
+      for (const [val] of options) {
+        const dist = Math.abs(Number(val) - num);
+        if (dist < bestDist) { best = val; bestDist = dist; }
+      }
+      return String(best);
+    }
+  }
+  return String(value);
+}
+
 function segControl(label, path, options, value) {
+  const selectedVal = nearestOptionValue(options, value);
   return `<div class="me-field"><span class="me-row-title">${escHtml(label)}</span>
     <div class="me-seg" role="tablist" aria-label="${escHtml(label)}">
-      ${options.map(([val, text]) => `<button type="button" role="tab" aria-selected="${String(value) === String(val)}" data-ns-level="${escHtml(path)}" data-value="${escHtml(String(val))}">${escHtml(text)}</button>`).join('')}
+      ${options.map(([val, text]) => `<button type="button" role="tab" aria-selected="${selectedVal === String(val)}" data-ns-level="${escHtml(path)}" data-value="${escHtml(String(val))}">${escHtml(text)}</button>`).join('')}
     </div>
   </div>`;
 }
@@ -519,10 +571,10 @@ function renderSettingsBody() {
       </button>
       ${open ? `<div class="me-cat-panel" id="ns-cat-panel-${escHtml(key)}" style="padding:8px 8px 12px 44px;display:grid;gap:8px">
         <div class="me-list">
-          ${toggleButton(`categories.${key}.enabled`, 'Enabled', 'Turn this notification category on or off', cat.enabled !== false)}
-          ${toggleButton(`categories.${key}.sound`, 'Sound', 'Play the notification sound for this category', cat.sound !== false)}
-          ${toggleButton(`categories.${key}.native`, 'Native push', 'Send a desktop or mobile push notification', cat.native !== false)}
-          ${toggleButton(`categories.${key}.inApp`, 'In-app', 'Show an in-app banner', cat.inApp !== false)}
+          ${toggleButton(`categories.${key}.enabled`, 'Enabled', 'Turn this notification category on or off', cat.enabled !== false, { icon: 'power' })}
+          ${toggleButton(`categories.${key}.sound`, 'Sound', 'Play the notification sound for this category', cat.sound !== false, { icon: 'volume-2' })}
+          ${toggleButton(`categories.${key}.native`, 'Native push', 'Send a desktop or mobile push notification', cat.native !== false, { icon: 'smartphone' })}
+          ${toggleButton(`categories.${key}.inApp`, 'In-app', 'Show an in-app banner', cat.inApp !== false, { icon: 'layers' })}
         </div>
         <span class="me-row-title">Alert level</span>
         <span class="me-seg" role="tablist" aria-label="${escHtml(label)} level">
@@ -559,19 +611,19 @@ function renderSettingsBody() {
         <section class="me-card">
           <h2>General</h2>
           <div class="me-list">
-            ${toggleButton('masterEnabled', 'All notifications', 'Master switch for every category on this page', s.masterEnabled !== false)}
-            ${toggleButton('inAppEnabled', 'In-app banners', 'Banners inside MoonStomper', s.inAppEnabled !== false)}
-            ${toggleButton('mobilePushEnabled', 'Mobile push', 'Lock-screen alerts on your phone', s.mobilePushEnabled !== false)}
-            ${toggleButton('desktopNativeEnabled', 'Desktop notifications', 'Windows and browser alerts', s.desktopNativeEnabled !== false)}
-            ${toggleButton('badgeEnabled', 'Badge count', 'Show unread count on the app icon', s.badgeEnabled !== false)}
-            ${toggleButton('soundEnabled', 'Notification sound', 'Play a sound for new alerts', s.soundEnabled !== false)}
+            ${toggleButton('masterEnabled', 'All notifications', 'Master switch for every category on this page', s.masterEnabled !== false, { icon: 'bell' })}
+            ${toggleButton('inAppEnabled', 'In-app banners', 'Banners inside MoonStomper', s.inAppEnabled !== false, { icon: 'layers' })}
+            ${toggleButton('mobilePushEnabled', 'Mobile push', 'Lock-screen alerts on your phone', s.mobilePushEnabled !== false, { icon: 'smartphone' })}
+            ${toggleButton('desktopNativeEnabled', 'Desktop notifications', 'Windows and browser alerts', s.desktopNativeEnabled !== false, { icon: 'monitor' })}
+            ${toggleButton('badgeEnabled', 'Badge count', 'Show unread count on the app icon', s.badgeEnabled !== false, { icon: 'hash' })}
+            ${toggleButton('soundEnabled', 'Notification sound', 'Play a sound for new alerts', s.soundEnabled !== false, { icon: 'volume-2' })}
           </div>
           ${segControl('Sound volume', 'soundVolume', [[0.3, 'Low'], [0.7, 'Medium'], [1, 'High']], s.soundVolume)}
           <div class="me-actions">
             <button type="button" class="btn btn-secondary" id="ns-test-sound">Test sound</button>
             <button type="button" class="btn btn-secondary" id="ns-browser-perm" ${browserNotificationPermission() === 'default' ? '' : 'disabled'}>${escHtml(browserPermLabel(browserNotificationPermission()))}</button>
           </div>
-          ${toggleButton('historyEnabled', 'Keep notification history', 'Store alerts in your inbox', s.historyEnabled !== false)}
+          ${toggleButton('historyEnabled', 'Keep notification history', 'Store alerts in your inbox', s.historyEnabled !== false, { icon: 'history' })}
           ${segControl('Banner duration', 'durationSeconds', [[5, '5 seconds'], [10, '10 seconds'], [60, 'Stay until dismissed']], s.durationSeconds)}
           ${segControl('Banner position', 'position', [['top-right', 'Top right'], ['top-left', 'Top left'], ['bottom-right', 'Bottom right'], ['bottom-left', 'Bottom left']], s.position)}
         </section>
@@ -581,8 +633,8 @@ function renderSettingsBody() {
           <div class="me-list">
             ${toggleButton('smartRules.dnd', 'Do not disturb', 'Silences every alert until you turn this off', Boolean(s.smartRules?.dnd), { icon: 'moon' })}
             ${toggleButton('smartRules.quietHours.enabled', 'Quiet hours', 'Silence alerts during the hours below', Boolean(quiet.enabled), { icon: 'clock' })}
-            ${toggleButton('smartRules.muteActiveChannel', 'Mute when the app is active', 'Stay quiet while you are already looking at the app', s.smartRules?.muteActiveChannel !== false)}
-            ${toggleButton('smartRules.suppressWhenDiscordActive', 'Suppress when Discord is active', 'Avoid duplicate alerts when Discord is in front', s.smartRules?.suppressWhenDiscordActive !== false)}
+            ${toggleButton('smartRules.muteActiveChannel', 'Mute when the app is active', 'Stay quiet while you are already looking at the app', s.smartRules?.muteActiveChannel !== false, { icon: 'eye-off' })}
+            ${toggleButton('smartRules.suppressWhenDiscordActive', 'Suppress when Discord is active', 'Avoid duplicate alerts when Discord is in front', s.smartRules?.suppressWhenDiscordActive !== false, { icon: 'bell-off' })}
           </div>
           <div class="me-grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
             <div class="me-field"><label for="ns-quiet-start">Quiet from</label><input id="ns-quiet-start" class="input" type="time" value="${escHtml(quiet.start || '22:00')}" data-ns-input="smartRules.quietHours.start" ${quiet.enabled ? '' : 'disabled'} /></div>
@@ -597,7 +649,7 @@ function renderSettingsBody() {
       <div class="me-page">
         <section class="me-card">
           <h2>Categories</h2>
-          <p class="me-muted me-xs">Open a category to change its controls. Level None keeps the item in your inbox with no alert. Save changes at the bottom of the page.</p>
+          <p class="me-muted me-xs">Open a category to change its controls. Level None keeps the item in your inbox with no alert.</p>
           <div class="me-list">${categoryRows}</div>
         </section>
 
@@ -624,16 +676,17 @@ function renderSettingsBody() {
           <h2>Appearance</h2>
           <div class="me-list">
             ${toggleButton('appearance.compact', 'Compact notifications', 'Use less space for each alert', Boolean(appearance.compact), { icon: 'layout' })}
-            ${toggleButton('appearance.showAvatar', 'Show avatars', 'Show the sender avatar on alerts', appearance.showAvatar !== false)}
-            ${toggleButton('appearance.showTimestamp', 'Show timestamps', 'Show when each alert arrived', appearance.showTimestamp !== false)}
-            ${toggleButton('appearance.animations', 'Animations', 'Slide and fade alerts in', appearance.animations !== false)}
+            ${toggleButton('appearance.showAvatar', 'Show avatars', 'Show the sender avatar on alerts', appearance.showAvatar !== false, { icon: 'user' })}
+            ${toggleButton('appearance.showTimestamp', 'Show timestamps', 'Show when each alert arrived', appearance.showTimestamp !== false, { icon: 'clock' })}
+            ${toggleButton('appearance.animations', 'Animations', 'Slide and fade alerts in', appearance.animations !== false, { icon: 'sparkles' })}
           </div>
-          <p class="me-help">Diagnostics and the reset button live in Me &gt; Advanced.</p>
+          <p class="me-help">Diagnostics and the reset button live in Me &gt; Settings &gt; Developer.</p>
         </section>
       </div>
     </div>
-    <div style="position:sticky;bottom:0;display:flex;justify-content:flex-end;gap:8px;padding:12px 0">
-      <button type="button" class="btn btn-secondary" id="ns-cancel">Cancel</button>
+    <div class="me-save-bar" id="ns-save-bar" ${settingsDirty ? '' : 'hidden'} role="region" aria-label="Unsaved changes">
+      <span class="me-save-bar-label">Unsaved changes</span>
+      <button type="button" class="btn btn-secondary" id="ns-cancel">Undo</button>
       <button type="button" class="btn btn-primary" id="ns-save">Save changes</button>
     </div>`;
 
@@ -830,7 +883,7 @@ export async function renderNotificationSettings() {
   pc.innerHTML = `
     <div class="me-page">
       <div id="ns-header"></div>
-      <p class="me-help">Choose what alerts you, where, and how loudly. Changes save when you press Save changes at the bottom of the page.</p>
+      <p class="me-help">Choose what alerts you, where, and how loudly.</p>
       <div id="notif-settings-body"><div class="skeleton-page" aria-hidden="true"><div class="skeleton-block" style="height:120px;width:100%"></div></div></div>
     </div>`;
 

@@ -52,7 +52,7 @@ function currentCycleWindow(now = new Date()) {
 }
 
 export async function openManage(ctx) {
-  const { container, guildId, base, api, toast, escapeHtml, guildName, createReward, onBack } = ctx;
+  const { container, guildId, base, api, toast, escapeHtml, guildName, createReward } = ctx;
   const entryRoute = String((typeof document !== 'undefined' ? document.body?.dataset?.page : '') || State.currentPage || '');
   const owner = {};
   container._grManageOwner = owner;
@@ -212,10 +212,8 @@ export async function openManage(ctx) {
 
   function header(title, sub) {
     return `<div class="page-header"><div>
-      <p class="gr-muted">${escapeHtml(guildName)} · Leader</p>
-      <h2 style="margin:2px 0 0;">${escapeHtml(title)}</h2>${sub || ''}
-    </div>
-    <button class="btn btn-secondary btn-back" type="button" data-gr-back>Back</button></div>`;
+      <p class="gr-muted">${escapeHtml(guildName)} · Leader</p>${title ? `<h2 style="margin:2px 0 0;">${escapeHtml(title)}</h2>` : ''}${sub || ''}
+    </div></div>`;
   }
 
   function tabsHtml() {
@@ -400,7 +398,7 @@ export async function openManage(ctx) {
       : '<div class="card"><p class="gr-muted" style="margin:0;">No rewards this week yet. Add a reward and players can register for it.</p></div>';
 
     container.innerHTML = `<div class="gr-manage">
-      ${header('Rewards this week', '<p class="gr-muted">Tap <b>Show registered</b> to see who registered. Hand out rewards in <b>All players</b> with <b>Mark as given</b>. Older weeks are in History.</p>')}
+      ${header('', '<p class="gr-muted">Tap <b>Show registered</b> to see who registered. Hand out rewards in <b>All players</b> with <b>Mark as given</b>. Older weeks are in History.</p>')}
       ${tabsHtml()}
       ${requestsHtml}
       <div class="gr-toolbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
@@ -424,7 +422,6 @@ export async function openManage(ctx) {
     wireTabs();
     wireClaimActions();
     container.querySelectorAll('[data-gr-show-reg]').forEach((b) => b.addEventListener('click', () => openRegisteredSheet(b.dataset.grShowReg)));
-    q('[data-gr-back]')?.addEventListener('click', onBack);
     q('[data-gr-add]')?.addEventListener('click', () => renderForm(null));
     q('[data-gr-announce]')?.addEventListener('click', openAnnounceSheet);
     q('[data-gr-export]')?.addEventListener('click', openExportSheet);
@@ -527,7 +524,6 @@ export async function openManage(ctx) {
       <div class="loading-spinner-wrap"><div class="loading-spinner"></div><p>Loading schedules…</p></div>
     </div>`;
     wireTabs();
-    container.querySelector('[data-gr-back]')?.addEventListener('click', onBack);
     const res = await api(`${base()}/rewards/schedules`);
     if (!stillActive()) return;
     schedules = res?.schedules || [];
@@ -535,7 +531,6 @@ export async function openManage(ctx) {
       container.innerHTML = `<div class="gr-manage">${header('Schedules')}${tabsHtml()}
         <div class="access-banner warning" role="alert"><span>Could not load schedules.</span><button class="btn btn-secondary btn-sm" type="button" data-gr-sched-retry>Retry</button></div></div>`;
       wireTabs();
-      container.querySelector('[data-gr-back]')?.addEventListener('click', onBack);
       container.querySelector('[data-gr-sched-retry]')?.addEventListener('click', renderSchedules);
       return;
     }
@@ -558,7 +553,6 @@ export async function openManage(ctx) {
       <p class="gr-field-hint">A schedule creates the campaign; announce it from the Rewards tab when you want it posted.</p>
     </div>`;
     wireTabs();
-    container.querySelector('[data-gr-back]')?.addEventListener('click', onBack);
     container.querySelector('[data-gr-sched-new]')?.addEventListener('click', openScheduleSheet);
     container.querySelectorAll('[data-gr-sched-toggle]').forEach((b) => b.addEventListener('click', async () => {
       b.disabled = true;
@@ -601,7 +595,6 @@ export async function openManage(ctx) {
     container.innerHTML = `<div class="gr-manage">${header('History')}${tabsHtml()}
       <div class="loading-spinner-wrap"><div class="loading-spinner"></div><p>Loading history…</p></div></div>`;
     wireTabs();
-    container.querySelector('[data-gr-back]')?.addEventListener('click', onBack);
     const res = await api(`${base()}/rewards/campaigns`);
     if (!stillActive()) return;
     const now = Date.now();
@@ -631,7 +624,6 @@ export async function openManage(ctx) {
     container.innerHTML = `<div class="gr-manage">${header('History')}${tabsHtml()}
       ${cards || '<div class="card"><p class="gr-muted" style="margin:0;">No finished weeks yet. Each week appears here once its rewards close.</p></div>'}</div>`;
     wireTabs();
-    container.querySelector('[data-gr-back]')?.addEventListener('click', onBack);
     container.querySelectorAll('[data-gr-open-players]').forEach((b) => b.addEventListener('click', async () => { tab = 'players'; await load(); }));
     container.querySelectorAll('[data-gr-hist-csv]').forEach((b) => b.addEventListener('click', () => downloadCampaignCsv(b.dataset.grHistCsv)));
   }
@@ -730,7 +722,6 @@ export async function openManage(ctx) {
       <div id="gr-pl-list"></div>
     </div>`;
     wireTabs();
-    container.querySelector('[data-gr-back]')?.addEventListener('click', onBack);
     if (!pl.weeks.length) {
       const w = await api(`${base()}/activity/weeks`);
       if (!stillActive()) return;
@@ -1078,7 +1069,6 @@ export async function openManage(ctx) {
     </div>`;
 
     const $f = (id) => container.querySelector(id);
-    container.querySelector('[data-gr-back]')?.addEventListener('click', renderList);
     $f('[data-gr-cancel]')?.addEventListener('click', renderList);
 
     let timer = null;

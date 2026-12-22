@@ -44,8 +44,9 @@ describe('event editor contract - shared editor + entry points', () => {
     expect(events).toContain('guild.events.new-tournament');
     expect(events).toContain('data-click="guild.events.new-tournament"');
     expect(events).toContain('function buildInitialEditorValues(bootstrap, mode, createType');
-    expect(events).toContain('const createWithPresetType = mode === \'create\' && EVENT_TYPES.includes(opts.type);');
-    expect(events).toContain('let stepIndex = (createWithPresetType || mode === \'edit\') ? 1 : 0;');
+    expect(events).toContain('let stepIndex = 0;');
+    expect(events).toContain('More options');
+    expect(events).toContain('Save event');
     expect(events).toContain('defaults(type, { now: Date.now() })');
   });
 
@@ -78,7 +79,7 @@ describe('event editor contract - shared editor + entry points', () => {
   });
 
   it('has exact step labels, type cards, formats and team-mode hints', () => {
-    for (const label of ['Type', 'Basics', 'Schedule', 'Signups & roles', 'Type-specific', 'Channels & announcements', 'Advanced']) {
+    for (const label of ['Basics', 'Details', 'Schedule', 'Signups & roles', 'Tournament and giveaway', 'Channels & announcements', 'Advanced']) {
       expect(events).toContain(label);
     }
     for (const value of ['standard', 'giveaway', 'tournament']) expect(events).toContain(value);

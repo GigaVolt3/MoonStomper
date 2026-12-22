@@ -1,4 +1,4 @@
-import { State, $, el, fmt, ago, showOverlayPrompt, showDestructiveConfirm, toast, api, setLoading, badge, feedbackBtn } from '../core.js';
+import { State, $, el, fmt, ago, showOverlayPrompt, showDestructiveConfirm, toast, api, setLoading, badge, feedbackBtn, initIcons } from '../core.js';
 import { navigate, escHtml } from '../app.js';
 import { guildHeaderHtml } from '../js/render-safe.js';
 import { delegate } from '../js/delegated.js';
@@ -55,7 +55,7 @@ function anchorAction({ label, href, target, rel, className = 'btn btn-secondary
 async function renderGuildSelect() {
   setLoading();
   const guilds = await api('/api/my-guilds');
-  if (!pageStillActive(['guild-select'])) return;
+  if (!pageStillActive(['guild-select', 'manage'])) return;
   if (!guilds) return;
 
   if (guilds.length === 0) {
@@ -67,6 +67,12 @@ async function renderGuildSelect() {
 
   if (guilds.length === 1 && !State.currentGuildId) {
     State.currentGuildId = guilds[0].id;
+    // One server means nothing to choose, so the Manage link opens it directly.
+    if (State.currentPage === 'manage') {
+      localStorage.setItem('moonstomper_guild', guilds[0].id);
+      navigate('manage-overview');
+      return;
+    }
   }
 
   $('page-content').innerHTML = `
@@ -102,7 +108,7 @@ async function renderGuildSelect() {
         ${badge(escHtml(g.status), g.status === 'approved' ? 'green' : g.status === 'pending' ? 'yellow' : 'red')}
       </div>
       <div class="flex flex-wrap gap-1">${modList || badge('No modules', 'gray')}</div>
-      <div class="guild-card-open-hint" style="font-size:.8rem;color:var(--text-secondary);">Open Manage &rarr;</div>
+      <div class="guild-card-open-hint" style="font-size:var(--fs-80);color:var(--text-secondary);">Open Manage &rarr;</div>
     `;
     const openGuild = () => {
       State.currentGuildId = g.id;
@@ -118,6 +124,7 @@ async function renderGuildSelect() {
     });
     list.appendChild(card);
   }
+  initIcons();
 }
 
 async function openServerDiscoveryModal() {
@@ -127,7 +134,7 @@ async function openServerDiscoveryModal() {
 
   const content = `
     <div class="mb-3">
-      <p class="text-secondary" style="font-size: 0.9rem;">
+      <p class="text-secondary" style="font-size:var(--fs-90);">
         Explore all Discord servers powered by MoonStomper bot. Request membership or join directly.
       </p>
     </div>
@@ -142,7 +149,7 @@ async function openServerDiscoveryModal() {
               ${s.icon ? `<img src="${escHtml(s.icon)}" style="width: 40px; height: 40px; border-radius: 8px; object-fit: cover;" />` : `<div style="width: 40px; height: 40px; border-radius: 8px; background: var(--bg-overlay); display: flex; align-items: center; justify-content: center;">${escHtml(((s.name || '?').trim().charAt(0) || '?').toUpperCase())}</div>`}
               <div>
                 <div style="font-weight: 600;">${escHtml(s.name)}</div>
-                <div class="text-secondary" style="font-size: 0.8rem;">${fmt(s.memberCount)} members &middot; ${policy === 'allow_automatically' ? 'Open Access' : policy === 'disable_joining' ? 'Closed' : 'Request to Join'}</div>
+                <div class="text-secondary" style="font-size:var(--fs-80);">${fmt(s.memberCount)} members &middot; ${policy === 'allow_automatically' ? 'Open Access' : policy === 'disable_joining' ? 'Closed' : 'Request to Join'}</div>
               </div>
             </div>
             <div>
@@ -201,7 +208,7 @@ async function openServerDiscoveryModal() {
             toast('Membership request submitted successfully', 'success');
           }
           modalHandle.close(true);
-          if (pageStillActive(['guild-select'])) renderGuildSelect();
+          if (pageStillActive(['guild-select', 'manage'])) renderGuildSelect();
         } else {
           toast(joinRes?.error || 'Join request failed', 'error');
         }
@@ -221,11 +228,77 @@ async function openServerDiscoveryModal() {
         if (cancelRes && cancelRes.success) {
           toast('Request cancelled', 'success');
           modalHandle.close(true);
-          if (pageStillActive(['guild-select'])) openServerDiscoveryModal();
+          if (pageStillActive(['guild-select', 'manage'])) openServerDiscoveryModal();
         }
       } finally {
         b.disabled = false;
       }
+    });
+  });
+}
+
+/* ── Join requests (Overview + Members > Joining) ──────────────────── */
+
+function joinRequestRowHtml(r) {
+  return `<div class="card manage-list-row">
+    <div style="min-width:0">
+      <div style="font-weight:600;">${escHtml(r.username || r.userId)}</div>
+      <div class="text-secondary" style="font-size:var(--fs-82);">Note: "${escHtml(r.reason || 'None')}" &middot; ${ago(r.createdAt)}</div>
+    </div>
+    <div class="flex gap-2">
+      <button class="btn btn-secondary btn-sm" type="button" data-join-approve="${escHtml(r.id)}">Approve</button>
+      <button class="btn btn-ghost btn-sm" type="button" data-join-reject="${escHtml(r.id)}">Decline</button>
+    </div>
+  </div>`;
+}
+
+async function approveJoinRequest(requestId) {
+  const res = await api(`/api/guild/${State.currentGuildId}/join-requests/${requestId}/approve`, { method: 'POST', body: '{}' });
+  if (res && res.success) {
+    toast(res.inviteUrl ? 'Request approved. Invite link generated.' : 'Request approved.', 'success');
+    return true;
+  }
+  toast(res?.error || 'Failed to approve the request', 'error');
+  return false;
+}
+
+async function declineJoinRequest(requestId) {
+  const entered = await showOverlayPrompt({
+    title: 'Decline this request',
+    label: 'Reason for declining (optional)',
+    helpText: 'The player reads this reason in their notification.',
+    confirmLabel: 'Decline request',
+    variant: 'sheet',
+    multiline: true,
+  });
+  if (entered === null) return false;
+  const res = await api(`/api/guild/${State.currentGuildId}/join-requests/${requestId}/reject`, {
+    method: 'POST',
+    body: JSON.stringify({ reason: entered || '' }),
+  });
+  if (res && res.success) {
+    toast('Request declined.', 'success');
+    return true;
+  }
+  toast(res?.error || 'Failed to reject the request', 'error');
+  return false;
+}
+
+function wireJoinRequestButtons(scope, refresh) {
+  scope.querySelectorAll('[data-join-approve]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      const ok = await approveJoinRequest(btn.dataset.joinApprove);
+      if (ok) { if (refresh) await refresh(); }
+      else btn.disabled = false;
+    });
+  });
+  scope.querySelectorAll('[data-join-reject]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      const ok = await declineJoinRequest(btn.dataset.joinReject);
+      if (ok) { if (refresh) await refresh(); }
+      else btn.disabled = false;
     });
   });
 }
@@ -254,7 +327,11 @@ async function renderGuildOverview() {
   const s = data.stats;
   const mods = data.approval.modules || {};
   const joinRequests = requestsRes?.requests || [];
-  const pendingRequests = joinRequests.filter((r) => r.status === 'pending');
+  const pendingRequests = sortNewestFirst(
+    joinRequests.filter((r) => r.status === 'pending'),
+    (r) => firstDateMs(r, ['createdAt', 'created_at', 'timestamp', 'updatedAt']),
+    (r) => String(r?.id ?? '')
+  );
   const rst = rosterRes?.stats || null;
   const rfoot = rosterRes?.footer || {};
   const rosterMembers = rosterRes?.members || [];
@@ -268,13 +345,13 @@ async function renderGuildOverview() {
         <h3>Roster</h3>
         <span class="chip chip-muted">${escHtml(rosterRes.week_key || 'No week')}</span>
       </div>
-      <p class="text-secondary mb-3" style="font-size: 0.85rem;">
+      <p class="text-secondary mb-3" style="font-size:var(--fs-85);">
         ${escHtml(rosterRes.guild_name || g.name)} · latest screenshot week ${escHtml(rosterRes.week_key || '-')} ·
         ${escHtml(rosterRes.counts?.screenshots ?? 0)} screenshot(s) read. Only players detected in uploaded screenshots are listed, so this is not the whole guild until everyone has uploaded.
       </p>
       <div class="grid-4 mb-3">
         <div class="stat-card"><div class="stat-label">Approved members</div><div class="stat-value">${fmt(rst.approved_members)}</div></div>
-        <div class="stat-card"><div class="stat-label">Registered</div><div class="stat-value">${fmt(rst.registered)} <span class="text-secondary" style="font-size:.8rem">/ ${fmt(rst.total_seen)} seen</span></div></div>
+        <div class="stat-card"><div class="stat-label">Registered</div><div class="stat-value">${fmt(rst.registered)} <span class="text-secondary" style="font-size:var(--fs-80)">/ ${fmt(rst.total_seen)} seen</span></div></div>
         <div class="stat-card"><div class="stat-label">Total activity</div><div class="stat-value">${fmt(rst.total_activity)}</div></div>
       </div>
       ${rosterMembers.length ? `
@@ -284,7 +361,7 @@ async function renderGuildOverview() {
           return `<div class="card manage-list-row">
             <div style="min-width:0">
               <div style="font-weight:600;">${escHtml(m.ign || m.user_id || '-')}</div>
-              <div class="text-secondary" style="font-size:0.8rem">${escHtml(m.position || '-')} · Lv ${escHtml(m.level ?? '-')}</div>
+              <div class="text-secondary" style="font-size:var(--fs-80)">${escHtml(m.position || '-')} · Lv ${escHtml(m.level ?? '-')}</div>
             </div>
             <div style="text-align:right;white-space:nowrap">
               <div style="font-weight:700;">${pts != null ? fmt(pts) : '-'}</div>
@@ -292,7 +369,7 @@ async function renderGuildOverview() {
             </div>
           </div>`;
         }).join('')}
-      </div>` : `<div class="text-secondary" style="font-size:0.85rem;">No members seen yet. Accept a member screenshot in Guild Rewards to build the roster.</div>`}
+      </div>` : `<div class="text-secondary" style="font-size:var(--fs-85);">No members seen yet. Accept a member screenshot in Guild Rewards to build the roster.</div>`}
     </div>
   ` : '';
 
@@ -301,27 +378,44 @@ async function renderGuildOverview() {
     title: 'Overview',
     subtitle: 'Commands, members and what needs attention for this server.',
     section: 'Overview',
-    primary: { label: 'View members', onClick: () => navigate('manage-members') },
+    primary: { label: 'Create event', onClick: () => navigate('manage-events?create=1') },
     secondary: [
       anchorAction({
-        label: 'Public guild page',
-        href: `/guild/${encodeURIComponent(State.currentGuildId)}`,
-        target: '_blank',
-        attrs: { rel: 'noopener' },
+        label: 'All members',
+        href: '/manage-members',
+        attrs: { 'data-click': 'app.navigate', 'data-page': 'manage-members' },
       }),
-      { label: 'Manage events', onClick: () => navigate('manage-events') },
+      anchorAction({
+        label: 'Insights',
+        href: '/manage-insights',
+        attrs: { 'data-click': 'app.navigate', 'data-page': 'manage-insights' },
+      }),
     ],
   });
   appendMoreMenu(header, [
+    { label: 'Public guild page', onSelect: () => window.open(`/guild/${encodeURIComponent(State.currentGuildId)}`, '_blank', 'noopener') },
     { label: 'Manage rewards', onSelect: () => navigate('manage-rewards') },
     { label: 'Redeem codes', onSelect: () => navigate('manage-codes') },
     { label: 'Notifications', onSelect: () => navigate('manage-notifications') },
     { label: 'Modules', onSelect: () => navigate('manage-modules') },
     { label: 'Settings', onSelect: () => navigate('manage-settings') },
-    { label: 'View insights', onSelect: () => navigate('manage-insights') },
     { label: 'Wiki moderation', onSelect: () => navigate('wiki-admin') },
   ]);
+  const joinRequestsHtml = `
+    <section class="card mb-3" aria-labelledby="overview-join-title">
+      <div class="manage-section-head">
+        <h3 id="overview-join-title">Join requests</h3>
+        ${pendingRequests.length
+          ? `<span class="chip chip-warning" data-waiting-count aria-label="${pendingRequests.length} join requests waiting">${pendingRequests.length} waiting</span>`
+          : '<span class="chip chip-muted">None</span>'}
+      </div>
+      ${pendingRequests.length
+        ? `<div class="flex flex-col gap-2">${pendingRequests.map((r) => joinRequestRowHtml(r)).join('')}</div>`
+        : '<p class="manage-purpose" style="margin:0;">No one is waiting</p>'}
+    </section>`;
+
   container.innerHTML = `
+    ${joinRequestsHtml}
     ${guildHeaderHtml({
       icon: g.icon,
       name: g.name,
@@ -330,7 +424,7 @@ async function renderGuildOverview() {
       modules: Object.entries(mods).filter(([k, v]) => v && ['nameplate', 'ai'].includes(k)).map(([k]) => k),
     })}
 
-    <div class="grid-4 mb-2">
+    <div class="grid-4 grid-stats-compact mb-2">
       <div class="stat-card"><div class="stat-label">Commands (7d)</div><div class="stat-value">${fmt(s.commandsLast7d)}</div></div>
       <div class="stat-card"><div class="stat-label">Success Rate</div><div class="stat-value text-green">${s.commandsLast7d ? s.commandSuccessRate + '%' : '—'}</div></div>
       <div class="stat-card"><div class="stat-label">On leave</div><div class="stat-value">${s.vacationingMembers}</div></div>
@@ -340,14 +434,6 @@ async function renderGuildOverview() {
     <section class="card manage-attention mb-4" aria-labelledby="manage-attention-title">
       <div class="manage-section-head">
         <h3 id="manage-attention-title">Needs attention</h3>
-        ${pendingRequests.length ? `<span class="chip chip-warning">${pendingRequests.length} join request${pendingRequests.length === 1 ? '' : 's'}</span>` : '<span class="chip chip-success">Nothing waiting</span>'}
-      </div>
-      <div class="manage-attention-row">
-        <div>
-          <div class="manage-attention-title">Join requests waiting ${pendingRequests.length ? `<span class="badge" data-waiting-count aria-label="${pendingRequests.length} join requests waiting">${pendingRequests.length}</span>` : ''}</div>
-          <div class="manage-attention-desc">${pendingRequests.length ? `${pendingRequests.length} player${pendingRequests.length === 1 ? '' : 's'} asked to join this server.` : 'No one is waiting to join.'}</div>
-        </div>
-        <button class="btn btn-secondary btn-sm" type="button" data-click="guild.navigate" data-route="manage-members?tab=joining">${pendingRequests.length ? 'Review' : 'Open joining'}</button>
       </div>
       <div class="manage-attention-row">
         <div>
@@ -368,6 +454,9 @@ async function renderGuildOverview() {
     ${guildMgmtHtml}
   `;
   container.prepend(header);
+  wireJoinRequestButtons(container, () => {
+    if (pageStillActive(['manage-overview', 'guild-overview'])) return renderGuildOverview();
+  });
 }
 
 /* ── Members: roster / away / joining ───────────────────────────────── */
@@ -493,19 +582,8 @@ async function renderMembersJoining(panel) {
         <h3 id="joining-requests-title">Requests (${pending.length})</h3>
         ${pending.length ? '<span class="chip chip-warning">Waiting</span>' : '<span class="chip chip-muted">None waiting</span>'}
       </div>
-      ${pending.length ? `<div class="flex flex-col gap-2">${pending.map((r) => `
-        <div class="card manage-list-row">
-          <div style="min-width:0">
-            <div style="font-weight:600;">${escHtml(r.username || r.userId)}</div>
-            <div class="text-secondary" style="font-size:0.82rem;">Note: "${escHtml(r.reason || 'None')}" · ${ago(r.createdAt)}</div>
-          </div>
-          <div class="flex gap-2">
-            <button class="btn btn-secondary btn-sm" type="button" data-join-approve="${escHtml(r.id)}">Approve</button>
-            <button class="btn btn-ghost btn-sm" type="button" data-join-reject="${escHtml(r.id)}">Reject</button>
-          </div>
-        </div>`).join('')}</div>`
-        : emptyCard('No pending requests', 'No pending membership requests for this server. New requests will appear here.', '<button class="btn btn-secondary btn-sm" type="button" data-click="guild.navigate" data-route="manage-overview">Back to Overview</button>')}
-      <p class="field-hint mt-2">Rejecting asks for a reason first, so the player knows what to fix.</p>
+      ${pending.length ? `<div class="flex flex-col gap-2">${pending.map((r) => joinRequestRowHtml(r)).join('')}</div>` : emptyCard('No pending requests', 'No pending membership requests for this server. New requests will appear here.', '<button class="btn btn-secondary btn-sm" type="button" data-click="guild.navigate" data-route="manage-overview">Back to Overview</button>')}
+      <p class="field-hint mt-2">Declining asks for a reason first, so the player knows what to fix.</p>
     </section>
     <section class="card mb-3" aria-labelledby="joining-policy-title">
       <div class="manage-section-head"><h3 id="joining-policy-title">Joining policy</h3></div>
@@ -559,44 +637,8 @@ async function renderMembersJoining(panel) {
     else toast(res?.error || 'Failed to save the joining policy', 'error');
   });
 
-  panel.querySelectorAll('[data-join-approve]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      btn.disabled = true;
-      const res = await api(`/api/guild/${State.currentGuildId}/join-requests/${btn.dataset.joinApprove}/approve`, { method: 'POST', body: '{}' });
-      if (res && res.success) {
-        toast(res.inviteUrl ? 'Request approved. Invite link generated.' : 'Request approved.', 'success');
-        if (panel.isConnected && pageStillActive(['manage-members', 'guild-members'])) renderMembersJoining(panel);
-      } else {
-        toast(res?.error || 'Failed to approve the request', 'error');
-        btn.disabled = false;
-      }
-    });
-  });
-
-  panel.querySelectorAll('[data-join-reject]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const entered = await showOverlayPrompt({
-        title: 'Reject this request',
-        label: 'Reason for rejecting (optional)',
-        helpText: 'The player reads this reason in their notification.',
-        confirmLabel: 'Send rejection',
-        variant: 'sheet',
-        multiline: true,
-      });
-      if (entered === null) return;
-      btn.disabled = true;
-      const res = await api(`/api/guild/${State.currentGuildId}/join-requests/${btn.dataset.joinReject}/reject`, {
-        method: 'POST',
-        body: JSON.stringify({ reason: entered || '' }),
-      });
-      if (res && res.success) {
-        toast('Request rejected.', 'success');
-        if (panel.isConnected && pageStillActive(['manage-members', 'guild-members'])) renderMembersJoining(panel);
-      } else {
-        toast(res?.error || 'Failed to reject the request', 'error');
-        btn.disabled = false;
-      }
-    });
+  wireJoinRequestButtons(panel, () => {
+    if (panel.isConnected && pageStillActive(['manage-members', 'guild-members'])) renderMembersJoining(panel);
   });
 }
 
@@ -719,7 +761,7 @@ async function renderGuildModules() {
       ${requests.length ? requests.map((key) => {
         const def = MODULE_DEFS.find((m) => m.key === key);
         return `<div class="manage-list-row">
-          <div><div style="font-weight:600;">${escHtml(def?.label || key)}</div><div class="text-secondary" style="font-size:0.82rem;">Requested by a server admin · needs owner approval</div></div>
+          <div><div style="font-weight:600;">${escHtml(def?.label || key)}</div><div class="text-secondary" style="font-size:var(--fs-82);">Requested by a server admin · needs owner approval</div></div>
           <div class="flex gap-2">
             <button class="btn btn-secondary btn-sm" type="button" data-click="guild.module.resolve" data-module-key="${escHtml(key)}" data-approve="true">Approve</button>
             <button class="btn btn-ghost btn-sm" type="button" data-click="guild.module.resolve" data-module-key="${escHtml(key)}" data-approve="false">Reject</button>
@@ -862,7 +904,7 @@ async function renderGuildSettings() {
   const keySet = Boolean(cfg.groq_api_key_set);
 
   const header = managePageHeader({
-    title: 'Settings',
+    title: 'Server settings',
     subtitle: 'Channels and server basics for the selected server.',
     section: 'Settings',
   });
@@ -908,7 +950,7 @@ async function renderGuildSettings() {
         <div class="manage-section-head"><h3>Groq key</h3><span class="chip ${keySet ? 'chip-success' : 'chip-muted'}">${keySet ? 'Set' : 'Not set'}</span></div>
         <p class="manage-purpose">Powers AI chat for this server. The key is stored encrypted and never shown in full.</p>
         ${keySet ? `<div class="manage-list-row">
-          <div><div style="font-weight:600;">Groq API key</div><div class="text-secondary" style="font-size:0.82rem;">Stored · ${escHtml(cfg.groq_api_key_hint || 'hidden')}</div></div>
+          <div><div style="font-weight:600;">Groq API key</div><div class="text-secondary" style="font-size:var(--fs-82);">Stored · ${escHtml(cfg.groq_api_key_hint || 'hidden')}</div></div>
           <button class="btn btn-ghost btn-sm" type="button" id="manage-clear-groq">Remove key</button>
         </div>` : ''}
         <div class="form-group">
@@ -1008,6 +1050,14 @@ async function renderGuildSettings() {
 
 const LOG_PAGE_SIZE = 50;
 
+function insightDayLabel(raw) {
+  const parts = String(raw || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length < 2) return String(raw || '');
+  const day = parts.find((p) => /^\d{1,2}$/.test(p));
+  const month = parts.find((p) => p !== day && /[A-Za-z]/.test(p));
+  return day && month ? `${day} ${month}` : String(raw || '');
+}
+
 async function renderGuildInsights() {
   if (!State.currentGuildId) { toast('Select a server first', 'info'); navigate('guild-select'); return; }
   setLoading();
@@ -1026,30 +1076,30 @@ async function renderGuildInsights() {
 
   const header = managePageHeader({
     title: 'Insights',
-    subtitle: 'What members used this week, in plain numbers.',
+    subtitle: 'What members used, in plain numbers.',
     section: 'Insights',
   });
   container.innerHTML = `
-    <div class="grid-4 mb-2">
+    <div class="grid-4 grid-stats-compact mb-2">
       <div class="stat-card"><div class="stat-label">Commands in 7 days</div><div class="stat-value">${fmt(last7)}</div></div>
-      <div class="stat-card"><div class="stat-label">Success rate</div><div class="stat-value text-green">${data.total ? data.successRate + '%' : '—'}</div></div>
-      <div class="stat-card"><div class="stat-label">Failures</div><div class="stat-value text-red">${fmt(data.failures)}</div></div>
+      <div class="stat-card"><div class="stat-label">Success rate (all time)</div><div class="stat-value text-green">${data.total ? data.successRate + '%' : '—'}</div></div>
+      <div class="stat-card"><div class="stat-label">Failures (all time)</div><div class="stat-value text-red">${fmt(data.failures)}</div></div>
       <div class="stat-card"><div class="stat-label">Commands today</div><div class="stat-value">${fmt(data.today)}</div></div>
     </div>
     <section class="card mb-3">
-      <div class="manage-section-head"><h3>Commands per day · 7 days</h3><span class="chip chip-brand">This week</span></div>
-      <div class="bar-chart" role="img" aria-label="Bar chart of commands per day this week">
+      <div class="manage-section-head"><h3>Commands per day · 7 days</h3><span class="chip chip-brand">Last 7 days</span></div>
+      <div class="bar-chart" role="img" aria-label="Bar chart of commands per day in the last 7 days">
         ${daily.map((d) => `<div class="bar" style="height:${Math.max(4, (d.total / maxTotal) * 76)}px"><div class="bar-tip">${escHtml(d.label)}: ${d.total} commands</div></div>`).join('')}
       </div>
-      <div class="flex justify-between mt-1" style="font-size:.7rem;color:var(--text-muted)">
-        ${daily.map((d) => `<span>${escHtml(String(d.label).split(' ')[1] || d.label)}</span>`).join('')}
+      <div class="flex justify-between mt-1" style="font-size:var(--fs-75);color:var(--ds-text-muted)">
+        ${daily.map((d) => `<span>${escHtml(insightDayLabel(d.label))}</span>`).join('')}
       </div>
     </section>
     <div class="grid-2 mb-3">
-      <section class="card"><div class="card-title mb-2">Top users</div>
-        ${(data.topUsers || []).slice(0, 8).map((u, i) => `<div class="flex justify-between items-center mb-1"><span><span style="color:var(--text-muted);font-size:.8rem;width:18px;display:inline-block;">#${i + 1}</span>${escHtml(u.username)}</span><strong>${fmt(u.count)}</strong></div>`).join('') || '<p class="manage-purpose">No commands yet.</p>'}
+      <section class="card"><div class="card-title mb-2">Top users (all time)</div>
+        ${(data.topUsers || []).slice(0, 8).map((u, i) => `<div class="flex justify-between items-center mb-1"><span><span style="color:var(--text-muted);font-size:var(--fs-80);width:18px;display:inline-block;">#${i + 1}</span>${escHtml(u.username)}</span><strong>${fmt(u.count)}</strong></div>`).join('') || '<p class="manage-purpose">No commands yet.</p>'}
       </section>
-      <section class="card"><div class="card-title mb-2">Top commands</div>
+      <section class="card"><div class="card-title mb-2">Top commands (all time)</div>
         ${(data.mostUsed || []).slice(0, 8).map((c) => `<div class="flex justify-between items-center mb-1"><span class="mono">/${escHtml(c.command_name)}</span><strong>${fmt(c.count)}</strong></div>`).join('') || '<p class="manage-purpose">No commands yet.</p>'}
       </section>
     </div>
@@ -1109,9 +1159,9 @@ async function renderGuildInsights() {
       <tbody>${logState.rows.map((l) => `<tr>
         <td><code>/${escHtml(l.command_name)}</code></td>
         <td>${escHtml(l.username || l.user_id || '?')}</td>
-        <td style="font-size:.8rem">${ago(l.timestamp)}</td>
+        <td style="font-size:var(--fs-80)">${ago(l.timestamp)}</td>
         <td>${l.success ? badge('OK', 'green') : badge('Failed', 'red')}</td>
-        <td style="font-size:.8rem">${escHtml(l.execution_time || 0)}ms</td>
+        <td style="font-size:var(--fs-80)">${escHtml(l.execution_time || 0)}ms</td>
       </tr>`).join('')}</tbody></table></div>`
       : emptyCard('No commands logged', logState.search ? 'No log entry matches that search. Try another name or command.' : 'Commands appear here after members use the bot.');
     pageLabel.textContent = `Page ${logState.page + 1}`;

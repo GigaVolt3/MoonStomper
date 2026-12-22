@@ -1,10 +1,10 @@
 import { escapeHtml } from '../js/render-safe.js';
 
-// M3 Manage shell (web): nine sections over the guild-admin pages,
+// M3 Manage shell (web): five tabs over the guild-admin pages,
 // a pinned server switcher, and legacy route preservation.
 // Section content renders through the existing modules (guildManagement,
 // guildEvents, guildRewards, guildCodesAdmin); this shell only adds
-// navigation, the switcher and the section landing page, so every old
+// navigation and the switcher, so every old
 // guild-* URL keeps working unchanged.
 
 export const MANAGE_SECTIONS = [
@@ -18,6 +18,28 @@ export const MANAGE_SECTIONS = [
   { id: 'settings', label: 'Settings', route: 'manage-settings', description: 'Server channels, language, prefix and Groq key' },
   { id: 'insights', label: 'Insights', route: 'manage-insights', description: 'Usage stats, top users and the command log' },
 ];
+
+// Five tabs; everything about how the server is set up sits under Settings.
+export const MANAGE_TABS = [
+  { id: 'overview', label: 'Overview', route: 'manage-overview' },
+  { id: 'members', label: 'Members', route: 'manage-members' },
+  { id: 'events', label: 'Events', route: 'manage-events' },
+  { id: 'rewards', label: 'Rewards', route: 'manage-rewards' },
+  { id: 'settings', label: 'Settings', route: 'manage-settings' },
+];
+export const MANAGE_SETTINGS_TABS = [
+  { id: 'settings', label: 'Server', route: 'manage-settings' },
+  { id: 'codes', label: 'Redeem codes', route: 'manage-codes' },
+  { id: 'notifications', label: 'Notifications', route: 'manage-notifications' },
+  { id: 'modules', label: 'Modules', route: 'manage-modules' },
+  { id: 'insights', label: 'Insights', route: 'manage-insights' },
+  { id: 'wiki', label: 'Wiki moderation', route: 'wiki-admin' },
+];
+
+export function manageTabForSection(sectionId) {
+  if (!sectionId) return null;
+  return MANAGE_SETTINGS_TABS.some((t) => t.id === sectionId) ? 'settings' : sectionId;
+}
 
 const SECTION_IDS = new Set(MANAGE_SECTIONS.map((s) => s.id));
 
@@ -55,19 +77,27 @@ export function isManageRoute(route) {
 
 const CHROME_ID = 'manage-chrome';
 
-function navButton(sectionId, label, route) {
-  return `<button type="button" class="manage-subnav-link" data-manage-section="${escapeHtml(sectionId)}" data-click="app.navigate" data-page="${escapeHtml(route)}">${escapeHtml(label)}</button>`;
+function navButton(attr, tab, className = 'manage-subnav-link') {
+  return `<button type="button" class="${className}" ${attr}="${escapeHtml(tab.id)}" data-click="app.navigate" data-page="${escapeHtml(tab.route)}">${escapeHtml(tab.label)}</button>`;
+}
+
+function markActive(chrome, attr, activeId) {
+  chrome.querySelectorAll(`[${attr}]`).forEach((link) => {
+    const isActive = link.getAttribute(attr) === activeId;
+    link.classList.toggle('sel', isActive);
+    if (!isActive) { link.removeAttribute('aria-current'); return; }
+    link.setAttribute('aria-current', 'page');
+    const strip = link.parentElement;
+    strip.scrollLeft = link.offsetLeft - strip.offsetLeft - (strip.clientWidth - link.offsetWidth) / 2;
+  });
 }
 
 function buildChrome() {
   const chrome = document.createElement('div');
   chrome.id = CHROME_ID;
   chrome.className = 'manage-chrome google-anno-skip';
-  const links = MANAGE_SECTIONS.map((s) => navButton(s.id, s.label, s.route)).join('');
   chrome.innerHTML = `
     <div class="manage-chrome-bar">
-      <button type="button" class="btn btn-ghost btn-sm manage-back" data-click="app.navigate" data-page="manage" aria-label="Back to all Manage sections">&larr; Back</button>
-      <span class="manage-chrome-title">Manage</span>
       <label class="manage-server-label" for="manage-server-select">Server</label>
       <select id="manage-server-select" class="manage-server-select" aria-label="Server to manage">
         <option value="">Loading servers...</option>
@@ -75,8 +105,10 @@ function buildChrome() {
       <span class="manage-server-fallback" hidden>Server switcher unavailable. <button type="button" class="btn btn-secondary btn-sm" data-click="app.navigate" data-page="guild-select">Choose a server</button></span>
     </div>
     <nav class="manage-subnav" aria-label="Manage sections">
-      ${links}
-      ${navButton('wiki', 'Wiki moderation', 'wiki-admin')}
+      ${MANAGE_TABS.map((t) => navButton('data-manage-tab', t)).join('')}
+    </nav>
+    <nav class="manage-subnav shell-subtabs manage-settings-nav" aria-label="Server settings pages" hidden>
+      ${MANAGE_SETTINGS_TABS.map((t) => navButton('data-manage-section', t, 'shell-subtab')).join('')}
     </nav>`;
   const select = chrome.querySelector('.manage-server-select');
   select.addEventListener('change', async () => {
@@ -144,52 +176,18 @@ export function syncManageChrome(baseRoute) {
     pageContent.parentElement.insertBefore(chrome, pageContent);
   }
 
-  const backButton = chrome.querySelector('.manage-back');
-  if (backButton) backButton.hidden = base === 'manage';
-  const subnav = chrome.querySelector('.manage-subnav');
-  if (subnav) subnav.hidden = base === 'manage';
-
   const activeSection = base === 'wiki-admin' ? 'wiki' : sectionForRoute(base);
-  chrome.querySelectorAll('[data-manage-section]').forEach((link) => {
-    const isActive = link.getAttribute('data-manage-section') === activeSection;
-    link.classList.toggle('sel', isActive);
-    if (isActive) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
-  });
+  const activeTab = manageTabForSection(activeSection);
+  // The server list (no server chosen yet) has nothing to switch between.
+  const picking = base === 'guild-select' || (base === 'manage' && !hasChosenServer());
+  chrome.querySelectorAll('.manage-subnav').forEach((nav) => { nav.hidden = picking; });
+  const settingsNav = chrome.querySelector('.manage-settings-nav');
+  if (settingsNav) settingsNav.hidden = picking || activeTab !== 'settings';
+  markActive(chrome, 'data-manage-tab', activeTab || 'overview');
+  markActive(chrome, 'data-manage-section', activeSection);
   return true;
 }
 
-export function renderManageHome() {
-  const container = document.getElementById('page-content');
-  if (!container) return;
-  const row = (s) => `
-      <button type="button" class="manage-section-row" data-click="app.navigate" data-page="${escapeHtml(s.route)}" aria-label="Open ${escapeHtml(s.label)}">
-        <span class="manage-section-row-text">
-          <span class="manage-section-row-label">${escapeHtml(s.label)}</span>
-          <span class="manage-section-row-desc">${escapeHtml(s.description)}</span>
-        </span>
-        <span class="btn btn-secondary btn-sm">Open</span>
-      </button>`;
-  container.innerHTML = `
-    <div class="manage-home">
-      <div class="page-header mb-2">
-        <div>
-          <h2>Manage</h2>
-          <p class="page-header-sub">Guild-admin area for the selected server. Pick a section.</p>
-        </div>
-      </div>
-      <div class="manage-home-list">
-        ${MANAGE_SECTIONS.map(row).join('')}
-        <button type="button" class="manage-section-row" data-click="app.navigate" data-page="wiki-admin" aria-label="Open Wiki moderation">
-          <span class="manage-section-row-text">
-            <span class="manage-section-row-label">Wiki moderation</span>
-            <span class="manage-section-row-desc">Edit requests, approvals and wiki admin</span>
-          </span>
-          <span class="btn btn-secondary btn-sm">Open</span>
-        </button>
-      </div>
-      <div class="access-banner info mt-2">
-        <span>Members see the 5 main tabs. Manage is only for guild admins of the server selected above.</span>
-      </div>
-    </div>`;
+function hasChosenServer() {
+  try { return Boolean(localStorage.getItem('moonstomper_guild')); } catch { return false; }
 }
