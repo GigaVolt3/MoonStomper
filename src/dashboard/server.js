@@ -7735,7 +7735,8 @@ a:hover{background:#2ea043}
         } catch {}
       }
 
-      const result = await Promise.all(tournaments.map(async t => {
+      const { pooledMap } = await import('../utils/bounded.js');
+      const result = await pooledMap(tournaments, async t => {
         let participantCount = 0;
         let matchCount = 0;
         let mine = null;
@@ -7769,7 +7770,7 @@ a:hover{background:#2ea043}
           winners: t.winners || [],
           podium: t.podium || {}
         };
-      }));
+      }, 8);
       result.sort((a, b) => (b.start_time || 0) - (a.start_time || 0));
       res.json(result);
     } catch (err) {

@@ -80,6 +80,13 @@ bool evaluateLocalCriteria(
   }
   Object? val(String field) {
     if (row[field] != null) return row[field];
+    // The two points fields alias each other, as on the server/web.
+    if (field == 'last_week_activity' && row['weekly_activity_table'] != null) {
+      return row['weekly_activity_table'];
+    }
+    if (field == 'weekly_activity_table' && row['last_week_activity'] != null) {
+      return row['last_week_activity'];
+    }
     final card = row['card'];
     if (card is Map && card[field] != null) return card[field];
     return null;
@@ -130,6 +137,12 @@ String needMoreText(Map<String, dynamic> item, Map<String, dynamic>? row) {
   for (final raw in conditions) {
     final cond = Map<String, dynamic>.from(raw as Map);
     Object? actual = row?['${cond['field']}'];
+    if (actual == null && cond['field'] == 'last_week_activity') {
+      actual = row?['weekly_activity_table'];
+    }
+    if (actual == null && cond['field'] == 'weekly_activity_table') {
+      actual = row?['last_week_activity'];
+    }
     if (actual == null && row?['card'] is Map) {
       actual = (row!['card'] as Map)['${cond['field']}'];
     }
@@ -370,7 +383,7 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
           : 'Saved ${sent - failed.length} of $sent. ${failed.join('. ')}',
       isError: failed.isNotEmpty,
     );
-    await _load(silent: true);
+    await _load(silent: true, keepTicks: true);
     if (mounted) setState(() => _saving = false);
   }
 

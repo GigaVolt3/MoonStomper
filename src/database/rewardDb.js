@@ -183,6 +183,10 @@ export function requestGuildMembership(guildId, userId, ign = null, actorId = nu
 export function reviewGuildMembership(guildId, userId, { approve, reason = null } = {}, actorId = null, actorRole = 'admin') {
   const existing = getGuildMembership(guildId, userId);
   if (!existing) throw fail('NOT_FOUND', 'membership request not found');
+  // A decided membership stays decided; repeat reviews are no-ops.
+  if (existing.status === 'approved' || existing.status === 'rejected') {
+    return { ...existing, transitioned: false };
+  }
   const now = Date.now();
   const status = approve ? 'approved' : 'rejected';
   db.prepare(`
@@ -194,7 +198,7 @@ export function reviewGuildMembership(guildId, userId, { approve, reason = null 
     targetUserId: String(userId), beforeStatus: existing.status, afterStatus: status, reason,
   });
   dirty('guild_memberships', 'reward_audit_log');
-  return getGuildMembership(guildId, userId);
+  return { ...getGuildMembership(guildId, userId), transitioned: true };
 }
 
 export function listGuildMemberships(guildId, { status = null } = {}) {
@@ -265,6 +269,16 @@ export function saveWeeklyConsensusRows(guildId, weekKey, rows, actorId = null, 
         );
       }
       saved++;
+    }
+    // Draft rows for players absent from this rebuild are stale; drop them.
+    // Locked rows are never deleted here.
+    const keepUsers = new Set((rows || []).map((r) => String(r.user_id || r.userId || '')).filter(Boolean));
+    const keepIgns = new Set((rows || []).map((r) => String(r.ign_registered || r.ign || '').trim().toLowerCase()).filter(Boolean));
+    const drafts = db.prepare("SELECT id, user_id, ign_registered FROM guild_activity_weekly WHERE guild_id = ? AND week_key = ? AND consensus_status = 'draft'").all(guildId, weekKey) || [];
+    for (const d of drafts) {
+      const keep = (d.user_id && keepUsers.has(String(d.user_id)))
+        || (!d.user_id && keepIgns.has(String(d.ign_registered || '').trim().toLowerCase()));
+      if (!keep) db.prepare('DELETE FROM guild_activity_weekly WHERE id = ?').run(d.id);
     }
     if (saved) {
       audit({ guildId, actorId, action: 'weekly_consensus_saved', afterStatus: 'draft', metadata: { week_key: weekKey, rows: saved } });
@@ -769,7 +783,7 @@ export function addRewardItem(campaignId, guildId, item, actorId = null, actorRo
   `).run(
     id, campaignId, guildId, validated.name, validated.description, validated.quantity,
     JSON.stringify(validated.criteria), validated.sort_order,
-    campaign.status === 'open' ? 'active' : 'draft', actorId, now, now,
+    item.status === 'paused' ? 'paused' : (campaign.status === 'open' ? 'active' : 'draft'), actorId, now, now,
   );
   audit({ guildId, campaignId, rewardItemId: id, actorId, actorRole, action: 'reward_item_added', metadata: { name: validated.name, quantity: validated.quantity } });
   dirty('reward_items', 'reward_audit_log');
@@ -829,21 +843,30 @@ export function updateRewardItem(itemId, guildId, patch, actorId = null, actorRo
     criteriaJson = JSON.stringify(v.normalized);
   }
   const now = Date.now();
-  db.prepare(`
-    UPDATE reward_items SET
-      name = ?, description = ?, quantity = ?, criteria_json = ?, sort_order = ?, status = ?, updated_at = ?
-    WHERE id = ? AND guild_id = ?
-  `).run(
-    patch.name !== undefined ? String(patch.name) : item.name,
-    patch.description !== undefined ? patch.description : item.description,
-    patch.quantity !== undefined ? Number.parseInt(String(patch.quantity), 10) : item.quantity,
-    criteriaJson,
-    patch.sort_order !== undefined ? patch.sort_order : item.sort_order,
-    patch.status !== undefined ? patch.status : item.status,
-    now, itemId, guildId,
-  );
-  audit({ guildId, campaignId: item.campaign_id, rewardItemId: itemId, actorId, actorRole, action: 'reward_item_updated', metadata: { patch: Object.keys(patch) } });
-  dirty('reward_items', 'reward_audit_log');
+  const newQuantity = patch.quantity !== undefined ? Number.parseInt(String(patch.quantity), 10) : item.quantity;
+  db.transaction(() => {
+    db.prepare(`
+      UPDATE reward_items SET
+        name = ?, description = ?, quantity = ?, criteria_json = ?, sort_order = ?, status = ?, updated_at = ?
+      WHERE id = ? AND guild_id = ?
+    `).run(
+      patch.name !== undefined ? String(patch.name) : item.name,
+      patch.description !== undefined ? patch.description : item.description,
+      newQuantity,
+      criteriaJson,
+      patch.sort_order !== undefined ? patch.sort_order : item.sort_order,
+      patch.status !== undefined ? patch.status : item.status,
+      now, itemId, guildId,
+    );
+    audit({ guildId, campaignId: item.campaign_id, rewardItemId: itemId, actorId, actorRole, action: 'reward_item_updated', metadata: { patch: Object.keys(patch) } });
+    // Growth frees slots: promote waitlisted claims into them right away.
+    if (campaign && !['closed', 'completed', 'cancelled'].includes(campaign.status)) {
+      while (slotConsumingCount(itemId) < newQuantity) {
+        if (!promoteNextInTx(itemId, guildId, campaign, now, actorId)) break;
+      }
+    }
+  })();
+  dirty('reward_items', 'reward_audit_log', 'reward_claims');
   return getRewardItem(itemId, guildId);
 }
 

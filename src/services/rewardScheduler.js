@@ -22,7 +22,16 @@ export function listRewardGuildIds() {
   }
 }
 
-export async function tickRewardScheduler({ now = new Date() } = {}) {
+let tickInFlight = null;
+
+export function tickRewardScheduler(args = {}) {
+  // One tick at a time: overlapping callers share the running tick.
+  if (tickInFlight) return tickInFlight;
+  tickInFlight = tickRewardSchedulerInner(args).finally(() => { tickInFlight = null; });
+  return tickInFlight;
+}
+
+async function tickRewardSchedulerInner({ now = new Date() } = {}) {
   const summary = { generated: 0, closed: 0, expired: 0, lockedWeeks: [] };
   try {
     const moved = refileLateReports();
@@ -74,15 +83,20 @@ export async function tickRewardScheduler({ now = new Date() } = {}) {
 
 export function startRewardScheduler({ intervalMs = 60000 } = {}) {
   if (timer) return timer;
-  timer = setInterval(() => {
-    tickRewardScheduler().catch(() => {});
-  }, intervalMs);
-  timer.unref?.();
+  let stopped = false;
+  const scheduleNext = (delay) => {
+    timer = setTimeout(async () => {
+      try { await tickRewardScheduler(); } catch {}
+      if (!stopped) scheduleNext(intervalMs);
+    }, delay);
+    timer.unref?.();
+  };
   // Run once shortly after startup to catch anything due while offline.
-  setTimeout(() => { tickRewardScheduler().catch(() => {}); }, 15000).unref?.();
+  scheduleNext(15000);
   return {
     stop() {
-      if (timer) clearInterval(timer);
+      stopped = true;
+      if (timer) clearTimeout(timer);
       timer = null;
     },
   };

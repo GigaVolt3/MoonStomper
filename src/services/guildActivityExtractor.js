@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import sharp from 'sharp';
 import { tuneSharp } from '../utils/nativeMemory.js';
+import { submissionWeekAt } from './rewardEngine.js';
 
 tuneSharp(sharp);
 
@@ -1577,17 +1578,6 @@ export async function defaultWorkerFactory(lang) {
   });
 }
 
-function isoWeekKey(date) {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-  const dayNum = (d.getUTCDay() + 6) % 7;
-  d.setUTCDate(d.getUTCDate() - dayNum + 3);
-  const firstThu = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
-  const fDayNum = (firstThu.getUTCDay() + 6) % 7;
-  firstThu.setUTCDate(firstThu.getUTCDate() - fDayNum + 3);
-  const week = 1 + Math.round((d - firstThu) / (7 * 86400000));
-  return `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
-}
-
 export async function analyzeSelectedRowDarkness(imageBuffer, options = {}) {
   const { width, height } = options.imageSize;
   const template = options.template || GUILD_PAGE_TEMPLATE;
@@ -1771,7 +1761,7 @@ async function extractGuildScreenshotInner(input, options = {}) {
   const baseMeta = {
     schema_version: 1,
     guild_id: options.guildId || null,
-    week_key: options.weekKey || isoWeekKey(submittedAt),
+    week_key: options.weekKey || submissionWeekAt(submittedAt),
     source: options.source || 'website',
     processing_location: replay ? 'client' : 'server',
     trust_level: replay ? 'client_extracted' : 'server_extracted',

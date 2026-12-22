@@ -6,6 +6,7 @@ import { getSubmissionWindow, isSubmissionOpenAt, shiftWeekKey, submissionWeekAt
 import { saveWeeklyConsensusRows, lockWeeklySnapshot, hasLockedSnapshot } from './rewardDb.js';
 import { getBasicMetadataList } from './db.js';
 import { readGuildActivityImage } from '../services/guildActivityImageStore.js';
+import { matchRegisteredName } from '../services/guildActivityExtractor.js';
 
 // Global IGN registry from registered MoonStomper profiles.
 // Entries: {userId (Discord), name (IGN), uid (game UID when registered)}.
@@ -144,22 +145,25 @@ export function saveExtractorReport(report, { guildId, submittedBy = null, sourc
   const overallConfidence = confVals.length
     ? Math.round(confVals.reduce((s, v) => s + v, 0) / confVals.length)
     : null;
+  // An update keeps the week the pending report was created in.
+  const existingWeek = existingId ? getReport(reportId, guildId)?.week_key : null;
+  const effectiveWeek = existingWeek || report.week_key;
   db.transaction(() => {
     if (existingId) {
       db.prepare(`
         UPDATE guild_activity_reports SET
-          week_key = ?, submitted_by = COALESCE(?, submitted_by), source = ?,
+          submitted_by = COALESCE(?, submitted_by), source = ?,
           extractor_engine = ?, extractor_version = ?, template_profile = ?,
           image_sha256 = ?, image_storage_ref = COALESCE(?, image_storage_ref),
           raw_extraction_json = ?, overall_confidence = ?, verification_json = ?,
           status = ?, supersedes_report_id = ?
         WHERE id = ? AND guild_id = ?
       `).run(
-        report.week_key, submittedBy, source || report.source || 'website',
+        submittedBy, source || report.source || 'website',
         report.extractor?.engine || null, report.extractor?.version || null,
         report.extractor?.template_profile || null,
         report.image_sha256, imageStorageRef,
-        JSON.stringify(report), overallConfidence,
+        JSON.stringify({ ...report, week_key: effectiveWeek }), overallConfidence,
         report.verification ? JSON.stringify(report.verification) : null,
         status, report.supersedes_report_id || null,
         reportId, guildId,
@@ -184,7 +188,7 @@ export function saveExtractorReport(report, { guildId, submittedBy = null, sourc
         status, report.supersedes_report_id || null, now,
       );
     }
-    insertReportRows(reportId, guildId, report.week_key, rows);
+    insertReportRows(reportId, guildId, effectiveWeek, rows);
   })();
   dirty('guild_activity_reports', 'guild_activity_report_rows');
   return { reportId, duplicate: false };
@@ -200,26 +204,51 @@ export function saveClientReport({
     err.code = 'VALIDATION_FAILED';
     throw err;
   }
-  if (imageSha256 && extraction.image_sha256 && extraction.image_sha256 !== imageSha256) {
+  if (!imageSha256 || (extraction.image_sha256 && extraction.image_sha256 !== imageSha256)) {
     const err = new Error('extraction image hash does not match uploaded image');
     err.code = 'HASH_MISMATCH';
     throw err;
   }
-  const duplicate = findReportByHash(guildId, imageSha256 || extraction.image_sha256);
+  // Client rows are untrusted: validate shapes/ranges, ignore any client
+  // matched identity, and re-match names against the registry here.
+  const registry = getGlobalIgnRegistry();
+  const numericOk = (v, max) => v === null || v === undefined || (Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= max);
+  const rows = extraction.rows.map((r, i) => {
+    if (!r || typeof r !== 'object' || typeof r.name_raw !== 'string' || !r.name_raw.trim() || r.name_raw.length > 80) {
+      const err = new Error(`extraction row ${i} needs a name`);
+      err.code = 'VALIDATION_FAILED';
+      throw err;
+    }
+    for (const [field, max] of [['activity_value', 10000000], ['last_week_activity', 10000000], ['weekly_activity_table', 10000000], ['hero_realm_clears', 1000000], ['level', 10000]]) {
+      if (!numericOk(r[field], max)) {
+        const err = new Error(`extraction row ${i} field ${field} is out of range`);
+        err.code = 'VALIDATION_FAILED';
+        throw err;
+      }
+    }
+    const m = matchRegisteredName(r.name_raw, registry);
+    return {
+      ...r,
+      matched_user_id: m.matched ? m.matchedUserId : null,
+      matched_name: m.matched ? m.matchedName : null,
+      matched_uid: m.matched ? (m.matchedUid || null) : null,
+    };
+  });
+  const duplicate = findReportByHash(guildId, imageSha256);
   if (duplicate) return { reportId: duplicate.id, duplicate: true };
   const reportLike = {
     ...extraction,
-    week_key: extraction.week_key || weekKey,
+    week_key: weekKey,
     guild_id: guildId,
     source,
     processing_location: 'client',
     trust_level: 'client_extracted',
-    image_sha256: imageSha256 || extraction.image_sha256 || null,
+    image_sha256: imageSha256,
     submitted_by: submittedBy,
     supersedes_report_id: extraction.supersedes_report_id || null,
     verification: extraction.verification || null,
     extractor: extraction.extractor || { engine: 'client', version: null, template_profile: extraction.template_profile || null },
-    rows: extraction.rows,
+    rows,
   };
   return saveExtractorReport(reportLike, { guildId, submittedBy, source, imageStorageRef, status });
 }
@@ -277,8 +306,14 @@ export function acceptReport(reportId, guildId, actorId = null, actorRole = 'adm
   db.transaction(() => {
     const report = getReport(reportId, guildId);
     if (!report) throw Object.assign(new Error('report not found'), { code: 'NOT_FOUND' });
-    if (!['awaiting_confirm', 'flagged', 'queued'].includes(report.status)) {
+    if (report.status === 'queued' || !['awaiting_confirm', 'flagged'].includes(report.status)) {
       throw Object.assign(new Error(`cannot accept report in status ${report.status}`), { code: 'INVALID_STATE' });
+    }
+    const isAdminAccept = ['admin', 'owner'].includes(actorRole);
+    // A submitter may only confirm a report that passed verification.
+    // Flagged reports need an admin accept instead.
+    if (!isAdminAccept && !(report.status === 'awaiting_confirm' && report.verification?.status === 'verified')) {
+      throw Object.assign(new Error('report has not passed verification; a guild admin must accept it'), { code: 'INVALID_STATE' });
     }
     const now = Date.now();
     // Supersede the submitter's previous accepted report for the same
@@ -321,16 +356,44 @@ export function withdrawReport(reportId, guildId, actorId, { isAdmin = false, re
 // Resolve an extracted row whose name did not auto-match the registry
 // (submitter/admin picks the correct registered player). The raw OCR name
 // stays in name_raw; matched identity columns are filled for consensus.
-export function resolveReportRow(reportId, guildId, rowIndex, { matchedUserId, matchedName, matchedUid = null, nameConfidence = 100 } = {}, actorId = null) {
+export function resolveReportRow(reportId, guildId, rowIndex, { matchedUserId, matchedName, matchedUid = null, nameConfidence = 100, isAdmin = false } = {}, actorId = null) {
   if (!matchedUserId && !matchedName) {
     throw Object.assign(new Error('matchedUserId or matchedName required'), { code: 'VALIDATION_FAILED' });
   }
   const report = getReport(reportId, guildId);
   if (!report) throw Object.assign(new Error('report not found'), { code: 'NOT_FOUND' });
+  // Non-admins edit only before acceptance; admins may fix accepted rows.
+  if (!isAdmin && !['awaiting_confirm', 'flagged', 'queued'].includes(report.status)) {
+    throw Object.assign(new Error(`cannot resolve rows on a report in status ${report.status}`), { code: 'INVALID_STATE' });
+  }
+  if (isAdmin && ['withdrawn', 'rejected', 'superseded'].includes(report.status)) {
+    throw Object.assign(new Error(`cannot resolve rows on a report in status ${report.status}`), { code: 'INVALID_STATE' });
+  }
   const row = parseReportDataRow(
     db.prepare('SELECT * FROM guild_activity_report_rows WHERE report_id = ? AND row_index = ?').get(reportId, rowIndex),
   );
   if (!row) throw Object.assign(new Error('report row not found'), { code: 'NOT_FOUND' });
+  if (!isAdmin) {
+    // Non-admins resolve by registered name only, on an unmatched row.
+    if (matchedUid) {
+      throw Object.assign(new Error('only a guild admin can set a uid directly'), { code: 'FORBIDDEN' });
+    }
+    if (row.matched_user_id) {
+      throw Object.assign(new Error('row is already matched'), { code: 'INVALID_STATE' });
+    }
+    if (!matchedName) {
+      throw Object.assign(new Error('matchedName required'), { code: 'VALIDATION_FAILED' });
+    }
+    // Resolve the name against the registry here; a caller-supplied
+    // user id without a name match is never trusted.
+    const m = matchRegisteredName(matchedName, getGlobalIgnRegistry());
+    if (!m.matched) {
+      throw Object.assign(new Error('that name does not match a registered guild member'), { code: 'VALIDATION_FAILED' });
+    }
+    matchedUserId = m.matchedUserId;
+    matchedName = m.matchedName;
+    matchedUid = m.matchedUid || null;
+  }
   const flags = (row.flags || []).filter((f) => f !== 'name_unmatched' && f !== 'name_missing');
   flags.push('name_resolved_manual');
   db.prepare(`
@@ -461,6 +524,8 @@ export function buildWeeklySnapshot(guildId, submissionWeekKey, options = {}) {
   for (const [targetWeek, items] of itemsByTarget) {
     const consensusRows = computeWeeklyConsensus(items);
     if (!consensusRows.length) {
+      // Clear stale draft rows so a withdrawn report cannot stay locked in.
+      try { saveWeeklyConsensusRows(guildId, targetWeek, [], options.actorId || null, { inTransaction: Boolean(options.inTransaction) }); } catch {}
       summaries.push({ week_key: targetWeek, rows: 0, locked_version: null });
       continue;
     }
@@ -478,6 +543,10 @@ export function buildWeeklySnapshot(guildId, submissionWeekKey, options = {}) {
       } catch {}
     }
     summaries.push({ week_key: targetWeek, rows: saved, locked_version: lockedVersion });
+  }
+  if (!itemsByTarget.size) {
+    // No accepted reports left for this submission week: clear its draft rows.
+    try { saveWeeklyConsensusRows(guildId, submissionWeekKey, [], options.actorId || null, { inTransaction: Boolean(options.inTransaction) }); } catch {}
   }
   return { submission_week: submissionWeekKey, reports: entries.length, excluded_late: excludedLate, targets: summaries };
 }

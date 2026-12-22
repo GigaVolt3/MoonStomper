@@ -435,19 +435,14 @@ export async function openManage(ctx) {
     const entryOf = (id) => state.entries.find((e) => e.item.id === id);
     const copyReward = async (e) => {
       if (!e) return;
+      // The copy is created paused in the same request, so members never
+      // see a live duplicate while a second call is in flight.
       const res = await api(`${base()}/rewards/campaigns/${encodeURIComponent(e.campaign.id)}/items`, {
         method: 'POST',
-        body: JSON.stringify({ name: `${e.item.name} (copy)`, quantity: e.item.quantity, description: e.item.description || undefined, criteria: e.item.criteria }),
+        body: JSON.stringify({ name: `${e.item.name} (copy)`, quantity: e.item.quantity, description: e.item.description || undefined, criteria: e.item.criteria, status: 'paused' }),
       });
       if (!res) { toast('Could not copy the reward.', 'error'); return; }
       const newId = res.item?.id;
-      if (newId) {
-        // Hide the copy (paused) until a leader resumes it, so members never see a live duplicate.
-        const hidden = await api(`${base()}/rewards/campaigns/${encodeURIComponent(e.campaign.id)}/items/${encodeURIComponent(newId)}`, {
-          method: 'PATCH', body: JSON.stringify({ status: 'paused' }),
-        });
-        if (!hidden) toast('Reward copied, but it could not be paused. Pause or delete the copy before members see it.', 'warning');
-      }
       undoToast('Reward copied as a paused copy.', async () => {
         if (!newId) return;
         const undone = await api(`${base()}/rewards/campaigns/${encodeURIComponent(e.campaign.id)}/items/${encodeURIComponent(newId)}`, { method: 'DELETE' });
@@ -665,6 +660,7 @@ export async function openManage(ctx) {
           run_time: '00:00',
           duration_hours: 159,
           auto_open: true,
+          allow_multiple_rewards: true,
           allow_waitlist: true,
           dataset_week_offset_weeks: -1,
           submission_deadline_weekday: 1,

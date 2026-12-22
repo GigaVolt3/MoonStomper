@@ -356,7 +356,8 @@ assert(r.status === 200 && r.data.generated.length === 1, 8, JSON.stringify(r.da
 }
 
 // Client-extracted report: wrong hash rejected, correct hash accepted + server-recomputed verification.
-const imgBytes = Buffer.from('fake-but-consistent-image-bytes');
+const sharp = (await import('sharp')).default;
+const imgBytes = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#888888' } }).png().toBuffer();
 const goodHash = crypto.createHash('sha256').update(imgBytes).digest('hex');
 const mkForm = (hash, withIdentity = true) => {
   const fd = new FormData();
