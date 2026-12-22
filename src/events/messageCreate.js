@@ -111,7 +111,7 @@ async function processMessageAttachments(msg) {
 
     const descriptions = [];
     for (const att of imageAttachments) {
-      const desc = await getOrAnalyzeImage(att);
+      const desc = await getOrAnalyzeImage(att, msg.guild?.id || msg.guildId || null);
       if (desc) {
         descriptions.push(`[Attached Image: ${desc}]`);
       } else {
@@ -188,6 +188,25 @@ async function extractMessageText(m, client, { describeImages = true } = {}) {
 
 
 
+
+// A user-typed profile-lookup tag must never reach the model as an
+// instruction; ownership is still enforced again in groqChat.
+export function stripProfileLookupTags(text) {
+  return String(text ?? '').replace(/\[(?:READ_FILE|READ_PROFILE):[^\]]*\]/gi, '');
+}
+
+function consumeFollowUp(channelId) {
+  if (!activeFollowUpTrack.has(channelId)) return;
+  const remaining = activeFollowUpTrack.get(channelId);
+  const updatedRemaining = remaining - 1;
+  if (updatedRemaining <= 0) {
+    activeFollowUpTrack.delete(channelId);
+    console.log(`💬 [Follow-Up Track] Active follow-up expired for channel ${channelId}`);
+  } else {
+    activeFollowUpTrack.set(channelId, updatedRemaining);
+    console.log(`💬 [Follow-Up Track] Channel ${channelId} has ${updatedRemaining} follow-up chats remaining.`);
+  }
+}
 
 export async function handleMessageCreate(client, message) {
 
@@ -294,7 +313,7 @@ export async function handleMessageCreate(client, message) {
     const isDm = !message.guild;
     const username = message.author.username;
 
-    const totalKeys = getAPIKeysPool().length;
+    const totalKeys = getAPIKeysPool(message.guild?.id || null).length;
 
 
     const isMentionedOrReply = await isBotMentioned(message, client);
@@ -333,19 +352,9 @@ export async function handleMessageCreate(client, message) {
     }
 
 
-    let isFollowUpMessage = false;
-    if (activeFollowUpTrack.has(channelId)) {
-      isFollowUpMessage = true;
-      const remaining = activeFollowUpTrack.get(channelId);
-      const updatedRemaining = remaining - 1;
-      if (updatedRemaining <= 0) {
-        activeFollowUpTrack.delete(channelId);
-        console.log(`💬 [Follow-Up Track] Active follow-up expired for channel ${channelId}`);
-      } else {
-        activeFollowUpTrack.set(channelId, updatedRemaining);
-        console.log(`💬 [Follow-Up Track] Channel ${channelId} has ${updatedRemaining} follow-up chats remaining.`);
-      }
-    }
+    // Only flag the follow-up here. The counter is spent below, once the message
+    // is really looked at: a message skipped for too few keys costs nothing.
+    const isFollowUpMessage = activeFollowUpTrack.has(channelId);
 
     const shouldProcess = isDm || isMentionedOrReply || hasKeyword || isFollowUpMessage;
 
@@ -367,8 +376,12 @@ export async function handleMessageCreate(client, message) {
 
 
 
+        // Spent before the judge decides. Otherwise a channel full of messages for
+        // other people would keep the window open and pay for a check each time.
+        if (isFollowUpMessage) consumeFollowUp(channelId);
+
         if (!isDirectTriggerEarly) {
-          const keysPool = getAPIKeysPool();
+          const keysPool = getAPIKeysPool(message.guild?.id || null);
           if (keysPool.length > 0) {
             const decision = await judgeMessageTrigger(
               { author: message.author.username, content: message.content },
@@ -404,7 +417,7 @@ export async function handleMessageCreate(client, message) {
             if (referencedMsg) {
               let refContent = await extractMessageText(referencedMsg, client);
               const refDispName = referencedMsg.member?.displayName || referencedMsg.author.displayName || referencedMsg.author.globalName || referencedMsg.author.username;
-              replyContext = `[Replying to ${refDispName} (@${referencedMsg.author.username})'s message: "${refContent || ''}"]\n`;
+              replyContext = `[Replying to ${refDispName} (@${referencedMsg.author.username})'s message: "${stripProfileLookupTags(refContent || '')}"]\n`;
             }
           } catch (refErr) {
             console.warn('⚠️ [Reply Context] Failed to fetch referenced message:', refErr.message);
@@ -453,7 +466,8 @@ export async function handleMessageCreate(client, message) {
             if (consecutiveMessages.length > 0) {
               const { pooledMap: _pm1 } = await import('../utils/bounded.js');
               const combinedParts = await _pm1(consecutiveMessages, async m => {
-                return await extractMessageText(m, client);
+                // History stays text-only: never OCR older screenshots here.
+                return await extractMessageText(m, client, { describeImages: false });
               }, 3);
 
               const filteredParts = combinedParts.filter(Boolean);
@@ -476,13 +490,13 @@ export async function handleMessageCreate(client, message) {
                 user_id: m.author.id,
                 username: m.author.username,
                 displayName: dispName,
-                content: cleanMsgContent || ''
+                content: stripProfileLookupTags(cleanMsgContent || '')
               };
             }, 3);
           }
         } catch (historyErr) {
           console.warn('⚠️ [History Fetch] Failed to fetch channel messages from Discord API, falling back to database:', historyErr.message);
-          history = getRecentHistory(channelId, 10);
+          history = getRecentHistory(channelId, 10).map(h => ({ ...h, content: stripProfileLookupTags(h.content || '') }));
         }
 
 
@@ -577,7 +591,7 @@ export async function handleMessageCreate(client, message) {
 
 
         if (cleanContent) {
-          cleanContent = cleanContent.replace(/\[READ_(?:FILE|PROFILE):[^\]]*\]/gi, '').trim();
+          cleanContent = stripProfileLookupTags(cleanContent).trim();
         }
 
 

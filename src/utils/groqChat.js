@@ -612,8 +612,8 @@ function buildPlayerDirectoryHint(players) {
     .join('\n');
 }
 
-export async function runResponseQualityCheck(userPrompt, draftReply, systemPrompt) {
-  const keysPool = getAPIKeysPool();
+export async function runResponseQualityCheck(userPrompt, draftReply, systemPrompt, guildId = null) {
+  const keysPool = getAPIKeysPool(guildId);
   if (keysPool.length === 0) {
     throw new Error('No Groq API Keys available for quality check.');
   }
@@ -733,7 +733,7 @@ async function runSpeculativeExecution(combinedMessages, modelChain, estimatedIn
     let judgeScore = 0.8;
     try {
       console.log(`🔍 [Speculative Execution] Evaluating fast model response quality...`);
-      const quality = await runResponseQualityCheck(userPrompt, replyText, systemPrompt);
+      const quality = await runResponseQualityCheck(userPrompt, replyText, systemPrompt, guildId);
       judgeScore = quality.score / 10;
       console.log(`🔍 [Speculative Execution] Fast model judge score: ${quality.score}/10`);
     } catch (err) {
@@ -803,6 +803,9 @@ async function runSpeculativeExecution(combinedMessages, modelChain, estimatedIn
 
 
 
+
+// While compound is over its limit, searches go straight to the external search.
+let compoundRetryAt = 0;
 
 export async function generateChatResponse(userId, username, channelId, userPrompt, history = [], guildName = 'Wanderer Guild', isPassive = false, imageUrl = null, inputMedium = 'text', returnObject = false, isFollowUp = false, guildId = 'DM', lastBotReply = null, isRegenerate = false, requestedModel = null, { canManageServerFacts = false } = {}) {
   incrementActiveRequests();
@@ -947,6 +950,7 @@ export async function generateChatResponse(userId, username, channelId, userProm
 
     let pipelineContextBlock = null;
     let pipelineMemoryBlock = null;
+    let pipelineCtx = null;
     const usePipeline = isPipelineEnabled() && tierNumber >= 1 && routingMode !== 'FAST' && !imageUrl && !isRegenerate && useHistory;
 
     if (usePipeline) {
@@ -959,6 +963,7 @@ export async function generateChatResponse(userId, username, channelId, userProm
 
 
         const ctx = buildOptimizedContext(userId, guildId, userPrompt, activeHistory, lastBotReply, channelId, contextBudget);
+        pipelineCtx = ctx;
 
         const memResult = await recallMemoryModel({
           userId, guildId, userPrompt, channelId,
@@ -989,9 +994,11 @@ export async function generateChatResponse(userId, username, channelId, userProm
       serverMemoryFormatted = '';
       channelSummaryFormatted = '';
     } else {
-      const ctx = useHistory
+      // Reuse the context built for the pipeline attempt: building it again
+      // would record memory usage a second time for the same reply.
+      const ctx = pipelineCtx || (useHistory
         ? buildOptimizedContext(userId, guildId, userPrompt, activeHistory, lastBotReply, channelId, contextBudget)
-        : { profileSummary: '', personalityBlock: '', userMemoryFormatted: '(None)', serverMemoryFormatted: '', channelSummaryFormatted: '' };
+        : { profileSummary: '', personalityBlock: '', userMemoryFormatted: '(None)', serverMemoryFormatted: '', channelSummaryFormatted: '' });
       profileSummary = ctx.profileSummary;
       personalityBlock = ctx.personalityBlock;
       userMemoryFormatted = ctx.userMemoryFormatted;
@@ -1050,7 +1057,14 @@ export async function generateChatResponse(userId, username, channelId, userProm
 
 
 
-    if (routingMode === 'SEARCH' && !imageUrl) {
+    // groq/compound searches by itself, so the external search is only used when
+    // another model will answer, or did answer because compound was not available.
+    let searchWillSelfSearch = routingMode === 'SEARCH' && !imageUrl && (
+      requestedModel
+        ? requestedModel.includes('compound')
+        : Date.now() >= compoundRetryAt && TEXT_MODEL_CHAIN.some(m => m.includes('compound'))
+    );
+    const addWebResults = async () => {
       try {
         const { performWebSearch, formatWebSearchResults } = await import('../services/webSearchService.js');
         const webResults = await performWebSearch(userPrompt, 3);
@@ -1058,13 +1072,16 @@ export async function generateChatResponse(userId, username, channelId, userProm
         if (liveWebBlock) {
 
 
-          combinedMessages.push({ role: 'user', content: buildWebResultsMessage(liveWebBlock) });
+          combinedMessages.splice(1, 0, { role: 'user', content: buildWebResultsMessage(liveWebBlock) });
           console.log(`🔍 [WebSearch] Grounded SEARCH reply with ${webResults.length} live sources (untrusted user-slot block).`);
+          return true;
         }
       } catch (wsErr) {
         console.warn('[WebSearch] Live grounding failed, continuing without it:', wsErr.message);
       }
-    }
+      return false;
+    };
+    if (routingMode === 'SEARCH' && !imageUrl && !searchWillSelfSearch) await addWebResults();
 
     const budgetedHistory = enforceTokenBudget(effectiveSystemPrompt, activeHistory, userPrompt, promptBudget);
 
@@ -1192,7 +1209,17 @@ export async function generateChatResponse(userId, username, channelId, userProm
             originalContent = speculativeResult.originalContent;
           } else {
             console.log(`📡 [Pass 1] Calling decision+reply model chain sequentially...`);
-            const result = await callGroqAPIWithChain(combinedMessages, modelChain, estimatedInputTokens, category, null, guildId);
+            let result = await callGroqAPIWithChain(combinedMessages, modelChain, estimatedInputTokens, category, null, guildId);
+            if (searchWillSelfSearch && !String(result.model).includes('compound')) {
+              // Compound was not available, so this answer has no live results.
+              // Search ourselves and ask again; skip compound for a while.
+              searchWillSelfSearch = false;
+              compoundRetryAt = Date.now() + 10 * 60 * 1000;
+              const otherModels = modelChain.filter(m => !m.includes('compound'));
+              if (await addWebResults() && otherModels.length > 0) {
+                result = await callGroqAPIWithChain(combinedMessages, otherModels, estimatedInputTokens, category, null, guildId).catch(() => result);
+              }
+            }
             rawResponse = result.content;
             modelUsed   = result.model;
             activeKeyId = result.keyId;
@@ -1272,7 +1299,8 @@ export async function generateChatResponse(userId, username, channelId, userProm
               finalizerKey.key,
               finalizerChain,
               category,
-              guildId
+              guildId,
+              [...usedKeyIds]
             );
 
             if (finalizedReply && finalizedReply.trim()) {
@@ -1410,6 +1438,12 @@ export async function generateChatResponse(userId, username, channelId, userProm
       const fallbackText = "*(Adjusts straw hat)* Apologies, traveller, my inner energy is currently blocked and my mind is clouded. Ask me again in a moment!";
 
       try {
+        // callGroqAPIWithChain already tried every model and key; retrying the
+        // same chain here would only spend the same exhausted quota again.
+        if (/No Groq API Keys are configured/.test(err.message || '') ||
+            /exhausted\. Last error: Groq API returned HTTP (401|403|429)\b/.test(err.message || '')) {
+          throw err;
+        }
         console.log("🔄 [Silent Error Recovery] Attempting fast recovery with smaller model...");
         const recoveryMessages = [
           {
@@ -1444,7 +1478,11 @@ export async function generateChatResponse(userId, username, channelId, userProm
           return returnObject ? parsedResponse : parsedResponse.text;
         }
       } catch (recoveryErr) {
-        console.error("❌ [Silent Error Recovery] Fast recovery failed:", recoveryErr.message);
+        if (recoveryErr === err) {
+          console.warn("🔄 [Silent Error Recovery] Chain already exhausted — skipping recovery retry, using static fallback.");
+        } else {
+          console.error("❌ [Silent Error Recovery] Fast recovery failed:", recoveryErr.message);
+        }
       }
 
       console.warn("⚠️ [Silent Error Recovery] Falling back to thematic answer.");
@@ -1542,7 +1580,7 @@ export async function updateUserMemoryBackground(userId, username, userPrompt, b
         }
       }
 
-      const finalLines = uniqueLines.slice(0, 10);
+      const finalLines = uniqueLines.slice(0, 5);
 
       const finalTexts = finalLines.map(line => {
         const match = line.match(/^[-*•\s\d.]*(?:\[(\d+)\]\s*)?(.*)$/);
@@ -1622,7 +1660,7 @@ Output ONLY valid JSON. If nothing to extract, output {}.`;
 
 
 
-export async function narrateCombatWithLLM(username, logLines, success, enemyName) {
+export async function narrateCombatWithLLM(username, logLines, success, enemyName, guildId = null) {
   try {
     const logText = Array.isArray(logLines) ? logLines.join('\n') : logLines;
     const systemPrompt = `You are a legendary Wuxia Storyteller and Game Master. Your task is to write a dramatic, immersive, and vivid narrative of a combat encounter.
@@ -1640,7 +1678,7 @@ Keep the response under 800 characters, concise but highly evocative and dramati
       { role: 'user', content: userPrompt }
     ];
 
-    const result = await callGroqAPIWithChain(messages, TEXT_MODEL_CHAIN, 800, 'general');
+    const result = await callGroqAPIWithChain(messages, TEXT_MODEL_CHAIN, 800, 'general', null, guildId);
     return result.content ? result.content.trim() : null;
   } catch (err) {
     console.error('❌ Error narrating combat with LLM:', err);

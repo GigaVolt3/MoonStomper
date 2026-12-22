@@ -131,7 +131,9 @@ export function buildChatSystemPrompt({
     replyModeNote({ alwaysReply, isFollowUp, isPassive }),
     `Intelligence: ${intelligenceMode} | Routing: ${routingMode} | Context Needed: ${contextNeeded ? 'YES' : 'NO'}`,
     ROUTING_NOTES[routingMode] || '',
-    `Talking to: "${promptLine(displayName)}" (@${promptLine(username)}, user ID: ${userId}). To tag them write <@${userId}> with no extra @.`,
+    guildName === 'Web Dashboard'
+      ? `Talking to: "${promptLine(displayName)}" (@${promptLine(username)}).`
+      : `Talking to: "${promptLine(displayName)}" (@${promptLine(username)}, user ID: ${userId}). To tag them write <@${userId}> with no extra @.`,
     emotion ? `User's current mood: ${promptLine(emotion, 30)}` : '',
     '<context_data>',
     ...data,

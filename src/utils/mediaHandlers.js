@@ -90,7 +90,7 @@ export async function transcribeAudio(audioUrl, contentType = 'audio/ogg', guild
 
 
 
-export async function analyzeImage(base64ImageUrl) {
+export async function analyzeImage(base64ImageUrl, guildId = null) {
   if (!base64ImageUrl) return null;
 
 
@@ -110,7 +110,7 @@ export async function analyzeImage(base64ImageUrl) {
     gate = null;
   }
   try {
-    return await analyzeImageInner(base64ImageUrl);
+    return await analyzeImageInner(base64ImageUrl, guildId);
   } finally {
     if (gate) {
       try {
@@ -121,7 +121,7 @@ export async function analyzeImage(base64ImageUrl) {
   }
 }
 
-async function analyzeImageInner(base64ImageUrl) {
+async function analyzeImageInner(base64ImageUrl, guildId = null) {
   try {
 
     const { extractTextFromImage } = await import('./ocrService.js');
@@ -145,7 +145,7 @@ async function analyzeImageInner(base64ImageUrl) {
       }
     ];
 
-    const result = await callGroqAPIWithChain(messages, ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'], 800, 'general');
+    const result = await callGroqAPIWithChain(messages, ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'], 800, 'general', null, guildId);
     return result.content || extractedText;
   } catch (err) {
     console.error('❌ [Vision/OCR] Image processing error:', err.message);
@@ -156,7 +156,7 @@ async function analyzeImageInner(base64ImageUrl) {
 
 
 
-export async function getOrAnalyzeImage(attachment) {
+export async function getOrAnalyzeImage(attachment, guildId = null) {
   if (!attachment || !attachment.id) return null;
 
   const cachedDesc = getImageDescription(attachment.id);
@@ -183,7 +183,7 @@ export async function getOrAnalyzeImage(attachment) {
     const base64Str = Buffer.from(arrayBuffer).toString('base64');
     const base64ImageUrl = `data:${attachment.contentType || 'image/png'};base64,${base64Str}`;
 
-    const description = await analyzeImage(base64ImageUrl);
+    const description = await analyzeImage(base64ImageUrl, guildId);
     if (description && description.trim()) {
       const cleanDesc = description.trim();
       saveImageDescription(attachment.id, cleanDesc);

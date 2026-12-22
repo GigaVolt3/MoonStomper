@@ -40,7 +40,7 @@ export function checkConsolidatedFacts(before, after) {
   return [...facts.filter(f => !lostCorrections.includes(f)), ...lostCorrections];
 }
 
-async function consolidateUserMemories(userId) {
+async function consolidateUserMemories(userId, guildId = null) {
   const facts = getUserMemoryList(userId);
   if (facts.length < 2) return;
   const fingerprint = JSON.stringify(facts);
@@ -67,7 +67,7 @@ Output only a JSON array of strings, for example ["fact 1", "fact 2"].`;
   ];
 
   const estTokens = estimateTokens(systemPrompt) + estimateTokens(userPrompt);
-  const result = await callGroqAPIWithChain(messages, TEXT_MODEL_CHAIN, estTokens, 'general');
+  const result = await callGroqAPIWithChain(messages, TEXT_MODEL_CHAIN, estTokens, 'general', null, guildId);
 
   if (result && result.content) {
     const cleaned = cleanResponse(result.content);
@@ -95,7 +95,7 @@ Output only a JSON array of strings, for example ["fact 1", "fact 2"].`;
 
 
 
-export async function runBotDreams(client = null) {
+export async function runBotDreams(client = null, guildId = null) {
 
   try {
     const { isBotActive } = await import('./syncManager.js');
@@ -182,7 +182,7 @@ export async function runBotDreams(client = null) {
 
     for (let i = 0; i < userIds.length; i += CONSOLIDATION_CONCURRENCY) {
       const batch = userIds.slice(i, i + CONSOLIDATION_CONCURRENCY);
-      const results = await Promise.allSettled(batch.map(uid => consolidateUserMemories(uid)));
+      const results = await Promise.allSettled(batch.map(uid => consolidateUserMemories(uid, guildId)));
       results.forEach((res, idx) => {
         if (res.status === 'rejected') {
           console.error(`     ❌ Error consolidating memories for user ${batch[idx]}:`, res.reason?.message);
@@ -248,6 +248,7 @@ export function startBotDreamsScheduler(client) {
         scheduleNextRun();
       }
     }, delay);
+    nextDreamTimeout.unref?.();
   }
 
   scheduleNextRun();

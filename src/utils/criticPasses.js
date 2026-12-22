@@ -137,7 +137,7 @@ List only real problems, at most 3 short bullet points: factual errors, wrong as
   }
 }
 
-export async function runFinalizerPass(draft, critique, userPrompt, systemPrompt, history, apiKey, modelChain, category, guildId = null) {
+export async function runFinalizerPass(draft, critique, userPrompt, systemPrompt, history, apiKey, modelChain, category, guildId = null, excludeKeyIds = []) {
   try {
     const isCleanDraft = isCleanCritique(critique);
 
@@ -179,7 +179,9 @@ Write the corrected message.`
 
     console.log(`✏️ [Finalizer Pass] Rewriting draft based on critique...`);
     const estTokens = estimateTokens(finalizerSystemPrompt) + estimateTokens(draft) + estimateTokens(critique);
-    const { content, model: modelUsed } = await callGroqAPIWithChain(finalizerMessages, modelChain, estTokens, category, null, guildId);
+    // apiKey stays accepted for older callers; the chain picks the key itself
+    // but must not reuse the draft/critic keys the caller lists in excludeKeyIds.
+    const { content, model: modelUsed } = await callGroqAPIWithChain(finalizerMessages, modelChain, estTokens, category, null, guildId, 1200, { excludeKeyIds });
     const finalText = cleanResponse(content).replace(/<\/?(?:reply|draft)>/gi, '').trim() || draft;
     console.log(`✅ [Finalizer Pass] Rewrite complete via "${modelUsed}".`);
     return { text: finalText, modelUsed };
@@ -199,8 +201,8 @@ export async function runDebateMode(messages, keysPool, modelChain, estTokens, c
   const modelB = getAlternativeThinkerModel();
 
   const [resultA, resultB] = await Promise.allSettled([
-    executeRequest(messages, modelA, keyA.key, estTokens),
-    executeRequest(messages, modelB, keyB.key, estTokens)
+    executeRequest(messages, modelA, keyA.key, estTokens, null, 1200, undefined, keyA.id),
+    executeRequest(messages, modelB, keyB.key, estTokens, null, 1200, undefined, keyB.id)
   ]);
 
   const candidateA = resultA.status === 'fulfilled' ? resultA.value : null;

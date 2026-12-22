@@ -252,6 +252,12 @@ export function parseJudgeVerdict(rawOutput) {
   const text = String(rawOutput ?? '').trim();
   if (!text) return 'IGNORE';
 
+  // An exact verdict on the final line wins over everything before it, so
+  // reasoning like "This is not spam." cannot flip a closing REPLY.
+  const lastLine = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).at(-1) || '';
+  const finalVerdict = lastLine.match(/^[\s>*#`"'_\u2018\u2019-]*?(REPLY|IGNORE)[\s>*#`"'_\u2018\u2019\-.!]*$/i);
+  if (finalVerdict) return finalVerdict[1].toUpperCase();
+
   const words = text
     .toUpperCase()
     .replace(/[^A-Z' ]+/g, ' ')
@@ -270,7 +276,11 @@ export function parseJudgeVerdict(rawOutput) {
   const NEGATIONS = new Set([
     'NOT', 'NO', 'NEVER', 'DONT', 'DOESNT', 'SHOULDNT', 'WONT', 'CANNOT', 'CANT', 'IGNORE',
   ]);
-  const preceding = words.slice(Math.max(0, replyIndex - 3), replyIndex);
+  if (words.slice(0, replyIndex).includes('IGNORE')) return 'IGNORE';
+  // A negation earlier in the same clause wins, however many words sit between:
+  // "not going to be a REPLY" is a no, "This is not spam, REPLY" is a yes.
+  const clause = text.toUpperCase().replace(/['\u2019]/g, '').split(/[.,;:!?\n]+/).find((part) => /\bREPLY\b/.test(part)) || '';
+  const preceding = clause.slice(0, clause.search(/\bREPLY\b/)).split(/[^A-Z]+/);
   if (preceding.some((word) => NEGATIONS.has(word))) return 'IGNORE';
 
   return 'REPLY';

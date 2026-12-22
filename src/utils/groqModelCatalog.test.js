@@ -50,6 +50,12 @@ const DOCS_HTML = `
 `;
 
 describe('parseGroqDocsHtml', () => {
+  it('still parses rows when the model div has no flex CSS class', () => {
+    const html = DOCS_HTML.replaceAll(' class="flex flex-col"', '');
+    const models = parseGroqDocsHtml(html);
+    expect(models.map((model) => model.modelId)).toContain('openai/gpt-oss-20b');
+  });
+
   it('parses official model details and excludes deprecated rows', () => {
     const models = parseGroqDocsHtml(DOCS_HTML);
     expect(models.map((model) => model.modelId)).toEqual([
