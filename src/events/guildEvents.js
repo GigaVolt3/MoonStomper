@@ -90,6 +90,8 @@ export async function sendPendingGameUsernameDMs(client) {
   const oneWeekMs = 7 * 24 * 60 * 60 * 1000;
 
   for (const [userId, profile] of Object.entries(dbProfiles)) {
+    // Another host took over; it sends the rest.
+    if (!isBotActive()) return;
     if (!profile.game_username || profile.game_username.trim() === '') {
       const lastSentAt = profile.game_username_dm_sent_at || 0;
 
@@ -160,6 +162,7 @@ export async function sendPendingWelcomeDMs(client) {
       console.log(`📨 [Welcome DM] Found ${pending.length} member(s) in "${guild.name}" who never received the welcome DM. Sending now...`);
 
       for (const userId of pending) {
+        if (!isBotActive()) return;
         const member = nonBotMembers.get(userId);
         if (!member) continue;
 

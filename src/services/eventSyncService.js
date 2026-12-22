@@ -1980,7 +1980,17 @@ export async function generateInitialTournamentMatches(client, eventId, options 
 
 
 
-export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerId, declaredByUserId) {
+// One result after another. Two results at the same moment would both see the
+// round as finished and draw the next round twice.
+let lastMatchResult = Promise.resolve();
+
+export function setAndAdvanceMatchWinner(...args) {
+  const result = lastMatchResult.then(() => applyMatchWinner(...args));
+  lastMatchResult = result.catch(() => null);
+  return result;
+}
+
+async function applyMatchWinner(client, eventId, matchId, winnerId, declaredByUserId) {
   const _t0 = Date.now();
   const event = await tdb('getEvent', eventId);
   if (!event) return { success: false, error: 'Event not found' };

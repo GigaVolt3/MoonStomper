@@ -3360,7 +3360,9 @@ a:hover{background:#2ea043}
   registerClusterRoutes(app, {
     requireOwner,
     fetchClusterTelemetry,
-    dbPath: path.resolve(__dirname, '../database/memory.db')
+    // Same choice as memoryDb.js: a web-only host keeps its data in another file.
+    dbPath: process.env.MEM_DB_PATH
+      || path.resolve(__dirname, `../database/${process.env.IS_WEB === 'true' ? 'memory.web.db' : 'memory.db'}`)
   });
 
 
