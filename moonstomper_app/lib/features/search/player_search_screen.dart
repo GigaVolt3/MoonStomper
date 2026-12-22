@@ -154,7 +154,7 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Search Wanderers across all connected guilds by IGN, weapons, or Inner Ways techniques. Tap any card to view their full Wanderer Nameplate.',
+                'Search players by in-game name, weapon or inner way. Tap a card to see the full profile.',
                 style: AppTypography.body13Secondary,
               ),
               const SizedBox(height: 20),
@@ -226,12 +226,12 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
               if (_hasSearched && _results.isEmpty && !_isSearching) ...[
                 const EmptyState(
                   icon: Icons.person_off,
-                  title: 'No wanderers found',
+                  title: 'No players found',
                   message: 'No players matched your search criteria. Check your spelling or try searching by weapon.',
                 ),
               ] else if (_results.isNotEmpty) ...[
                 Text(
-                  'Found ${_results.length} Wanderers (click card to inspect nameplate)',
+                  '${_results.length} found',
                   style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppColors.gold),
                 ),
                 const SizedBox(height: 14),

@@ -260,7 +260,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Browse Discord servers powered by MoonStomper bot. Request membership or join active communities.',
+                'Find a server that uses MoonStomper and ask to join.',
                 style: AppTypography.body13Secondary,
               ),
               const SizedBox(height: 16),

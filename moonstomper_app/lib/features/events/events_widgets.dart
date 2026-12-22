@@ -449,7 +449,7 @@ class EventCard extends StatelessWidget {
           const AppBadge(label: 'Waitlist', variant: AppBadgeVariant.gold);
     } else if (ev.myStatus == 'tentative') {
       statusBadge =
-          const AppBadge(label: 'Tentative', variant: AppBadgeVariant.cyan);
+          const AppBadge(label: 'Maybe', variant: AppBadgeVariant.cyan);
     } else if (ev.myStatus == 'declined') {
       statusBadge =
           const AppBadge(label: 'Declined', variant: AppBadgeVariant.muted);

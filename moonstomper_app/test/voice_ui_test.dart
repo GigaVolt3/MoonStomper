@@ -50,7 +50,7 @@ void main() {
   testWidgets('voice stage renders join control and bot bridge card',
       (tester) async {
     await pumpChat(tester);
-    expect(find.text('Wanderers in VC (0)'), findsOneWidget);
+    expect(find.text('In voice (0)'), findsOneWidget);
     expect(
         find.widgetWithText(ElevatedButton, 'Join'), findsOneWidget);
     expect(find.text('Discord voice bot bridge'), findsNothing);
@@ -108,7 +108,7 @@ void main() {
     await tester.tap(find.byTooltip('Disconnect').first);
     await tester.pumpAndSettle();
     expect(VoiceCallService.instance.isConnected, isFalse);
-    expect(find.text('Wanderers in VC (0)'), findsOneWidget);
+    expect(find.text('In voice (0)'), findsOneWidget);
     expect(
         find.widgetWithText(ElevatedButton, 'Join'), findsOneWidget);
   });

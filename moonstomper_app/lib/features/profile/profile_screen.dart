@@ -381,7 +381,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'You must have an In-Game Name before you can access your Wanderer Nameplate.',
+                'Add your in-game name to see your profile card.',
                 style: AppTypography.body13Secondary,
               ),
               const SizedBox(height: 18),

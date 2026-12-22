@@ -64,7 +64,7 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 6),
                     Text(
-                      'Control how new members discover and enter this server via the MoonStomper client.',
+                      'Choose how new members get into this server.',
                       style: AppTypography.body13Secondary,
                     ),
                     const SizedBox(height: 16),
@@ -181,7 +181,7 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                                               ? AppBadgeVariant.crimson
                                               : AppBadgeVariant.gold),
                                     ),
-                                    if (createdAt.isNotEmpty)
+                                    if (DateTime.tryParse(createdAt) != null)
                                       Text(
                                         Formatters.timeAgo(
                                             DateTime.tryParse(createdAt)),

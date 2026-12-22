@@ -868,7 +868,7 @@ class _EventRosterBodyState extends State<_EventRosterBody> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Server: ${ev.guildName}',
+              ev.guildName,
               style: AppTypography.body13Secondary,
             ),
             const SizedBox(height: 16),
@@ -876,7 +876,7 @@ class _EventRosterBodyState extends State<_EventRosterBody> {
               children: [
                 Expanded(
                   child: EventRosterStatCard(
-                    label: 'Accepted',
+                    label: 'Attending',
                     count: accepted,
                     color: AppColors.jade,
                     bg: AppColors.eventAcceptedBg,
@@ -894,7 +894,7 @@ class _EventRosterBodyState extends State<_EventRosterBody> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: EventRosterStatCard(
-                    label: 'Tentative',
+                    label: 'Maybe',
                     count: tentative,
                     color: AppColors.cyan,
                     bg: AppColors.eventScheduledBg,
@@ -910,7 +910,7 @@ class _EventRosterBodyState extends State<_EventRosterBody> {
                   : participants.isEmpty
                       ? Center(
                           child: Text(
-                            'No wanderers registered yet.',
+                            'Nobody has signed up yet.',
                             style: TextStyle(
                                 color: AppColors.textMuted,
                                 fontStyle: FontStyle.italic),

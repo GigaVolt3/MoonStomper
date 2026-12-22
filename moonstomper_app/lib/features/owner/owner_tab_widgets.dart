@@ -252,7 +252,7 @@ class OwnerServersTab extends StatelessWidget {
                         trailing: isApproved
                             ? AppButton(
                                 label: 'Block',
-                                variant: AppButtonVariant.danger,
+                                variant: AppButtonVariant.outline,
                                 onPressed: () => onBlock(id),
                               )
                             : AppButton(

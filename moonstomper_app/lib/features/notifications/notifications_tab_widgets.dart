@@ -415,7 +415,7 @@ class NotificationsSettingsTab extends StatelessWidget {
       case 'provisional':
         return 'Provisional';
       case 'unsupported':
-        return 'Not applicable on desktop (OS toasts instead)';
+        return 'Set in Windows settings';
       default:
         return pushPermissionLabel;
     }
@@ -483,10 +483,10 @@ class NotificationsSettingsTab extends StatelessWidget {
                       Icons.devices,
                       'Platform',
                       Platform.isWindows
-                          ? 'Windows desktop — OS toasts via live connection'
+                          ? 'Windows'
                           : Platform.isAndroid
-                              ? 'Android — FCM push + OS tray notifications'
-                              : 'Mobile — FCM push',
+                              ? 'Android'
+                              : 'Phone',
                     ),
                     _statusRow(Icons.verified_user_outlined,
                         'Notification permission', _permissionDisplay),
@@ -580,14 +580,14 @@ class NotificationsSettingsTab extends StatelessWidget {
                       title:
                           const Text('Push notifications'),
                       subtitle: const Text(
-                          'Background push alerts via FCM and OS tray notifications.'),
+                          'Alerts when the app is closed.'),
                       value: pushEnabled,
                       onChanged: masterEnabled ? onPushChanged : null,
                     ),
                     SwitchListTile(
                       title: const Text('In-app banners'),
                       subtitle: const Text(
-                          'Show visual toast alerts while using the application.'),
+                          'Alerts while you use the app.'),
                       value: inAppEnabled,
                       onChanged: masterEnabled ? onInAppChanged : null,
                     ),

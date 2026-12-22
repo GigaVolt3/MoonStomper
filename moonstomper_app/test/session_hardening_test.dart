@@ -25,6 +25,37 @@ http.Response okJson(Object body) =>
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  group('dropped idle connection', () {
+    test('a read is sent again once', () async {
+      int calls = 0;
+      final ApiClient api = ApiClient.createForTest(
+        httpClient: MockClient((http.Request _) async {
+          calls++;
+          if (calls == 1) {
+            throw http.ClientException('Connection closed before full header');
+          }
+          return okJson(<String, dynamic>{'ok': true});
+        }),
+      );
+      expect(await api.get('/api/x', useCache: false),
+          <String, dynamic>{'ok': true});
+      expect(calls, 2);
+    });
+
+    test('a write is never repeated', () async {
+      int calls = 0;
+      final ApiClient api = ApiClient.createForTest(
+        httpClient: MockClient((http.Request _) async {
+          calls++;
+          throw http.ClientException('Connection closed before full header');
+        }),
+      );
+      await expectLater(
+          api.post('/api/x', body: <String, String>{}), throwsA(anything));
+      expect(calls, 1);
+    });
+  });
+
   group('LRU conditional validators', () {
     test('an expired entry exposes no ETag', () {
       final LruCache<String, dynamic> fresh = LruCache<String, dynamic>();

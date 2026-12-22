@@ -441,7 +441,7 @@ class ChatVoiceStage extends StatelessWidget {
                         const SizedBox(height: 24),
                       ],
                       Text(
-                        'Wanderers in VC (${roster.length})',
+                        'In voice (${roster.length})',
                         style: AppTypography.heading16Bold,
                       ),
                       const SizedBox(height: 12),

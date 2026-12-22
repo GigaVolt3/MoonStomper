@@ -493,7 +493,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   leading: Icon(Icons.explore, color: AppColors.jade),
                   title: const Text('Discover other servers'),
                   subtitle:
-                      const Text('Browse all servers powered by MoonStomper'),
+                      const Text('See every server you can join'),
                   onTap: () {
                     Navigator.of(ctx).pop();
                     ServerDiscoveryDialog.show(context);
