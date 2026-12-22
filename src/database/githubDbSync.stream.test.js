@@ -42,6 +42,21 @@ describe('streamRestoreTableFile bounded restore', () => {
     expect(RESTORE_LIMITS.maxConcurrentTables).toBe(1);
   });
 
+  it('keeps letters and emoji that fall on a read boundary', () => {
+    // The file is read 1 MiB at a time. Every offset in a run of 3- and 4-byte
+    // characters longer than one block is covered, so some straddle the boundary.
+    const rows = ['', 'a', 'aa'].map((pad, i) => ({ id: `k${i}`, s: pad + '燕🌙'.repeat(200_000) }));
+    const fp = makeTableFile(rows);
+    const db = new Database(':memory:');
+    db.exec('CREATE TABLE t (id TEXT PRIMARY KEY, s TEXT)');
+    streamRestoreTableFile(db, 't', fp);
+    for (const row of rows) {
+      const got = db.prepare('SELECT s FROM t WHERE id = ?').get(row.id).s;
+      expect(got.includes('\uFFFD'), row.id).toBe(false);
+      expect(got === row.s, row.id).toBe(true);
+    }
+  });
+
   it('handles rows with braces/quotes/escapes inside strings', () => {
     const rows = [
       { id: 'a', v: '}{ "tricky": true, "q": "\\"hi\\"" }' },

@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'url';
 import { simpleGit } from 'simple-git';
 import Database from 'libsql';
@@ -714,6 +715,8 @@ export function streamRestoreTableFiles(activeDb, tableName, filePaths, opts = {
       const fd = fs.openSync(filePath, 'r');
       try {
         const buf = Buffer.alloc(1024 * 1024);
+        // Holds back the first bytes of a character that continues in the next block.
+        const decoder = new StringDecoder('utf8');
         let n = 0;
         let tail = '';
         let pendingRaw = null;
@@ -762,12 +765,13 @@ export function streamRestoreTableFiles(activeDb, tableName, filePaths, opts = {
       }
     };
     while ((n = fs.readSync(fd, buf, 0, buf.length)) > 0) {
-      const chunkText = tail + buf.subarray(0, n).toString('utf8');
+      const chunkText = tail + decoder.write(buf.subarray(0, n));
       tail = '';
       const lines = chunkText.split('\n');
       tail = lines.pop();
       for (const line of lines) handleLine(line);
     }
+    tail += decoder.end();
     if (tail && tail.trim()) handleLine(tail);
       if (pendingRaw !== null) {
 
