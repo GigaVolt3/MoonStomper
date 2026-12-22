@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../../widgets/owned_controllers.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
@@ -283,7 +284,9 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => OwnedControllers(
+        controllers: <TextEditingController>[nameCtrl, emojiCtrl, slotsCtrl],
+        child: AlertDialog(
         backgroundColor: AppColors.card,
         title: const Text('Add registration role slot',
             style: AppTypography.heading16Bold),
@@ -331,11 +334,8 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
           ),
         ],
       ),
-    ).whenComplete(() {
-      nameCtrl.dispose();
-      emojiCtrl.dispose();
-      slotsCtrl.dispose();
-    });
+      ),
+    );
   }
 
   Future<void> _submit() async {

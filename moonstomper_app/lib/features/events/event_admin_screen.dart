@@ -1,3 +1,4 @@
+import '../../widgets/owned_controllers.dart';
 import '../../models/event_model.dart';
 import 'dart:async';
 
@@ -198,10 +199,11 @@ class _EventAdminScreenState extends State<EventAdminScreen>
 
   Future<String?> _prompt(String title, String label) async {
     final TextEditingController controller = TextEditingController();
-    try {
       return await showDialog<String>(
         context: context,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => OwnedControllers(
+          controllers: <TextEditingController>[controller],
+          child: AlertDialog(
           title: Text(title),
           content: TextField(
             controller: controller,
@@ -220,10 +222,8 @@ class _EventAdminScreenState extends State<EventAdminScreen>
             ),
           ],
         ),
+        ),
       );
-    } finally {
-      controller.dispose();
-    }
   }
 
   Future<void> _toggleStatus(Map<String, dynamic> event) async {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import '../../widgets/owned_controllers.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
@@ -377,7 +378,9 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
     final String? reason = await showAppSheet<String>(
       context,
       title: 'Reject membership request',
-      child: Padding(
+      child: OwnedControllers(
+        controllers: <TextEditingController>[reasonCtrl],
+        child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -406,8 +409,8 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
           ],
         ),
       ),
+      ),
     );
-    reasonCtrl.dispose();
     if (reason == null) return;
     try {
       final dynamic res = await ApiClient.instance.post(
@@ -609,10 +612,11 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
   Future<void> _showModuleRequestDialog({required bool resolve}) async {
     final TextEditingController keyController = TextEditingController();
     final TextEditingController labelController = TextEditingController();
-    try {
       final bool? submitted = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => OwnedControllers(
+          controllers: <TextEditingController>[keyController, labelController],
+          child: AlertDialog(
           title: Text(resolve ? 'Resolve module request' : 'Request a module'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -638,6 +642,7 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
               child: Text(resolve ? 'Review' : 'Send'),
             ),
           ],
+        ),
         ),
       );
       if (submitted != true || !mounted) return;
@@ -668,10 +673,6 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
       } else {
         await _requestModule(key, labelController.text);
       }
-    } finally {
-      keyController.dispose();
-      labelController.dispose();
-    }
   }
 
   Future<void> _openEventCreator({bool tournament = false}) async {

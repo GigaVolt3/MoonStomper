@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
+import '../../widgets/owned_controllers.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/storage/local_storage.dart';
@@ -838,19 +839,15 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     final TextEditingController searchController = TextEditingController();
-    try {
-      final String? selected = await _showMemberSelector(searchController);
-      if (selected == null || !mounted) return;
-      final String current = _msgController.text;
-      final String separator =
-          current.isEmpty || current.endsWith(' ') ? '' : ' ';
-      _msgController.text = '$current$separator@$selected ';
-      _msgController.selection = TextSelection.fromPosition(
-        TextPosition(offset: _msgController.text.length),
-      );
-    } finally {
-      searchController.dispose();
-    }
+    final String? selected = await _showMemberSelector(searchController);
+    if (selected == null || !mounted) return;
+    final String current = _msgController.text;
+    final String separator =
+        current.isEmpty || current.endsWith(' ') ? '' : ' ';
+    _msgController.text = '$current$separator@$selected ';
+    _msgController.selection = TextSelection.fromPosition(
+      TextPosition(offset: _msgController.text.length),
+    );
   }
 
   Future<String?> _showMemberSelector(TextEditingController searchController) {
@@ -863,7 +860,9 @@ class _ChatScreenState extends State<ChatScreen> {
               (m['username'] ?? '').toLowerCase().contains(query))
           .take(80)
           .toList();
-      return Column(
+      return OwnedControllers(
+        controllers: <TextEditingController>[searchController],
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           TextField(
@@ -900,6 +899,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
           ),
         ],
+      ),
       );
     }
 

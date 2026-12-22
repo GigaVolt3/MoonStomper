@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../widgets/owned_controllers.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
@@ -179,10 +180,11 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
 
   Future<String?> _prompt(String title, String label) async {
     final TextEditingController controller = TextEditingController();
-    try {
       return await showDialog<String>(
         context: context,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => OwnedControllers(
+          controllers: <TextEditingController>[controller],
+          child: AlertDialog(
           title: Text(title),
           content: TextField(
             controller: controller,
@@ -199,10 +201,8 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
             ),
           ],
         ),
+        ),
       );
-    } finally {
-      controller.dispose();
-    }
   }
 
   Future<void> _showVersionDetail() async {

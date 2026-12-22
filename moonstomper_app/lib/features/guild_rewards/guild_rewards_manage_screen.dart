@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../widgets/owned_controllers.dart';
 import '../../core/api/api_client.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
@@ -2788,7 +2789,9 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
+        builder: (ctx, setLocal) => OwnedControllers(
+          controllers: <TextEditingController>[nameCtrl, rewardCtrl, qtyCtrl, pointsCtrl],
+          child: AlertDialog(
           title: const Text('Create schedule'),
           content: SingleChildScrollView(
             child: Column(
@@ -2907,12 +2910,9 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                 child: const Text('Create schedule')),
           ],
         ),
+        ),
       ),
     );
-    nameCtrl.dispose();
-    rewardCtrl.dispose();
-    qtyCtrl.dispose();
-    pointsCtrl.dispose();
   }
 
   Widget _historyView() {

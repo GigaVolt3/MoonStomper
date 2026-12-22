@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../widgets/owned_controllers.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/services/voice_call_service.dart';
@@ -1789,7 +1790,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
     if (!mounted) return;
     await showDialog<void>(
       context: context,
-      builder: (BuildContext ctx) => StatefulBuilder(
+      builder: (BuildContext ctx) => OwnedControllers(
+        controllers: <TextEditingController>[nameCtrl, avatarCtrl],
+        child: StatefulBuilder(
         builder: (_, void Function(void Function()) setLocal) => AlertDialog(
           title: const Text('New group chat'),
           content: SizedBox(
@@ -1870,9 +1873,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
           ],
         ),
       ),
+      ),
     );
-    nameCtrl.dispose();
-    avatarCtrl.dispose();
   }
 
   Future<void> _openAddMemberDialog() async {
@@ -2199,7 +2201,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
     await showDialog<void>(
       context: context,
-      builder: (BuildContext ctx) => StatefulBuilder(
+      builder: (BuildContext ctx) => OwnedControllers(
+        controllers: <TextEditingController>[codeCtrl, groupNameCtrl],
+        child: StatefulBuilder(
         builder: (BuildContext context, void Function(void Function()) setLocal) {
           final String? activeLink =
               (activeInviteCode != null && activeInviteCode!.isNotEmpty)
@@ -2366,9 +2370,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
           );
         },
       ),
+      ),
     );
-    codeCtrl.dispose();
-    groupNameCtrl.dispose();
   }
 
   bool _sameDay(int a, int b) {
