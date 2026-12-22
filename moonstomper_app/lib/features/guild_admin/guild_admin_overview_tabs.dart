@@ -107,7 +107,7 @@ class _StatCard extends StatelessWidget {
           const SizedBox(height: 10),
           Text(value,
               style: TextStyle(
-                  fontSize: 22, fontWeight: FontWeight.w700, color: color)),
+                  fontSize: 20, fontWeight: FontWeight.w700, color: color)),
         ],
       ),
     );
@@ -165,7 +165,7 @@ class GuildAdminOverviewTab extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 14),
-                      const Expanded(
+                      Expanded(
                         child: _StatCard(
                           label: 'Bot Gateway',
                           value: 'Online',
@@ -240,7 +240,7 @@ class GuildAdminOverviewTab extends StatelessWidget {
                             style: TextStyle(
                                 fontWeight: FontWeight.w600, fontSize: 16)),
                         const SizedBox(height: 12),
-                        const ListTile(
+                        ListTile(
                           dense: true,
                           leading: Icon(Icons.lock_clock, color: AppColors.gold),
                           title: Text('4-Hour GitHub Database Sync Active'),
@@ -250,7 +250,7 @@ class GuildAdminOverviewTab extends StatelessWidget {
                         const Divider(),
                         ListTile(
                           dense: true,
-                          leading: const Icon(Icons.campaign,
+                          leading: Icon(Icons.campaign,
                               color: AppColors.azure),
                           title: const Text('Event Announcement Dispatcher'),
                           subtitle: Text(
@@ -282,7 +282,7 @@ class GuildAdminAwayMembersTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return awayMembers.isEmpty
-        ? const Center(
+        ? Center(
             child: Text(
               'No guild members are currently on leave of absence.',
               style: AppTypography.secondaryText,
@@ -297,7 +297,7 @@ class GuildAdminAwayMembersTab extends StatelessWidget {
               return AppCard(
                 child: Row(
                   children: [
-                    const CircleAvatar(
+                    CircleAvatar(
                       backgroundColor: AppColors.crimsonGlow,
                       child: Icon(Icons.beach_access,
                           color: AppColors.crimson, size: 20),
@@ -310,7 +310,7 @@ class GuildAdminAwayMembersTab extends StatelessWidget {
                           Text(
                             member['username']?.toString() ?? 'Guild Member',
                             style: const TextStyle(
-                                fontWeight: FontWeight.w600, fontSize: 15),
+                                fontWeight: FontWeight.w600, fontSize: 16),
                           ),
                           Text(
                             member['reason']?.toString() ??
@@ -352,7 +352,7 @@ Widget _buildAnalyticsBar(String title, double ratio, Color color) {
         children: [
           Text(title,
               style: const TextStyle(
-                  fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  fontSize: 14, fontWeight: FontWeight.w600)),
           Text('${(ratio * 100).toInt()}%',
               style: TextStyle(
                   fontSize: 12, fontWeight: FontWeight.bold, color: color)),
@@ -364,7 +364,7 @@ Widget _buildAnalyticsBar(String title, double ratio, Color color) {
         child: LinearProgressIndicator(
           value: ratio,
           minHeight: 6,
-          backgroundColor: AppColors.darkBorder,
+          backgroundColor: AppColors.border,
           valueColor: AlwaysStoppedAnimation<Color>(color),
         ),
       ),

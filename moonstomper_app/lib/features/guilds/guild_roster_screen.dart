@@ -204,7 +204,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
         padding: AppSpacing.all16,
         children: [
           Text(_guildName, style: AppTypography.bodyMediumDark),
-          const Text('Guild', style: AppTypography.displayLargeDark),
+          Text('Guild', style: AppTypography.displayLargeDark),
           const SizedBox(height: AppSpacing.xs),
           Text(
             _isAdmin
@@ -220,14 +220,14 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.shield_outlined,
+                      Icon(Icons.shield_outlined,
                           size: 18, color: AppColors.gold),
                       const SizedBox(width: 6),
                       Text(heading, style: AppTypography.label13SemiBold),
                       const Spacer(),
-                      const Text('ADMIN',
+                      Text('ADMIN',
                           style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               color: AppColors.gold,
                               fontWeight: FontWeight.w800)),
                     ],
@@ -250,7 +250,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
                           labelStyle: TextStyle(
                             color: _period == p.$1
                                 ? AppColors.gold
-                                : AppColors.textSecondaryDark,
+                                : AppColors.textSecondary,
                             fontWeight: FontWeight.w600,
                           ),
                           onSelected: (_) {
@@ -322,16 +322,16 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
                 height: 38,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: AppColors.darkCardHover,
+                  color: AppColors.cardHover,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.darkBorder),
+                  border: Border.all(color: AppColors.border),
                 ),
                 child: Text(
                   (m['ign']?.toString().trim().isNotEmpty == true
                           ? m['ign'].toString().trim()[0]
                           : '?')
                       .toUpperCase(),
-                  style: const TextStyle(
+                  style: TextStyle(
                       color: AppColors.gold, fontWeight: FontWeight.bold),
                 ),
               ),
@@ -351,7 +351,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
                         ),
                         if (verified) ...[
                           const SizedBox(width: 5),
-                          const Icon(Icons.verified,
+                          Icon(Icons.verified,
                               size: 15, color: AppColors.jade),
                         ],
                       ],
@@ -371,7 +371,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
                 children: [
                   Text(activity,
                       style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 13)),
+                          fontWeight: FontWeight.bold, fontSize: 14)),
                   const Text('activity', style: AppTypography.caption12),
                 ],
               ),
@@ -408,7 +408,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
     ];
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.darkSurface,
+      backgroundColor: AppColors.surface,
       isScrollControlled: true,
       builder: (ctx) => SafeArea(
         child: SingleChildScrollView(
@@ -423,7 +423,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
                         style: AppTypography.heading18Bold),
                   ),
                   if (m['verified'] == true)
-                    const Icon(Icons.verified, color: AppColors.jade, size: 18),
+                    Icon(Icons.verified, color: AppColors.jade, size: 18),
                   IconButton(
                       onPressed: () => Navigator.pop(ctx),
                       icon: const Icon(Icons.close)),

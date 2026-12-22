@@ -105,10 +105,10 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
-          backgroundColor: AppColors.darkBackground,
+          backgroundColor: AppColors.canvas,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: AppColors.darkBorder),
+            side: BorderSide(color: AppColors.border),
           ),
           title: Text(
             previous == null
@@ -132,7 +132,7 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text('Could not load the block changes for this version.'),
           backgroundColor: AppColors.crimson,
         ),
@@ -155,11 +155,11 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
 
   Widget _blockDiffList(List<WikiBlockDiffEntry> entries) {
     if (entries.isEmpty) {
-      return const Center(
+      return Center(
         child: Text(
           'No block snapshot recorded for these versions, so there is nothing to compare.',
           textAlign: TextAlign.center,
-          style: TextStyle(color: AppColors.textMutedDark, fontSize: 13),
+          style: TextStyle(color: AppColors.textMuted, fontSize: 14),
         ),
       );
     }
@@ -178,10 +178,10 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
         const SizedBox(height: 8),
         Expanded(
           child: changed.isEmpty
-              ? const Center(
+              ? Center(
                   child: Text(
                     'No block changes between these versions.',
-                    style: TextStyle(color: AppColors.textMutedDark, fontSize: 13),
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 14),
                   ),
                 )
               : ListView.separated(
@@ -254,14 +254,14 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
     final bool? confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.darkBackground,
+        backgroundColor: AppColors.canvas,
         title: Text('Roll back this page to v$targetVersion?'),
         content: Text(
           'This replaces the live text on ${widget.pageTitle} with v$targetVersion.\n\n'
           'What is lost from the live page: $lost.\n\n'
           'It stays in History, so you can restore it later.',
-          style: const TextStyle(
-              fontSize: 13.5, color: AppColors.textSecondaryDark),
+          style: TextStyle(
+              fontSize: 14, color: AppColors.textSecondary),
         ),
         actions: [
           TextButton(
@@ -270,7 +270,7 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.crimson,
+                backgroundColor: AppColors.dangerFill,
                 foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
             child: Text('Confirm roll back to v$targetVersion'),
@@ -327,10 +327,10 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      backgroundColor: AppColors.darkBackground,
+      backgroundColor: AppColors.canvas,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.darkBorder),
+        side: BorderSide(color: AppColors.border),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 720, maxHeight: 600),
@@ -342,7 +342,7 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
 
               Row(
                 children: [
-                  const Icon(Icons.history, color: AppColors.gold, size: 24),
+                  Icon(Icons.history, color: AppColors.gold, size: 24),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -351,7 +351,7 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
                         Text(
                           'Revision History: ${widget.pageTitle}',
                           style: const TextStyle(
-                              fontSize: 17, fontWeight: FontWeight.bold),
+                              fontSize: 18, fontWeight: FontWeight.bold),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -370,7 +370,7 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
                 ],
               ),
               const SizedBox(height: 16),
-              const Divider(height: 1, color: AppColors.darkBorder),
+              Divider(height: 1, color: AppColors.border),
               const SizedBox(height: 12),
 
 
@@ -379,7 +379,7 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
               ),
 
               const SizedBox(height: 12),
-              const Divider(height: 1, color: AppColors.darkBorder),
+              Divider(height: 1, color: AppColors.border),
               const SizedBox(height: 12),
 
 
@@ -402,7 +402,7 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
 
   Widget _buildBody() {
     if (_isLoading) {
-      return const Center(
+      return Center(
         child: CircularProgressIndicator(color: AppColors.gold),
       );
     }
@@ -412,7 +412,7 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline, color: AppColors.crimson, size: 36),
+            Icon(Icons.error_outline, color: AppColors.crimson, size: 36),
             const SizedBox(height: 8),
             Text(_errorMessage!,
                 style: AppTypography.body13Crimson),
@@ -429,12 +429,12 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
     }
 
     if (_versions.isEmpty) {
-      return const Center(
+      return Center(
         child: Text(
           'No prior revision history recorded for this article.\nEdits and updates will automatically generate versions.',
           textAlign: TextAlign.center,
           style: TextStyle(
-              color: AppColors.textMutedDark, fontSize: 13.5, height: 1.5),
+              color: AppColors.textMuted, fontSize: 14, height: 1.5),
         ),
       );
     }
@@ -464,12 +464,12 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
         return Container(
           padding: AppSpacing.all12,
           decoration: BoxDecoration(
-            color: isCurrent ? AppColors.darkCardHover : AppColors.darkSurface,
+            color: isCurrent ? AppColors.cardHover : AppColors.surface,
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
               color: isCurrent
                   ? AppColors.gold.withValues(alpha: 0.6)
-                  : AppColors.darkBorder,
+                  : AppColors.border,
             ),
           ),
           child: Row(
@@ -489,7 +489,7 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
                         Text(
                           'Edited by $changedBy',
                           style: const TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 13),
+                              fontWeight: FontWeight.bold, fontSize: 14),
                         ),
                         if (gameVer != null && gameVer.isNotEmpty) ...[
                           const SizedBox(width: 8),
@@ -501,8 +501,8 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
                           const Spacer(),
                           Text(
                             Formatters.timeAgo(createdAt),
-                            style: const TextStyle(
-                                fontSize: 11.5, color: AppColors.textMutedDark),
+                            style: TextStyle(
+                                fontSize: 12, color: AppColors.textMuted),
                           ),
                         ],
                       ],
@@ -520,9 +520,9 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
               const SizedBox(width: 12),
               if (index + 1 < _versions.length)
                 TextButton.icon(
-                  icon: const Icon(Icons.difference_outlined,
+                  icon: Icon(Icons.difference_outlined,
                       size: 15, color: AppColors.azure),
-                  label: const Text('Changes',
+                  label: Text('Changes',
                       style: TextStyle(color: AppColors.azure, fontSize: 12)),
                   onPressed: () => _showChanges(index),
                 ),

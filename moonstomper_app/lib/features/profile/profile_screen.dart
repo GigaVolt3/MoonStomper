@@ -15,7 +15,6 @@ import '../../widgets/skeleton_loader.dart';
 import 'edit_nameplate_dialog.dart';
 import 'wuxia_nameplate_card.dart';
 import '../../core/theme/app_typography.dart';
-import '../me/me_section_tabs.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -196,7 +195,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
               Icon(Icons.shield_outlined, size: 20, color: AppColors.gold),
               SizedBox(width: 8),
@@ -221,23 +220,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.shield,
+                  Icon(Icons.shield,
                       size: 16, color: AppColors.goldLight),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       mainGuild['name']?.toString() ?? 'Guild',
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
                           color: AppColors.goldLight),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  const Text(
+                  Text(
                     'APPROVED',
                     style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 12,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 0.6,
                         color: AppColors.gold),
@@ -246,7 +245,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             )
           else
-            const Text(
+            Text(
               'You are not an accepted guild member yet.',
               style: AppTypography.body13Secondary,
             ),
@@ -255,8 +254,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
             DropdownButtonFormField<String>(
               initialValue: mainGuild?['id']?.toString(),
               isExpanded: true,
-              dropdownColor: AppColors.darkSurface,
-              decoration: const InputDecoration(
+              dropdownColor: AppColors.surface,
+              decoration: InputDecoration(
                 labelText: 'Main guild tag',
                 prefixIcon:
                     Icon(Icons.star_outline, color: AppColors.gold, size: 18),
@@ -314,10 +313,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
               children: [
                 Text(
                   guild['name']?.toString() ?? guildId,
-                  style: const TextStyle(
-                      fontSize: 13.5,
+                  style: TextStyle(
+                      fontSize: 14,
                       fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimaryDark),
+                      color: AppColors.text),
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 2),
@@ -332,7 +331,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 : () => _requestGuildMembership(guildId),
             style: OutlinedButton.styleFrom(
               foregroundColor: AppColors.gold,
-              side: const BorderSide(color: AppColors.gold),
+              side: BorderSide(color: AppColors.gold),
               padding: AppSpacing.h12v8,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8)),
@@ -354,12 +353,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
       barrierDismissible: false,
       builder: (ctx) {
         return AlertDialog(
-          backgroundColor: AppColors.darkSurface,
+          backgroundColor: AppColors.surface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: AppColors.gold, width: 1.5),
+            side: BorderSide(color: AppColors.gold, width: 1.5),
           ),
-          title: const Row(
+          title: Row(
             children: [
               Icon(Icons.badge, color: AppColors.gold, size: 24),
               SizedBox(width: 10),
@@ -373,7 +372,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
+              Text(
                 'You must have an In-Game Name before you can access your Wanderer Nameplate.',
                 style: AppTypography.body13Secondary,
               ),
@@ -394,20 +393,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   await _saveIgn(discordName);
                 },
               ),
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(vertical: 14),
                 child: Row(
                   children: [
-                    Expanded(child: Divider(color: AppColors.darkBorder)),
+                    Expanded(child: Divider(color: AppColors.border)),
                     Padding(
                       padding: AppSpacing.h12,
                       child: Text('OR',
                           style: TextStyle(
-                              fontSize: 11,
-                              color: AppColors.textMutedDark,
+                              fontSize: 12,
+                              color: AppColors.textMuted,
                               fontWeight: FontWeight.bold)),
                     ),
-                    Expanded(child: Divider(color: AppColors.darkBorder)),
+                    Expanded(child: Divider(color: AppColors.border)),
                   ],
                 ),
               ),
@@ -421,13 +420,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('Later', style: AppTypography.mutedText),
+              child: Text('Later', style: AppTypography.mutedText),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.darkCardHover,
+                backgroundColor: AppColors.cardHover,
                 foregroundColor: AppColors.gold,
-                side: const BorderSide(color: AppColors.gold),
+                side: BorderSide(color: AppColors.gold),
               ),
               onPressed: () async {
                 final String ign = customIgnCtrl.text.trim();
@@ -487,7 +486,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final bool? confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.darkSurface,
+        backgroundColor: AppColors.surface,
         title: const Text('End leave early?'),
         content: const Text(
             'Are you ready to return to active martial guild duties?'),
@@ -535,14 +534,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.darkSurface,
+        backgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: const Text('Extend leave'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'How much longer do you need?',
               style: AppTypography.body13Secondary,
             ),
@@ -641,7 +640,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         children: <Widget>[
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.groups_outlined, color: AppColors.gold),
+            leading: Icon(Icons.groups_outlined, color: AppColors.gold),
             title: const Text('My guild and rewards'),
             subtitle: Text(
               guildName.isNotEmpty
@@ -650,15 +649,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
               style: AppTypography.caption12Muted,
             ),
             trailing: const Icon(Icons.chevron_right, size: 18),
-            onTap: () => context.go('/me/guild'),
+            onTap: () => context.go('/guild/mine'),
           ),
           const Divider(height: 1),
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading:
-                const Icon(Icons.notifications_outlined, color: AppColors.gold),
+                Icon(Icons.notifications_outlined, color: AppColors.gold),
             title: const Text('Notifications'),
-            subtitle: const Text('Inbox, quiet hours and categories',
+            subtitle: Text('Inbox, quiet hours and categories',
                 style: AppTypography.caption12Muted),
             trailing: const Icon(Icons.chevron_right, size: 18),
             onTap: () => context.go('/me/notifications'),
@@ -666,9 +665,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const Divider(height: 1),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.settings_outlined, color: AppColors.gold),
+            leading: Icon(Icons.settings_outlined, color: AppColors.gold),
             title: const Text('Settings'),
-            subtitle: const Text('Appearance, offline data and devices',
+            subtitle: Text('Appearance, offline data and devices',
                 style: AppTypography.caption12Muted),
             trailing: const Icon(Icons.chevron_right, size: 18),
             onTap: () => context.go('/me/settings'),
@@ -680,18 +679,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const Widget tabsRow = Padding(
-      padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
-      child: MeSectionTabs(
-        current: MeSection.profile,
-        padding: EdgeInsets.zero,
-      ),
-    );
     if (_isLoading && _profile == null) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: const <Widget>[
-          tabsRow,
           Expanded(
             child: Center(
               child: Padding(
@@ -732,7 +723,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        tabsRow,
         Expanded(
           child: RefreshIndicator(
             onRefresh: _fetchProfile,
@@ -757,14 +747,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.info_outline,
+                              Icon(Icons.info_outline,
                                   size: 16, color: AppColors.gold),
                               const SizedBox(width: 10),
-                              const Expanded(
+                              Expanded(
                                 child: Text(
                                   'Using cached local profile. Connect to server to sync cloud changes.',
                                   style: TextStyle(
-                                      fontSize: 12.5, color: AppColors.gold),
+                                      fontSize: 14, color: AppColors.gold),
                                 ),
                               ),
                               TextButton(
@@ -790,7 +780,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Row(
+                            Row(
                               children: [
                                 Icon(Icons.beach_access,
                                     size: 20, color: AppColors.gold),
@@ -821,7 +811,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Row(
+                                    Row(
                                       children: [
                                         Icon(Icons.beach_access,
                                             size: 18, color: AppColors.crimson),
@@ -847,9 +837,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                           : (vac.reason.isNotEmpty
                                               ? 'Reason: ${vac.reason}'
                                               : 'Reason: None provided'),
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                           fontSize: 12,
-                                          color: AppColors.textSecondaryDark,
+                                          color: AppColors.textSecondary,
                                           fontStyle: FontStyle.italic),
                                     ),
                                   ],
@@ -879,7 +869,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     label: const Text('Extend leave'),
                                     style: OutlinedButton.styleFrom(
                                       foregroundColor: AppColors.gold,
-                                      side: const BorderSide(
+                                      side: BorderSide(
                                           color: AppColors.gold),
                                       padding: AppSpacing.h16v12,
                                       shape: RoundedRectangleBorder(
@@ -903,7 +893,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Row(
+                                    Row(
                                       children: [
                                         Icon(Icons.assignment_ind,
                                             size: 18, color: AppColors.azure),
@@ -927,9 +917,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       leave.reason.isNotEmpty
                                           ? 'Reason: ${leave.reason}'
                                           : 'Reason: None provided',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                           fontSize: 12,
-                                          color: AppColors.textSecondaryDark,
+                                          color: AppColors.textSecondary,
                                           fontStyle: FontStyle.italic),
                                     ),
                                   ],
@@ -942,14 +932,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   DropdownButtonFormField<String>(
                                     initialValue: _selectedDuration,
                                     isExpanded: true,
-                                    dropdownColor: AppColors.darkSurface,
-                                    decoration: const InputDecoration(
+                                    dropdownColor: AppColors.surface,
+                                    decoration: InputDecoration(
                                       labelText: 'Duration',
                                       prefixIcon: Icon(Icons.calendar_month,
                                           color: AppColors.gold, size: 18),
                                       border: OutlineInputBorder(),
                                     ),
-                                    hint: const Text('Select duration...',
+                                    hint: Text('Select duration...',
                                         style: AppTypography.mutedText),
                                     items: _durationOptions
                                         .map((d) => DropdownMenuItem(
@@ -974,17 +964,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                         onChanged: (val) => setState(() =>
                                             _isVacationPrivate = val ?? false),
                                       ),
-                                      const Icon(Icons.lock,
+                                      Icon(Icons.lock,
                                           size: 14,
-                                          color: AppColors.textSecondaryDark),
+                                          color: AppColors.textSecondary),
                                       const SizedBox(width: 4),
-                                      const Flexible(
+                                      Flexible(
                                         child: Text(
                                           'Keep reason private (guild leaders see time only)',
                                           style: TextStyle(
-                                              fontSize: 12.5,
+                                              fontSize: 14,
                                               color:
-                                                  AppColors.textSecondaryDark),
+                                                  AppColors.textSecondary),
                                         ),
                                       ),
                                     ],

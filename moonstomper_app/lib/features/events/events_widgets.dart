@@ -96,15 +96,15 @@ class EventsPageHeader extends StatelessWidget {
                     child: Text(
                       createLabel,
                       style: const TextStyle(
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                   )
                 : null;
             final Widget refreshButton = IconButton(
-              icon: const Icon(Icons.refresh,
-                  size: 18, color: AppColors.textSecondaryDark),
+              icon: Icon(Icons.refresh,
+                  size: 18, color: AppColors.textSecondary),
               tooltip: 'Refresh Events',
               visualDensity: VisualDensity.compact,
               onPressed: onRefresh,
@@ -197,9 +197,9 @@ class EventsPageHeader extends StatelessWidget {
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 13,
+            fontSize: 14,
             fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-            color: isActive ? AppColors.gold : AppColors.textSecondaryDark,
+            color: isActive ? AppColors.gold : AppColors.textSecondary,
           ),
         ),
       ),
@@ -216,20 +216,20 @@ class EventsPageHeader extends StatelessWidget {
       height: 36,
       padding: AppSpacing.h12,
       decoration: BoxDecoration(
-        color: AppColors.darkCard,
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.darkBorder),
+        border: Border.all(color: AppColors.border),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
           value: dropdownValue,
           isExpanded: true,
-          dropdownColor: AppColors.darkCard,
-          icon: const Icon(Icons.arrow_drop_down,
-              color: AppColors.textSecondaryDark, size: 20),
-          style: const TextStyle(
-            fontSize: 13,
-            color: AppColors.textPrimaryDark,
+          dropdownColor: AppColors.card,
+          icon: Icon(Icons.arrow_drop_down,
+              color: AppColors.textSecondary, size: 20),
+          style: TextStyle(
+            fontSize: 14,
+            color: AppColors.text,
             fontWeight: FontWeight.w600,
           ),
           items: <DropdownMenuItem<String>>[
@@ -283,7 +283,7 @@ class EventsFilterButton extends StatelessWidget {
           color: isActive ? AppColors.gold : AppColors.panelInk,
           borderRadius: BorderRadius.circular(999),
           border: Border.all(
-            color: isActive ? AppColors.gold : AppColors.darkBorder,
+            color: isActive ? AppColors.gold : AppColors.border,
           ),
         ),
         child: Text(
@@ -291,7 +291,7 @@ class EventsFilterButton extends StatelessWidget {
           style: TextStyle(
             fontSize: 12,
             fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
-            color: isActive ? AppColors.onAccent : AppColors.textSecondaryDark,
+            color: isActive ? AppColors.onAccent : AppColors.textSecondary,
           ),
         ),
       ),
@@ -332,9 +332,9 @@ class EventsHistorySubBar extends StatelessWidget {
     return Container(
       padding: AppSpacing.all6,
       decoration: BoxDecoration(
-        color: AppColors.darkCard.withValues(alpha: 0.6),
+        color: AppColors.card.withValues(alpha: 0.6),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.darkBorder.withValues(alpha: 0.6)),
+        border: Border.all(color: AppColors.border.withValues(alpha: 0.6)),
       ),
       child: Wrap(
         spacing: 8,
@@ -370,7 +370,7 @@ class EventsHistorySubBar extends StatelessWidget {
           style: TextStyle(
             fontSize: 12,
             fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-            color: isSelected ? AppColors.gold : AppColors.textSecondaryDark,
+            color: isSelected ? AppColors.gold : AppColors.textSecondary,
           ),
         ),
       ),
@@ -505,13 +505,13 @@ class EventRosterStatCard extends StatelessWidget {
           Text(
             '$count',
             style: TextStyle(
-                fontSize: 22, fontWeight: FontWeight.w800, color: color),
+                fontSize: 20, fontWeight: FontWeight.w800, color: color),
           ),
           const SizedBox(height: 2),
           Text(
             label,
             style: TextStyle(
-                fontSize: 10,
+                fontSize: 12,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.8,
                 color: color),
@@ -618,8 +618,8 @@ class EventCard extends StatelessWidget {
     final bool isAccepted = ev.isAccepted;
 
 
-    Color cardBg = AppColors.darkCard;
-    Color cardBorder = AppColors.darkBorder;
+    Color cardBg = AppColors.card;
+    Color cardBorder = AppColors.border;
 
     if (isPaused) {
       cardBg = AppColors.eventPausedBg;
@@ -732,7 +732,7 @@ class EventCard extends StatelessWidget {
                                     ? 'GIVEAWAY'
                                     : 'EVENT'),
                             style: TextStyle(
-                              fontSize: 10.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 0.5,
                               color: ev.isTournament
@@ -770,17 +770,17 @@ class EventCard extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.castle,
-                              size: 14, color: AppColors.textPrimaryDark),
+                          Icon(Icons.castle,
+                              size: 14, color: AppColors.text),
                           const SizedBox(width: 4),
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 160),
                             child: Text(
                               ev.guildName,
-                              style: const TextStyle(
+                              style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
-                                  color: AppColors.textPrimaryDark),
+                                  color: AppColors.text),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -790,7 +790,7 @@ class EventCard extends StatelessWidget {
                     ),
                     if (canManage) ...[
                       IconButton(
-                        icon: const Icon(Icons.edit_note,
+                        icon: Icon(Icons.edit_note,
                             size: 18, color: AppColors.gold),
                         tooltip: 'Edit Event',
                         padding: EdgeInsets.zero,
@@ -799,7 +799,7 @@ class EventCard extends StatelessWidget {
                         onPressed: () => onEdit(ev),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.delete_outline,
+                        icon: Icon(Icons.delete_outline,
                             size: 18, color: AppColors.crimson),
                         tooltip: 'Cancel / Delete Event',
                         padding: EdgeInsets.zero,
@@ -819,11 +819,11 @@ class EventCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(4),
                   child: Text(
                     ev.title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.2,
-                      color: AppColors.textPrimaryDark,
+                      color: AppColors.text,
                     ),
                   ),
                 ),
@@ -834,12 +834,12 @@ class EventCard extends StatelessWidget {
                     ev.recurrenceType != 'none') ...[
                   Row(
                     children: [
-                      const Icon(Icons.sync, size: 14, color: AppColors.azure),
+                      Icon(Icons.sync, size: 14, color: AppColors.azure),
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(
                           'Repeats ${ev.recurrenceType} ${ev.recurrenceWeeks > 0 ? "for ${ev.recurrenceWeeks} weeks" : "(Indefinitely)"}',
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: AppColors.azure),
@@ -854,8 +854,8 @@ class EventCard extends StatelessWidget {
 
                 Row(
                   children: [
-                    const Icon(Icons.schedule,
-                        size: 14, color: AppColors.textSecondaryDark),
+                    Icon(Icons.schedule,
+                        size: 14, color: AppColors.textSecondary),
                     const SizedBox(width: 5),
                     Expanded(
                       flex: 3,
@@ -863,25 +863,25 @@ class EventCard extends StatelessWidget {
                         ev.startTime != null
                             ? Formatters.formatEventDate(ev.startTime!)
                             : 'TBD',
-                        style: const TextStyle(
-                            fontSize: 12.5,
-                            color: AppColors.textSecondaryDark,
+                        style: TextStyle(
+                            fontSize: 14,
+                            color: AppColors.textSecondary,
                             fontWeight: FontWeight.w500),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     const SizedBox(width: 8),
-                    const Icon(Icons.people_outline,
-                        size: 14, color: AppColors.textSecondaryDark),
+                    Icon(Icons.people_outline,
+                        size: 14, color: AppColors.textSecondary),
                     const SizedBox(width: 5),
                     Flexible(
                       flex: 2,
                       child: Text(
                         capacityStr,
-                        style: const TextStyle(
-                            fontSize: 12.5,
-                            color: AppColors.textSecondaryDark,
+                        style: TextStyle(
+                            fontSize: 14,
+                            color: AppColors.textSecondary,
                             fontWeight: FontWeight.w500),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -889,9 +889,9 @@ class EventCard extends StatelessWidget {
                     ),
                     if (ev.isFull) ...[
                       const SizedBox(width: 4),
-                      const Text('(FULL)',
+                      Text('(FULL)',
                           style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               fontWeight: FontWeight.w800,
                               color: AppColors.crimson)),
                     ],
@@ -950,13 +950,13 @@ class EventCard extends StatelessWidget {
                                     child: Text(
                                       r.name,
                                       style: TextStyle(
-                                        fontSize: 11.5,
+                                        fontSize: 12,
                                         fontWeight: isMyRole
                                             ? FontWeight.w700
                                             : FontWeight.w600,
                                         color: isMyRole
                                             ? AppColors.gold
-                                            : AppColors.textPrimaryDark,
+                                            : AppColors.text,
                                       ),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
@@ -966,13 +966,13 @@ class EventCard extends StatelessWidget {
                                   Text(
                                     '(${r.currentSlots}/${r.maxSlots > 0 ? r.maxSlots : "∞"})',
                                     style: TextStyle(
-                                      fontSize: 10.5,
+                                      fontSize: 12,
                                       fontWeight: FontWeight.w500,
                                       color: r.isFull
                                           ? AppColors.crimson
                                           : (isMyRole
                                               ? AppColors.goldLight
-                                              : AppColors.textSecondaryDark),
+                                              : AppColors.textSecondary),
                                     ),
                                   ),
                                 ],
@@ -999,8 +999,8 @@ class EventCard extends StatelessWidget {
                       _CompactCardButton(
                         label: 'Signups On Hold',
                         icon: null,
-                        background: AppColors.darkCardHover,
-                        foreground: AppColors.textSecondaryDark,
+                        background: AppColors.cardHover,
+                        foreground: AppColors.textSecondary,
                         onPressed: null,
                       )
                     else
@@ -1028,13 +1028,13 @@ class EventCard extends StatelessWidget {
                     _CompactCardButton(
                       label: 'Roster',
                       icon: Icons.format_list_bulleted,
-                      background: AppColors.darkCardHover,
-                      foreground: AppColors.textPrimaryDark,
+                      background: AppColors.cardHover,
+                      foreground: AppColors.text,
                       onPressed: () => onRoster(ev),
                     ),
                     if (ev.isRegistered)
                       IconButton(
-                        icon: const Icon(Icons.exit_to_app,
+                        icon: Icon(Icons.exit_to_app,
                             color: AppColors.crimson, size: 18),
                         tooltip: 'Cancel Registration',
                         padding: EdgeInsets.zero,

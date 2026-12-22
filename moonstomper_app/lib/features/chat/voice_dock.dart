@@ -113,7 +113,7 @@ class VoiceDock extends StatelessWidget {
                 Container(
                   width: 8,
                   height: 8,
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     color: AppColors.jade,
                     shape: BoxShape.circle,
                   ),
@@ -234,7 +234,7 @@ class _VoiceRoomSheet extends StatelessWidget {
                   backgroundColor: AppColors.goldGlow,
                   child: Text(
                     selfName.characters.first.toUpperCase(),
-                    style: const TextStyle(color: AppColors.gold),
+                    style: TextStyle(color: AppColors.gold),
                   ),
                 ),
                 title: Text('$selfName (you)'),
@@ -251,12 +251,12 @@ class _VoiceRoomSheet extends StatelessWidget {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: CircleAvatar(
-                    backgroundColor: AppColors.darkCardHover,
+                    backgroundColor: AppColors.cardHover,
                     child: Text(
                       participant.username.isEmpty
                           ? '?'
                           : participant.username.characters.first.toUpperCase(),
-                      style: const TextStyle(color: AppColors.gold),
+                      style: TextStyle(color: AppColors.gold),
                     ),
                   ),
                   title: Text(participant.username),
@@ -308,7 +308,7 @@ class _VoiceRoomSheet extends StatelessWidget {
                                       .instance.settings.inputDeviceId ==
                                   device.deviceId
                               ? AppColors.gold
-                              : AppColors.textSecondaryDark,
+                              : AppColors.textSecondary,
                         ),
                         title: Text(device.label.isEmpty
                             ? 'System default'
@@ -342,7 +342,7 @@ class _VoiceRoomSheet extends StatelessWidget {
                                       .instance.settings.outputDeviceId ==
                                   device.deviceId
                               ? AppColors.gold
-                              : AppColors.textSecondaryDark,
+                              : AppColors.textSecondary,
                         ),
                         title: Text(device.label.isEmpty
                             ? 'System default'
@@ -401,7 +401,7 @@ class _VoiceBadge extends StatelessWidget {
       child: Text(
         label,
         style:
-            TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color),
+            TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color),
       ),
     );
   }

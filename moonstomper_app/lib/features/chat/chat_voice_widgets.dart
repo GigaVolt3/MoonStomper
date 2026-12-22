@@ -76,7 +76,7 @@ class ChatVoiceStage extends StatelessWidget {
         botChanId != null && botChanId.isNotEmpty && botChanId != voiceChan.id;
 
     return Container(
-      color: AppColors.darkSurface,
+      color: AppColors.surface,
       child: Column(
         children: [
           Offstage(
@@ -94,7 +94,7 @@ class ChatVoiceStage extends StatelessWidget {
             height: 48,
             padding: AppSpacing.h20,
             decoration: BoxDecoration(
-              color: AppColors.darkSurface,
+              color: AppColors.surface,
               border: Border(
                 bottom: BorderSide(
                   color: Theme.of(context).brightness == Brightness.dark
@@ -113,7 +113,7 @@ class ChatVoiceStage extends StatelessWidget {
               children: [
                 if (onBack != null)
                   IconButton(
-                    icon: const Icon(Icons.arrow_back,
+                    icon: Icon(Icons.arrow_back,
                         size: 20, color: AppColors.discordTextNormal),
                     tooltip: 'Back',
                     padding: EdgeInsets.zero,
@@ -121,7 +121,7 @@ class ChatVoiceStage extends StatelessWidget {
                         const BoxConstraints(minWidth: 36, minHeight: 36),
                     onPressed: onBack,
                   ),
-                const Icon(Icons.volume_up, size: 20, color: AppColors.jade),
+                Icon(Icons.volume_up, size: 20, color: AppColors.jade),
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(
@@ -132,7 +132,7 @@ class ChatVoiceStage extends StatelessWidget {
                 ),
                 if (rowWide) ...[
                   const SizedBox(width: 12),
-                  Container(height: 14, width: 1, color: AppColors.darkBorder),
+                  Container(height: 14, width: 1, color: AppColors.border),
                   const SizedBox(width: 12),
                   AppBadge(
                       label: 'P2P · $voiceQuality',
@@ -162,7 +162,7 @@ class ChatVoiceStage extends StatelessWidget {
                                   size: 18),
                               color: deafened
                                   ? AppColors.crimson
-                                  : AppColors.textPrimaryDark,
+                                  : AppColors.text,
                               tooltip: deafened ? 'Undeafen' : 'Deafen',
                               onPressed: onToggleDeafen,
                             ),
@@ -170,7 +170,7 @@ class ChatVoiceStage extends StatelessWidget {
                               PopupMenuButton<String>(
                                 tooltip: 'Audio output',
                                 icon: Icon(_outputIcon(selectedOutputDeviceId),
-                                    size: 18, color: AppColors.textPrimaryDark),
+                                    size: 18, color: AppColors.text),
                                 onSelected: onSelectOutput,
                                 itemBuilder: (BuildContext ctx) => outputDevices
                                     .map((MediaDeviceInfo d) =>
@@ -193,7 +193,7 @@ class ChatVoiceStage extends StatelessWidget {
                                               ),
                                               if (d.deviceId ==
                                                   selectedOutputDeviceId)
-                                                const Padding(
+                                                Padding(
                                                   padding:
                                                       EdgeInsets.only(left: 8),
                                                   child: Icon(Icons.check,
@@ -233,7 +233,7 @@ class ChatVoiceStage extends StatelessWidget {
                                   ),
                                   child: const Text('PTT',
                                       style: TextStyle(
-                                          fontSize: 11,
+                                          fontSize: 12,
                                           fontWeight: FontWeight.bold)),
                                 ),
                               ),
@@ -314,12 +314,12 @@ class ChatVoiceStage extends StatelessWidget {
                         Container(
                           padding: const EdgeInsets.all(18),
                           decoration: BoxDecoration(
-                            color: AppColors.darkSurface,
+                            color: AppColors.surface,
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
                               color: isBotInThis
                                   ? AppColors.gold.withValues(alpha: 0.6)
-                                  : AppColors.darkBorder,
+                                  : AppColors.border,
                               width: isBotInThis ? 1.5 : 1,
                             ),
                           ),
@@ -334,7 +334,7 @@ class ChatVoiceStage extends StatelessWidget {
                                       color: AppColors.goldGlow,
                                       borderRadius: BorderRadius.circular(8),
                                     ),
-                                    child: const Icon(Icons.smart_toy,
+                                    child: Icon(Icons.smart_toy,
                                         color: AppColors.gold, size: 22),
                                   ),
                                   const SizedBox(width: 12),
@@ -369,12 +369,12 @@ class ChatVoiceStage extends StatelessWidget {
                                           ],
                                         ),
                                         const SizedBox(height: 3),
-                                        const Text(
+                                        Text(
                                           'Architecture constraint: Discord limits 1 bot connection per server. Users can VC in any channel over P2P mesh; only 1 channel can bridge the Discord bot simultaneously.',
                                           style: TextStyle(
                                               fontSize: 12,
                                               color:
-                                                  AppColors.textSecondaryDark,
+                                                  AppColors.textSecondary,
                                               height: 1.3),
                                         ),
                                       ],
@@ -392,9 +392,9 @@ class ChatVoiceStage extends StatelessWidget {
                                     ElevatedButton.icon(
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor:
-                                            AppColors.darkCardHover,
+                                            AppColors.cardHover,
                                         foregroundColor: AppColors.crimson,
-                                        side: const BorderSide(
+                                        side: BorderSide(
                                             color: AppColors.crimson, width: 1),
                                       ),
                                       icon:
@@ -441,15 +441,15 @@ class ChatVoiceStage extends StatelessWidget {
                         Container(
                           padding: AppSpacing.all20,
                           decoration: BoxDecoration(
-                            color: AppColors.darkSurface,
+                            color: AppColors.surface,
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: AppColors.darkBorder),
+                            border: Border.all(color: AppColors.border),
                           ),
                           child: Center(
                             child: Column(
                               children: [
-                                const Icon(Icons.graphic_eq,
-                                    size: 48, color: AppColors.textMutedDark),
+                                Icon(Icons.graphic_eq,
+                                    size: 48, color: AppColors.textMuted),
                                 const SizedBox(height: 12),
                                 Text(
                                   'Voice Channel #${voiceChan.name} is Empty',
@@ -458,7 +458,7 @@ class ChatVoiceStage extends StatelessWidget {
                                       fontWeight: FontWeight.w600),
                                 ),
                                 const SizedBox(height: 4),
-                                const Text(
+                                Text(
                                   'Tap Join above to hop in and speak via P2P audio.',
                                   style: AppTypography.body13Secondary,
                                 ),
@@ -533,12 +533,12 @@ class ChatVoiceStage extends StatelessWidget {
     return Container(
       padding: AppSpacing.all16,
       decoration: BoxDecoration(
-        color: AppColors.darkSurface,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: speaking
               ? AppColors.jade
-              : (muted || deaf ? AppColors.darkBorder : AppColors.gold),
+              : (muted || deaf ? AppColors.border : AppColors.gold),
           width: speaking ? 2 : 1,
         ),
         boxShadow: speaking
@@ -559,8 +559,8 @@ class ChatVoiceStage extends StatelessWidget {
             backgroundColor: AppColors.goldGlow,
             child: Text(
               username.isNotEmpty ? username[0].toUpperCase() : 'W',
-              style: const TextStyle(
-                  fontSize: 22,
+              style: TextStyle(
+                  fontSize: 20,
                   fontWeight: FontWeight.bold,
                   color: AppColors.gold),
             ),
@@ -590,8 +590,8 @@ class ChatVoiceStage extends StatelessWidget {
           Text(
             status,
             style: TextStyle(
-              fontSize: 11,
-              color: speaking ? AppColors.jade : AppColors.textMutedDark,
+              fontSize: 12,
+              color: speaking ? AppColors.jade : AppColors.textMuted,
               fontWeight: FontWeight.w500,
             ),
           ),
@@ -604,7 +604,7 @@ class ChatVoiceStage extends StatelessWidget {
     return Container(
       padding: AppSpacing.all16,
       decoration: BoxDecoration(
-        color: AppColors.darkSurface,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.gold, width: 2),
         boxShadow: [
@@ -615,7 +615,7 @@ class ChatVoiceStage extends StatelessWidget {
           )
         ],
       ),
-      child: const Column(
+      child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           CircleAvatar(
@@ -631,7 +631,7 @@ class ChatVoiceStage extends StatelessWidget {
                 'MoonStomper Bot',
                 style: TextStyle(
                     fontWeight: FontWeight.w700,
-                    fontSize: 13,
+                    fontSize: 14,
                     color: AppColors.gold),
               ),
             ],
@@ -639,7 +639,7 @@ class ChatVoiceStage extends StatelessWidget {
           SizedBox(height: 2),
           Text(
             'Discord Audio Bridge',
-            style: TextStyle(fontSize: 11, color: AppColors.goldLight),
+            style: TextStyle(fontSize: 12, color: AppColors.goldLight),
           ),
         ],
       ),
@@ -810,7 +810,7 @@ Future<void> showVoiceAudioSettingsDialog(BuildContext context) async {
                         setState(() {});
                         if (!ok) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
+                            SnackBar(
                               content: Text(
                                   'Could not switch audio output. Reconnect the device and try again.'),
                               backgroundColor: AppColors.crimson,

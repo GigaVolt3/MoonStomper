@@ -67,35 +67,35 @@ class TournamentDirectoryView extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
-                            children: const [
+                            children: [
                               Icon(Icons.emoji_events,
                                   color: AppColors.gold, size: 28),
                               SizedBox(width: 10),
                               Text(
                                 'Tournaments',
                                 style: TextStyle(
-                                  fontSize: 26,
+                                  fontSize: 24,
                                   fontWeight: FontWeight.w800,
-                                  color: AppColors.textPrimaryDark,
+                                  color: AppColors.text,
                                   letterSpacing: -0.5,
                                 ),
                               ),
                             ],
                           ),
                           const SizedBox(height: 6),
-                          const Text(
+                          Text(
                             'Browse live brackets, competitive standings, and historical tournament matches.',
                             style: TextStyle(
                               fontSize: 14,
-                              color: AppColors.textSecondaryDark,
+                              color: AppColors.textSecondary,
                             ),
                           ),
                         ],
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.refresh,
-                          color: AppColors.textSecondaryDark),
+                      icon: Icon(Icons.refresh,
+                          color: AppColors.textSecondary),
                       tooltip: 'Refresh Tournaments',
                       onPressed: onRefresh,
                     ),
@@ -128,14 +128,14 @@ class TournamentDirectoryView extends StatelessWidget {
                         style: AppTypography.body13Primary,
                         decoration: InputDecoration(
                           hintText: 'Search tournaments...',
-                          hintStyle: const TextStyle(
-                              fontSize: 13, color: AppColors.textMutedDark),
-                          prefixIcon: const Icon(Icons.search,
-                              size: 18, color: AppColors.textMutedDark),
+                          hintStyle: TextStyle(
+                              fontSize: 14, color: AppColors.textMuted),
+                          prefixIcon: Icon(Icons.search,
+                              size: 18, color: AppColors.textMuted),
                           suffixIcon: searchController.text.isNotEmpty
                               ? IconButton(
-                                  icon: const Icon(Icons.clear,
-                                      size: 16, color: AppColors.textMutedDark),
+                                  icon: Icon(Icons.clear,
+                                      size: 16, color: AppColors.textMuted),
                                   onPressed: () {
                                     searchController.clear();
                                     onSearchChanged();
@@ -148,16 +148,16 @@ class TournamentDirectoryView extends StatelessWidget {
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(10),
                             borderSide:
-                                const BorderSide(color: AppColors.darkBorder),
+                                BorderSide(color: AppColors.border),
                           ),
                           enabledBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(10),
                             borderSide:
-                                const BorderSide(color: AppColors.darkBorder),
+                                BorderSide(color: AppColors.border),
                           ),
                           focusedBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(10),
-                            borderSide: const BorderSide(color: AppColors.gold),
+                            borderSide: BorderSide(color: AppColors.gold),
                           ),
                         ),
                       ),
@@ -193,9 +193,9 @@ class TournamentDirectoryView extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(
                         vertical: 60, horizontal: 24),
                     decoration: BoxDecoration(
-                      color: AppColors.darkCard,
+                      color: AppColors.card,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.darkBorder),
+                      border: Border.all(color: AppColors.border),
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -203,14 +203,14 @@ class TournamentDirectoryView extends StatelessWidget {
                         Icon(Icons.emoji_events_outlined,
                             size: 48,
                             color:
-                                AppColors.textMutedDark.withValues(alpha: 0.5)),
+                                AppColors.textMuted.withValues(alpha: 0.5)),
                         const SizedBox(height: 16),
-                        const Text(
+                        Text(
                           'No tournaments found',
                           style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimaryDark),
+                              color: AppColors.text),
                         ),
                         const SizedBox(height: 8),
                         Text(
@@ -218,8 +218,8 @@ class TournamentDirectoryView extends StatelessWidget {
                               ? 'No tournaments match your current search query.'
                               : 'There are currently no tournaments in this category.',
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                              fontSize: 14, color: AppColors.textSecondaryDark),
+                          style: TextStyle(
+                              fontSize: 14, color: AppColors.textSecondary),
                         ),
                       ],
                     ),
@@ -264,14 +264,14 @@ class TournamentDirectoryView extends StatelessWidget {
           color: isSelected ? AppColors.gold : AppColors.panelInk,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-              color: isSelected ? AppColors.gold : AppColors.darkBorder),
+              color: isSelected ? AppColors.gold : AppColors.border),
         ),
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 13,
+            fontSize: 14,
             fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-            color: isSelected ? Colors.black : AppColors.textSecondaryDark,
+            color: isSelected ? AppColors.onAccent : AppColors.textSecondary,
           ),
         ),
       ),
@@ -317,9 +317,9 @@ class TournamentDirectoryView extends StatelessWidget {
       borderRadius: BorderRadius.circular(14),
       child: Container(
         decoration: BoxDecoration(
-          color: AppColors.darkCard,
+          color: AppColors.card,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.darkBorder),
+          border: Border.all(color: AppColors.border),
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
@@ -329,7 +329,7 @@ class TournamentDirectoryView extends StatelessWidget {
             Container(
               height: 120,
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
+                gradient: LinearGradient(
                   colors: [AppColors.tournamentAccent, AppColors.bracketInk],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
@@ -370,11 +370,11 @@ class TournamentDirectoryView extends StatelessWidget {
                       children: [
                         Text(
                           '${(t.format.isNotEmpty ? t.format : '1v1').toUpperCase()} TOURNAMENT',
-                          style: const TextStyle(
-                            fontSize: 10,
+                          style: TextStyle(
+                            fontSize: 12,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 1,
-                            color: AppColors.textMutedDark,
+                            color: AppColors.textMuted,
                           ),
                         ),
                         const SizedBox(height: 2),
@@ -406,9 +406,9 @@ class TournamentDirectoryView extends StatelessWidget {
                       t.description,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.textSecondaryDark,
+                        color: AppColors.textSecondary,
                         height: 1.4,
                       ),
                     ),
@@ -422,7 +422,7 @@ class TournamentDirectoryView extends StatelessWidget {
                       color: AppColors.panelInk,
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                          color: AppColors.darkBorder.withValues(alpha: 0.5)),
+                          color: AppColors.border.withValues(alpha: 0.5)),
                     ),
                     child: Column(
                       children: [
@@ -458,7 +458,7 @@ class TournamentDirectoryView extends StatelessWidget {
                               child: _buildCardStatItem(
                                 Icons.schedule,
                                 formatTournamentDate(t.startTime),
-                                AppColors.textMutedDark,
+                                AppColors.textMuted,
                               ),
                             ),
                           ],
@@ -480,7 +480,7 @@ class TournamentDirectoryView extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.card_giftcard,
+                          Icon(Icons.card_giftcard,
                               size: 14, color: AppColors.gold),
                           const SizedBox(width: 6),
                           Expanded(
@@ -488,7 +488,7 @@ class TournamentDirectoryView extends StatelessWidget {
                               'Reward: ${t.reward}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.gold,
@@ -513,14 +513,14 @@ class TournamentDirectoryView extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.emoji_events, size: 16, color: AppColors.gold),
+                          Icon(Icons.emoji_events, size: 16, color: AppColors.gold),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
                               'Champion: ${t.firstPlace}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.jade,
@@ -540,10 +540,10 @@ class TournamentDirectoryView extends StatelessWidget {
                         icon: const Icon(Icons.how_to_reg_outlined, size: 16),
                         label: const Text('Register',
                             style: TextStyle(
-                                fontSize: 13, fontWeight: FontWeight.w700)),
+                                fontSize: 14, fontWeight: FontWeight.w700)),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.gold,
-                          foregroundColor: Colors.black,
+                          foregroundColor: AppColors.onAccent,
                           padding: AppSpacing.v10,
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(8)),
@@ -567,10 +567,10 @@ class TournamentDirectoryView extends StatelessWidget {
                               size: 15),
                           label: const Text('View bracket',
                               style: TextStyle(
-                                  fontSize: 13, fontWeight: FontWeight.w700)),
+                                  fontSize: 14, fontWeight: FontWeight.w700)),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.gold,
-                            foregroundColor: Colors.black,
+                            foregroundColor: AppColors.onAccent,
                             padding: AppSpacing.v10,
                             shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(8)),
@@ -584,8 +584,8 @@ class TournamentDirectoryView extends StatelessWidget {
                         label: const Text('Copy link',
                             style: TextStyle(fontSize: 12)),
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.textSecondaryDark,
-                          side: const BorderSide(color: AppColors.darkBorder),
+                          foregroundColor: AppColors.textSecondary,
+                          side: BorderSide(color: AppColors.border),
                           padding: AppSpacing.h12v8,
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(8)),
@@ -623,8 +623,8 @@ class TournamentDirectoryView extends StatelessWidget {
             text,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-                fontSize: 11, color: AppColors.textSecondaryDark),
+            style: TextStyle(
+                fontSize: 12, color: AppColors.textSecondary),
           ),
         ),
       ],

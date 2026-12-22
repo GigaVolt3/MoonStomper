@@ -6,56 +6,57 @@ class AppTypography {
   AppTypography._();
 
   static const String fontSans = 'Inter';
+  static const String fontDisplay = 'Outfit';
   static const String fontMono = 'JetBrains Mono';
 
 
-  static const TextStyle displayLargeDark = TextStyle(
-    fontSize: 28,
+  static TextStyle get displayLargeDark => TextStyle(
+    fontSize: 24,
     fontWeight: FontWeight.w700,
     letterSpacing: -0.5,
-    color: AppColors.textPrimaryDark,
-    fontFamily: fontSans,
+    color: AppColors.text,
+    fontFamily: fontDisplay,
   );
 
-  static const TextStyle titleLargeDark = TextStyle(
+  static TextStyle get titleLargeDark => TextStyle(
     fontSize: 20,
     fontWeight: FontWeight.w600,
     letterSpacing: -0.2,
-    color: AppColors.textPrimaryDark,
-    fontFamily: fontSans,
+    color: AppColors.text,
+    fontFamily: fontDisplay,
   );
 
-  static const TextStyle titleMediumDark = TextStyle(
+  static TextStyle get titleMediumDark => TextStyle(
     fontSize: 16,
     fontWeight: FontWeight.w600,
-    color: AppColors.textPrimaryDark,
+    color: AppColors.text,
     fontFamily: fontSans,
   );
 
-  static const TextStyle bodyLargeDark = TextStyle(
+  static TextStyle get bodyLargeDark => TextStyle(
     fontSize: 14,
     fontWeight: FontWeight.w400,
     height: 1.5,
-    color: AppColors.textPrimaryDark,
+    color: AppColors.text,
     fontFamily: fontSans,
   );
 
-  static const TextStyle bodyMediumDark = TextStyle(
-    fontSize: 13,
+  static TextStyle get bodyMediumDark => TextStyle(
+    fontSize: 14,
     fontWeight: FontWeight.w400,
-    color: AppColors.textSecondaryDark,
+    color: AppColors.textSecondary,
     fontFamily: fontSans,
   );
 
-  static const TextStyle bodySmallDark = TextStyle(
+  static TextStyle get bodySmallDark => TextStyle(
     fontSize: 12,
     fontWeight: FontWeight.w400,
-    color: AppColors.textMutedDark,
+    color: AppColors.textMuted,
     fontFamily: fontSans,
   );
 
-  static const TextStyle monoDark = TextStyle(
-    fontSize: 13,
+  static TextStyle get monoDark => TextStyle(
+    fontSize: 14,
     fontWeight: FontWeight.w500,
     fontFamily: fontMono,
     color: AppColors.goldLight,
@@ -63,11 +64,11 @@ class AppTypography {
 
 
   static const TextStyle displayLargeLight = TextStyle(
-    fontSize: 28,
+    fontSize: 24,
     fontWeight: FontWeight.w700,
     letterSpacing: -0.5,
     color: AppColors.textPrimaryLight,
-    fontFamily: fontSans,
+    fontFamily: fontDisplay,
   );
 
   static const TextStyle titleLargeLight = TextStyle(
@@ -75,7 +76,7 @@ class AppTypography {
     fontWeight: FontWeight.w600,
     letterSpacing: -0.2,
     color: AppColors.textPrimaryLight,
-    fontFamily: fontSans,
+    fontFamily: fontDisplay,
   );
 
   static const TextStyle titleMediumLight = TextStyle(
@@ -94,7 +95,7 @@ class AppTypography {
   );
 
   static const TextStyle bodyMediumLight = TextStyle(
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: FontWeight.w400,
     color: AppColors.textSecondaryLight,
     fontFamily: fontSans,
@@ -108,13 +109,14 @@ class AppTypography {
   );
 
   static const TextStyle monoLight = TextStyle(
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: FontWeight.w500,
     fontFamily: fontMono,
-    color: AppColors.goldDark,
+    color: AppColors.goldOnLightStrong,
   );
 
   static const TextStyle heading18Bold = TextStyle(
+    fontFamily: fontDisplay,
     fontSize: 18,
     fontWeight: FontWeight.bold,
   );
@@ -126,7 +128,7 @@ class AppTypography {
 
   static const TextStyle heading15Bold = TextStyle(
     fontWeight: FontWeight.w700,
-    fontSize: 15,
+    fontSize: 16,
   );
 
   static const TextStyle label14SemiBold = TextStyle(
@@ -136,94 +138,94 @@ class AppTypography {
 
   static const TextStyle label13SemiBold = TextStyle(
     fontWeight: FontWeight.w600,
-    fontSize: 13,
+    fontSize: 14,
   );
 
-  static const TextStyle label12MutedSemiBold = TextStyle(
+  static TextStyle get label12MutedSemiBold => TextStyle(
     fontWeight: FontWeight.w600,
     fontSize: 12,
-    color: AppColors.textMutedDark,
+    color: AppColors.textMuted,
   );
 
   static const TextStyle bold = TextStyle(
     fontWeight: FontWeight.bold,
   );
 
-  static const TextStyle body14PrimaryHeight = TextStyle(
+  static TextStyle get body14PrimaryHeight => TextStyle(
     fontSize: 14,
     height: 1.5,
-    color: AppColors.textPrimaryDark,
+    color: AppColors.text,
   );
 
-  static const TextStyle body13Primary = TextStyle(
-    fontSize: 13,
-    color: AppColors.textPrimaryDark,
+  static TextStyle get body13Primary => TextStyle(
+    fontSize: 14,
+    color: AppColors.text,
   );
 
-  static const TextStyle body13PrimaryHeight = TextStyle(
-    fontSize: 13,
+  static TextStyle get body13PrimaryHeight => TextStyle(
+    fontSize: 14,
     height: 1.5,
-    color: AppColors.textPrimaryDark,
+    color: AppColors.text,
   );
 
-  static const TextStyle body13Secondary = TextStyle(
-    fontSize: 13,
-    color: AppColors.textSecondaryDark,
+  static TextStyle get body13Secondary => TextStyle(
+    fontSize: 14,
+    color: AppColors.textSecondary,
   );
 
-  static const TextStyle body13SecondaryHeight = TextStyle(
-    fontSize: 13,
-    color: AppColors.textSecondaryDark,
+  static TextStyle get body13SecondaryHeight => TextStyle(
+    fontSize: 14,
+    color: AppColors.textSecondary,
     height: 1.4,
   );
 
-  static const TextStyle body13Crimson = TextStyle(
+  static TextStyle get body13Crimson => TextStyle(
     color: AppColors.crimson,
-    fontSize: 13,
+    fontSize: 14,
   );
 
   static const TextStyle body13 = TextStyle(
-    fontSize: 13,
+    fontSize: 14,
   );
 
   static const TextStyle body125 = TextStyle(
-    fontSize: 12.5,
+    fontSize: 14,
   );
 
   static const TextStyle caption12 = TextStyle(
     fontSize: 12,
   );
 
-  static const TextStyle caption12Secondary = TextStyle(
+  static TextStyle get caption12Secondary => TextStyle(
     fontSize: 12,
-    color: AppColors.textSecondaryDark,
+    color: AppColors.textSecondary,
   );
 
-  static const TextStyle caption12Muted = TextStyle(
+  static TextStyle get caption12Muted => TextStyle(
     fontSize: 12,
-    color: AppColors.textMutedDark,
+    color: AppColors.textMuted,
   );
 
-  static const TextStyle caption12Crimson = TextStyle(
+  static TextStyle get caption12Crimson => TextStyle(
     color: AppColors.crimson,
     fontSize: 12,
   );
 
   static const TextStyle caption11 = TextStyle(
-    fontSize: 11,
+    fontSize: 12,
   );
 
-  static const TextStyle caption11Muted = TextStyle(
-    fontSize: 11,
-    color: AppColors.textMutedDark,
+  static TextStyle get caption11Muted => TextStyle(
+    fontSize: 12,
+    color: AppColors.textMuted,
   );
 
-  static const TextStyle secondaryText = TextStyle(
-    color: AppColors.textSecondaryDark,
+  static TextStyle get secondaryText => TextStyle(
+    color: AppColors.textSecondary,
   );
 
-  static const TextStyle mutedText = TextStyle(
-    color: AppColors.textMutedDark,
+  static TextStyle get mutedText => TextStyle(
+    color: AppColors.textMuted,
   );
 
   static const TextStyle emoji20 = TextStyle(

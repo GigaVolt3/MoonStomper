@@ -361,7 +361,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
             child: SingleChildScrollView(
               child: SelectableText(
                 text,
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
               ),
             ),
           ),
@@ -852,7 +852,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
                               onPressed: () => _saveTemplate(existing: template),
                             ),
                             IconButton(
-                              icon: const Icon(Icons.delete_outline,
+                              icon: Icon(Icons.delete_outline,
                                   color: AppColors.crimson),
                               onPressed: () => _deleteTemplate(template),
                             ),
@@ -882,7 +882,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
               children: <Widget>[
                 Row(
                   children: <Widget>[
-                    const Icon(Icons.emoji_emotions, color: AppColors.gold),
+                    Icon(Icons.emoji_emotions, color: AppColors.gold),
                     const SizedBox(width: 8),
                     Text('Server Emoji (${_emojis.length})',
                         style: Theme.of(context).textTheme.titleMedium),
@@ -904,7 +904,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
                       title: Text(EventAdminParsers.text(emoji, 'name', 'emoji')),
                       subtitle: Text('ID: ${EventAdminParsers.id(emoji)}'),
                       trailing: IconButton(
-                        icon: const Icon(Icons.delete_outline,
+                        icon: Icon(Icons.delete_outline,
                             color: AppColors.crimson),
                         onPressed: () =>
                             _deleteAsset(EventAdminParsers.id(emoji), sticker: false),
@@ -921,7 +921,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
               children: <Widget>[
                 Row(
                   children: <Widget>[
-                    const Icon(Icons.emoji_objects, color: AppColors.violet),
+                    Icon(Icons.emoji_objects, color: AppColors.violet),
                     const SizedBox(width: 8),
                     Text('Custom Stickers (${_stickers.length})',
                         style: Theme.of(context).textTheme.titleMedium),
@@ -937,7 +937,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
                           sticker, 'name', 'Sticker')),
                       subtitle: Text('ID: ${EventAdminParsers.id(sticker)}'),
                       trailing: IconButton(
-                        icon: const Icon(Icons.delete_outline,
+                        icon: Icon(Icons.delete_outline,
                             color: AppColors.crimson),
                         onPressed: () =>
                             _deleteAsset(EventAdminParsers.id(sticker), sticker: true),

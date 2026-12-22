@@ -98,13 +98,13 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
         builder: (ctx) {
           final TextEditingController noteCtrl = TextEditingController();
           return AlertDialog(
-            backgroundColor: AppColors.darkSurface,
+            backgroundColor: AppColors.surface,
             title: Text('Request to Join $serverName', style: AppTypography.bold),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'This server requires administrator approval. Please provide your In-Game Name (IGN) or why you would like to join.',
                   style: AppTypography.body13Secondary,
                 ),
@@ -122,7 +122,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(null),
-                child: const Text('Cancel', style: AppTypography.mutedText),
+                child: Text('Cancel', style: AppTypography.mutedText),
               ),
               AppButton(
                 label: 'Submit Request',
@@ -216,7 +216,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      backgroundColor: AppColors.darkSurface,
+      backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
       child: ConstrainedBox(
@@ -230,7 +230,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Row(
+                  Row(
                     children: [
                       Icon(Icons.explore, color: AppColors.gold, size: 24),
                       SizedBox(width: 10),
@@ -238,13 +238,13 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                     ],
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close, color: AppColors.textMutedDark),
+                    icon: Icon(Icons.close, color: AppColors.textMuted),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
               ),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Browse Discord servers powered by MoonStomper bot. Request membership or join active communities.',
                 style: AppTypography.body13Secondary,
               ),
@@ -255,7 +255,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                 controller: _searchCtrl,
                 decoration: InputDecoration(
                   hintText: 'Search servers by name...',
-                  prefixIcon: const Icon(Icons.search, color: AppColors.gold, size: 20),
+                  prefixIcon: Icon(Icons.search, color: AppColors.gold, size: 20),
                   suffixIcon: _searchCtrl.text.isNotEmpty
                       ? IconButton(
                           icon: const Icon(Icons.clear, size: 18),
@@ -263,7 +263,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                         )
                       : null,
                   filled: true,
-                  fillColor: AppColors.darkCard,
+                  fillColor: AppColors.card,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
                     borderSide: BorderSide.none,

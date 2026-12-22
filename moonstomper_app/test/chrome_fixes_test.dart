@@ -5,9 +5,7 @@ import 'package:http/testing.dart';
 import 'package:moonstomper_app/core/api/api_client.dart';
 import 'package:moonstomper_app/core/theme/app_theme.dart';
 import 'package:moonstomper_app/features/chat/chat_message_widgets.dart';
-import 'package:moonstomper_app/features/events/events_section_tabs.dart';
 import 'package:moonstomper_app/features/guild_admin/guild_admin_nav.dart';
-import 'package:moonstomper_app/features/me/me_section_tabs.dart';
 import 'package:moonstomper_app/features/tournaments/tournament_screen.dart';
 import 'package:moonstomper_app/models/guild_model.dart';
 import 'package:moonstomper_app/models/user_model.dart';
@@ -122,7 +120,7 @@ void main() {
       ));
     });
 
-    testWidgets('wide: pills left aligned and create button right in same row',
+    testWidgets('wide: create button right aligned',
         (tester) async {
       tester.view.physicalSize = const Size(1200, 800);
       tester.view.devicePixelRatio = 1.0;
@@ -134,31 +132,15 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      final Finder eventsPill =
-          find.byKey(const ValueKey<String>('events-section-tab-events'));
-      final Finder tournamentsPill = find
-          .byKey(const ValueKey<String>('events-section-tab-tournaments'));
-      expect(eventsPill, findsOneWidget);
-      expect(tournamentsPill, findsOneWidget);
       expect(find.text('+ Create tournament'), findsOneWidget);
 
-      expect(tester.getTopLeft(eventsPill).dx, closeTo(24, 0.5));
-      expect(
-        tester.getTopLeft(tournamentsPill).dx,
-        greaterThan(tester.getTopLeft(eventsPill).dx),
-      );
-      expect(
-        tester.getCenter(tournamentsPill).dy,
-        closeTo(
-            tester.getCenter(find.text('+ Create tournament')).dy, 1.0),
-      );
       expect(
         tester.getTopRight(find.widgetWithText(FilledButton, '+ Create tournament')).dx,
         closeTo(1176, 1.0),
       );
     });
 
-    testWidgets('narrow: pills row then button right aligned below',
+    testWidgets('narrow: create button right aligned',
         (tester) async {
       tester.view.physicalSize = const Size(400, 800);
       tester.view.devicePixelRatio = 1.0;
@@ -170,18 +152,10 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      final Finder eventsPill =
-          find.byKey(const ValueKey<String>('events-section-tab-events'));
       final Finder button =
           find.widgetWithText(FilledButton, '+ Create tournament');
-      expect(eventsPill, findsOneWidget);
       expect(button, findsOneWidget);
-      expect(tester.getTopLeft(eventsPill).dx, lessThanOrEqualTo(24));
       expect(tester.getTopRight(button).dx, closeTo(376, 1.0));
-      expect(
-        tester.getTopLeft(button).dy,
-        greaterThan(tester.getBottomLeft(eventsPill).dy),
-      );
     });
   });
 
@@ -195,49 +169,6 @@ void main() {
       expect(rect.left, greaterThanOrEqualTo(0));
       expect(rect.right, lessThanOrEqualTo(width));
     }
-
-    testWidgets('MeSectionTabs scrolls active pill into view', (tester) async {
-      tester.view.physicalSize = const Size(400, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
-      await tester.pumpWidget(_wrap(
-        const MeSectionTabs(current: MeSection.overview),
-      ));
-      await tester.pumpAndSettle();
-      await assertVisible(
-        tester,
-        find.byKey(const ValueKey<String>('me-section-tab-overview')),
-      );
-
-      await tester.pumpWidget(_wrap(
-        const MeSectionTabs(current: MeSection.settings),
-      ));
-      await tester.pumpAndSettle();
-      await assertVisible(
-        tester,
-        find.byKey(const ValueKey<String>('me-section-tab-settings')),
-      );
-    });
-
-    testWidgets('EventsSectionTabs scrolls active pill into view',
-        (tester) async {
-      tester.view.physicalSize = const Size(400, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
-      await tester.pumpWidget(_wrap(
-        const EventsSectionTabs(activeSegment: 'guild-rewards'),
-      ));
-      await tester.pumpAndSettle();
-      await assertVisible(
-        tester,
-        find.byKey(
-            const ValueKey<String>('events-section-tab-guild-rewards')),
-      );
-    });
 
     testWidgets('GuildAdminSectionNav scrolls active pill into view',
         (tester) async {

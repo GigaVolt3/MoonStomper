@@ -450,7 +450,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (guild == null) return;
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.darkSurface,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
@@ -462,7 +462,7 @@ class _ChatScreenState extends State<ChatScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 ListTile(
-                  leading: const Icon(Icons.admin_panel_settings,
+                  leading: Icon(Icons.admin_panel_settings,
                       color: AppColors.gold),
                   title: const Text('Server Administration'),
                   subtitle: const Text(
@@ -473,7 +473,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   },
                 ),
                 ListTile(
-                  leading: const Icon(Icons.notifications_active,
+                  leading: Icon(Icons.notifications_active,
                       color: AppColors.azure),
                   title: const Text('Notification Preferences'),
                   subtitle: const Text(
@@ -484,7 +484,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   },
                 ),
                 ListTile(
-                  leading: const Icon(Icons.explore, color: AppColors.jade),
+                  leading: Icon(Icons.explore, color: AppColors.jade),
                   title: const Text('Discover Other Servers'),
                   subtitle:
                       const Text('Browse all servers powered by MoonStomper'),
@@ -494,8 +494,8 @@ class _ChatScreenState extends State<ChatScreen> {
                   },
                 ),
                 ListTile(
-                  leading: const Icon(Icons.copy,
-                      color: AppColors.textSecondaryDark),
+                  leading: Icon(Icons.copy,
+                      color: AppColors.textSecondary),
                   title: const Text('Copy Server ID'),
                   subtitle:
                       Text(guild.id, style: AppTypography.caption11),
@@ -1180,7 +1180,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _voiceJoinStarted = false;
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            SnackBar(
               content: Text('Microphone permission is required for voice chat.'),
               backgroundColor: AppColors.crimson,
             ),
@@ -1273,7 +1273,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _onVoiceStateChanged();
     if (!ok) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
               'Could not switch audio output. Reconnect the device and try again.'),
           backgroundColor: AppColors.crimson,
@@ -1443,10 +1443,10 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _buildSegmentBar(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: const BoxDecoration(
-        color: AppColors.darkSurface,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
         border: Border(
-          bottom: BorderSide(color: AppColors.darkBorder),
+          bottom: BorderSide(color: AppColors.border),
         ),
       ),
       child: Row(
@@ -1500,7 +1500,7 @@ class _ChatScreenState extends State<ChatScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.forum_outlined,
+              Icon(Icons.forum_outlined,
                   size: 44, color: AppColors.goldLight),
               const SizedBox(height: 12),
               const Text('No servers yet',
@@ -1613,7 +1613,7 @@ class _ChatScreenState extends State<ChatScreen> {
           onToggleDeafen: _toggleDeafen,
           onGoSettings: () => context.go('/settings'),
         ),
-        Container(width: 1, color: AppColors.darkBorder),
+        Container(width: 1, color: AppColors.border),
         Expanded(child: stage),
       ],
     );

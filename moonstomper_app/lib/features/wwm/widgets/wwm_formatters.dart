@@ -204,7 +204,7 @@ Color wwmRarityColor(int? star) {
     case 5:
       return AppColors.gold;
     default:
-      return AppColors.textMutedDark;
+      return AppColors.textMuted;
   }
 }
 

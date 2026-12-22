@@ -91,7 +91,8 @@ class WikiArticleDetail extends StatelessWidget {
     final Color likeColor =
         isDark ? AppColors.crimson : AppColors.dangerOnLight;
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(28),
+      padding: EdgeInsets.all(
+          MediaQuery.sizeOf(context).width < 600 ? 16 : 24),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 820),
@@ -171,7 +172,7 @@ class WikiArticleDetail extends StatelessWidget {
                       label: Text('Edit Guide',
                           style: TextStyle(
                               color: accent,
-                              fontSize: 12.5,
+                              fontSize: 14,
                               fontWeight: FontWeight.bold)),
                       onPressed: isOffline ? null : () => onEdit(page),
                     ),
@@ -267,7 +268,7 @@ class WikiArticleDetail extends StatelessWidget {
               Text(
                 page.title,
                 style: const TextStyle(
-                    fontSize: 26,
+                    fontSize: 24,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.4),
               ),
@@ -386,7 +387,7 @@ class WikiArticleDetail extends StatelessWidget {
                 spacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Icon(Icons.forum_outlined,
+                  Icon(Icons.forum_outlined,
                       size: 20, color: AppColors.gold),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 360),
@@ -467,7 +468,7 @@ class WikiArticleDetail extends StatelessWidget {
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                         fontWeight: FontWeight.bold,
-                                        fontSize: 13),
+                                        fontSize: 14),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
@@ -496,7 +497,7 @@ class WikiArticleDetail extends StatelessWidget {
                             MarkdownViewer(
                               markdown: c.content,
                               baseStyle: TextStyle(
-                                  fontSize: 13,
+                                  fontSize: 14,
                                   height: 1.4,
                                   color: textPrimary),
                             ),

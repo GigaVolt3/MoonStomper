@@ -211,7 +211,7 @@ class ProfileModel {
       case 1:
         return AppColors.jade;
       default:
-        return AppColors.textMutedDark;
+        return AppColors.textMuted;
     }
   }
 

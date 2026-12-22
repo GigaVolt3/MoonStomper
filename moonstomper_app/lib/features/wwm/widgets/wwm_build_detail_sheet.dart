@@ -188,7 +188,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
       children: <Widget>[
         _grabber(dark),
         const SizedBox(height: 48),
-        const Center(
+        Center(
           child: SizedBox(
             width: 28,
             height: 28,
@@ -199,10 +199,10 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
           ),
         ),
         const SizedBox(height: 12),
-        const Center(
+        Center(
           child: Text(
             'Loading build details...',
-            style: TextStyle(fontSize: 13, color: AppColors.textSecondaryDark),
+            style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
           ),
         ),
       ],
@@ -218,12 +218,12 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
       children: <Widget>[
         _grabber(dark),
         const SizedBox(height: 32),
-        const Icon(Icons.error_outline, size: 36, color: AppColors.crimson),
+        Icon(Icons.error_outline, size: 36, color: AppColors.crimson),
         const SizedBox(height: 10),
         const Center(
           child: Text(
             'Could not load this build.',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
           ),
         ),
         const SizedBox(height: 4),
@@ -231,9 +231,9 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
           child: Text(
             _friendlyError(error),
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 12.5,
-              color: AppColors.textSecondaryDark,
+            style: TextStyle(
+              fontSize: 14,
+              color: AppColors.textSecondary,
             ),
           ),
         ),
@@ -300,7 +300,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
               alignment: Alignment.center,
               child: Text(
                 d.rank > 0 ? '#${d.rank}' : '--',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
                   color: AppColors.gold,
@@ -400,7 +400,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                       Text(
                         formatWwmDpsFull(d.dps),
                         style: TextStyle(
-                          fontSize: 34,
+                          fontSize: 32,
                           fontWeight: FontWeight.w800,
                           letterSpacing: -0.5,
                           height: 1.05,
@@ -419,7 +419,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                       const SizedBox(height: 4),
                       Text(
                         'No DPS was calculated for this build.',
-                        style: TextStyle(fontSize: 12.5, color: secondary),
+                        style: TextStyle(fontSize: 14, color: secondary),
                       ),
                     ],
                   ],
@@ -442,10 +442,10 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
         ),
         if (_busy) ...<Widget>[
           const SizedBox(height: 8),
-          const LinearProgressIndicator(
+          LinearProgressIndicator(
             minHeight: 2,
             color: AppColors.gold,
-            backgroundColor: AppColors.darkBorder,
+            backgroundColor: AppColors.border,
           ),
         ],
         const SizedBox(height: 12),
@@ -508,7 +508,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                   d.innerWaysDetailed.isEmpty)
                 Text(
                   'Custom build',
-                  style: TextStyle(fontSize: 12.5, color: secondary),
+                  style: TextStyle(fontSize: 14, color: secondary),
                 ),
             ],
           ),
@@ -533,7 +533,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                   .map((String n) => Padding(
                         padding: const EdgeInsets.only(bottom: 4),
                         child: Text('- $n',
-                            style: TextStyle(fontSize: 12.5, color: secondary)),
+                            style: TextStyle(fontSize: 14, color: secondary)),
                       ))
                   .toList(),
             ),
@@ -717,7 +717,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                         padding: const EdgeInsets.only(bottom: 4),
                         child: Text(
                           '- $note',
-                          style: TextStyle(fontSize: 12.5, color: secondary),
+                          style: TextStyle(fontSize: 14, color: secondary),
                         ),
                       ))
                   .toList(),
@@ -729,7 +729,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
           'Calculated by where-builds-meet website'
           '${d.siteVersion != null && d.siteVersion!.isNotEmpty ? ' | ${d.siteVersion}' : ''} | '
           'Last seen ${formatWwmRelative(d.lastSeen)} · ${d.timesSeen}x',
-          style: TextStyle(fontSize: 11, color: muted),
+          style: TextStyle(fontSize: 12, color: muted),
         ),
       ],
     );
@@ -739,7 +739,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
     return Text(
       text.toUpperCase(),
       style: TextStyle(
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.8,
         color: color.withValues(alpha: 0.75),
@@ -758,7 +758,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
           Text(
             label,
             style: TextStyle(
-              fontSize: 13,
+              fontSize: 14,
               color: dark
                   ? AppColors.textSecondaryDark
                   : AppColors.textSecondaryLight,
@@ -770,7 +770,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
               value,
               textAlign: TextAlign.end,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 14,
                 fontWeight: FontWeight.w600,
                 color: dark
                     ? AppColors.textPrimaryDark
@@ -806,7 +806,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text('Inner ways', style: TextStyle(fontSize: 13, color: secondary)),
+          Text('Inner ways', style: TextStyle(fontSize: 14, color: secondary)),
           const SizedBox(height: 6),
           for (final WwmInnerWay w in ways)
             Padding(
@@ -817,7 +817,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                     child: Text(
                       w.name,
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: primary,
                       ),
@@ -834,7 +834,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                       child: Text(
                         w.tier!,
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: secondary,
                         ),
@@ -873,7 +873,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
           decoration: BoxDecoration(
             color: i.isOdd
                 ? (dark
-                    ? AppColors.darkSurface.withValues(alpha: 0.5)
+                    ? AppColors.surface.withValues(alpha: 0.5)
                     : AppColors.lightCanvas)
                 : Colors.transparent,
           ),
@@ -882,13 +882,13 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
               Expanded(
                 child: Text(
                   label,
-                  style: TextStyle(fontSize: 12.5, color: secondary),
+                  style: TextStyle(fontSize: 14, color: secondary),
                 ),
               ),
               Text(
                 value,
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 14,
                   fontWeight: FontWeight.w600,
                   color: primary,
                   fontFeatures: const <FontFeature>[
@@ -962,7 +962,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
       child: Text(
         advice.action.label,
         style:
-            TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: color),
+            TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: color),
       ),
     );
   }
@@ -1009,7 +1009,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
     Color secondary,
     Color muted,
   ) {
-    const Color cardDark = AppColors.darkCard;
+    Color cardDark = AppColors.card;
 
     final Color cardBg = dark ? cardDark : AppColors.lightCard;
 
@@ -1080,7 +1080,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                       Text(
                         slotTitle,
                         style: TextStyle(
-                          fontSize: 13.5,
+                          fontSize: 14,
                           fontWeight: FontWeight.w600,
                           color: primary,
                         ),
@@ -1095,7 +1095,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                           Text(
                             '${g.star}\u2605 ${wwmRarityName(g.star)}',
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: rarity,
                             ),
@@ -1103,7 +1103,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                           if (durability.isNotEmpty)
                             Text(
                               'Dur $durability',
-                              style: TextStyle(fontSize: 11, color: muted),
+                              style: TextStyle(fontSize: 12, color: muted),
                             ),
                         ],
                       ),
@@ -1127,7 +1127,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                 child: Text(
                   'Fixed base stats',
                   style: TextStyle(
-                    fontSize: 9.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.4,
                     color: muted,
@@ -1141,7 +1141,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                     child: Text(
                       'Unrecognized #${a.key}',
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 12,
                         color: muted.withValues(alpha: 0.75),
                         fontStyle: FontStyle.italic,
                       ),
@@ -1158,7 +1158,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                       Expanded(
                         child: Text(
                           label,
-                          style: TextStyle(fontSize: 11.5, color: secondary),
+                          style: TextStyle(fontSize: 12, color: secondary),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -1166,7 +1166,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                       Text(
                         '+${_fmtValue(a.value)}',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: primary,
                         ),
@@ -1203,7 +1203,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                                     : 'Set effect #${a.affixId.isNotEmpty ? a.affixId : a.key}')
                                 : 'Unrecognized #${a.affixId.isNotEmpty ? a.affixId : a.key}',
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12,
                               color: isSetEffect
                                   ? secondary
                                   : muted.withValues(alpha: 0.75),
@@ -1240,7 +1240,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                             child: Text(
                               label,
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: 12,
                                 color: secondary,
                               ),
                               maxLines: 1,
@@ -1253,7 +1253,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                               child: Text(
                                 'BASE',
                                 style: TextStyle(
-                                  fontSize: 8.5,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 0.4,
                                   color: muted,
@@ -1272,7 +1272,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
                                 ? '${_fmtValue(a.value)}%'
                                 : _fmtValue(a.value),
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: primary,
                             ),
@@ -1465,7 +1465,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.crimson,
+              backgroundColor: AppColors.dangerFill,
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),

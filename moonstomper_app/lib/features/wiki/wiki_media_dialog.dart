@@ -86,8 +86,8 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setSubState) => AlertDialog(
-          backgroundColor: AppColors.darkBackground,
-          title: const Row(
+          backgroundColor: AppColors.canvas,
+          title: Row(
             children: [
               Icon(Icons.upload_file, color: AppColors.gold, size: 20),
               SizedBox(width: 8),
@@ -98,10 +98,10 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'Enter local file path on your desktop (e.g. C:\\Images\\guide_boss.png):',
                 style: TextStyle(
-                    fontSize: 12.5, color: AppColors.textSecondaryDark),
+                    fontSize: 14, color: AppColors.textSecondary),
               ),
               const SizedBox(height: 10),
               AppTextField(
@@ -123,7 +123,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.gold,
-                  foregroundColor: Colors.black),
+                  foregroundColor: AppColors.onAccent),
               onPressed: () {
                 final String p = pathCtrl.text.trim();
                 if (p.isEmpty) {
@@ -197,9 +197,9 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
     final bool? confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.darkBackground,
+        backgroundColor: AppColors.canvas,
         title: Text('Delete $filename?'),
-        content: const Text(
+        content: Text(
           'Are you sure you want to delete this media asset? Any articles referencing this URL may display broken images.',
           style: AppTypography.body13Secondary,
         ),
@@ -209,7 +209,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
               child: const Text('Cancel')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.crimson,
+                backgroundColor: AppColors.dangerFill,
                 foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Delete'),
@@ -232,7 +232,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
           );
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            SnackBar(
                 content: Text('Media deleted'),
                 backgroundColor: AppColors.jade),
           );
@@ -254,10 +254,10 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      backgroundColor: AppColors.darkBackground,
+      backgroundColor: AppColors.canvas,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.darkBorder),
+        side: BorderSide(color: AppColors.border),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 820, maxHeight: 680),
@@ -269,7 +269,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
 
               Row(
                 children: [
-                  const Icon(Icons.perm_media_outlined,
+                  Icon(Icons.perm_media_outlined,
                       color: AppColors.gold, size: 24),
                   const SizedBox(width: 10),
                   const Expanded(
@@ -308,15 +308,15 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
                     child: TextField(
                       decoration: InputDecoration(
                         hintText: 'Search media by filename...',
-                        prefixIcon: const Icon(Icons.search,
-                            size: 18, color: AppColors.textSecondaryDark),
+                        prefixIcon: Icon(Icons.search,
+                            size: 18, color: AppColors.textSecondary),
                         filled: true,
-                        fillColor: AppColors.darkCard,
+                        fillColor: AppColors.card,
                         contentPadding: AppSpacing.h14v10,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(8),
                           borderSide:
-                              const BorderSide(color: AppColors.darkBorder),
+                              BorderSide(color: AppColors.border),
                         ),
                       ),
                       onChanged: (val) {
@@ -333,7 +333,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
                 ],
               ),
               const SizedBox(height: 16),
-              const Divider(height: 1, color: AppColors.darkBorder),
+              Divider(height: 1, color: AppColors.border),
               const SizedBox(height: 16),
 
 
@@ -361,7 +361,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
 
   Widget _buildMediaGrid() {
     if (_isLoading) {
-      return const Center(
+      return Center(
           child: CircularProgressIndicator(color: AppColors.gold));
     }
 
@@ -370,7 +370,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline, color: AppColors.crimson, size: 36),
+            Icon(Icons.error_outline, color: AppColors.crimson, size: 36),
             const SizedBox(height: 8),
             Text(_errorMessage!,
                 style: AppTypography.body13Crimson),
@@ -386,19 +386,19 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
     }
 
     if (_mediaItems.isEmpty) {
-      return const Center(
+      return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(Icons.photo_library_outlined,
-                size: 48, color: AppColors.textMutedDark),
+                size: 48, color: AppColors.textMuted),
             SizedBox(height: 10),
             Text(
               'No media files found in library.\nClick "Upload Media File" above to upload screenshots, diagrams, and banners.',
               textAlign: TextAlign.center,
               style: TextStyle(
-                  color: AppColors.textSecondaryDark,
-                  fontSize: 13.5,
+                  color: AppColors.textSecondary,
+                  fontSize: 14,
                   height: 1.5),
             ),
           ],
@@ -430,9 +430,9 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
 
         return Container(
           decoration: BoxDecoration(
-            color: AppColors.darkCard,
+            color: AppColors.card,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: AppColors.darkBorder),
+            border: Border.all(color: AppColors.border),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -447,9 +447,9 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
                     child: Image.network(
                       url,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const Center(
+                      errorBuilder: (_, __, ___) => Center(
                         child: Icon(Icons.image,
-                            size: 36, color: AppColors.textMutedDark),
+                            size: 36, color: AppColors.textMuted),
                       ),
                     ),
                   ),
@@ -471,8 +471,8 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
                     ),
                     const SizedBox(height: 2),
                     Text(sizeLabel,
-                        style: const TextStyle(
-                            fontSize: 10.5, color: AppColors.textMutedDark)),
+                        style: TextStyle(
+                            fontSize: 12, color: AppColors.textMuted)),
                     const SizedBox(height: 6),
                     Row(
                       children: [
@@ -493,12 +493,12 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
                             child: OutlinedButton.icon(
                               icon: const Icon(Icons.copy, size: 12),
                               label: const Text('Copy URL',
-                                  style: TextStyle(fontSize: 10.5)),
+                                  style: TextStyle(fontSize: 12)),
                               style: OutlinedButton.styleFrom(
                                 padding: EdgeInsets.zero,
                                 foregroundColor: AppColors.goldLight,
-                                side: const BorderSide(
-                                    color: AppColors.darkBorderLight),
+                                side: BorderSide(
+                                    color: AppColors.borderStrong),
                               ),
                               onPressed: () {
                                 Clipboard.setData(ClipboardData(text: url));
@@ -513,7 +513,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
                           ),
                           const SizedBox(width: 6),
                           IconButton(
-                            icon: const Icon(Icons.delete_outline,
+                            icon: Icon(Icons.delete_outline,
                                 size: 16, color: AppColors.crimson),
                             tooltip: 'Delete asset',
                             padding: EdgeInsets.zero,

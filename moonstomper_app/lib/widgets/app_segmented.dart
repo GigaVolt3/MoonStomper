@@ -49,8 +49,8 @@ class AppSegmented<T> extends StatelessWidget {
                   borderRadius: BorderRadius.circular(6),
                   onTap: () => onChanged(option),
                   child: Container(
-                    constraints: const BoxConstraints(minHeight: 40),
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    constraints: const BoxConstraints(minHeight: 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: option == selected ? selectedBg : null,
@@ -63,17 +63,19 @@ class AppSegmented<T> extends StatelessWidget {
                             )
                           : null,
                     ),
-                    child: Text(
-                      labelBuilder(option),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        height: 20 / 14,
-                        fontWeight: option == selected
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                        color: option == selected ? fg : muted,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        labelBuilder(option),
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 14,
+                          height: 20 / 14,
+                          fontWeight: option == selected
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: option == selected ? fg : muted,
+                        ),
                       ),
                     ),
                   ),

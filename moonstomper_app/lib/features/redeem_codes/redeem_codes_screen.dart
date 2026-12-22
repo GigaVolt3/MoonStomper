@@ -144,7 +144,7 @@ class _RedeemCodesScreenState extends State<RedeemCodesScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text('Sign in to report a code.'),
-          backgroundColor: AppColors.darkSurface,
+          backgroundColor: AppColors.surface,
           action: SnackBarAction(
             label: 'Sign in',
             textColor: AppColors.gold,

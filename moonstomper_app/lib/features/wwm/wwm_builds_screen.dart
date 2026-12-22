@@ -214,7 +214,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
             style: ElevatedButton.styleFrom(
 
-              backgroundColor: AppColors.crimson,
+              backgroundColor: AppColors.dangerFill,
 
               foregroundColor: Colors.white,
 
@@ -422,7 +422,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
                 height: 48,
 
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
 
                   color: AppColors.goldGlow,
 
@@ -430,7 +430,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
                 ),
 
-                child: const Icon(
+                child: Icon(
 
                   Icons.auto_graph,
 
@@ -472,7 +472,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
                 'estimate every few hours.',
 
-                style: TextStyle(fontSize: 13.5, height: 1.45, color: secondary),
+                style: TextStyle(fontSize: 14, height: 1.45, color: secondary),
 
               ),
 
@@ -498,7 +498,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
                 style: TextStyle(
 
-                  fontSize: 11.5,
+                  fontSize: 12,
 
                   color: dark
 
@@ -554,7 +554,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
             children: <Widget>[
 
-              const Icon(
+              Icon(
 
                 Icons.warning_amber_rounded,
 
@@ -574,7 +574,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
                   style: TextStyle(
 
-                    fontSize: 12.5,
+                    fontSize: 14,
 
                     fontWeight: FontWeight.w600,
 
@@ -598,7 +598,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
                 style: TextStyle(
 
-                  fontSize: 12.5,
+                  fontSize: 14,
 
                   fontWeight: FontWeight.w700,
 
@@ -642,7 +642,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
         children: <Widget>[
 
-          const Icon(Icons.error_outline, size: 18, color: AppColors.crimson),
+          Icon(Icons.error_outline, size: 18, color: AppColors.crimson),
 
           const SizedBox(width: 8),
 
@@ -658,7 +658,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
               style: TextStyle(
 
-                fontSize: 12.5,
+                fontSize: 14,
 
                 color: dark
 
@@ -848,7 +848,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
                         subtitle,
 
-                        style: TextStyle(fontSize: 13, color: secondary),
+                        style: TextStyle(fontSize: 14, color: secondary),
 
                         maxLines: 1,
 
@@ -864,7 +864,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
                       'Updated ${formatWwmRelative(_controller.lastFetchAt ?? link.lastFetchAt)}',
 
-                      style: TextStyle(fontSize: 11.5, color: muted),
+                      style: TextStyle(fontSize: 12, color: muted),
 
                     ),
 
@@ -980,7 +980,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
             style: TextStyle(
 
-              fontSize: 11.5,
+              fontSize: 12,
 
               fontWeight: FontWeight.w500,
 
@@ -1092,7 +1092,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
                   style: TextStyle(
 
-                    fontSize: 11.5,
+                    fontSize: 12,
 
                     color: dark
 
@@ -1118,7 +1118,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
           style: TextStyle(
 
-            fontSize: 10.5,
+            fontSize: 12,
 
             fontWeight: FontWeight.w700,
 
@@ -1160,7 +1160,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
           style: TextStyle(
 
-            fontSize: 10.5,
+            fontSize: 12,
 
             fontWeight: FontWeight.w700,
 
@@ -1248,7 +1248,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
       labelStyle: TextStyle(
 
-        fontSize: 12.5,
+        fontSize: 14,
 
         fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
 
@@ -1410,7 +1410,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
                 style: TextStyle(
 
-                  fontSize: 15,
+                  fontSize: 16,
 
                   fontWeight: FontWeight.w600,
 
@@ -1430,7 +1430,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
                 'Tap Fetch now to snapshot your account and estimate build DPS.',
 
-                style: TextStyle(fontSize: 13, color: secondary),
+                style: TextStyle(fontSize: 14, color: secondary),
 
               ),
 
@@ -1476,7 +1476,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
             message,
 
-            style: TextStyle(fontSize: 13, color: secondary),
+            style: TextStyle(fontSize: 14, color: secondary),
 
           ),
 
@@ -1548,7 +1548,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
           '${siteVersion != null && siteVersion.isNotEmpty ? ' · $siteVersion' : ''}',
 
-          style: TextStyle(fontSize: 11.5, color: muted),
+          style: TextStyle(fontSize: 12, color: muted),
 
         ),
 
@@ -1558,7 +1558,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
           'Build data from where-builds-meet by greydust · GPL-3.0',
 
-          style: TextStyle(fontSize: 11.5, color: muted),
+          style: TextStyle(fontSize: 12, color: muted),
 
         ),
 
@@ -1611,7 +1611,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
         isExpanded: true,
         decoration: InputDecoration(
           labelText: label,
-          labelStyle: TextStyle(color: primary, fontSize: 13),
+          labelStyle: TextStyle(color: primary, fontSize: 14),
         ),
         items: <DropdownMenuItem<String?>>[
           const DropdownMenuItem<String?>(
@@ -1660,7 +1660,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
         Text(
           title,
           style: TextStyle(
-            fontSize: 13,
+            fontSize: 14,
             fontWeight: FontWeight.w600,
             color: primary,
           ),
@@ -1688,7 +1688,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
               isExpanded: true,
               decoration: InputDecoration(
                 labelText: addLabel,
-                labelStyle: TextStyle(color: primary, fontSize: 13),
+                labelStyle: TextStyle(color: primary, fontSize: 14),
               ),
               items: <DropdownMenuItem<String>>[
                 for (final String n in available)
@@ -1735,7 +1735,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
           Expanded(
             child: Text(
               name,
-              style: TextStyle(fontSize: 13, color: primary),
+              style: TextStyle(fontSize: 14, color: primary),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -1776,7 +1776,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
         Text(
           'DPS OPTIONS BY MARTIAL ART',
           style: TextStyle(
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: FontWeight.w700,
             letterSpacing: 0.8,
             color: secondary,
@@ -1793,14 +1793,14 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
                 'and armor sets and breakthrough cannot be read from your '
                 'game account. Pick them once per martial-art pair; they '
                 'are remembered and applied on every fetch for that pair.',
-                style: TextStyle(fontSize: 12.5, height: 1.45, color: secondary),
+                style: TextStyle(fontSize: 14, height: 1.45, color: secondary),
               ),
               if (pairs.isEmpty) ...<Widget>[
                 const SizedBox(height: 10),
                 Text(
                   'Fetch once to discover your martial arts, then set '
                   'the options for each pair here.',
-                  style: TextStyle(fontSize: 12.5, color: secondary),
+                  style: TextStyle(fontSize: 14, color: secondary),
                 ),
               ] else ...<Widget>[
                 const SizedBox(height: 12),
@@ -1832,7 +1832,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
                           dark
                               ? AppColors.textPrimaryDark
                               : AppColors.textPrimaryLight,
-                      fontSize: 13,
+                      fontSize: 14,
                     ),
                   ),
                   items: <DropdownMenuItem<String>>[
@@ -2005,7 +2005,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
           style: TextStyle(
 
-            fontSize: 11,
+            fontSize: 12,
 
             fontWeight: FontWeight.w700,
 
@@ -2077,7 +2077,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
                 contentPadding: EdgeInsets.zero,
 
-                leading: const Icon(
+                leading: Icon(
 
                   Icons.link_off,
 
@@ -2091,7 +2091,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
                   'Unlink & delete data',
 
-                  style: const TextStyle(
+                  style: TextStyle(
 
                     fontSize: 14,
 

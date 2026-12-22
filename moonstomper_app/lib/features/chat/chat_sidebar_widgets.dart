@@ -72,7 +72,7 @@ class ChatDesktopSidebar extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Material(
-          color: AppColors.darkSurface,
+          color: AppColors.surface,
           child: SizedBox(
             width: 72,
             child: Column(
@@ -93,7 +93,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                             child: Container(
                               width: 4,
                               height: 24,
-                              decoration: const BoxDecoration(
+                              decoration: BoxDecoration(
                                 color: AppColors.gold,
                                 borderRadius: BorderRadius.horizontal(
                                     right: Radius.circular(4)),
@@ -109,8 +109,8 @@ class ChatDesktopSidebar extends StatelessWidget {
                               height: 48,
                               decoration: BoxDecoration(
                                 color: isDmMode
-                                    ? AppColors.darkCardHover
-                                    : AppColors.darkCard,
+                                    ? AppColors.cardHover
+                                    : AppColors.card,
                                 shape: BoxShape.circle,
                                 border: isDmMode
                                     ? Border.all(
@@ -126,7 +126,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                                             ? AppColors.goldLight
                                             : AppColors.discordTextActive,
                                       )
-                                    : const Icon(
+                                    : Icon(
                                         Icons.brightness_3,
                                         size: 24,
                                         color: AppColors.discordTextActive,
@@ -146,13 +146,13 @@ class ChatDesktopSidebar extends StatelessWidget {
                                 color: AppColors.discordRed,
                                 borderRadius: BorderRadius.circular(999),
                                 border: Border.all(
-                                    color: AppColors.darkSurface, width: 2),
+                                    color: AppColors.surface, width: 2),
                               ),
                               child: Text(
                                 dmUnreadCount > 99 ? '99+' : '$dmUnreadCount',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: AppColors.discordTextActive,
-                                  fontSize: 10,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w800,
                                 ),
                               ),
@@ -166,7 +166,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                 Container(
                   width: 32,
                   height: 1,
-                  color: AppColors.darkBorder,
+                  color: AppColors.border,
                 ),
                 const SizedBox(height: 8),
                 Expanded(
@@ -190,7 +190,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                                   child: Container(
                                     width: 4,
                                     height: 28,
-                                    decoration: const BoxDecoration(
+                                    decoration: BoxDecoration(
                                       color: AppColors.gold,
                                       borderRadius: BorderRadius.horizontal(
                                           right: Radius.circular(4)),
@@ -212,8 +212,8 @@ class ChatDesktopSidebar extends StatelessWidget {
                                     decoration: BoxDecoration(
                                       shape: BoxShape.circle,
                                       color: isSelected
-                                          ? AppColors.darkCardHover
-                                          : AppColors.darkCard,
+                                          ? AppColors.cardHover
+                                          : AppColors.card,
                                       border: isSelected
                                           ? Border.all(
                                               color: AppColors.gold, width: 2)
@@ -230,7 +230,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                                                   g.name.isNotEmpty
                                                       ? g.name[0].toUpperCase()
                                                       : 'S',
-                                                  style: const TextStyle(
+                                                  style: TextStyle(
                                                     fontWeight: FontWeight.bold,
                                                     fontSize: 16,
                                                     color: AppColors
@@ -244,7 +244,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                                                 g.name.isNotEmpty
                                                     ? g.name[0].toUpperCase()
                                                     : 'S',
-                                                style: const TextStyle(
+                                                style: TextStyle(
                                                   fontWeight: FontWeight.bold,
                                                   fontSize: 16,
                                                   color: AppColors
@@ -272,11 +272,11 @@ class ChatDesktopSidebar extends StatelessWidget {
                     child: Container(
                       width: 48,
                       height: 48,
-                      decoration: const BoxDecoration(
-                        color: AppColors.darkCard,
+                      decoration: BoxDecoration(
+                        color: AppColors.card,
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.explore,
                         color: AppColors.discordGreen,
                         size: 24,
@@ -289,11 +289,11 @@ class ChatDesktopSidebar extends StatelessWidget {
             ),
           ),
         ),
-        Container(width: 1, color: AppColors.darkBorder),
+        Container(width: 1, color: AppColors.border),
         if (!hideChannelColumn)
           Container(
             width: 240,
-            color: AppColors.darkSurface,
+            color: AppColors.surface,
             child: Column(
               children: [
                 Expanded(
@@ -311,15 +311,15 @@ class ChatDesktopSidebar extends StatelessWidget {
                                 Expanded(
                                   child: Text(
                                     guild?.name ?? 'Where Winds Meet',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontWeight: FontWeight.w700,
-                                      fontSize: 15,
+                                      fontSize: 16,
                                       color: AppColors.discordTextActive,
                                     ),
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
-                                const Icon(Icons.keyboard_arrow_down,
+                                Icon(Icons.keyboard_arrow_down,
                                     size: 18,
                                     color: AppColors.discordTextNormal),
                               ],
@@ -340,7 +340,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                               child: _buildCategoryHeader('VOICE CHANNELS'),
                             ),
                             IconButton(
-                              icon: const Icon(Icons.info_outline,
+                              icon: Icon(Icons.info_outline,
                                   size: 16,
                                   color: AppColors.discordTextMuted),
                               tooltip: 'Bot voice status',
@@ -356,7 +356,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                         const SizedBox(height: 8),
                       ],
                       if ((guild?.channels.isEmpty ?? true))
-                        const Padding(
+                        Padding(
                           padding: AppSpacing.all16,
                           child: Text(
                             'No readable channels on this server.\nMake sure the bot has View Channel permissions.',
@@ -372,15 +372,15 @@ class ChatDesktopSidebar extends StatelessWidget {
               if (activeVoiceChannel != null) ...[
                 Container(
                   padding: AppSpacing.h12v8,
-                  decoration: const BoxDecoration(
-                    color: AppColors.darkSurface,
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
                     border: Border(
                         top: BorderSide(
                             color: AppColors.discordGreen, width: 1)),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.sensors,
+                      Icon(Icons.sensors,
                           size: 18, color: AppColors.discordGreen),
                       const SizedBox(width: 8),
                       Expanded(
@@ -389,16 +389,16 @@ class ChatDesktopSidebar extends StatelessWidget {
                           children: [
                             Text(
                               'Voice Connected',
-                              style: const TextStyle(
-                                  fontSize: 11,
+                              style: TextStyle(
+                                  fontSize: 12,
                                   fontWeight: FontWeight.bold,
                                   color: AppColors.discordGreen),
                             ),
                             Text(
                               '${activeVoiceChannel!.name} · '
                               '${isVoiceConnected ? 'WebRTC connected' : 'Connecting...'}',
-                              style: const TextStyle(
-                                  fontSize: 10,
+                              style: TextStyle(
+                                  fontSize: 12,
                                   color: AppColors.discordTextMuted),
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -406,7 +406,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                         ),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.call_end,
+                        icon: Icon(Icons.call_end,
                             size: 16, color: AppColors.discordRed),
                         tooltip: 'Disconnect',
                         splashRadius: 14,
@@ -420,9 +420,9 @@ class ChatDesktopSidebar extends StatelessWidget {
               Container(
                 height: 52,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: const BoxDecoration(
-                  color: AppColors.darkSurface,
-                  border: Border(top: BorderSide(color: AppColors.darkBorder)),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  border: Border(top: BorderSide(color: AppColors.border)),
                 ),
                 child: Row(
                   children: [
@@ -451,7 +451,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                               color: AppColors.discordGreen,
                               shape: BoxShape.circle,
                               border: Border.all(
-                                  color: AppColors.darkSurface, width: 2),
+                                  color: AppColors.surface, width: 2),
                             ),
                           ),
                         ),
@@ -466,8 +466,8 @@ class ChatDesktopSidebar extends StatelessWidget {
                         children: [
                           Text(
                             username ?? 'Wanderer',
-                            style: const TextStyle(
-                              fontSize: 12.5,
+                            style: TextStyle(
+                              fontSize: 14,
                               fontWeight: FontWeight.w700,
                               color: AppColors.discordTextActive,
                             ),
@@ -476,8 +476,8 @@ class ChatDesktopSidebar extends StatelessWidget {
                           ),
                           Text(
                             isOwner ? 'Online · Owner' : 'Online',
-                            style: const TextStyle(
-                                fontSize: 10.5,
+                            style: TextStyle(
+                                fontSize: 12,
                                 color: AppColors.discordTextMuted),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -514,7 +514,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                     ),
 
                     IconButton(
-                      icon: const Icon(Icons.settings,
+                      icon: Icon(Icons.settings,
                           size: 16, color: AppColors.discordTextNormal),
                       tooltip: 'User Settings',
                       padding: EdgeInsets.zero,
@@ -537,8 +537,8 @@ class ChatDesktopSidebar extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
       child: Text(
         title,
-        style: const TextStyle(
-          fontSize: 11,
+        style: TextStyle(
+          fontSize: 12,
           fontWeight: FontWeight.w700,
           color: AppColors.discordTextMuted,
           letterSpacing: 0.6,
@@ -581,7 +581,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                 child: Text(
                   ch.name,
                   style: TextStyle(
-                    fontSize: 13.5,
+                    fontSize: 14,
                     fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
                     color: isSelected
                         ? AppColors.discordTextActive
@@ -592,7 +592,7 @@ class ChatDesktopSidebar extends StatelessWidget {
               ),
               if (ch.nsfw) const Text(' NSFW', style: AppTypography.caption11),
               if (!ch.canSend)
-                const Icon(Icons.lock_outline,
+                Icon(Icons.lock_outline,
                     size: 13, color: AppColors.discordTextMuted),
             ],
           ),
@@ -636,7 +636,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                 child: Text(
                   ch.name,
                   style: TextStyle(
-                    fontSize: 13.5,
+                    fontSize: 14,
                     fontWeight: isSelected || isInThisVoice
                         ? FontWeight.w600
                         : FontWeight.w500,
@@ -656,18 +656,18 @@ class ChatDesktopSidebar extends StatelessWidget {
                     color: AppColors.gold,
                     borderRadius: BorderRadius.circular(3),
                   ),
-                  child: const Text('BOT',
+                  child: Text('BOT',
                       style: TextStyle(
-                          fontSize: 9,
+                          fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          color: AppColors.darkCanvas)),
+                          color: AppColors.canvas)),
                 ),
                 const SizedBox(width: 4),
               ],
               if (ch.userCount > 0)
                 Text('${ch.userCount}',
-                    style: const TextStyle(
-                        fontSize: 11, color: AppColors.discordTextMuted)),
+                    style: TextStyle(
+                        fontSize: 12, color: AppColors.discordTextMuted)),
             ],
           ),
         ),
@@ -754,7 +754,7 @@ class ChatCompactChrome extends StatelessWidget {
     return Row(
       children: [
         Material(
-          color: AppColors.darkSurface,
+          color: AppColors.surface,
           child: SizedBox(
             width: 56,
             child: Column(
@@ -772,7 +772,7 @@ class ChatCompactChrome extends StatelessWidget {
                           child: Container(
                             width: 3,
                             height: 24,
-                            decoration: const BoxDecoration(
+                            decoration: BoxDecoration(
                               color: AppColors.gold,
                               borderRadius: BorderRadius.horizontal(
                                   right: Radius.circular(3)),
@@ -788,8 +788,8 @@ class ChatCompactChrome extends StatelessWidget {
                             height: 42,
                             decoration: BoxDecoration(
                               color: isDmMode
-                                  ? AppColors.darkCardHover
-                                  : AppColors.darkCard,
+                                  ? AppColors.cardHover
+                                  : AppColors.card,
                               shape: BoxShape.circle,
                               border: isDmMode
                                   ? Border.all(color: AppColors.gold, width: 2)
@@ -804,7 +804,7 @@ class ChatCompactChrome extends StatelessWidget {
                                           ? AppColors.goldLight
                                           : AppColors.discordTextActive,
                                     )
-                                  : const Icon(
+                                  : Icon(
                                       Icons.brightness_3,
                                       size: 20,
                                       color: AppColors.discordTextActive,
@@ -826,9 +826,9 @@ class ChatCompactChrome extends StatelessWidget {
                             ),
                             child: Text(
                               dmUnreadCount > 99 ? '99+' : '$dmUnreadCount',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: AppColors.discordTextActive,
-                                fontSize: 9,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
@@ -838,7 +838,7 @@ class ChatCompactChrome extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 2),
-                Container(width: 28, height: 1, color: AppColors.darkBorder),
+                Container(width: 28, height: 1, color: AppColors.border),
                 const SizedBox(height: 6),
                 Expanded(
                   child: ListView.separated(
@@ -864,11 +864,11 @@ class ChatCompactChrome extends StatelessWidget {
                         child: Container(
                           width: 42,
                           height: 42,
-                          decoration: const BoxDecoration(
-                            color: AppColors.darkCard,
+                          decoration: BoxDecoration(
+                            color: AppColors.card,
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.explore,
+                          child: Icon(Icons.explore,
                               color: AppColors.discordGreen, size: 22),
                         ),
                       ),
@@ -880,25 +880,25 @@ class ChatCompactChrome extends StatelessWidget {
             ),
           ),
         ),
-        Container(width: 1, color: AppColors.darkBorder),
+        Container(width: 1, color: AppColors.border),
         Expanded(
           child: Container(
-            color: AppColors.darkSurface,
+            color: AppColors.surface,
             child: Column(
               children: [
                 Container(
                   height: 48,
                   padding: const EdgeInsets.symmetric(horizontal: 4),
-                  decoration: const BoxDecoration(
-                    color: AppColors.darkSurface,
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
                     border: Border(
-                      bottom: BorderSide(color: AppColors.darkBorder),
+                      bottom: BorderSide(color: AppColors.border),
                     ),
                   ),
                   child: Row(
                     children: [
                       IconButton(
-                        icon: const Icon(Icons.menu,
+                        icon: Icon(Icons.menu,
                             size: 22, color: AppColors.discordTextActive),
                         tooltip: 'All pages',
                         onPressed: () => Scaffold.of(context).openDrawer(),
@@ -915,8 +915,8 @@ class ChatCompactChrome extends StatelessWidget {
                                 Expanded(
                                   child: Text(
                                     guild?.name ?? 'No server',
-                                    style: const TextStyle(
-                                      fontSize: 15,
+                                    style: TextStyle(
+                                      fontSize: 16,
                                       fontWeight: FontWeight.w700,
                                       color: AppColors.discordTextActive,
                                     ),
@@ -924,7 +924,7 @@ class ChatCompactChrome extends StatelessWidget {
                                     maxLines: 1,
                                   ),
                                 ),
-                                const Icon(Icons.keyboard_arrow_down,
+                                Icon(Icons.keyboard_arrow_down,
                                     size: 18,
                                     color: AppColors.discordTextNormal),
                               ],
@@ -934,7 +934,7 @@ class ChatCompactChrome extends StatelessWidget {
                       ),
                       if (onRefreshChannel != null)
                         IconButton(
-                          icon: const Icon(Icons.refresh,
+                          icon: Icon(Icons.refresh,
                               size: 19,
                               color: AppColors.discordTextNormal),
                           tooltip: 'Refresh messages',
@@ -957,14 +957,14 @@ class ChatCompactChrome extends StatelessWidget {
                         ...voiceChannels.map(_compactChannelTile),
                       ],
                       if (guild?.channels.isEmpty ?? true)
-                        const Padding(
+                        Padding(
                           padding: AppSpacing.all24,
                           child: Text(
                             'No channels on this server yet.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                                 color: AppColors.discordTextMuted,
-                                fontSize: 13),
+                                fontSize: 14),
                           ),
                         ),
                     ],
@@ -983,8 +983,8 @@ class ChatCompactChrome extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
       child: Text(
         title,
-        style: const TextStyle(
-          fontSize: 11,
+        style: TextStyle(
+          fontSize: 12,
           fontWeight: FontWeight.w700,
           color: AppColors.discordTextMuted,
           letterSpacing: 0.6,
@@ -1054,22 +1054,22 @@ class ChatCompactChrome extends StatelessWidget {
                     color: AppColors.gold,
                     borderRadius: BorderRadius.circular(3),
                   ),
-                  child: const Text('BOT',
+                  child: Text('BOT',
                       style: TextStyle(
-                          fontSize: 9,
+                          fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          color: AppColors.darkCanvas)),
+                          color: AppColors.canvas)),
                 ),
                 const SizedBox(width: 4),
               ],
               if (c.isVoice && c.userCount > 0)
                 Text('${c.userCount}',
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 12, color: AppColors.discordTextMuted)),
               if (!c.isVoice && c.nsfw)
                 const Text(' NSFW', style: AppTypography.caption11),
               if (!c.isVoice && !c.canSend)
-                const Icon(Icons.lock_outline,
+                Icon(Icons.lock_outline,
                     size: 13, color: AppColors.discordTextMuted),
               const SizedBox(width: 2),
               Icon(Icons.chevron_right,
@@ -1087,8 +1087,8 @@ class ChatCompactChrome extends StatelessWidget {
   Widget _compactVoiceBar() {
     return Container(
       padding: AppSpacing.h8v4,
-      decoration: const BoxDecoration(
-        color: AppColors.darkSurface,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
         border: Border(top: BorderSide(color: AppColors.jade, width: 1)),
       ),
       child: Row(
@@ -1104,15 +1104,15 @@ class ChatCompactChrome extends StatelessWidget {
               children: [
                 Text(
                   activeVoiceChannel!.name,
-                  style: const TextStyle(
-                      fontSize: 11,
+                  style: TextStyle(
+                      fontSize: 12,
                       fontWeight: FontWeight.bold,
                       color: AppColors.discordGreen),
                   overflow: TextOverflow.ellipsis,
                 ),
                 Text('P2P · $voiceQuality',
-                    style: const TextStyle(
-                        fontSize: 10, color: AppColors.discordTextMuted)),
+                    style: TextStyle(
+                        fontSize: 12, color: AppColors.discordTextMuted)),
               ],
             ),
           ),
@@ -1130,7 +1130,7 @@ class ChatCompactChrome extends StatelessWidget {
             onPressed: onToggleDeafen,
           ),
           IconButton(
-            icon: const Icon(Icons.call_end, size: 18, color: AppColors.crimson),
+            icon: Icon(Icons.call_end, size: 18, color: AppColors.crimson),
             tooltip: 'Disconnect',
             onPressed: onLeaveVoice,
           ),
@@ -1154,7 +1154,7 @@ class ChatCompactChrome extends StatelessWidget {
                 child: Container(
                   width: 3,
                   height: 26,
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     color: AppColors.gold,
                     borderRadius:
                         BorderRadius.horizontal(right: Radius.circular(3)),
@@ -1174,8 +1174,8 @@ class ChatCompactChrome extends StatelessWidget {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: selected
-                        ? AppColors.darkCardHover
-                        : AppColors.darkCard,
+                        ? AppColors.cardHover
+                        : AppColors.card,
                     border: selected
                         ? Border.all(color: AppColors.gold, width: 2)
                         : null,
@@ -1191,9 +1191,9 @@ class ChatCompactChrome extends StatelessWidget {
                                 g.name.isNotEmpty
                                     ? g.name[0].toUpperCase()
                                     : 'S',
-                                style: const TextStyle(
+                                style: TextStyle(
                                     fontWeight: FontWeight.bold,
-                                    fontSize: 15,
+                                    fontSize: 16,
                                     color: AppColors.discordTextActive),
                               ),
                             ),
@@ -1203,9 +1203,9 @@ class ChatCompactChrome extends StatelessWidget {
                               g.name.isNotEmpty
                                   ? g.name[0].toUpperCase()
                                   : 'S',
-                              style: const TextStyle(
+                              style: TextStyle(
                                   fontWeight: FontWeight.bold,
-                                  fontSize: 15,
+                                  fontSize: 16,
                                   color: AppColors.discordTextActive),
                             ),
                           ),

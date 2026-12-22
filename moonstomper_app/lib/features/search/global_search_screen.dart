@@ -145,8 +145,8 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                   top: 12,
                   right: 12,
                   child: IconButton(
-                    icon: const Icon(Icons.close, color: AppColors.textSecondaryDark),
-                    style: IconButton.styleFrom(backgroundColor: AppColors.darkSurface),
+                    icon: Icon(Icons.close, color: AppColors.textSecondary),
+                    style: IconButton.styleFrom(backgroundColor: AppColors.surface),
                     onPressed: () => Navigator.pop(ctx),
                   ),
                 ),

@@ -144,7 +144,7 @@ class _WwmLinkScreenState extends State<WwmLinkScreen> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  const Icon(Icons.lock_outline, size: 20, color: AppColors.gold),
+                  Icon(Icons.lock_outline, size: 20, color: AppColors.gold),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(

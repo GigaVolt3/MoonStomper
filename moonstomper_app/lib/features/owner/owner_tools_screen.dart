@@ -272,7 +272,7 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
                   SelectableText(
                     logs.isEmpty ? 'No log lines in range.' : logs.join('\n'),
                     style: const TextStyle(
-                        fontFamily: 'monospace', fontSize: 11),
+                        fontFamily: 'monospace', fontSize: 12),
                   ),
                 ],
               ),
@@ -490,7 +490,7 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
         if (_error != null)
           Padding(
             padding: AppSpacing.all16,
-            child: Text(_error!, style: const TextStyle(color: AppColors.crimson)),
+            child: Text(_error!, style: TextStyle(color: AppColors.crimson)),
           ),
         if (_loadingTable)
           const Expanded(child: Center(child: CircularProgressIndicator()))

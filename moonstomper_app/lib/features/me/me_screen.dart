@@ -12,7 +12,6 @@ import '../../widgets/skeleton_loader.dart';
 import '../wwm/models/wwm_models.dart';
 import '../wwm/wwm_controller.dart';
 import '../wwm/widgets/wwm_formatters.dart';
-import 'me_section_tabs.dart';
 
 /// M1: Me is a list hub. Profile, My guild, Notifications, Settings,
 /// Advanced and Get the app are separate routes reached from here.
@@ -125,7 +124,7 @@ class _MeScreenState extends State<MeScreen> {
               width: 36,
               height: 36,
               decoration: BoxDecoration(
-                color: danger ? AppColors.crimsonGlow : AppColors.darkCardHover,
+                color: danger ? AppColors.crimsonGlow : AppColors.cardHover,
                 shape: BoxShape.circle,
               ),
               child: Icon(icon,
@@ -152,8 +151,8 @@ class _MeScreenState extends State<MeScreen> {
             if (badge != null && badge.isNotEmpty)
               AppBadge(label: badge, variant: AppBadgeVariant.danger),
             const SizedBox(width: 8),
-            const Icon(Icons.chevron_right,
-                size: 18, color: AppColors.textMutedDark),
+            Icon(Icons.chevron_right,
+                size: 18, color: AppColors.textMuted),
           ],
         ),
       ),
@@ -218,11 +217,11 @@ class _MeScreenState extends State<MeScreen> {
                     Container(
                       width: 36,
                       height: 36,
-                      decoration: const BoxDecoration(
-                        color: AppColors.darkCardHover,
+                      decoration: BoxDecoration(
+                        color: AppColors.cardHover,
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.auto_graph_outlined,
                         size: 18,
                         color: AppColors.gold,
@@ -260,10 +259,10 @@ class _MeScreenState extends State<MeScreen> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    const Icon(
+                    Icon(
                       Icons.chevron_right,
                       size: 18,
-                      color: AppColors.textMutedDark,
+                      color: AppColors.textMuted,
                     ),
                   ],
                 ),
@@ -286,11 +285,6 @@ class _MeScreenState extends State<MeScreen> {
       return ListView(
         padding: AppSpacing.all16,
         children: const <Widget>[
-          MeSectionTabs(
-            current: MeSection.overview,
-            padding: EdgeInsets.zero,
-          ),
-          SizedBox(height: 8),
           SkeletonLoader(width: 220, height: 24),
           SizedBox(height: 12),
           SkeletonLoader(width: double.infinity, height: 96),
@@ -305,16 +299,10 @@ class _MeScreenState extends State<MeScreen> {
       child: ListView(
         padding: AppSpacing.all16,
         children: <Widget>[
-          MeSectionTabs(
-            current: MeSection.overview,
-            invitationCount: _inviteCount,
-            padding: EdgeInsets.zero,
-          ),
-          const SizedBox(height: 8),
           const Text('Me',
               style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
-          const Text('Your profile, guild, notifications and account settings.',
+          Text('Your profile, guild, notifications and account settings.',
               style: AppTypography.body13Secondary),
           const SizedBox(height: 16),
           AppCard(
@@ -333,7 +321,7 @@ class _MeScreenState extends State<MeScreen> {
                               .characters
                               .first
                               .toUpperCase(),
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: AppColors.gold,
                               fontSize: 20,
                               fontWeight: FontWeight.w700),
@@ -398,7 +386,7 @@ class _MeScreenState extends State<MeScreen> {
             subtitle: _guildName.isNotEmpty
                 ? '$_guildName - points, roster and rewards'
                 : 'Current guild, points and join requests',
-            onTap: () => context.go('/me/guild'),
+            onTap: () => context.go('/guild/mine'),
           ),
           _row(
             icon: Icons.notifications_outlined,

@@ -770,7 +770,7 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (_guildName.isNotEmpty) Text(_guildName, style: AppTypography.bodyMediumDark),
-                const Text('Check your screenshot', style: AppTypography.displayLargeDark),
+                Text('Check your screenshot', style: AppTypography.displayLargeDark),
                 const SizedBox(height: AppSpacing.xs),
                 Text(subtitle, style: AppTypography.bodyMediumDark),
                 const SizedBox(height: AppSpacing.md),
@@ -795,7 +795,7 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Text('Complete your profile first', style: AppTypography.titleMediumDark),
+                        Text('Complete your profile first', style: AppTypography.titleMediumDark),
                         const SizedBox(height: AppSpacing.xs),
                         Text(
                           'Rewards are locked until your game name and UID are on your player card'
@@ -816,9 +816,9 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const Text('Waiting for connection.', style: AppTypography.titleMediumDark),
+                          Text('Waiting for connection.', style: AppTypography.titleMediumDark),
                           const SizedBox(height: AppSpacing.xs),
-                          const Text(
+                          Text(
                             'Your screenshot is saved on this device and will be checked automatically when you are back online.',
                             style: AppTypography.bodyMediumDark,
                           ),
@@ -855,19 +855,19 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Text('Prepare your screenshot', style: AppTypography.titleMediumDark),
+                            Text('Prepare your screenshot', style: AppTypography.titleMediumDark),
                             const SizedBox(height: AppSpacing.xs),
-                            const Text('Most rejected uploads break one of these. It takes 10 seconds to check.', style: AppTypography.bodyMediumDark),
+                            Text('Most rejected uploads break one of these. It takes 10 seconds to check.', style: AppTypography.bodyMediumDark),
                             const SizedBox(height: AppSpacing.md),
-                            const Text('•  Full screen. Don\'t crop or zoom.', style: AppTypography.bodyMediumDark),
+                            Text('•  Full screen. Don\'t crop or zoom.', style: AppTypography.bodyMediumDark),
                             const SizedBox(height: AppSpacing.xs),
-                            const Text('•  Open the in-game Guild Roster page — the list with activity points.', style: AppTypography.bodyMediumDark),
+                            Text('•  Open the in-game Guild Roster page — the list with activity points.', style: AppTypography.bodyMediumDark),
                             const SizedBox(height: AppSpacing.xs),
-                            const Text('•  Use Weekly Activity (this week). On Monday before 15:00 UTC, Last Week\'s Activity is also accepted.', style: AppTypography.bodyMediumDark),
+                            Text('•  Use Weekly Activity (this week). On Monday before 15:00 UTC, Last Week\'s Activity is also accepted.', style: AppTypography.bodyMediumDark),
                             const SizedBox(height: AppSpacing.xs),
-                            const Text('•  Your name must be visible in the list.', style: AppTypography.bodyMediumDark),
+                            Text('•  Your name must be visible in the list.', style: AppTypography.bodyMediumDark),
                             const SizedBox(height: AppSpacing.xs),
-                            const Text('•  One screenshot per week is enough.', style: AppTypography.bodyMediumDark),
+                            Text('•  One screenshot per week is enough.', style: AppTypography.bodyMediumDark),
                             const SizedBox(height: AppSpacing.md),
                             AppButton(
                               label: 'Got it, choose screenshot',
@@ -880,7 +880,7 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
                               },
                             ),
                             const SizedBox(height: AppSpacing.xs),
-                            const Text('We\'ll remember this. Find tips again with Show tips on the next screen.', style: AppTypography.bodyMediumDark),
+                            Text('We\'ll remember this. Find tips again with Show tips on the next screen.', style: AppTypography.bodyMediumDark),
                           ],
                         ),
                       ),
@@ -891,7 +891,7 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
                           children: [
                             Row(
                               children: [
-                                const Expanded(child: Text('Choose your screenshot', style: AppTypography.titleMediumDark)),
+                                Expanded(child: Text('Choose your screenshot', style: AppTypography.titleMediumDark)),
                                 AppButton(
                                   label: 'Show tips',
                                   variant: AppButtonVariant.ghost,
@@ -900,7 +900,7 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
                               ],
                             ),
                             const SizedBox(height: AppSpacing.xs),
-                            const Text('Full screen · Guild Roster activity list', style: AppTypography.bodyMediumDark),
+                            Text('Full screen · Guild Roster activity list', style: AppTypography.bodyMediumDark),
                             const SizedBox(height: AppSpacing.md),
                             AppButton(
                               label: 'Choose from gallery',
@@ -918,7 +918,7 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
                               onPressed: _picking ? null : () => _pick(ImageSource.camera),
                             ),
                             const SizedBox(height: AppSpacing.sm),
-                            const Text('Nothing is sent until you press Send for checking.', style: AppTypography.bodyMediumDark),
+                            Text('Nothing is sent until you press Send for checking.', style: AppTypography.bodyMediumDark),
                           ],
                         ),
                       ),
@@ -933,7 +933,7 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
                             child: Image.memory(
                               Uint8List.fromList(_bytes!),
                               fit: BoxFit.contain,
-                              errorBuilder: (_, __, ___) => const Padding(
+                              errorBuilder: (_, __, ___) => Padding(
                                 padding: AppSpacing.all16,
                                 child: Text('Your screenshot', style: AppTypography.bodyMediumDark),
                               ),
@@ -941,14 +941,14 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
                           ),
                           if (!_working && _report == null) ...[
                             const SizedBox(height: AppSpacing.lg),
-                            const Text('Check your screenshot', style: AppTypography.titleMediumDark),
+                            Text('Check your screenshot', style: AppTypography.titleMediumDark),
                             const SizedBox(height: AppSpacing.xs),
                             Text(
                               '${_filename ?? 'screenshot.png'}${_bytes!.isNotEmpty ? ' · ${(_bytes!.length / 1024 / 1024).toStringAsFixed(1)} MB' : ''}',
                               style: AppTypography.bodyMediumDark,
                             ),
                             const SizedBox(height: AppSpacing.xs),
-                            const Text('Is the whole screen visible, with the in-game Guild Roster activity list open?', style: AppTypography.bodyMediumDark),
+                            Text('Is the whole screen visible, with the in-game Guild Roster activity list open?', style: AppTypography.bodyMediumDark),
                             const SizedBox(height: AppSpacing.md),
                             SizedBox(
                               width: double.infinity,
@@ -980,9 +980,9 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
                             ),
                           ] else if (_resumeError && isChecking) ...[
                             const SizedBox(height: AppSpacing.lg),
-                            const Text('We couldn\'t check your screenshot', style: AppTypography.titleMediumDark),
+                            Text('We couldn\'t check your screenshot', style: AppTypography.titleMediumDark),
                             const SizedBox(height: AppSpacing.xs),
-                            const Text(
+                            Text(
                               'Something went wrong on our side. Your screenshot is still here, nothing was lost.',
                               style: AppTypography.bodyMediumDark,
                             ),
@@ -1052,7 +1052,7 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
                                 ),
                               ),
                             const SizedBox(height: AppSpacing.sm),
-                            const Text('This usually takes under a minute. You can leave this screen; we\'ll keep going.', style: AppTypography.bodyMediumDark),
+                            Text('This usually takes under a minute. You can leave this screen; we\'ll keep going.', style: AppTypography.bodyMediumDark),
                             const SizedBox(height: AppSpacing.md),
                             SizedBox(
                               width: double.infinity,
@@ -1064,25 +1064,25 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
                             ),
                           ] else if (isAccepted) ...[
                             const SizedBox(height: AppSpacing.lg),
-                            const Text('Screenshot confirmed.', style: AppTypography.titleMediumDark),
+                            Text('Screenshot confirmed.', style: AppTypography.titleMediumDark),
                             const SizedBox(height: AppSpacing.md),
                             SizedBox(
                               width: double.infinity,
                               child: AppButton(
                                 label: 'Back to rewards',
                                 variant: AppButtonVariant.primary,
-                                onPressed: () => context.canPop() ? context.pop() : context.go('/guild-rewards'),
+                                onPressed: () => context.canPop() ? context.pop() : context.go('/guild'),
                               ),
                             ),
                           ] else if (isAwaiting) ...[
                             const SizedBox(height: AppSpacing.lg),
-                            const Text('Check the rows below match your screenshot.', style: AppTypography.bodyMediumDark),
+                            Text('Check the rows below match your screenshot.', style: AppTypography.bodyMediumDark),
                             if (problems.isNotEmpty) ...[
                               const SizedBox(height: AppSpacing.md),
                               for (final p in problems)
                                 Padding(
                                   padding: const EdgeInsets.only(bottom: 4),
-                                  child: Text(p, style: const TextStyle(color: AppColors.gold, fontSize: 13, height: 1.4)),
+                                  child: Text(p, style: TextStyle(color: AppColors.gold, fontSize: 14, height: 1.4)),
                                 ),
                             ],
                             const SizedBox(height: AppSpacing.md),
@@ -1126,7 +1126,7 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
                             ),
                             if (problems.isNotEmpty || unmatched.isNotEmpty) ...[
                               const SizedBox(height: AppSpacing.sm),
-                              const Text('Fix the problem above first — Confirm unlocks when your result is clean.', style: AppTypography.bodyMediumDark),
+                              Text('Fix the problem above first — Confirm unlocks when your result is clean.', style: AppTypography.bodyMediumDark),
                             ],
                             const SizedBox(height: AppSpacing.md),
                             SizedBox(
@@ -1151,13 +1151,13 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
                             ),
                           ] else if (_report != null && _report!.isNotEmpty) ...[
                             const SizedBox(height: AppSpacing.lg),
-                            const Text('This screenshot could not be used.', style: AppTypography.titleMediumDark),
+                            Text('This screenshot could not be used.', style: AppTypography.titleMediumDark),
                             if (problems.isNotEmpty) ...[
                               const SizedBox(height: AppSpacing.md),
                               for (final p in problems)
                                 Padding(
                                   padding: const EdgeInsets.only(bottom: 4),
-                                  child: Text(p, style: const TextStyle(color: AppColors.gold, fontSize: 13, height: 1.4)),
+                                  child: Text(p, style: TextStyle(color: AppColors.gold, fontSize: 14, height: 1.4)),
                                 ),
                             ],
                             if (ownRows.isNotEmpty) ...[

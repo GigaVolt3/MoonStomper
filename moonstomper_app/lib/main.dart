@@ -16,6 +16,7 @@ import 'core/services/user_resolver_service.dart';
 import 'core/services/voice_harness.dart';
 import 'core/storage/local_storage.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/theme_tokens.dart';
 import 'core/updates/update_service.dart';
 import 'core/services/voice_call_service.dart';
 import 'features/messages/messages_controller.dart';
@@ -232,6 +233,8 @@ class _MoonStomperAppState extends State<MoonStomperApp> {
           darkTheme: AppTheme.darkTheme,
           themeMode: themeCtrl.themeMode,
           routerConfig: _router,
+          builder: (BuildContext context, Widget? child) =>
+              ThemeTokens(child: child ?? const SizedBox.shrink()),
         );
       },
     );

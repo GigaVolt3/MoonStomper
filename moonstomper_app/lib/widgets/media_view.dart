@@ -186,7 +186,7 @@ class _MediaImageViewState extends State<MediaImageView> {
           color: AppColors.mediaInk,
           border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
         ),
-        child: const Center(
+        child: Center(
           child: SizedBox(
             width: 22,
             height: 22,
@@ -221,7 +221,7 @@ class _MediaImageViewState extends State<MediaImageView> {
                   color: AppColors.cyan.withValues(alpha: 0.15),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.play_arrow_rounded, color: AppColors.cyan, size: 24),
+                child: Icon(Icons.play_arrow_rounded, color: AppColors.cyan, size: 24),
               ),
               const SizedBox(width: 12),
               Flexible(
@@ -231,14 +231,14 @@ class _MediaImageViewState extends State<MediaImageView> {
                   children: [
                     Text(
                       widget.caption ?? fullUrl.split('/').last.split('?').first,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white),
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 3),
-                    const Text(
+                    Text(
                       'Video Stream • Click to play in browser',
-                      style: TextStyle(fontSize: 11, color: AppColors.textSecondaryDark),
+                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                     ),
                   ],
                 ),
@@ -278,8 +278,8 @@ class _MediaImageViewState extends State<MediaImageView> {
                   return Container(
                     height: 160,
                     alignment: Alignment.center,
-                    color: AppColors.darkCard,
-                    child: const SizedBox(
+                    color: AppColors.card,
+                    child: SizedBox(
                       width: 24,
                       height: 24,
                       child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.gold),
@@ -291,11 +291,11 @@ class _MediaImageViewState extends State<MediaImageView> {
                     height: 90,
                     padding: AppSpacing.h14v10,
                     alignment: Alignment.center,
-                    color: AppColors.darkCard,
+                    color: AppColors.card,
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.broken_image_outlined, color: AppColors.textSecondaryDark, size: 20),
+                        Icon(Icons.broken_image_outlined, color: AppColors.textSecondary, size: 20),
                         const SizedBox(width: 8),
                         Flexible(
                           child: Text(
@@ -307,7 +307,7 @@ class _MediaImageViewState extends State<MediaImageView> {
                         ),
                         const SizedBox(width: 8),
                         IconButton(
-                          icon: const Icon(Icons.open_in_new, size: 16, color: AppColors.gold),
+                          icon: Icon(Icons.open_in_new, size: 16, color: AppColors.gold),
                           tooltip: 'Open in browser',
                           onPressed: () => AuthController.openUrlInBrowser(fullUrl),
                         ),
@@ -323,7 +323,7 @@ class _MediaImageViewState extends State<MediaImageView> {
                 color: Colors.black.withValues(alpha: 0.65),
                 child: Text(
                   widget.caption!,
-                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryDark, fontStyle: FontStyle.italic),
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary, fontStyle: FontStyle.italic),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),

@@ -24,7 +24,6 @@ import '../../widgets/app_card.dart';
 import 'settings_logic.dart';
 import 'settings_updates_tab.dart';
 import 'settings_widgets.dart';
-import '../me/me_section_tabs.dart';
 
 /// M5: one Settings list. Appearance, a Notifications link, Chat
 /// translation, Data and offline, Updates, Account and devices. Owner
@@ -312,8 +311,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             if (badge != null)
               AppBadge(label: badge, variant: AppBadgeVariant.info),
-            const Icon(Icons.chevron_right,
-                size: 18, color: AppColors.textMutedDark),
+            Icon(Icons.chevron_right,
+                size: 18, color: AppColors.textMuted),
           ],
         ),
       ),
@@ -415,7 +414,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 10),
           LinearProgressIndicator(
             value: _updateService.downloadProgress,
-            backgroundColor: AppColors.darkBackground,
+            backgroundColor: AppColors.canvas,
             color: AppColors.gold,
             minHeight: 6,
           ),
@@ -433,7 +432,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: status == UpdateStatus.verifying
                 ? null
                 : _updateService.reconstructionProgress,
-            backgroundColor: AppColors.darkBackground,
+            backgroundColor: AppColors.canvas,
             color: AppColors.cyan,
             minHeight: 6,
           ),
@@ -533,15 +532,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       padding: EdgeInsets.symmetric(
           horizontal: Responsive.isCompact(context) ? 16 : 24, vertical: 20),
       children: <Widget>[
-        const MeSectionTabs(
-          current: MeSection.settings,
-          padding: EdgeInsets.zero,
-        ),
-        const SizedBox(height: 8),
         const Text('Settings',
             style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
-        const Text('Appearance, offline data, updates and your devices.',
+        Text('Appearance, offline data, updates and your devices.',
             style: AppTypography.body13Secondary),
         const SizedBox(height: 16),
 
@@ -566,7 +560,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 theme.setThemeMode(value.first),
           ),
           const SizedBox(height: 6),
-          const Text('System follows your phone or computer setting.',
+          Text('System follows your phone or computer setting.',
               style: AppTypography.caption12Muted),
         ]),
 
@@ -681,7 +675,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
           const SizedBox(height: 6),
-          const Text('Incoming and outgoing languages can also be changed from the chat text bar. Original text stays one tap away.',
+          Text('Incoming and outgoing languages can also be changed from the chat text bar. Original text stays one tap away.',
               style: AppTypography.caption12Muted),
         ]),
 

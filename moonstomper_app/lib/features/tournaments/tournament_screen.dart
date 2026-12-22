@@ -12,7 +12,6 @@ import '../../models/event_model.dart';
 import '../events/event_editor_dialog.dart';
 import '../events/date_sort.dart';
 import '../events/events_logic.dart';
-import '../events/events_section_tabs.dart';
 import '../events/events_dialogs.dart';
 import 'organizer_tools_sheet.dart';
 import 'tournament_bracket_widgets.dart';
@@ -157,39 +156,12 @@ class _TournamentScreenState extends State<TournamentScreen>
             onPressed: _openCreateTournamentModal,
             child: const Text(
               '+ Create tournament',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
             ),
           )
         : null;
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        const Widget pills = EventsSectionTabs(activeSegment: 'tournaments');
-        if (constraints.maxWidth < 600) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              pills,
-              if (createButton != null) ...<Widget>[
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: createButton,
-                ),
-              ],
-            ],
-          );
-        }
-        return Row(
-          children: <Widget>[
-            const Expanded(child: pills),
-            if (createButton != null) ...<Widget>[
-              const SizedBox(width: 12),
-              createButton,
-            ],
-          ],
-        );
-      },
-    );
+    if (createButton == null) return const SizedBox.shrink();
+    return Align(alignment: Alignment.centerRight, child: createButton);
   }
 
   Widget _directoryShell(Widget child) {
@@ -820,7 +792,7 @@ class _TournamentScreenState extends State<TournamentScreen>
                                   p.display,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 13),
+                                  style: const TextStyle(fontSize: 14),
                                 ),
                               ),
                               FilterChip(

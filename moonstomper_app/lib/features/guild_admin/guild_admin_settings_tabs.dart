@@ -71,7 +71,7 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    const Text(
+                    Text(
                       'Control how new members discover and enter this server via the MoonStomper client.',
                       style: AppTypography.body13Secondary,
                     ),
@@ -163,7 +163,7 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const CircleAvatar(
+                          CircleAvatar(
                             backgroundColor: AppColors.goldGlow,
                             child: Icon(Icons.person,
                                 color: AppColors.gold, size: 20),
@@ -206,8 +206,8 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                                   const SizedBox(height: 6),
                                   SelectableText(
                                     'Invite: ${req['inviteUrl']}',
-                                    style: const TextStyle(
-                                        fontSize: 11, color: AppColors.azure),
+                                    style: TextStyle(
+                                        fontSize: 12, color: AppColors.azure),
                                   ),
                                 ],
                               ],
@@ -287,7 +287,7 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    const Text(
+                    Text(
                       'Configure server-wide default announcement rules and administrative pings. These policies govern automated bot broadcasts.',
                       style: AppTypography.body13Secondary,
                     ),
@@ -401,9 +401,9 @@ class GuildAdminModulesTab extends StatelessWidget {
               children: [
                 const Text('Guild Feature Modules',
                     style:
-                        TextStyle(fontWeight: FontWeight.w700, fontSize: 17)),
+                        TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
                 const SizedBox(height: 6),
-                const Text(
+                Text(
                   'Enable or disable MoonStomper capabilities specifically for this server.',
                   style: AppTypography.body13Secondary,
                 ),
@@ -497,7 +497,7 @@ class GuildAdminCommandLogsTab extends StatelessWidget {
       id: (dynamic l) => l is Map ? l['id'] : null,
     );
     return sortedLogs.isEmpty
-        ? const Center(
+        ? Center(
             child: Text('No recent command executions recorded.',
                 style: AppTypography.secondaryText),
           )
@@ -512,13 +512,13 @@ class GuildAdminCommandLogsTab extends StatelessWidget {
                     AppSpacing.h16v12,
                 child: Row(
                   children: [
-                    const Icon(Icons.terminal, size: 18, color: AppColors.gold),
+                    Icon(Icons.terminal, size: 18, color: AppColors.gold),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
                         '/${log['command'] ?? 'command'} executed by ${log['username'] ?? 'User'}',
                         style: const TextStyle(
-                            fontWeight: FontWeight.w500, fontSize: 13),
+                            fontWeight: FontWeight.w500, fontSize: 14),
                       ),
                     ),
                     Text(

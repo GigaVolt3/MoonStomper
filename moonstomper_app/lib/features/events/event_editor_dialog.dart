@@ -220,10 +220,10 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
       lastDate: DateTime.now().add(const Duration(days: 365)),
       builder: (context, child) => Theme(
         data: Theme.of(context).copyWith(
-          colorScheme: const ColorScheme.dark(
+          colorScheme: ColorScheme.dark(
             primary: AppColors.gold,
-            surface: AppColors.darkCard,
-            onSurface: AppColors.textPrimaryDark,
+            surface: AppColors.card,
+            onSurface: AppColors.text,
           ),
         ),
         child: child!,
@@ -249,10 +249,10 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
       initialTime: initial,
       builder: (context, child) => Theme(
         data: Theme.of(context).copyWith(
-          colorScheme: const ColorScheme.dark(
+          colorScheme: ColorScheme.dark(
             primary: AppColors.gold,
-            surface: AppColors.darkCard,
-            onSurface: AppColors.textPrimaryDark,
+            surface: AppColors.card,
+            onSurface: AppColors.text,
           ),
         ),
         child: child!,
@@ -277,7 +277,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.darkCard,
+        backgroundColor: AppColors.card,
         title: const Text('Add Registration Role Slot',
             style: AppTypography.heading16Bold),
         content: SizedBox(
@@ -305,7 +305,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
               onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.gold, foregroundColor: Colors.black),
+                backgroundColor: AppColors.gold, foregroundColor: AppColors.onAccent),
             onPressed: () {
               final String name = nameCtrl.text.trim();
               if (name.isNotEmpty) {
@@ -462,10 +462,10 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
             : 'e.g. Weekly Server Raid / Community Night');
 
     return Dialog(
-      backgroundColor: AppColors.darkBackground,
+      backgroundColor: AppColors.canvas,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.darkBorder),
+        side: BorderSide(color: AppColors.border),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 820, maxHeight: 860),
@@ -483,10 +483,10 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                   Expanded(
                     child: Text(
                       dialogTitle,
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimaryDark),
+                          color: AppColors.text),
                     ),
                   ),
                   IconButton(
@@ -509,7 +509,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.error_outline,
+                      Icon(Icons.error_outline,
                           size: 18, color: AppColors.crimson),
                       const SizedBox(width: 8),
                       Expanded(
@@ -529,11 +529,11 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                     children: [
 
                       if (_guildCtrl.guilds.length > 1) ...[
-                        const Text('Target Server *',
+                        Text('Target Server *',
                             style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
-                                color: AppColors.textSecondaryDark)),
+                                color: AppColors.textSecondary)),
                         const SizedBox(height: 6),
                         DropdownButtonFormField<String>(
                           isExpanded: true,
@@ -546,7 +546,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                             border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(8)),
                           ),
-                          dropdownColor: AppColors.darkCard,
+                          dropdownColor: AppColors.card,
                           items: _guildCtrl.guilds.map((g) {
                             return DropdownMenuItem<String>(
                               value: g.id,
@@ -562,7 +562,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                         ),
                         if (_isLoading) ...[
                           const SizedBox(height: 6),
-                          const LinearProgressIndicator(
+                          LinearProgressIndicator(
                               minHeight: 2, color: AppColors.gold),
                         ],
                         const SizedBox(height: 16),
@@ -585,11 +585,11 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                       const SizedBox(height: 16),
 
 
-                      const Text('Event Type *',
+                      Text('Event Type *',
                           style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.textSecondaryDark)),
+                              color: AppColors.textSecondary)),
                       const SizedBox(height: 6),
                       DropdownButtonFormField<String>(
                         isExpanded: true,
@@ -600,7 +600,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                           border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(8)),
                         ),
-                        dropdownColor: AppColors.darkCard,
+                        dropdownColor: AppColors.card,
                         items: const [
                           DropdownMenuItem(
                               value: 'standard',
@@ -633,7 +633,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('Giveaway settings',
+                              Text('Giveaway settings',
                                   style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       color: AppColors.gold)),
@@ -665,7 +665,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('Tournament settings',
+                              Text('Tournament settings',
                                   style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       color: AppColors.coral)),
@@ -675,7 +675,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                                 initialValue: _tournamentFormat,
                                 decoration: const InputDecoration(
                                     labelText: 'Tournament Format (PvP)'),
-                                dropdownColor: AppColors.darkCard,
+                                dropdownColor: AppColors.card,
                                 items: const [
                                   DropdownMenuItem(
                                       value: '1v1',
@@ -700,7 +700,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                                 initialValue: _maxLives,
                                 decoration: const InputDecoration(
                                     labelText: 'Lives & Elimination Mode'),
-                                dropdownColor: AppColors.darkCard,
+                                dropdownColor: AppColors.card,
                                 items: const [
                                   DropdownMenuItem(
                                       value: 1,
@@ -738,7 +738,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                         decoration: BoxDecoration(
                           color: AppColors.panelInk,
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.darkBorder),
+                          border: Border.all(color: AppColors.border),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -808,14 +808,14 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text('Recurrence:',
+                                Text('Recurrence:',
                                     style: AppTypography.body13Secondary),
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: DropdownButton<String>(
                                     isExpanded: true,
                                     value: _recurrenceType,
-                                    dropdownColor: AppColors.darkCard,
+                                    dropdownColor: AppColors.card,
                                     items: const [
                                       DropdownMenuItem(
                                           value: 'none',
@@ -873,7 +873,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                           initialValue: _selectedChannelId,
                           decoration: const InputDecoration(
                               labelText: 'Discord Announcement Channel'),
-                          dropdownColor: AppColors.darkCard,
+                          dropdownColor: AppColors.card,
                           items: [
                             const DropdownMenuItem(
                                 value: null,
@@ -895,7 +895,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                           initialValue: _selectedAutoRoleId,
                           decoration: const InputDecoration(
                               labelText: 'Discord Auto-Role on Registration'),
-                          dropdownColor: AppColors.darkCard,
+                          dropdownColor: AppColors.card,
                           items: [
                             const DropdownMenuItem(
                                 value: null, child: Text('(None)')),
@@ -945,9 +945,9 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                               style: TextStyle(
                                   fontWeight: FontWeight.bold, fontSize: 14)),
                           TextButton.icon(
-                            icon: const Icon(Icons.add,
+                            icon: Icon(Icons.add,
                                 size: 16, color: AppColors.gold),
-                            label: const Text('Add Role Slot',
+                            label: Text('Add Role Slot',
                                 style: TextStyle(
                                     color: AppColors.gold, fontSize: 12)),
                             onPressed: _addRoleSlot,
@@ -957,7 +957,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                       const SizedBox(height: 8),
 
                       if (_eventRoles.isEmpty)
-                        const Text(
+                        Text(
                             'No specific roles configured (open registration).',
                             style: AppTypography.caption12Muted)
                       else
@@ -971,7 +971,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                               decoration: BoxDecoration(
                                 color: AppColors.panelInk,
                                 borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: AppColors.darkBorder),
+                                border: Border.all(color: AppColors.border),
                               ),
                               child: Row(
                                 children: [
@@ -985,7 +985,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                                     ),
                                   ),
                                   IconButton(
-                                    icon: const Icon(Icons.delete_outline,
+                                    icon: Icon(Icons.delete_outline,
                                         size: 18, color: AppColors.crimson),
                                     onPressed: () {
                                       setState(() => _eventRoles.removeAt(idx));

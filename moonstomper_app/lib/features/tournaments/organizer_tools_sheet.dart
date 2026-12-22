@@ -39,7 +39,7 @@ class OrganizerToolsSheet extends StatelessWidget {
         const Text(
           'Only organisers and judges see this sheet. Destructive actions name '
           'what is lost, and every action is written to the audit log.',
-          style: TextStyle(fontSize: 13, height: 19 / 13),
+          style: TextStyle(fontSize: 14, height: 19 / 13),
         ),
         const SizedBox(height: 16),
         _tool(context, 'Edit event', Icons.edit_calendar_outlined, 'edit'),
@@ -72,7 +72,7 @@ class OrganizerToolsSheet extends StatelessWidget {
             childrenPadding: EdgeInsets.zero,
             title: Text(
               'More: Audit log (${logs.length})',
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
             ),
             children: logs.map<Widget>((Map<String, dynamic> log) {
               final dynamic created = log['created_at'];
@@ -86,7 +86,7 @@ class OrganizerToolsSheet extends StatelessWidget {
                 contentPadding: EdgeInsets.zero,
                 title: Text(
                   '${log['actor_name'] ?? 'Organizer'} · ${log['action'] ?? ''}',
-                  style: const TextStyle(fontSize: 13),
+                  style: const TextStyle(fontSize: 14),
                 ),
                 subtitle: Text(
                   '${log['detail'] ?? ''}${when.isNotEmpty ? ' · $when' : ''}',
@@ -145,7 +145,7 @@ class ThreeVThreeRoleSummary extends StatelessWidget {
             _chip('Healers $healers', AppColors.gold),
             _chip('Non-healers $nonHealers', AppColors.azure),
             _chip('Checked-in $checkedIn', AppColors.emerald),
-            _chip('Ideal teams $idealTeams', AppColors.darkBorderLight),
+            _chip('Ideal teams $idealTeams', AppColors.borderStrong),
           ],
         ),
         const SizedBox(height: 8),

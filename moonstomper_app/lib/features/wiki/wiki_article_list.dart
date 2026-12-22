@@ -91,7 +91,7 @@ class WikiArticleList extends StatelessWidget {
                   icon: const Icon(Icons.perm_media_outlined, size: 14),
                   label: const Text('Media',
                       style:
-                          TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                          TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                   onPressed: isOffline
                       ? null
                       : () => showDialog(
@@ -111,7 +111,7 @@ class WikiArticleList extends StatelessWidget {
                   icon: const Icon(Icons.add, size: 14),
                   label: const Text('Author',
                       style:
-                          TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                          TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                   onPressed: isOffline ? null : onAuthor,
                 ),
               ],
@@ -194,7 +194,7 @@ class WikiArticleList extends StatelessWidget {
                             Icon(Icons.add, size: 12, color: accent),
                             const SizedBox(width: 4),
                             Text('New Cat',
-                                style: TextStyle(fontSize: 11, color: accent)),
+                                style: TextStyle(fontSize: 12, color: accent)),
                           ],
                         ),
                       ),

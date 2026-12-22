@@ -297,7 +297,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              const Icon(Icons.error_outline, size: 44, color: AppColors.crimson),
+              Icon(Icons.error_outline, size: 44, color: AppColors.crimson),
               const SizedBox(height: 12),
               Text('Could not load wiki admin: $_error',
                   textAlign: TextAlign.center),
@@ -466,7 +466,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
                             style: Theme.of(context).textTheme.bodySmall),
                         Text('${entry.value}',
                             style: const TextStyle(
-                                fontSize: 22, fontWeight: FontWeight.bold)),
+                                fontSize: 20, fontWeight: FontWeight.bold)),
                       ],
                     ),
                   ),
@@ -507,7 +507,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
                     Text('Current: ${WikiAdminParsers.text(proposal, 'current_value')}'),
                     Text(
                       'Proposed: ${WikiAdminParsers.text(proposal, 'proposed_value')}',
-                      style: const TextStyle(color: AppColors.jade),
+                      style: TextStyle(color: AppColors.jade),
                     ),
                     Text(
                       'Confidence: ${(WikiAdminParsers.confidence(proposal) * 100).round()}%',
@@ -622,7 +622,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              const Icon(Icons.history, size: 44, color: AppColors.azure),
+              Icon(Icons.history, size: 44, color: AppColors.azure),
               const SizedBox(height: 12),
               const Text('Inspect a saved wiki version snapshot.'),
               const SizedBox(height: 16),

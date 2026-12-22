@@ -34,9 +34,9 @@ class WikiEditorActiveTabBody extends StatelessWidget {
         return Container(
           padding: AppSpacing.all16,
           decoration: BoxDecoration(
-            color: AppColors.darkSurface,
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.darkBorder),
+            border: Border.all(color: AppColors.border),
           ),
           child: SingleChildScrollView(
             child: WikiBlockRenderer(blocks: blocks),
@@ -47,9 +47,9 @@ class WikiEditorActiveTabBody extends StatelessWidget {
         return Container(
           padding: AppSpacing.all12,
           decoration: BoxDecoration(
-            color: AppColors.darkCanvas,
+            color: AppColors.canvas,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.darkBorder),
+            border: Border.all(color: AppColors.border),
           ),
           child: TextField(
             controller: rawJsonCtrl,
@@ -57,7 +57,7 @@ class WikiEditorActiveTabBody extends StatelessWidget {
             expands: true,
             style: const TextStyle(
                 fontFamily: 'Courier',
-                fontSize: 13,
+                fontSize: 14,
                 height: 1.4,
                 color: AppColors.lightBorder),
             decoration: const InputDecoration(
@@ -79,17 +79,17 @@ class WikiEditorActiveTabBody extends StatelessWidget {
                   width: narrowCanvas ? 132 : 176,
                   padding: AppSpacing.all10,
                   decoration: BoxDecoration(
-                    color: AppColors.darkSurface,
+                    color: AppColors.surface,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: AppColors.darkBorder),
+                    border: Border.all(color: AppColors.border),
                   ),
                   child: SingleChildScrollView(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Text('ADD CONTENT BLOCK',
+                        Text('ADD CONTENT BLOCK',
                             style: TextStyle(
-                                fontSize: 10,
+                                fontSize: 12,
                                 fontWeight: FontWeight.bold,
                                 color: AppColors.goldLight,
                                 letterSpacing: 0.5)),
@@ -109,17 +109,17 @@ class WikiEditorActiveTabBody extends StatelessWidget {
                   child: Container(
                     padding: AppSpacing.all8,
                     decoration: BoxDecoration(
-                      color: AppColors.darkCard,
+                      color: AppColors.card,
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppColors.darkBorder),
+                      border: Border.all(color: AppColors.border),
                     ),
                     child: blocks.isEmpty
-                        ? const Center(
+                        ? Center(
                             child: Text(
                               'No blocks in this article yet.\nChoose a block from the palette on the left to begin authoring.',
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                  color: AppColors.textMutedDark, fontSize: 13),
+                                  color: AppColors.textMuted, fontSize: 14),
                             ),
                           )
                         : ListView.separated(
@@ -157,10 +157,10 @@ class WikiEditorActiveTabBody extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           decoration: BoxDecoration(
-            color: AppColors.darkCard,
+            color: AppColors.card,
             borderRadius: BorderRadius.circular(4),
             border:
-                Border.all(color: AppColors.darkBorder.withValues(alpha: 0.6)),
+                Border.all(color: AppColors.border.withValues(alpha: 0.6)),
           ),
           child: Row(
             children: [
@@ -170,7 +170,7 @@ class WikiEditorActiveTabBody extends StatelessWidget {
                 child: Text(
                   label,
                   style: const TextStyle(
-                      fontSize: 11, fontWeight: FontWeight.w500),
+                      fontSize: 12, fontWeight: FontWeight.w500),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -211,9 +211,9 @@ class _EditorBlockCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.darkSurface,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.darkBorder),
+        border: Border.all(color: AppColors.border),
       ),
       child: Stack(
         children: [
@@ -232,11 +232,11 @@ class _EditorBlockCard extends StatelessWidget {
               height: 30,
               padding: const EdgeInsets.symmetric(horizontal: 6),
               decoration: BoxDecoration(
-                color: AppColors.darkCardHover,
+                color: AppColors.cardHover,
                 borderRadius:
                     const BorderRadius.vertical(top: Radius.circular(7)),
-                border: const Border(
-                    bottom: BorderSide(color: AppColors.darkBorder)),
+                border: Border(
+                    bottom: BorderSide(color: AppColors.border)),
               ),
               child: Row(
                 children: [
@@ -245,21 +245,21 @@ class _EditorBlockCard extends StatelessWidget {
                     height: 20,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: AppColors.darkCard,
+                      color: AppColors.card,
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text('${index + 1}',
-                        style: const TextStyle(
-                            fontSize: 10,
+                        style: TextStyle(
+                            fontSize: 12,
                             fontWeight: FontWeight.bold,
-                            color: AppColors.textSecondaryDark)),
+                            color: AppColors.textSecondary)),
                   ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       block.type.replaceAll('_', ' ').toUpperCase(),
-                      style: const TextStyle(
-                          fontSize: 9.5,
+                      style: TextStyle(
+                          fontSize: 12,
                           fontWeight: FontWeight.bold,
                           letterSpacing: 0.4,
                           color: AppColors.goldLight),

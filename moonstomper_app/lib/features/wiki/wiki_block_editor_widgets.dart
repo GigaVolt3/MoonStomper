@@ -43,7 +43,7 @@ class WikiEditorHeader extends StatelessWidget {
         ),
 
         PopupMenuButton<String>(
-          icon: const Row(
+          icon: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(Icons.dashboard_customize_outlined,
@@ -115,9 +115,9 @@ class WikiEditorMetadataBar extends StatelessWidget {
     return Container(
       padding: AppSpacing.all12,
       decoration: BoxDecoration(
-        color: AppColors.darkCard,
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.darkBorder),
+        border: Border.all(color: AppColors.border),
       ),
       child: Column(
         children: [
@@ -136,14 +136,14 @@ class WikiEditorMetadataBar extends StatelessWidget {
                 flex: 2,
                 child: DropdownButtonFormField<String>(
                   initialValue: selectedCategory,
-                  dropdownColor: AppColors.darkSurface,
+                  dropdownColor: AppColors.surface,
                   decoration: InputDecoration(
                     contentPadding:
                         AppSpacing.h10v8,
                     border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8)),
                     filled: true,
-                    fillColor: AppColors.darkSurface,
+                    fillColor: AppColors.surface,
                   ),
                   items: availableCats
                       .map((cat) => DropdownMenuItem(
@@ -161,14 +161,14 @@ class WikiEditorMetadataBar extends StatelessWidget {
                 flex: 2,
                 child: DropdownButtonFormField<String>(
                   initialValue: selectedStatus,
-                  dropdownColor: AppColors.darkSurface,
+                  dropdownColor: AppColors.surface,
                   decoration: InputDecoration(
                     contentPadding:
                         AppSpacing.h10v8,
                     border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8)),
                     filled: true,
-                    fillColor: AppColors.darkSurface,
+                    fillColor: AppColors.surface,
                   ),
                   items: const [
                     DropdownMenuItem(
@@ -250,9 +250,9 @@ class WikiEditorTabBar extends StatelessWidget {
           const SizedBox(width: 8),
 
           TextButton.icon(
-            icon: const Icon(Icons.perm_media_outlined,
+            icon: Icon(Icons.perm_media_outlined,
                 size: 15, color: AppColors.goldLight),
-            label: const Text('Media Library',
+            label: Text('Media Library',
                 style: TextStyle(fontSize: 12, color: AppColors.goldLight)),
             onPressed: () {
               showDialog(
@@ -278,10 +278,10 @@ class WikiEditorTabBar extends StatelessWidget {
       child: Container(
         padding: AppSpacing.h14v8,
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.darkCard : AppColors.darkSurface,
+          color: isSelected ? AppColors.card : AppColors.surface,
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
-            color: isSelected ? AppColors.gold : AppColors.darkBorder,
+            color: isSelected ? AppColors.gold : AppColors.border,
           ),
         ),
         child: Row(
@@ -291,7 +291,7 @@ class WikiEditorTabBar extends StatelessWidget {
                 size: 14,
                 color: isSelected
                     ? AppColors.goldLight
-                    : AppColors.textSecondaryDark),
+                    : AppColors.textSecondary),
             const SizedBox(width: 6),
             Text(
               label,
@@ -300,7 +300,7 @@ class WikiEditorTabBar extends StatelessWidget {
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                 color: isSelected
                     ? AppColors.goldLight
-                    : AppColors.textSecondaryDark,
+                    : AppColors.textSecondary,
               ),
             ),
           ],

@@ -120,9 +120,9 @@ class SettingsUpdatesTab extends StatelessWidget {
                           child: Container(
                             padding: AppSpacing.all14,
                             decoration: BoxDecoration(
-                              color: AppColors.darkCardHover,
+                              color: AppColors.cardHover,
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: AppColors.darkBorder),
+                              border: Border.all(color: AppColors.border),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -137,12 +137,12 @@ class SettingsUpdatesTab extends StatelessWidget {
                                       color: AppColors.azure,
                                     ),
                                     const SizedBox(width: 6),
-                                    const Text(
+                                    Text(
                                       'Installed Version',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
-                                        color: AppColors.textSecondaryDark,
+                                        color: AppColors.textSecondary,
                                       ),
                                     ),
                                   ],
@@ -150,10 +150,10 @@ class SettingsUpdatesTab extends StatelessWidget {
                                 const SizedBox(height: 6),
                                 Text(
                                   'v$installedVersion',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 18,
                                     fontWeight: FontWeight.w800,
-                                    color: AppColors.textPrimaryDark,
+                                    color: AppColors.text,
                                   ),
                                 ),
                                 const SizedBox(height: 2),
@@ -172,12 +172,12 @@ class SettingsUpdatesTab extends StatelessWidget {
                             decoration: BoxDecoration(
                               color: isUpdateAvailable
                                   ? AppColors.gold.withValues(alpha: 0.08)
-                                  : AppColors.darkCardHover,
+                                  : AppColors.cardHover,
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(
                                 color: isUpdateAvailable
                                     ? AppColors.gold.withValues(alpha: 0.4)
-                                    : AppColors.darkBorder,
+                                    : AppColors.border,
                               ),
                             ),
                             child: Column(
@@ -195,12 +195,12 @@ class SettingsUpdatesTab extends StatelessWidget {
                                           : AppColors.jade,
                                     ),
                                     const SizedBox(width: 6),
-                                    const Text(
+                                    Text(
                                       'Latest Available',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
-                                        color: AppColors.textSecondaryDark,
+                                        color: AppColors.textSecondary,
                                       ),
                                     ),
                                   ],
@@ -213,7 +213,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                                     fontWeight: FontWeight.w800,
                                     color: isUpdateAvailable
                                         ? AppColors.gold
-                                        : AppColors.textPrimaryDark,
+                                        : AppColors.text,
                                   ),
                                 ),
                                 const SizedBox(height: 2),
@@ -222,21 +222,21 @@ class SettingsUpdatesTab extends StatelessWidget {
                                       ? _sizeSummaryText(dlBytes, fullBytes, savedBytes)
                                       : 'Up to date with MoonStomper Releases',
                                   style: TextStyle(
-                                    fontSize: 11,
+                                    fontSize: 12,
                                     color: isUpdateAvailable
                                         ? AppColors.gold
-                                        : AppColors.textMutedDark,
+                                        : AppColors.textMuted,
                                   ),
                                 ),
                                 if (isUpdateAvailable &&
                                     updateService.deliveryMode ==
                                         UpdateDeliveryMode.migration) ...[
                                   const SizedBox(height: 4),
-                                  const Text(
+                                  Text(
                                     'One-time switch to the faster update system. This download is larger than usual — future updates will be small patches.',
                                     style: TextStyle(
-                                      fontSize: 11,
-                                      color: AppColors.textMutedDark,
+                                      fontSize: 12,
+                                      color: AppColors.textMuted,
                                       height: 1.35,
                                     ),
                                   ),
@@ -254,7 +254,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                       Container(
                         padding: AppSpacing.all12,
                         decoration: BoxDecoration(
-                          color: AppColors.darkCardHover,
+                          color: AppColors.cardHover,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
                             color: AppColors.gold.withValues(alpha: 0.3),
@@ -274,8 +274,8 @@ class SettingsUpdatesTab extends StatelessWidget {
                                 ),
                                 Text(
                                   '${(updateService.downloadProgress * 100).toStringAsFixed(0)}%',
-                                  style: const TextStyle(
-                                    fontSize: 13,
+                                  style: TextStyle(
+                                    fontSize: 14,
                                     fontWeight: FontWeight.w700,
                                     color: AppColors.gold,
                                   ),
@@ -285,7 +285,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                             const SizedBox(height: 6),
                             LinearProgressIndicator(
                               value: updateService.downloadProgress,
-                              backgroundColor: AppColors.darkBackground,
+                              backgroundColor: AppColors.canvas,
                               color: AppColors.gold,
                               minHeight: 6,
                             ),
@@ -293,9 +293,9 @@ class SettingsUpdatesTab extends StatelessWidget {
                             Text(
                               '${Formatters.formatBytes(updateService.downloadedBytes)} / '
                               '${Formatters.formatBytes(updateService.totalBytes > 0 ? updateService.totalBytes : dlBytes)}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textSecondaryDark,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
                               ),
                             ),
                             if (status == UpdateStatus.reconstructing ||
@@ -312,8 +312,8 @@ class SettingsUpdatesTab extends StatelessWidget {
                                   ),
                                   Text(
                                     '${(updateService.reconstructionProgress * 100).toStringAsFixed(0)}%',
-                                    style: const TextStyle(
-                                      fontSize: 13,
+                                    style: TextStyle(
+                                      fontSize: 14,
                                       fontWeight: FontWeight.w700,
                                       color: AppColors.cyan,
                                     ),
@@ -325,7 +325,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                                 value: status == UpdateStatus.verifying
                                     ? null
                                     : updateService.reconstructionProgress,
-                                backgroundColor: AppColors.darkBackground,
+                                backgroundColor: AppColors.canvas,
                                 color: AppColors.cyan,
                                 minHeight: 6,
                               ),
@@ -346,7 +346,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.check_circle, color: AppColors.jade, size: 24),
+                            Icon(Icons.check_circle, color: AppColors.jade, size: 24),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
@@ -354,8 +354,8 @@ class SettingsUpdatesTab extends StatelessWidget {
                                 children: [
                                   Text(
                                     'Update v$latestVersion Verified & Ready',
-                                    style: const TextStyle(
-                                      fontSize: 13,
+                                    style: TextStyle(
+                                      fontSize: 14,
                                       fontWeight: FontWeight.w700,
                                       color: AppColors.jade,
                                     ),
@@ -390,7 +390,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                         ),
                         child: Row(
                           children: [
-                            const SizedBox(
+                            SizedBox(
                               width: 20,
                               height: 20,
                               child: CircularProgressIndicator(
@@ -402,8 +402,8 @@ class SettingsUpdatesTab extends StatelessWidget {
                             Expanded(
                               child: Text(
                                 'Launching installer for v$latestVersion...',
-                                style: const TextStyle(
-                                  fontSize: 13,
+                                style: TextStyle(
+                                  fontSize: 14,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.gold,
                                 ),
@@ -425,7 +425,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.error_outline,
+                            Icon(Icons.error_outline,
                                 color: AppColors.crimson, size: 20),
                             const SizedBox(width: 10),
                             Expanded(
@@ -468,7 +468,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                                         ? 'Mandatory Update v$latestVersion Required'
                                         : 'New Version v$latestVersion is Available!',
                                     style: TextStyle(
-                                      fontSize: 13,
+                                      fontSize: 14,
                                       fontWeight: FontWeight.w700,
                                       color: isMandatory
                                           ? AppColors.crimson
@@ -503,7 +503,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                             color: AppColors.azure.withValues(alpha: 0.35),
                           ),
                         ),
-                        child: const Row(
+                        child: Row(
                           children: [
                             Icon(Icons.headset_mic, color: AppColors.azure, size: 18),
                             SizedBox(width: 10),
@@ -631,7 +631,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Row(
+                      Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Row(
@@ -663,13 +663,13 @@ class SettingsUpdatesTab extends StatelessWidget {
                             children: [
                               Row(
                                 children: [
-                                  const Icon(Icons.stars, color: AppColors.gold, size: 18),
+                                  Icon(Icons.stars, color: AppColors.gold, size: 18),
                                   const SizedBox(width: 8),
                                   Text(
                                     'v${manifest.history.first.version} (Latest)',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontWeight: FontWeight.w700,
-                                      fontSize: 15,
+                                      fontSize: 16,
                                       color: AppColors.gold,
                                     ),
                                   ),
@@ -689,12 +689,12 @@ class SettingsUpdatesTab extends StatelessWidget {
                         ),
                         if (manifest.history.length > 1) ...[
                           const SizedBox(height: 16),
-                          const Text(
+                          Text(
                             'Previous Releases',
                             style: TextStyle(
                               fontWeight: FontWeight.w600,
-                              fontSize: 13,
-                              color: AppColors.textSecondaryDark,
+                              fontSize: 14,
+                              color: AppColors.textSecondary,
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -702,16 +702,16 @@ class SettingsUpdatesTab extends StatelessWidget {
                             Container(
                               margin: AppSpacing.bottom8,
                               decoration: BoxDecoration(
-                                color: AppColors.darkCardHover,
+                                color: AppColors.cardHover,
                                 borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: AppColors.darkBorder),
+                                border: Border.all(color: AppColors.border),
                               ),
                               child: Theme(
                                 data: Theme.of(context)
                                     .copyWith(dividerColor: Colors.transparent),
                                 child: ExpansionTile(
                                   initiallyExpanded: false,
-                                  leading: const Icon(
+                                  leading: Icon(
                                     Icons.bookmark_outline,
                                     size: 18,
                                     color: AppColors.azure,

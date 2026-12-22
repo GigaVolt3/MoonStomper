@@ -80,12 +80,12 @@ class SettingsGeneralTab extends StatelessWidget {
                     const SizedBox(height: 14),
                     ListTile(
                       leading:
-                          const Icon(Icons.info_outline, color: AppColors.gold),
+                          Icon(Icons.info_outline, color: AppColors.gold),
                       title: const Text('MoonStomper Client'),
                       subtitle: Text(
                           'Version ${AppVersion.fullVersion} (Native Flutter Desktop/Mobile)'),
                     ),
-                    const ListTile(
+                    ListTile(
                       leading: Icon(Icons.language, color: AppColors.azure),
                       title: Text('Language'),
                       subtitle:
@@ -269,7 +269,7 @@ class _AccountPasswordCardState extends State<AccountPasswordCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
               Icon(Icons.key_rounded, size: 20, color: AppColors.gold),
               SizedBox(width: 8),
@@ -327,8 +327,8 @@ class _AccountPasswordCardState extends State<AccountPasswordCard> {
                   children: [
                     Text(
                       _dmError!,
-                      style: const TextStyle(
-                          color: AppColors.crimson, fontSize: 12.5),
+                      style: TextStyle(
+                          color: AppColors.crimson, fontSize: 14),
                     ),
                     if (_dmInviteUrl != null && _dmInviteUrl!.isNotEmpty) ...[
                       const SizedBox(height: 8),
@@ -417,7 +417,7 @@ class _LinkDeviceCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const Row(
+          Row(
             children: <Widget>[
               Icon(Icons.pin_outlined, size: 20, color: AppColors.gold),
               SizedBox(width: 8),
@@ -430,7 +430,7 @@ class _LinkDeviceCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             'Link another phone or computer with a 12-digit code, or finish sign-in in your browser. Never share a link code.',
             style: AppTypography.body13Secondary,
           ),
@@ -494,7 +494,7 @@ class SettingsNotificationsTab extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    const Text(
+                    Text(
                       'Changes here synchronize instantly with your account across Flutter Desktop, Mobile, and Web.',
                       style: AppTypography.body13SecondaryHeight,
                     ),
@@ -541,7 +541,7 @@ class SettingsNotificationsTab extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Expanded(
+                        Expanded(
                           child: Text(
                             'Need to configure quiet hours or server-specific notification policies?',
                             style: AppTypography.body13Secondary,
@@ -600,7 +600,7 @@ class SettingsDataBandwidthTab extends StatelessWidget {
                         'Persistent Local Caching & Bandwidth Optimization',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 8),
-                    const Text(
+                    Text(
                       'The application retains messages, wiki pages, comments, and metadata in a persistent local database to eliminate redundant network fetches.',
                       style: AppTypography.body13SecondaryHeight,
                     ),
@@ -647,7 +647,7 @@ class SettingsDataBandwidthTab extends StatelessWidget {
                         style: AppTypography.heading15Bold),
                     const SizedBox(height: 12),
                     ListTile(
-                      leading: const Icon(Icons.chat_bubble_outline,
+                      leading: Icon(Icons.chat_bubble_outline,
                           color: AppColors.gold),
                       title: const Text('Message Cache'),
                       subtitle: const Text(
@@ -661,7 +661,7 @@ class SettingsDataBandwidthTab extends StatelessWidget {
                     const Divider(),
                     ListTile(
                       leading:
-                          const Icon(Icons.menu_book, color: AppColors.azure),
+                          Icon(Icons.menu_book, color: AppColors.azure),
                       title: const Text('Game Wiki Cache'),
                       subtitle: const Text(
                           'Articles, categories, and reader comments.'),
@@ -702,18 +702,18 @@ class SettingsStorageInfoTab extends StatelessWidget {
                     const Text('GitHub Persistent Media Storage',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 8),
-                    const Text(
+                    Text(
                       'All uploaded media assets are retained in dedicated GitHub Release storage. Media requests stream through Cloudflare Worker with Range support for video seeking.',
                       style: AppTypography.body13SecondaryHeight,
                     ),
                     const SizedBox(height: 16),
-                    const ListTile(
+                    ListTile(
                       leading: Icon(Icons.cloud_done, color: AppColors.jade),
                       title: Text('Storage Provider: GitHub Release Assets'),
                       subtitle: Text(
                           'Cloudflare Worker Gateway delivery • Render server bypassed for downloads'),
                     ),
-                    const ListTile(
+                    ListTile(
                       leading: Icon(Icons.speed, color: AppColors.gold),
                       title:
                           Text('Global Quota Cap: 8,000,000,000 Bytes (8 GB)'),

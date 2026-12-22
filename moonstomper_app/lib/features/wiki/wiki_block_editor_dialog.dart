@@ -381,7 +381,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                         ),
                         const SizedBox(width: 8),
                         IconButton(
-                          icon: const Icon(Icons.perm_media,
+                          icon: Icon(Icons.perm_media,
                               color: AppColors.gold),
                           tooltip: 'Pick from Media Library',
                           onPressed: () {
@@ -626,7 +626,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                                 style: AppTypography.body13),
                           ),
                           IconButton(
-                            icon: const Icon(Icons.delete_outline,
+                            icon: Icon(Icons.delete_outline,
                                 size: 16, color: AppColors.crimson),
                             onPressed: () {
                               setSubState(() => items.removeAt(i));
@@ -647,7 +647,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                         ),
                         const SizedBox(width: 8),
                         IconButton(
-                          icon: const Icon(Icons.add_circle,
+                          icon: Icon(Icons.add_circle,
                               color: AppColors.gold),
                           onPressed: () {
                             if (newItemCtrl.text.trim().isNotEmpty) {
@@ -889,9 +889,9 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: AppSpacing.all10,
                         decoration: BoxDecoration(
-                          color: AppColors.darkCard,
+                          color: AppColors.card,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppColors.darkBorder),
+                          border: Border.all(color: AppColors.border),
                         ),
                         child: Column(
                           children: [
@@ -901,7 +901,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                                     style: AppTypography.bold),
                                 const Spacer(),
                                 IconButton(
-                                  icon: const Icon(Icons.delete_outline,
+                                  icon: Icon(Icons.delete_outline,
                                       size: 16, color: AppColors.crimson),
                                   onPressed: () {
                                     setSubState(() => sections.removeAt(i));
@@ -936,7 +936,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                       );
                     }),
                     TextButton.icon(
-                      icon: const Icon(Icons.add_circle,
+                      icon: Icon(Icons.add_circle,
                           color: AppColors.gold, size: 16),
                       label: const Text('Add section'),
                       onPressed: () {
@@ -985,9 +985,9 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: AppSpacing.all10,
                         decoration: BoxDecoration(
-                          color: AppColors.darkCard,
+                          color: AppColors.card,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppColors.darkBorder),
+                          border: Border.all(color: AppColors.border),
                         ),
                         child: Column(
                           children: [
@@ -997,7 +997,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                                     style: AppTypography.bold),
                                 const Spacer(),
                                 IconButton(
-                                  icon: const Icon(Icons.delete_outline,
+                                  icon: Icon(Icons.delete_outline,
                                       size: 16, color: AppColors.crimson),
                                   onPressed: () {
                                     setSubState(() => tabs.removeAt(i));
@@ -1030,7 +1030,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                       );
                     }),
                     TextButton.icon(
-                      icon: const Icon(Icons.add_circle,
+                      icon: Icon(Icons.add_circle,
                           color: AppColors.gold, size: 16),
                       label: const Text('Add tab'),
                       onPressed: () {
@@ -1089,17 +1089,17 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
             }
 
             return AlertDialog(
-              backgroundColor: AppColors.darkBackground,
+              backgroundColor: AppColors.canvas,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
-                side: const BorderSide(color: AppColors.darkBorder),
+                side: BorderSide(color: AppColors.border),
               ),
               title: Row(
                 children: [
-                  const Icon(Icons.edit, color: AppColors.gold, size: 18),
+                  Icon(Icons.edit, color: AppColors.gold, size: 18),
                   const SizedBox(width: 8),
                   Text('Edit Block: ${block.type.toUpperCase()}',
-                      style: const TextStyle(fontSize: 15)),
+                      style: const TextStyle(fontSize: 16)),
                 ],
               ),
               content: ConstrainedBox(
@@ -1114,7 +1114,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.gold,
-                      foregroundColor: Colors.black),
+                      foregroundColor: AppColors.onAccent),
                   onPressed: () {
                     setState(() {
                       _blocks[index] = block.copyWith(data: data);
@@ -1323,10 +1323,10 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      backgroundColor: AppColors.darkBackground,
+      backgroundColor: AppColors.canvas,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.darkBorder),
+        side: BorderSide(color: AppColors.border),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1060, maxHeight: 840),
@@ -1355,7 +1355,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.error_outline,
+                      Icon(Icons.error_outline,
                           color: AppColors.crimson, size: 18),
                       const SizedBox(width: 8),
                       Expanded(
@@ -1419,7 +1419,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
               ),
 
               const SizedBox(height: 12),
-              const Divider(height: 1, color: AppColors.darkBorder),
+              Divider(height: 1, color: AppColors.border),
               const SizedBox(height: 12),
 
 

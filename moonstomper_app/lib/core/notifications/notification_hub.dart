@@ -86,7 +86,9 @@ class NotificationHub with WidgetsBindingObserver {
           await ApiClient.instance.get(ApiEndpoints.notificationsUnread, useCache: false);
       if (res is Map<String, dynamic>) {
         final dynamic unread = res['unread'] ?? res['unreadCount'];
-        if (unread is num) unreadCount.value = unread.toInt();
+        final dynamic total = unread is Map ? unread['total'] : unread;
+        final int? count = int.tryParse(total?.toString() ?? '');
+        if (count != null) unreadCount.value = count;
       }
     } catch (_) {}
   }

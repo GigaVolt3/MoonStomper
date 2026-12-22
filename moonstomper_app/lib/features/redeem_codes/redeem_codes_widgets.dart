@@ -125,7 +125,7 @@ class CodesHeaderCard extends StatelessWidget {
               minHeight: 6,
               backgroundColor:
                   isDark ? AppColors.darkBorder : AppColors.lightBorder,
-              valueColor: const AlwaysStoppedAnimation<Color>(AppColors.gold),
+              valueColor: AlwaysStoppedAnimation<Color>(AppColors.gold),
             ),
           ),
           if (isGuest) ...<Widget>[
@@ -149,7 +149,7 @@ class CodesHeaderCard extends StatelessWidget {
                   const Text(
                     'Saved on this device only. Sign in to sync across web, PC, and Android.',
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 14,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -179,7 +179,7 @@ class CodesHeaderCard extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  const Icon(Icons.cloud_off, size: 18, color: AppColors.azure),
+                  Icon(Icons.cloud_off, size: 18, color: AppColors.azure),
                   const SizedBox(width: AppSpacing.xs),
                   Expanded(
                     child: Text(
@@ -187,7 +187,7 @@ class CodesHeaderCard extends StatelessWidget {
                           ? 'Last known list - offline. Saved ${formatSyncTimestamp(DateTime.fromMillisecondsSinceEpoch(savedAt!).toIso8601String())}. Copying still works; queued actions will sync.'
                           : 'Last known list - offline. Copying still works; queued actions will sync.',
                       style: const TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 14,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -231,9 +231,9 @@ class CodesHeaderCard extends StatelessWidget {
               ),
               child: Text(
                 'Source last updated ${formatSyncTimestamp(updatedAt)} — showing last known codes.',
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppColors.gold,
-                  fontSize: 13,
+                  fontSize: 14,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -367,7 +367,7 @@ class CodesQuickCopyCarousel extends StatelessWidget {
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontFamily: 'monospace',
-                        fontSize: 22,
+                        fontSize: 20,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 1.1,
                         color: isDone
@@ -391,7 +391,7 @@ class CodesQuickCopyCarousel extends StatelessWidget {
                       textAlign: TextAlign.center,
                       style: AppTypography.secondaryText.copyWith(
                         color: mutedColor,
-                        fontSize: 12.5,
+                        fontSize: 14,
                       ),
                     ),
                   ],
@@ -627,7 +627,7 @@ class RedeemCodeCard extends StatelessWidget {
                     onTap: onSelect,
                     style: TextStyle(
                       fontFamily: 'monospace',
-                      fontSize: 17,
+                      fontSize: 18,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.8,
                       decoration: isUsed ? TextDecoration.lineThrough : null,

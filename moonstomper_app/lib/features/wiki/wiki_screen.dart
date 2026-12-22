@@ -607,7 +607,7 @@ class _WikiScreenState extends State<WikiScreen> {
                 : AppColors.dangerOnLight,
           ),
         ),
-        title: const Row(
+        title: Row(
           children: [
             Icon(Icons.warning_amber_rounded, color: AppColors.crimson),
             SizedBox(width: 8),

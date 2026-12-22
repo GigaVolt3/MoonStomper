@@ -137,12 +137,12 @@ class _LoginScreenState extends State<LoginScreen> {
     final String url = _auth.browserLoginUrl;
     Clipboard.setData(ClipboardData(text: url));
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      SnackBar(
         content: Text(
           'Sign-in link copied! Open it in any browser to sign in, then return here.',
         ),
         duration: Duration(seconds: 3),
-        backgroundColor: AppColors.darkSurface,
+        backgroundColor: AppColors.surface,
       ),
     );
   }
@@ -268,7 +268,7 @@ class _LoginScreenState extends State<LoginScreen> {
               children: <Widget>[
                 const Text(
                   'For accounts with a password. Discord sign-in is faster.',
-                  style: TextStyle(fontSize: 13, height: 1.4),
+                  style: TextStyle(fontSize: 14, height: 1.4),
                 ),
                 const SizedBox(height: 14),
                 AppTextField(
@@ -289,9 +289,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 10),
                   Text(
                     _localError!,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.crimson,
-                      fontSize: 13,
+                      fontSize: 14,
                       height: 1.35,
                     ),
                   ),
@@ -433,9 +433,9 @@ class _LoginScreenState extends State<LoginScreen> {
       _clearOtpBoxes();
       _startResendCooldown(res.resendAfterSeconds);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text('A new code was sent to your Discord DMs.'),
-          backgroundColor: AppColors.darkSurface,
+          backgroundColor: AppColors.surface,
         ),
       );
     } else if (res.code == 'DM_CLOSED' ||
@@ -499,7 +499,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         color: AppColors.gold.withValues(alpha: 0.14),
                         shape: BoxShape.circle,
                       ),
-                      child: const Center(
+                      child: Center(
                         child: Icon(
                           Icons.brightness_3,
                           size: 28,
@@ -523,7 +523,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     Text(
                       'Codes, events, wiki and chat for Jade Lotus and friends.',
                       style: TextStyle(
-                        fontSize: 13.5,
+                        fontSize: 14,
                         color: secondaryText,
                         fontWeight: FontWeight.w400,
                       ),
@@ -544,7 +544,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         child: Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.info_outline,
                               size: 18,
                               color: AppColors.gold,
@@ -553,8 +553,8 @@ class _LoginScreenState extends State<LoginScreen> {
                             Expanded(
                               child: Text(
                                 'Sign in to continue to ${_nextRouteLabel(widget.nextRoute!)}.',
-                                style: const TextStyle(
-                                  fontSize: 12.5,
+                                style: TextStyle(
+                                  fontSize: 14,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.gold,
                                 ),
@@ -578,7 +578,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.error_outline,
                               color: AppColors.crimson,
                               size: 20,
@@ -587,9 +587,9 @@ class _LoginScreenState extends State<LoginScreen> {
                             Expanded(
                               child: Text(
                                 bannerError,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: AppColors.crimson,
-                                  fontSize: 13,
+                                  fontSize: 14,
                                   height: 1.3,
                                 ),
                               ),
@@ -628,7 +628,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     Text(
                       'MoonStomper · Production ${AppVersion.displayVersion}',
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 12,
                         fontWeight: FontWeight.w500,
                         color: mutedText,
                       ),
@@ -708,7 +708,7 @@ class _LoginScreenState extends State<LoginScreen> {
         const SizedBox(height: 4),
         Text(
           'New here? Discord sign-in creates your account. We only use your Discord name and avatar, and we never post for you. You can browse codes and wiki as a guest first.',
-          style: TextStyle(fontSize: 11.5, color: secondaryText, height: 1.35),
+          style: TextStyle(fontSize: 12, color: secondaryText, height: 1.35),
           textAlign: TextAlign.center,
         ),
       ],
@@ -728,7 +728,7 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
       child: Column(
         children: [
-          const Row(
+          Row(
             children: [
               SizedBox(
                 width: 18,
@@ -745,7 +745,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Text(
                   'Waiting for Discord sign-in in your browser...\nThe app will automatically resume when approved.',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 14,
                     color: AppColors.discordTextActive,
                     height: 1.35,
                   ),
@@ -785,7 +785,7 @@ class _LoginScreenState extends State<LoginScreen> {
         const SizedBox(height: 6),
         Text(
           'We will DM a 6-digit verification code to your registered Discord account.',
-          style: TextStyle(fontSize: 12.5, color: secondaryText, height: 1.4),
+          style: TextStyle(fontSize: 14, color: secondaryText, height: 1.4),
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 14),
@@ -838,7 +838,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   color: AppColors.violetGlow,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.mark_email_read_outlined,
                   color: AppColors.violet,
                 ),
@@ -880,18 +880,18 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
+                  Text(
                     'Discord DM Could Not Be Delivered',
                     style: TextStyle(
                       color: AppColors.crimson,
                       fontWeight: FontWeight.w700,
-                      fontSize: 13,
+                      fontSize: 14,
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     _dmErrorMsg!,
-                    style: const TextStyle(fontSize: 12.5, height: 1.35),
+                    style: const TextStyle(fontSize: 14, height: 1.35),
                   ),
                   if (_dmInstructions != null &&
                       _dmInstructions!.isNotEmpty) ...[
@@ -899,7 +899,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     Text(
                       _dmInstructions!,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 12,
                         color: secondaryText,
                         height: 1.35,
                       ),
@@ -963,7 +963,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(
+                          borderSide: BorderSide(
                             color: AppColors.goldLight,
                             width: 1.8,
                           ),

@@ -46,7 +46,7 @@ class MessagesDetailsPane extends StatelessWidget {
         padding: AppSpacing.all16,
         child: Text(
           'Select a conversation to view details.',
-          style: TextStyle(color: muted, fontSize: 13),
+          style: TextStyle(color: muted, fontSize: 14),
         ),
       );
     }
@@ -112,7 +112,7 @@ class MessagesDetailsPane extends StatelessWidget {
                           : (conv.otherUser != null
                               ? '@${conv.otherUser!.username}'
                               : 'Direct message'),
-                      style: TextStyle(fontSize: 12.5, color: secondary),
+                      style: TextStyle(fontSize: 14, color: secondary),
                     ),
                     if (isAdmin) ...[
                       const SizedBox(height: 10),
@@ -171,13 +171,13 @@ class MessagesDetailsPane extends StatelessWidget {
                                 '${member.displayName}${isMe ? ' (you)' : ''}',
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w600,
-                                  fontSize: 13,
+                                  fontSize: 14,
                                 ),
                                 overflow: TextOverflow.ellipsis,
                               ),
                               Text(
                                 '@${member.username}',
-                                style: TextStyle(fontSize: 11.5, color: muted),
+                                style: TextStyle(fontSize: 12, color: muted),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ],
@@ -191,10 +191,10 @@ class MessagesDetailsPane extends StatelessWidget {
                               color: AppColors.violetGlow,
                               borderRadius: BorderRadius.circular(999),
                             ),
-                            child: const Text(
+                            child: Text(
                               'Admin',
                               style: TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.violet,
                               ),
@@ -338,7 +338,7 @@ class MessagesDetailsPane extends StatelessWidget {
                           children: [
                             Text(
                               pin.sender?.displayName ?? 'Member',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.w700,
                                 fontSize: 12,
                                 color: AppColors.goldLight,
@@ -351,7 +351,7 @@ class MessagesDetailsPane extends StatelessWidget {
                                   : 'Attachment',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 12.5),
+                              style: const TextStyle(fontSize: 14),
                             ),
                           ],
                         ),
@@ -424,11 +424,11 @@ class MessagesDetailsPane extends StatelessWidget {
                           file.filename,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12.5),
+                          style: const TextStyle(fontSize: 14),
                         ),
                         subtitle: Text(
                           '${(file.sizeBytes / 1024).toStringAsFixed(1)} KB',
-                          style: TextStyle(fontSize: 11, color: muted),
+                          style: TextStyle(fontSize: 12, color: muted),
                         ),
                         onTap: () async {
                           final Uri? uri = Uri.tryParse(fullUrl);
@@ -555,19 +555,19 @@ class _SectionHeader extends StatelessWidget {
       children: [
         Text(
           title.toUpperCase(),
-          style: const TextStyle(
-            fontSize: 11,
+          style: TextStyle(
+            fontSize: 12,
             fontWeight: FontWeight.w700,
             letterSpacing: 0.8,
-            color: AppColors.textMutedDark,
+            color: AppColors.textMuted,
           ),
         ),
         if (count != null) ...[
           const SizedBox(width: 6),
           Text(
             '$count',
-            style: const TextStyle(
-              fontSize: 11,
+            style: TextStyle(
+              fontSize: 12,
               fontWeight: FontWeight.w700,
               color: AppColors.goldLight,
             ),

@@ -270,7 +270,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.forum_outlined,
                           size: 44,
                           color: AppColors.goldLight,
@@ -285,7 +285,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         const Text(
                           'Sign in with Discord or your MoonStomper account to send Direct Messages and join permanent Group Chats.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 13, height: 1.4),
+                          style: TextStyle(fontSize: 14, height: 1.4),
                         ),
                         const SizedBox(height: 16),
                         AppButton(
@@ -384,14 +384,14 @@ class _MessagesScreenState extends State<MessagesScreen> {
             padding: const EdgeInsets.fromLTRB(12, 12, 6, 8),
             child: Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         'MOONSTOMPER',
                         style: TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.1,
                           color: AppColors.goldLight,
@@ -517,7 +517,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                           child: Text(
                             'No conversations yet.\nTap + above to start a DM or Group.',
                             textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 12.5, color: muted),
+                            style: TextStyle(fontSize: 14, color: muted),
                           ),
                         ),
                       )
@@ -594,7 +594,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w600,
-                                  fontSize: 13.5,
+                                  fontSize: 14,
                                 ),
                               ),
                               subtitle: Text(
@@ -618,7 +618,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                             : '${conv.unreadCount}',
                                         style: const TextStyle(
                                           color: Colors.white,
-                                          fontSize: 11,
+                                          fontSize: 12,
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
@@ -690,7 +690,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
+              Icon(
                 Icons.forum_outlined,
                 size: 52,
                 color: AppColors.goldLight,
@@ -703,7 +703,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
               const SizedBox(height: 6),
               Text(
                 'Select a chat on the left or start a new DM or Group.',
-                style: TextStyle(fontSize: 13, color: muted),
+                style: TextStyle(fontSize: 14, color: muted),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 16),
@@ -764,7 +764,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     Text(
                       presenceText,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 12,
                         color: presenceText == 'Online'
                             ? AppColors.jade
                             : muted,
@@ -776,7 +776,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
               IconButton(
                 onPressed: _isVoiceBusy ? null : () => _togglePrivateVoice(conv),
                 icon: _isVoiceBusy && _voiceBusyConvId == conv.id
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 20,
                         height: 20,
                         child: CircularProgressIndicator(
@@ -975,7 +975,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
       return Center(
         child: Text(
           'No messages yet. Say hello!',
-          style: TextStyle(fontSize: 13, color: muted),
+          style: TextStyle(fontSize: 14, color: muted),
         ),
       );
     }
@@ -1012,7 +1012,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 child: Text(
                   _formatDay(msg.createdAt),
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: muted,
                   ),
@@ -1073,7 +1073,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                           Flexible(
                             child: Text(
                               msg.sender?.displayName ?? 'Member',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.w700,
                                 fontSize: 12,
                                 color: AppColors.goldLight,
@@ -1085,18 +1085,18 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         ],
                         Text(
                           _formatTime(msg.createdAt),
-                          style: TextStyle(fontSize: 10.5, color: muted),
+                          style: TextStyle(fontSize: 12, color: muted),
                         ),
                         if (msg.editedAt != null) ...[
                           const SizedBox(width: 6),
                           Text(
                             '(edited)',
-                            style: TextStyle(fontSize: 10.5, color: muted),
+                            style: TextStyle(fontSize: 12, color: muted),
                           ),
                         ],
                         if (msg.pinned) ...[
                           const SizedBox(width: 6),
-                          const Icon(Icons.push_pin,
+                          Icon(Icons.push_pin,
                               size: 12, color: AppColors.goldLight),
                         ],
                         const SizedBox(width: 4),
@@ -1112,7 +1112,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                       Text(
                         'Forwarded from ${msg.forwardedFrom}',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 12,
                           fontStyle: FontStyle.italic,
                           color: muted,
                         ),
@@ -1126,7 +1126,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         decoration: BoxDecoration(
                           color: surface.withValues(alpha: 0.6),
                           borderRadius: BorderRadius.circular(8),
-                          border: const Border(
+                          border: Border(
                             left: BorderSide(
                                 color: AppColors.goldLight, width: 2.5),
                           ),
@@ -1135,7 +1135,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                           '${msg.replyTo!.sender?.displayName ?? 'Message'}: ${msg.replyTo!.deleted ? 'Deleted' : msg.replyTo!.content}',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11.5, color: muted),
+                          style: TextStyle(fontSize: 12, color: muted),
                         ),
                       ),
                     ],
@@ -1147,7 +1147,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                           style: TextStyle(
                             fontStyle: FontStyle.italic,
                             color: muted,
-                            fontSize: 13,
+                            fontSize: 14,
                           ),
                         ),
                       )
@@ -1156,7 +1156,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         padding: const EdgeInsets.only(top: 4),
                         child: SelectableText(
                           msg.content,
-                          style: const TextStyle(fontSize: 13.5, height: 1.4),
+                          style: const TextStyle(fontSize: 14, height: 1.4),
                         ),
                       ),
                     if (msg.attachments.isNotEmpty) ...[
@@ -1226,7 +1226,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                   child: Text(
                                     att.filename,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 12.5),
+                                    style: const TextStyle(fontSize: 14),
                                   ),
                                 ),
                               ],
@@ -1256,7 +1256,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                               ),
                               child: Text(
                                 '${r.emoji} ${r.count}',
-                                style: const TextStyle(fontSize: 11.5),
+                                style: const TextStyle(fontSize: 12),
                               ),
                             ),
                           );
@@ -1276,7 +1276,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                         ? '✓✓ Delivered'
                                         : '✓ Sent',
                         style: TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 12,
                           color: msg.seenBy.isNotEmpty
                               ? AppColors.jade
                               : msg.failed
@@ -1443,7 +1443,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
               ),
               IconButton(
                 onPressed: _ctrl.isSending ? null : _sendMessage,
-                icon: const Icon(Icons.send, color: AppColors.goldLight),
+                icon: Icon(Icons.send, color: AppColors.goldLight),
                 tooltip: 'Send',
               ),
             ],
@@ -1495,7 +1495,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
     showDialog<void>(
       context: context,
       builder: (BuildContext ctx) => Dialog(
-        backgroundColor: AppColors.darkCanvas,
+        backgroundColor: AppColors.canvas,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1596,8 +1596,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
             if (msg.mine)
               ListTile(
                 leading:
-                    const Icon(Icons.delete_forever, color: AppColors.crimson),
-                title: const Text(
+                    Icon(Icons.delete_forever, color: AppColors.crimson),
+                title: Text(
                   'Delete for everyone',
                   style: TextStyle(color: AppColors.crimson),
                 ),
@@ -1896,7 +1896,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
       if (!status.isGranted) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            SnackBar(
               content:
                   Text('Microphone permission is required for P2P voice calls.'),
               backgroundColor: AppColors.crimson,
@@ -1956,7 +1956,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
         color: AppColors.jadeGlow,
         border: Border(bottom: BorderSide(color: border)),
       ),
-      child: const Row(
+      child: Row(
         children: <Widget>[
           SizedBox(
             width: 18,
@@ -1970,7 +1970,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
           Text(
             'Connecting private voice…',
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: 14,
               fontWeight: FontWeight.w600,
               color: AppColors.jade,
             ),
@@ -2016,9 +2016,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
         child: Row(
           children: <Widget>[
             _voiceAudioViews(voice),
-            const Icon(Icons.sensors, size: 16, color: AppColors.jade),
+            Icon(Icons.sensors, size: 16, color: AppColors.jade),
             const SizedBox(width: 8),
-            const Expanded(
+            Expanded(
               child: Text(
                 'In a private voice call in another conversation',
                 style: TextStyle(
@@ -2075,8 +2075,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
           Expanded(
             child: Text(
               label,
-              style: const TextStyle(
-                fontSize: 12.5,
+              style: TextStyle(
+                fontSize: 14,
                 fontWeight: FontWeight.w700,
                 color: AppColors.jade,
               ),
@@ -2119,7 +2119,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
             },
             icon: const Icon(Icons.call_end, size: 20),
             style: IconButton.styleFrom(
-              backgroundColor: AppColors.crimson,
+              backgroundColor: AppColors.dangerFill,
               foregroundColor: Colors.white,
               shape: const CircleBorder(),
             ),
@@ -2197,7 +2197,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                       if (activeLink != null) ...[
                         SelectableText(
                           activeLink,
-                          style: const TextStyle(fontSize: 11.5),
+                          style: const TextStyle(fontSize: 12),
                         ),
                         const SizedBox(height: 8),
                       ],
@@ -2367,9 +2367,9 @@ class _SidebarAvatar extends StatelessWidget {
           ? null
           : Text(
               initials,
-              style: const TextStyle(
+              style: TextStyle(
                 fontWeight: FontWeight.w700,
-                fontSize: 13,
+                fontSize: 14,
                 color: AppColors.goldLight,
               ),
             ),

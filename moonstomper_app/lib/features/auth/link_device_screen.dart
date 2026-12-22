@@ -126,7 +126,7 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
               children: <Widget>[
                 const Text(
                   'Use the code from your other device, or open MoonStomper in your browser to finish.',
-                  style: TextStyle(fontSize: 13.5, height: 1.4),
+                  style: TextStyle(fontSize: 14, height: 1.4),
                 ),
                 const SizedBox(height: 16),
                 SegmentedButton<int>(
@@ -170,7 +170,7 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
           const SizedBox(height: 8),
           const Text(
             'Paste works. Paste a full 12-digit code and we fill it for you. A complete code is checked automatically.',
-            style: TextStyle(fontSize: 13, height: 1.4),
+            style: TextStyle(fontSize: 14, height: 1.4),
           ),
           const SizedBox(height: 14),
           AppTextField(
@@ -191,9 +191,9 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
             const SizedBox(height: 10),
             Text(
               _error!,
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.crimson,
-                fontSize: 13,
+                fontSize: 14,
                 height: 1.35,
               ),
             ),
@@ -237,7 +237,7 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
           const SizedBox(height: 8),
           const Text(
             'No typing a long code. Your other device checks that it really is you.',
-            style: TextStyle(fontSize: 13, height: 1.4),
+            style: TextStyle(fontSize: 14, height: 1.4),
           ),
           const SizedBox(height: 14),
           for (int i = 0; i < steps.length; i++)
@@ -271,7 +271,7 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.gold.withValues(alpha: 0.4)),
       ),
-      child: const Row(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Icon(Icons.shield_outlined, size: 20, color: AppColors.gold),
@@ -279,7 +279,7 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
           Expanded(
             child: Text(
               'Never share a link code. Anyone with it can link their device as you. MoonStomper staff will never ask for it.',
-              style: TextStyle(fontSize: 13, height: 1.4),
+              style: TextStyle(fontSize: 14, height: 1.4),
             ),
           ),
         ],

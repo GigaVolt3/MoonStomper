@@ -307,7 +307,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                                     color: AppColors.goldGlow,
                                     borderRadius: BorderRadius.circular(8),
                                   ),
-                                  child: const Icon(Icons.nightlight_round,
+                                  child: Icon(Icons.nightlight_round,
                                       color: AppColors.gold, size: 20),
                                 ),
                                 const SizedBox(width: 10),
@@ -345,7 +345,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                       children: [
                         CircleAvatar(
                           radius: 18,
-                          backgroundColor: AppColors.darkCardHover,
+                          backgroundColor: AppColors.cardHover,
                           backgroundImage: auth.user != null &&
                                   auth.user!.avatar.isNotEmpty
                               ? NetworkImage(auth.user!.avatar)
@@ -562,7 +562,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
           padding: EdgeInsets.zero,
           children: [
             UserAccountsDrawerHeader(
-              decoration: const BoxDecoration(color: AppColors.darkSurface),
+              decoration: BoxDecoration(color: AppColors.surface),
               accountName: Text(auth.user?.username ?? 'Guest'),
               accountEmail: Text(
                 auth.user != null
@@ -575,7 +575,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                     ? NetworkImage(auth.user!.avatar)
                     : null,
                 child: (auth.user == null || auth.user!.avatar.isEmpty)
-                    ? const Icon(Icons.person, color: AppColors.gold)
+                    ? Icon(Icons.person, color: AppColors.gold)
                     : null,
               ),
             ),
@@ -583,8 +583,8 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
             const Divider(),
             if (auth.isAuthenticated)
               ListTile(
-                leading: const Icon(Icons.logout, color: AppColors.crimson),
-                title: const Text('Logout',
+                leading: Icon(Icons.logout, color: AppColors.crimson),
+                title: Text('Logout',
                     style: TextStyle(color: AppColors.crimson)),
                 onTap: () async {
                   Navigator.pop(context);
@@ -594,8 +594,8 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
               )
             else
               ListTile(
-                leading: const Icon(Icons.login, color: AppColors.gold),
-                title: const Text('Sign in',
+                leading: Icon(Icons.login, color: AppColors.gold),
+                title: Text('Sign in',
                     style: TextStyle(
                         color: AppColors.gold, fontWeight: FontWeight.w600)),
                 onTap: () {
@@ -723,7 +723,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
             child: Text(
               currentSection,
               style: TextStyle(
-                fontSize: 10.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.9,
                 color: sectionColor,
@@ -768,7 +768,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
           child: Text(
             currentSection,
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.9,
               color: sectionColor,
@@ -816,7 +816,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
               Expanded(
                 child: Text(
                   'Guest mode · Saved on this device',
-                  style: TextStyle(fontSize: 12.5, color: muted),
+                  style: TextStyle(fontSize: 14, color: muted),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -1031,7 +1031,7 @@ class _SidebarTileState extends State<_SidebarTile> {
                     child: Text(
                       widget.item.label,
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: widget.isSelected || widget.accentHighlight
                             ? FontWeight.w600
                             : FontWeight.w400,

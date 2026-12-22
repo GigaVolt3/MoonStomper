@@ -11,7 +11,6 @@ import '../../widgets/skeleton_loader.dart';
 import 'event_editor_dialog.dart';
 import 'events_dialogs.dart';
 import 'events_logic.dart';
-import 'events_section_tabs.dart';
 import 'events_widgets.dart';
 
 class EventsScreen extends StatefulWidget {
@@ -95,7 +94,7 @@ class _EventsScreenState extends State<EventsScreen> {
     final bool? confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.darkCard,
+        backgroundColor: AppColors.card,
         title: const Text('Cancel or Delete Event?'),
         content: Text(
             'Are you sure you want to cancel "${ev.title}"? This will archive the event from active signups.'),
@@ -106,7 +105,7 @@ class _EventsScreenState extends State<EventsScreen> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.crimson,
+                backgroundColor: AppColors.dangerFill,
                 foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Cancel Event'),
@@ -121,7 +120,7 @@ class _EventsScreenState extends State<EventsScreen> {
             .delete('/api/guild/${ev.guildId}/events/${ev.id}');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            SnackBar(
                 content: Text('Event cancelled and archived.'),
                 backgroundColor: AppColors.jade),
           );
@@ -192,8 +191,6 @@ class _EventsScreenState extends State<EventsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const EventsSectionTabs(activeSegment: 'events'),
-                const SizedBox(height: 12),
 
                 EventsPageHeader(
                   allEvents: _allEvents,

@@ -50,7 +50,7 @@ class AppProgress extends StatelessWidget {
                     Expanded(
                       child: Text(
                         label!,
-                        style: TextStyle(fontSize: 13, color: fg),
+                        style: TextStyle(fontSize: 14, color: fg),
                       ),
                     )
                   else
@@ -59,7 +59,7 @@ class AppProgress extends StatelessWidget {
                     Text(
                       '${(clamped * 100).round()}%',
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: fg,
                       ),

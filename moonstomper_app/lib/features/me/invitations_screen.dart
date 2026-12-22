@@ -13,7 +13,6 @@ import '../../widgets/app_overlay.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../notifications/date_sort.dart';
-import 'me_section_tabs.dart';
 
 /// M3/A11: Me > Invitations. Partner and disciple invites are shared with
 /// the Discord DM buttons through /api/invitations; guild join approvals
@@ -146,7 +145,7 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
               content: Text('Could not reach the server.'),
               backgroundColor: AppColors.crimson),
         );
@@ -245,7 +244,7 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
       child: Column(
         children: <Widget>[
           Icon(Icons.card_giftcard,
-              size: 32, color: AppColors.textSecondaryDark),
+              size: 32, color: AppColors.textSecondary),
           const SizedBox(height: 8),
           Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
@@ -280,9 +279,9 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
         children: <Widget>[
           CircleAvatar(
             radius: 18,
-            backgroundColor: AppColors.darkCardHover,
+            backgroundColor: AppColors.cardHover,
             child: Text(_initials(name),
-                style: const TextStyle(fontSize: 12, color: AppColors.gold)),
+                style: TextStyle(fontSize: 12, color: AppColors.gold)),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -361,9 +360,9 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
         children: <Widget>[
           CircleAvatar(
             radius: 18,
-            backgroundColor: AppColors.darkCardHover,
+            backgroundColor: AppColors.cardHover,
             child: Text(_initials(name),
-                style: const TextStyle(fontSize: 12, color: AppColors.gold)),
+                style: TextStyle(fontSize: 12, color: AppColors.gold)),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -474,11 +473,6 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
       return ListView(
         padding: AppSpacing.all16,
         children: const <Widget>[
-          MeSectionTabs(
-            current: MeSection.invitations,
-            padding: EdgeInsets.zero,
-          ),
-          SizedBox(height: 8),
           SkeletonLoader(width: 200, height: 24),
           SizedBox(height: 12),
           SkeletonLoader(width: double.infinity, height: 168),
@@ -491,11 +485,6 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
       return ListView(
         padding: AppSpacing.all16,
         children: <Widget>[
-          const MeSectionTabs(
-            current: MeSection.invitations,
-            padding: EdgeInsets.zero,
-          ),
-          const SizedBox(height: 16),
           EmptyState(
             icon: Icons.error_outline,
             title: 'Could not load invitations',
@@ -551,13 +540,6 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
       child: ListView(
         padding: AppSpacing.all16,
         children: <Widget>[
-          MeSectionTabs(
-            current: MeSection.invitations,
-            invitationCount:
-                int.tryParse(_counts()['total']?.toString() ?? '') ?? 0,
-            padding: EdgeInsets.zero,
-          ),
-          const SizedBox(height: 8),
           _header(),
           const SizedBox(height: 16),
           if (nothing)
@@ -623,7 +605,7 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
               mine.isEmpty
                   ? _empty('No guild requests',
                       'Find a guild in Me > My guild and send a join request.',
-                      label: 'Find a guild', route: '/me/guild')
+                      label: 'Find a guild', route: '/guild/mine')
                   : Column(children: mine.map(_myRequestRow).toList()),
             ),
           ],
@@ -652,7 +634,7 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
                     AppButton(
                       label: 'My guild',
                       variant: AppButtonVariant.ghost,
-                      onPressed: () => context.go('/me/guild'),
+                      onPressed: () => context.go('/guild/mine'),
                     ),
                   ],
                 ),

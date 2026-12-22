@@ -51,7 +51,7 @@ class AppOverlayContainer extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (style == AppOverlayStyle.sheet)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.only(top: 8),
                   child: Center(
                     child: SizedBox(
@@ -59,7 +59,7 @@ class AppOverlayContainer extends StatelessWidget {
                       height: 4,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: AppColors.darkBorderLight,
+                          color: AppColors.borderStrong,
                           borderRadius: BorderRadius.all(Radius.circular(9)),
                         ),
                       ),
@@ -120,14 +120,19 @@ Future<T?> showAppSheet<T>(
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
-    builder: (BuildContext context) => ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.88,
-      ),
-      child: AppOverlayContainer(
-        title: title,
-        style: AppOverlayStyle.sheet,
-        child: child,
+    // Lift the sheet above the keyboard so the last field and the submit
+    // button stay reachable while typing.
+    builder: (BuildContext context) => Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+        ),
+        child: AppOverlayContainer(
+          title: title,
+          style: AppOverlayStyle.sheet,
+          child: child,
+        ),
       ),
     ),
   );
@@ -458,7 +463,7 @@ Future<bool> showNamedLossConfirm(
                 readback,
                 style: TextStyle(
                   fontFamily: 'monospace',
-                  fontSize: 13,
+                  fontSize: 14,
                   color: isDark
                       ? AppColors.textPrimaryDark
                       : AppColors.textPrimaryLight,

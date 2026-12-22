@@ -28,7 +28,7 @@ class WwmIconAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final String url = (iconUrl ?? '').trim();
-    final Color border = borderColor ?? AppColors.darkBorder;
+    final Color border = borderColor ?? AppColors.border;
     final Color bg = backgroundColor ?? AppColors.goldGlow;
     final Widget fallback = Container(
       width: size,
@@ -169,7 +169,7 @@ class WwmBuildCardTile extends StatelessWidget {
                     Text(
                       title,
                       style: TextStyle(
-                        fontSize: 15,
+                        fontSize: 16,
                         fontWeight: FontWeight.w700,
                         color: primary,
                       ),
@@ -195,7 +195,7 @@ class WwmBuildCardTile extends StatelessWidget {
                         if (graduationRate != null)
                           Text(
                               '${formatWwmGraduationRate(graduationRate)} perfect',
-                              style: const TextStyle(
+                              style: TextStyle(
                                   fontSize: 12, color: AppColors.jade)),
                         if (path.isEmpty &&
                             rotationName.isEmpty &&
@@ -232,7 +232,7 @@ class WwmBuildCardTile extends StatelessWidget {
                                 ? w.name
                                 : '${w.name} (${w.tier})')
                             .join(' · '),
-                        style: TextStyle(fontSize: 11.5, color: muted),
+                        style: TextStyle(fontSize: 12, color: muted),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -286,7 +286,7 @@ class WwmBuildCardTile extends StatelessWidget {
                     Text(
                       formatWwmDps(dps),
                       style: TextStyle(
-                        fontSize: 22,
+                        fontSize: 20,
                         fontWeight: FontWeight.w700,
                         color: dps == null
                             ? muted
@@ -300,7 +300,7 @@ class WwmBuildCardTile extends StatelessWidget {
                     ),
                     Text(
                       dps == null ? 'no estimate' : 'DPS',
-                      style: TextStyle(fontSize: 11, color: muted),
+                      style: TextStyle(fontSize: 12, color: muted),
                     ),
                   ],
                 ],
@@ -325,7 +325,7 @@ class WwmBuildCardTile extends StatelessWidget {
           Text(
             'First seen ${formatWwmRelative(firstSeen)} · '
             'Last seen ${formatWwmRelative(lastSeen)} · ${timesSeen}x',
-            style: TextStyle(fontSize: 11, color: muted),
+            style: TextStyle(fontSize: 12, color: muted),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -353,10 +353,10 @@ class _RankBadge extends StatelessWidget {
       width: 40,
       height: 40,
       decoration: BoxDecoration(
-        color: top ? AppColors.goldGlow : AppColors.darkCardHover,
+        color: top ? AppColors.goldGlow : AppColors.cardHover,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: top ? AppColors.gold : AppColors.darkBorder,
+          color: top ? AppColors.gold : AppColors.border,
           width: top ? 1.5 : 1,
         ),
       ),
@@ -366,7 +366,7 @@ class _RankBadge extends StatelessWidget {
         style: TextStyle(
           fontSize: rank >= 100 ? 13 : 15,
           fontWeight: FontWeight.w800,
-          color: top ? AppColors.gold : AppColors.textSecondaryDark,
+          color: top ? AppColors.gold : AppColors.textSecondary,
         ),
       ),
     );

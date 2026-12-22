@@ -296,12 +296,12 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                     padding: AppSpacing.bottom4,
                     child: Text(
                       title,
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: borderColor),
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: borderColor),
                     ),
                   ),
                 SelectableText(
                   content,
-                  style: TextStyle(fontSize: 13.5, height: 1.5, color: _textPrimary),
+                  style: TextStyle(fontSize: 14, height: 1.5, color: _textPrimary),
                 ),
               ],
             ),
@@ -328,7 +328,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
           SelectableText(
             '“$text”',
             style: TextStyle(
-              fontSize: 14.5,
+              fontSize: 14,
               fontStyle: FontStyle.italic,
               height: 1.5,
               color: _textPrimary,
@@ -341,7 +341,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
               child: Text(
                 '— $attribution',
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 14,
                   fontWeight: FontWeight.w600,
                   color: _accent,
                 ),
@@ -381,7 +381,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                 Text(
                   filename.isNotEmpty ? filename : language.toUpperCase(),
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontFamily: 'Courier',
                     fontWeight: FontWeight.w600,
                     color: _textSecondary,
@@ -403,7 +403,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                       children: [
                         Icon(Icons.copy, size: 13, color: _accent),
                         SizedBox(width: 4),
-                        Text('Copy', style: TextStyle(fontSize: 11, color: _accent)),
+                        Text('Copy', style: TextStyle(fontSize: 12, color: _accent)),
                       ],
                     ),
                   ),
@@ -419,7 +419,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                 code,
                 style: TextStyle(
                   fontFamily: 'Courier',
-                  fontSize: 13,
+                  fontSize: 14,
                   height: 1.5,
                   color: _textPrimary,
                 ),
@@ -516,7 +516,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                     child: Text(
                       itemText,
                       style: TextStyle(
-                        fontSize: 13.5,
+                        fontSize: 14,
                         height: 1.4,
                         decoration: isChecked ? TextDecoration.lineThrough : null,
                         color: isChecked ? _textMuted : _textPrimary,
@@ -555,7 +555,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                   children: [
                     Icon(Icons.thumb_up_alt_outlined, size: 16, color: _jade),
                     SizedBox(width: 6),
-                    Text('Strengths & Advantages', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: _jade)),
+                    Text('Strengths & Advantages', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: _jade)),
                   ],
                 ),
                 SizedBox(height: 8),
@@ -565,7 +565,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('✓ ', style: TextStyle(color: _jade, fontWeight: FontWeight.bold)),
-                      Expanded(child: Text(p.toString(), style: TextStyle(fontSize: 12.5, color: _textPrimary))),
+                      Expanded(child: Text(p.toString(), style: TextStyle(fontSize: 14, color: _textPrimary))),
                     ],
                   ),
                 )),
@@ -587,7 +587,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                   children: [
                     Icon(Icons.thumb_down_alt_outlined, size: 16, color: _crimson),
                     SizedBox(width: 6),
-                    Text('Weaknesses & Counters', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: _crimson)),
+                    Text('Weaknesses & Counters', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: _crimson)),
                   ],
                 ),
                 SizedBox(height: 8),
@@ -597,7 +597,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('✗ ', style: TextStyle(color: _crimson, fontWeight: FontWeight.bold)),
-                      Expanded(child: Text(c.toString(), style: TextStyle(fontSize: 12.5, color: _textPrimary))),
+                      Expanded(child: Text(c.toString(), style: TextStyle(fontSize: 14, color: _textPrimary))),
                     ],
                   ),
                 )),
@@ -652,11 +652,11 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
             horizontalMargin: 16,
             headingTextStyle: TextStyle(
               fontWeight: FontWeight.bold,
-              fontSize: 13,
+              fontSize: 14,
               color: _accent,
             ),
             dataTextStyle: TextStyle(
-              fontSize: 12.5,
+              fontSize: 14,
               color: _textPrimary,
             ),
             columns: headers.map((h) => DataColumn(label: Text(h.toString()))).toList(),
@@ -713,7 +713,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
               Text(
                 label.toUpperCase(),
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                   letterSpacing: 0.5,
                   color: _textSecondary,
@@ -829,7 +829,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
               Expanded(
                 child: Text(
                   name,
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: _accent),
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _accent),
                 ),
               ),
               AppBadge(label: role.toUpperCase(), variant: AppBadgeVariant.gold),
@@ -864,11 +864,11 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('COMBO ROTATION SEQUENCE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: _accent)),
+                  Text('COMBO ROTATION SEQUENCE', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _accent)),
                   SizedBox(height: 4),
                   Text(
                     rotation,
-                    style: TextStyle(fontSize: 12.5, fontFamily: 'Courier', height: 1.4, color: _textPrimary),
+                    style: TextStyle(fontSize: 14, fontFamily: 'Courier', height: 1.4, color: _textPrimary),
                   ),
                 ],
               ),
@@ -945,7 +945,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                       ),
                       Text(entry.value,
                           style: TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 12.5)),
+                              fontWeight: FontWeight.bold, fontSize: 14)),
                     ],
                   ),
                 )),
@@ -1091,7 +1091,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                               .toList())
                       : SelectableText(
                           body,
-                          style: TextStyle(fontSize: 13.5, height: 1.5, color: _textSecondary),
+                          style: TextStyle(fontSize: 14, height: 1.5, color: _textSecondary),
                         ),
                 ),
               ],
@@ -1173,7 +1173,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
         style: ElevatedButton.styleFrom(
           backgroundColor: _goldAccent,
           foregroundColor: _isDark ? Colors.black : Colors.white,
-          textStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+          textStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
           padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         ),
         onPressed: () async {
@@ -1403,7 +1403,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
         children: [
           Icon(icon, size: 12, color: color),
           SizedBox(width: 4),
-          Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color)),
+          Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color)),
         ],
       ),
     );

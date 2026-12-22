@@ -125,8 +125,8 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
                   top: 12,
                   right: 12,
                   child: IconButton(
-                    icon: const Icon(Icons.close, color: AppColors.textSecondaryDark),
-                    style: IconButton.styleFrom(backgroundColor: AppColors.darkSurface),
+                    icon: Icon(Icons.close, color: AppColors.textSecondary),
+                    style: IconButton.styleFrom(backgroundColor: AppColors.surface),
                     onPressed: () => Navigator.pop(ctx),
                   ),
                 ),
@@ -150,10 +150,10 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
             children: [
               const Text(
                 'Where Winds Meet Player Directory',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 4),
-              const Text(
+              Text(
                 'Search Wanderers across all connected guilds by IGN, weapons, or Inner Ways techniques. Tap any card to view their full Wanderer Nameplate.',
                 style: AppTypography.body13Secondary,
               ),
@@ -210,7 +210,7 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
                               labelStyle: TextStyle(
                                 fontSize: 12,
                                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                                color: isSelected ? AppColors.goldLight : AppColors.textSecondaryDark,
+                                color: isSelected ? AppColors.goldLight : AppColors.textSecondary,
                               ),
                             ),
                           );
@@ -232,7 +232,7 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
               ] else if (_results.isNotEmpty) ...[
                 Text(
                   'Found ${_results.length} Wanderers (click card to inspect nameplate)',
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppColors.gold),
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppColors.gold),
                 ),
                 const SizedBox(height: 14),
                 LayoutBuilder(
@@ -297,7 +297,7 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
                                           if (p.gameUid.isNotEmpty)
                                             Text(
                                               'UID: ${p.gameUid}',
-                                              style: const TextStyle(fontSize: 11, color: AppColors.azure, fontWeight: FontWeight.w600),
+                                              style: TextStyle(fontSize: 12, color: AppColors.azure, fontWeight: FontWeight.w600),
                                             ),
                                         ],
                                       ),
@@ -316,7 +316,7 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
                                           ],
                                           Text(
                                             '${p.realmName} (T${p.highestTier})',
-                                            style: TextStyle(fontSize: 11, color: p.tierColor, fontWeight: FontWeight.w600),
+                                            style: TextStyle(fontSize: 12, color: p.tierColor, fontWeight: FontWeight.w600),
                                           ),
                                         ],
                                       ),

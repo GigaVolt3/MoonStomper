@@ -578,7 +578,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                             child: Image.memory(
                               image,
                               fit: BoxFit.contain,
-                              errorBuilder: (_, __, ___) => const Center(
+                              errorBuilder: (_, __, ___) => Center(
                                 child: Text(
                                     'The screenshot could not be shown.',
                                     style: AppTypography.bodyMediumDark),
@@ -882,7 +882,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
               selectedColor: AppColors.gold.withValues(alpha: 0.25),
               labelStyle: TextStyle(
                 color:
-                    _tab == t.$1 ? AppColors.gold : AppColors.textSecondaryDark,
+                    _tab == t.$1 ? AppColors.gold : AppColors.textSecondary,
                 fontWeight: FontWeight.w600,
               ),
               onSelected: (_) => _setTab(t.$1),
@@ -1087,7 +1087,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                         style: AppTypography.titleMediumDark),
                     const SizedBox(height: AppSpacing.sm),
                     if (mine.isEmpty)
-                      const Text('None yet.',
+                      Text('None yet.',
                           style: AppTypography.bodyMediumDark)
                     else
                       for (final c in mine)
@@ -1273,7 +1273,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                             labelStyle: TextStyle(
                               color: _playerFilter == f.$1
                                   ? AppColors.gold
-                                  : AppColors.textSecondaryDark,
+                                  : AppColors.textSecondary,
                               fontWeight: FontWeight.w600,
                             ),
                             onSelected: (_) =>
@@ -1297,14 +1297,14 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                       child: CircularProgressIndicator(),
                     ))
                   else if (_players.isEmpty)
-                    const AppCard(
+                    AppCard(
                       child: Text(
                         'No players for this week yet. Players appear after members upload screenshots.',
                         style: AppTypography.bodyMediumDark,
                       ),
                     )
                   else if (filtered.isEmpty)
-                    const AppCard(
+                    AppCard(
                       child: Text('No players match.',
                           style: AppTypography.bodyMediumDark),
                     )
@@ -1320,8 +1320,8 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                                 SizedBox(
                                   width: 28,
                                   child: Text('${i + 1}',
-                                      style: const TextStyle(
-                                          color: AppColors.textSecondaryDark,
+                                      style: TextStyle(
+                                          color: AppColors.textSecondary,
                                           fontWeight: FontWeight.w700)),
                                 ),
                                 Expanded(
@@ -1332,7 +1332,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                                       Text(
                                         '${filtered[i]['ign_registered'] ?? filtered[i]['ign'] ?? filtered[i]['user_id'] ?? 'Player'}',
                                         style: const TextStyle(
-                                            fontSize: 15,
+                                            fontSize: 16,
                                             fontWeight: FontWeight.w700),
                                       ),
                                       const SizedBox(height: AppSpacing.xxs),
@@ -1404,11 +1404,11 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                                           fontSize: 16,
                                           fontWeight: FontWeight.bold),
                                     ),
-                                    const Text('points',
+                                    Text('points',
                                         style: TextStyle(
-                                            fontSize: 11,
+                                            fontSize: 12,
                                             color:
-                                                AppColors.textSecondaryDark)),
+                                                AppColors.textSecondary)),
                                   ],
                                 ),
                               ],
@@ -1737,14 +1737,14 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 if (locked)
-                  const Text(
+                  Text(
                     "Points can't change once someone has reserved. Copy the reward to use a new rule.",
                     style: AppTypography.bodyMediumDark,
                   )
                 else if (_qualifyText.isNotEmpty)
                   Text(_qualifyText,
                       style:
-                          const TextStyle(color: AppColors.jade, fontSize: 13)),
+                          TextStyle(color: AppColors.jade, fontSize: 14)),
                 const SizedBox(height: AppSpacing.md),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -1897,7 +1897,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                   const SizedBox(height: AppSpacing.md),
                   Expanded(
                     child: mine.isEmpty
-                        ? const Center(
+                        ? Center(
                             child: Text(
                               'Nobody has registered for this reward yet.',
                               style: AppTypography.bodyMediumDark,
@@ -2035,7 +2035,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
               child: const Text('Cancel')),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete reward',
+            child: Text('Delete reward',
                 style: TextStyle(color: AppColors.crimson)),
           ),
         ],
@@ -2068,7 +2068,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                 children: [
                   _header('Rewards this week'),
                   const SizedBox(height: AppSpacing.xxs),
-                  const Text(
+                  Text(
                     'Tap Show registered on a reward to see who registered and mark who received it. Older weeks are in History.',
                     style: AppTypography.bodyMediumDark,
                   ),
@@ -2152,10 +2152,10 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const Text('Screenshots to check',
+                          Text('Screenshots to check',
                               style: AppTypography.titleMediumDark),
                           const SizedBox(height: AppSpacing.xs),
-                          const Text(
+                          Text(
                             'Flagged or waiting reports. Open the image to spot-check it; Re-OCR re-reads the saved file.',
                             style: AppTypography.bodyMediumDark,
                           ),
@@ -2205,7 +2205,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   if (_entries.isEmpty)
-                    const AppCard(
+                    AppCard(
                       child: Text(
                           'No rewards yet. Add your first reward to get started.',
                           style: AppTypography.bodyMediumDark),
@@ -2434,7 +2434,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                       child: CircularProgressIndicator(),
                     ))
                   else if (_schedules.isEmpty)
-                    const AppCard(
+                    AppCard(
                       child: Text(
                         'No schedules yet. Create one to generate reward campaigns automatically.',
                         style: AppTypography.bodyMediumDark,
@@ -2535,7 +2535,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                       const SizedBox(height: AppSpacing.md),
                     ],
                   const SizedBox(height: AppSpacing.sm),
-                  const Text(
+                  Text(
                     'A schedule creates the campaign; announce it from This week when you want it posted.',
                     style: AppTypography.bodyMediumDark,
                   ),
@@ -2562,7 +2562,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
               child: const Text('Cancel')),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete schedule',
+            child: Text('Delete schedule',
                 style: TextStyle(color: AppColors.crimson)),
           ),
         ],
@@ -2609,7 +2609,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                 decoration: const InputDecoration(labelText: 'Minimum points'),
               ),
               const SizedBox(height: AppSpacing.sm),
-              const Text(
+              Text(
                 'Runs every Tuesday 00:00 UTC and closes Monday 15:00 UTC. The schedule creates the campaign; announce it from This week.',
                 style: AppTypography.bodyMediumDark,
               ),
@@ -2710,7 +2710,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                       child: CircularProgressIndicator(),
                     ))
                   else if (_history.isEmpty)
-                    const AppCard(
+                    AppCard(
                       child: Text(
                         'No finished weeks yet. Each week appears here once its rewards close.',
                         style: AppTypography.bodyMediumDark,
@@ -2776,7 +2776,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
             ),
           const SizedBox(height: AppSpacing.md),
           if (items.isEmpty)
-            const Text('No rewards in this week.',
+            Text('No rewards in this week.',
                 style: AppTypography.bodyMediumDark)
           else
             for (final wrapper in items)

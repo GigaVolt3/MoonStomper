@@ -30,16 +30,16 @@ class _MdPalette {
   factory _MdPalette.of(BuildContext context) {
     final bool dark = Theme.of(context).brightness == Brightness.dark;
     return dark
-        ? const _MdPalette(
-            textPrimary: AppColors.textPrimaryDark,
-            textMuted: AppColors.textMutedDark,
-            textSecondary: AppColors.textSecondaryDark,
+        ? _MdPalette(
+            textPrimary: AppColors.text,
+            textMuted: AppColors.textMuted,
+            textSecondary: AppColors.textSecondary,
             accent: AppColors.goldLight,
             goldAccent: AppColors.gold,
-            surface: AppColors.darkSurface,
-            border: AppColors.darkBorder,
+            surface: AppColors.surface,
+            border: AppColors.border,
             link: AppColors.cyan,
-            strong: Colors.white,
+            strong: AppColors.text,
           )
         : const _MdPalette(
             textPrimary: AppColors.textPrimaryLight,
@@ -141,7 +141,7 @@ class MarkdownViewer extends StatelessWidget {
             child: Text(
               trimmed.substring(2).trim(),
               style: TextStyle(
-                fontSize: 22,
+                fontSize: 20,
                 fontWeight: FontWeight.w800,
                 color: p.accent,
                 letterSpacing: -0.3,
@@ -178,7 +178,7 @@ class MarkdownViewer extends StatelessWidget {
             child: Text(
               trimmed.substring(4).trim(),
               style: TextStyle(
-                fontSize: 15,
+                fontSize: 16,
                 fontWeight: FontWeight.w600,
                 color: p.accent,
               ),
@@ -207,7 +207,7 @@ class MarkdownViewer extends StatelessWidget {
                 quoteText,
                 palette: p,
                 defaultStyle: TextStyle(
-                  fontSize: 13.5,
+                  fontSize: 14,
                   height: 1.5,
                   fontStyle: FontStyle.italic,
                   color: p.accent,
@@ -296,7 +296,7 @@ class MarkdownViewer extends StatelessWidget {
               palette: p,
               defaultStyle: baseStyle ??
                   TextStyle(
-                    fontSize: 14.5,
+                    fontSize: 14,
                     height: 1.6,
                     color: p.textPrimary,
                   ),
@@ -332,7 +332,7 @@ class MarkdownViewer extends StatelessWidget {
         code,
         style: TextStyle(
           fontFamily: 'Courier',
-          fontSize: 12.5,
+          fontSize: 14,
           height: 1.4,
           color: p.link,
         ),

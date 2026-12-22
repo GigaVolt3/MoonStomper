@@ -5,12 +5,12 @@ import '../../widgets/media_view.dart';
 
 
 Color parseRoleColor(String? hex) {
-  if (hex == null || hex.isEmpty) return AppColors.textPrimaryDark;
+  if (hex == null || hex.isEmpty) return AppColors.text;
   try {
     final String clean = hex.replaceAll('#', '');
     return Color(int.parse('FF$clean', radix: 16));
   } catch (_) {
-    return AppColors.textPrimaryDark;
+    return AppColors.text;
   }
 }
 

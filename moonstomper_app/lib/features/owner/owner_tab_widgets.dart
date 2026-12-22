@@ -96,7 +96,7 @@ class OwnerClusterTab extends StatelessWidget {
                         style: TextStyle(
                             fontWeight: FontWeight.w600, fontSize: 16)),
                     const SizedBox(height: 12),
-                    const Text(
+                    Text(
                       '6 Render Web Services configured in descending priority. Heartbeat monitored via private Discord synchronization channel.',
                       style: AppTypography.body13SecondaryHeight,
                     ),
@@ -167,7 +167,7 @@ class OwnerServersTab extends StatelessWidget {
                     physics: const NeverScrollableScrollPhysics(),
                     itemCount: servers.length,
                     separatorBuilder: (_, __) =>
-                        const Divider(color: AppColors.darkBorder),
+                        Divider(color: AppColors.border),
                     itemBuilder: (context, idx) {
                       final dynamic s = servers[idx];
                       final String id = s['id']?.toString() ?? '';
@@ -175,8 +175,8 @@ class OwnerServersTab extends StatelessWidget {
                       final bool isApproved = s['approved'] == true || s['status']?.toString() == 'approved';
 
                       return ListTile(
-                        leading: const CircleAvatar(
-                          backgroundColor: AppColors.darkCardHover,
+                        leading: CircleAvatar(
+                          backgroundColor: AppColors.cardHover,
                           child:
                               Icon(Icons.dns, color: AppColors.gold, size: 20),
                         ),
@@ -262,7 +262,7 @@ class OwnerDatabaseTab extends StatelessWidget {
                     const Text('GitHub Database Cloud Persistence',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 12),
-                    const Text(
+                    Text(
                       'Primary cloud persistence operates via atomic GitHub Tree API commits to the dedicated database repository. Automatic snapshot backups occur on a 4-hour schedule.',
                       style: AppTypography.body13SecondaryHeight,
                     ),
@@ -316,7 +316,7 @@ class OwnerControlsTab extends StatelessWidget {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        const Icon(Icons.refresh, color: AppColors.gold),
+                        Icon(Icons.refresh, color: AppColors.gold),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -341,7 +341,7 @@ class OwnerControlsTab extends StatelessWidget {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        const Icon(Icons.restart_alt, color: AppColors.crimson),
+                        Icon(Icons.restart_alt, color: AppColors.crimson),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(

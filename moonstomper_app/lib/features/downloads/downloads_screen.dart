@@ -9,7 +9,6 @@ import '../../core/utils/formatters.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import 'downloads_repository.dart';
-import '../me/me_section_tabs.dart';
 import '../../core/theme/app_typography.dart';
 
 
@@ -86,11 +85,6 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            const MeSectionTabs(
-              current: MeSection.settings,
-              padding: EdgeInsets.zero,
-            ),
-            const SizedBox(height: 8),
             Text(
               'Get the app',
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
@@ -98,7 +92,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                   ),
             ),
             const SizedBox(height: 4),
-            const Text(
+            Text(
               'Same account everywhere. Pick your device, or use the web app with no install.',
               style: AppTypography.secondaryText,
             ),
@@ -162,7 +156,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                             children: <Widget>[
                               Row(
                                 children: <Widget>[
-                                  const Icon(Icons.public, color: AppColors.gold),
+                                  Icon(Icons.public, color: AppColors.gold),
                                   const SizedBox(width: 8),
                                   Text(
                                     'Use the web app',
@@ -297,7 +291,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       ),
       child: Text(
         label,
-        style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w600),
+        style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -312,7 +306,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         children: <Widget>[
           Row(
             children: <Widget>[
-              const Icon(Icons.system_update, color: AppColors.gold),
+              Icon(Icons.system_update, color: AppColors.gold),
               const SizedBox(width: 8),
               Text(
                 'Updates',
@@ -342,7 +336,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     return AppCard(
       child: Column(
         children: <Widget>[
-          const Icon(Icons.cloud_off, size: 44, color: AppColors.crimson),
+          Icon(Icons.cloud_off, size: 44, color: AppColors.crimson),
           const SizedBox(height: 10),
           const Text('Could not reach update server.'),
           const SizedBox(height: 4),

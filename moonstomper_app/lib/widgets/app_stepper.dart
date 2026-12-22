@@ -137,7 +137,7 @@ class AppStepper extends StatelessWidget {
                         Text(
                           steps[i].description!,
                           textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 11, color: muted),
+                          style: TextStyle(fontSize: 12, color: muted),
                         ),
                     ],
                   ),

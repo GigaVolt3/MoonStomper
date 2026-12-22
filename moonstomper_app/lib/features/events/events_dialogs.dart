@@ -308,7 +308,7 @@ class _EventSheetState extends State<_EventSheet> {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        border: Border.all(color: AppColors.darkBorder),
+        border: Border.all(color: AppColors.border),
         borderRadius: BorderRadius.circular(12),
         color: AppColors.panelInk,
       ),
@@ -456,13 +456,13 @@ class _EventSheetState extends State<_EventSheet> {
         ],
         Row(
           children: [
-            const Icon(Icons.castle, size: 16, color: AppColors.azure),
+            Icon(Icons.castle, size: 16, color: AppColors.azure),
             const SizedBox(width: 4),
             Expanded(
               child: Text(
                 ev.guildName,
-                style: const TextStyle(
-                    fontSize: 13,
+                style: TextStyle(
+                    fontSize: 14,
                     color: AppColors.azure,
                     fontWeight: FontWeight.w600),
               ),
@@ -478,19 +478,19 @@ class _EventSheetState extends State<_EventSheet> {
         const SizedBox(height: 10),
         Text(
           'When: ${ev.startTime != null ? Formatters.formatEventDate(ev.startTime!) : 'Date TBA'}',
-          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 4),
         Text(
           'Capacity: ${ev.participantCount}/${ev.maxParticipants > 0 ? ev.maxParticipants : "Unlimited"}${ev.isFull ? " (FULL)" : ""}',
-          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
         if (ev.recurrenceType != null && ev.recurrenceType != 'none') ...[
           const SizedBox(height: 4),
           Text(
             'Repeats ${ev.recurrenceType} ${ev.recurrenceWeeks > 0 ? "for ${ev.recurrenceWeeks} weeks" : "(Indefinitely)"}',
-            style: const TextStyle(
-                fontSize: 13,
+            style: TextStyle(
+                fontSize: 14,
                 color: AppColors.azure,
                 fontWeight: FontWeight.w500),
           ),
@@ -507,7 +507,7 @@ class _EventSheetState extends State<_EventSheet> {
           const SizedBox(height: 12),
           const Text(
             'This event is full — signing up joins the waitlist.',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
           ),
         ],
         const SizedBox(height: 20),
@@ -518,7 +518,7 @@ class _EventSheetState extends State<_EventSheet> {
           ),
         ] else ...[
           const Text('Attendance',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
           _buildStatusRadio(
             label: 'Attending',
@@ -542,7 +542,7 @@ class _EventSheetState extends State<_EventSheet> {
           ),
           const SizedBox(height: 16),
           const Text('Role',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
           if (ev.eventRoles.isNotEmpty)
             ...ev.eventRoles.map((r) => _buildRoleOption(r))
@@ -585,7 +585,7 @@ class _EventSheetState extends State<_EventSheet> {
                 const Expanded(
                   child: Text(
                     'I play as Healer (at most 1 healer per team)',
-                    style: TextStyle(fontSize: 12.5),
+                    style: TextStyle(fontSize: 14),
                   ),
                 ),
               ],
@@ -594,7 +594,7 @@ class _EventSheetState extends State<_EventSheet> {
           if (ev.customFields.isNotEmpty) ...[
             const SizedBox(height: 16),
             const Text('Event Registration Form',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             ...ev.customFields.map((f) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -656,10 +656,10 @@ class _EventSheetState extends State<_EventSheet> {
           decoration: BoxDecoration(
             color: isSelected
                 ? AppColors.gold.withValues(alpha: 0.15)
-                : AppColors.darkCard,
+                : AppColors.card,
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
-              color: isSelected ? AppColors.gold : AppColors.darkBorder,
+              color: isSelected ? AppColors.gold : AppColors.border,
               width: isSelected ? 1.5 : 1,
             ),
           ),
@@ -674,8 +674,8 @@ class _EventSheetState extends State<_EventSheet> {
                     fontWeight:
                         isSelected ? FontWeight.w700 : FontWeight.w500,
                     color: isDisabled
-                        ? AppColors.textSecondaryDark
-                        : Colors.white,
+                        ? AppColors.textSecondary
+                        : AppColors.text,
                   ),
                 ),
               ),
@@ -687,7 +687,7 @@ class _EventSheetState extends State<_EventSheet> {
                   fontSize: 12,
                   color: r.isFull
                       ? AppColors.crimson
-                      : AppColors.textSecondaryDark,
+                      : AppColors.textSecondary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -707,7 +707,7 @@ class _EventSheetState extends State<_EventSheet> {
         children: [
           Text(label,
               style:
-                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+                  const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
           const SizedBox(height: 6),
           DropdownButtonFormField<String>(
             initialValue: f.options.contains(current) ? current : null,
@@ -740,10 +740,10 @@ class _EventSheetState extends State<_EventSheet> {
         decoration: BoxDecoration(
           color: isSelected
               ? AppColors.gold.withValues(alpha: 0.15)
-              : AppColors.darkCard,
+              : AppColors.card,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: isSelected ? AppColors.gold : AppColors.darkBorder,
+            color: isSelected ? AppColors.gold : AppColors.border,
             width: isSelected ? 1.5 : 1,
           ),
         ),
@@ -751,7 +751,7 @@ class _EventSheetState extends State<_EventSheet> {
           children: [
             Icon(
               isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
-              color: isSelected ? AppColors.gold : AppColors.textSecondaryDark,
+              color: isSelected ? AppColors.gold : AppColors.textSecondary,
               size: 18,
             ),
             const SizedBox(width: 10),
@@ -759,7 +759,7 @@ class _EventSheetState extends State<_EventSheet> {
               label,
               style: TextStyle(
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                color: isSelected ? Colors.white : AppColors.textPrimaryDark,
+                color: AppColors.text,
               ),
             ),
           ],
@@ -783,10 +783,10 @@ class _EventSheetState extends State<_EventSheet> {
         decoration: BoxDecoration(
           color: isSelected
               ? AppColors.azure.withValues(alpha: 0.15)
-              : AppColors.darkCard,
+              : AppColors.card,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: isSelected ? AppColors.azure : AppColors.darkBorder,
+            color: isSelected ? AppColors.azure : AppColors.border,
             width: isSelected ? 1.5 : 1,
           ),
         ),
@@ -794,16 +794,16 @@ class _EventSheetState extends State<_EventSheet> {
           children: [
             Icon(
               isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
-              color: isSelected ? AppColors.azure : AppColors.textSecondaryDark,
+              color: isSelected ? AppColors.azure : AppColors.textSecondary,
               size: 16,
             ),
             const SizedBox(width: 8),
             Text(
               label,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 14,
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                color: isSelected ? Colors.white : AppColors.textPrimaryDark,
+                color: AppColors.text,
               ),
             ),
           ],
@@ -889,11 +889,11 @@ class _EventRosterBody extends StatelessWidget {
               child: snapshot.connectionState == ConnectionState.waiting
                   ? const Center(child: CircularProgressIndicator())
                   : participants.isEmpty
-                      ? const Center(
+                      ? Center(
                           child: Text(
                             'No wanderers registered yet.',
                             style: TextStyle(
-                                color: AppColors.textMutedDark,
+                                color: AppColors.textMuted,
                                 fontStyle: FontStyle.italic),
                           ),
                         )
@@ -949,12 +949,12 @@ class _EventRosterBody extends StatelessWidget {
                                 name,
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w600,
-                                    fontSize: 13.5),
+                                    fontSize: 14),
                               ),
                               subtitle: Text(
                                 status.toUpperCase(),
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                   color: status == 'accepted'
                                       ? AppColors.jade
@@ -976,7 +976,7 @@ class _EventRosterBody extends StatelessWidget {
                                 child: Text(
                                   role.toUpperCase(),
                                   style: TextStyle(
-                                      fontSize: 11,
+                                      fontSize: 12,
                                       fontWeight: FontWeight.w700,
                                       color: roleColor),
                                 ),

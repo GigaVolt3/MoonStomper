@@ -500,7 +500,7 @@ class _OwnerScreenState extends State<OwnerScreen>
             children: <Widget>[
               const Text('Owner console', style: AppTypography.heading16Bold),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Commands run as the bot with full permissions. Every command is read back in the confirm sheet before it runs.',
                 style: AppTypography.body13Secondary,
               ),
@@ -530,7 +530,7 @@ class _OwnerScreenState extends State<OwnerScreen>
             children: <Widget>[
               const Text('GitHub persistence', style: AppTypography.heading16Bold),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Sync pushes a fresh snapshot. Restore replaces the live database and asks first.',
                 style: AppTypography.body13Secondary,
               ),
@@ -636,7 +636,7 @@ class _OwnerScreenState extends State<OwnerScreen>
       children: [
 
         Container(
-          color: AppColors.darkSurface,
+          color: AppColors.surface,
           padding: AppSpacing.pageHeader,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -646,7 +646,7 @@ class _OwnerScreenState extends State<OwnerScreen>
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Icon(Icons.security, color: AppColors.gold, size: 24),
+                  Icon(Icons.security, color: AppColors.gold, size: 24),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 320),
                     child: const Text(
@@ -666,7 +666,7 @@ class _OwnerScreenState extends State<OwnerScreen>
                 controller: _tabController,
                 indicatorColor: AppColors.gold,
                 labelColor: AppColors.gold,
-                unselectedLabelColor: AppColors.textMutedDark,
+                unselectedLabelColor: AppColors.textMuted,
                 isScrollable: true,
                 tabs: const [
                   Tab(icon: Icon(Icons.shield, size: 18), text: 'Status'),

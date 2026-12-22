@@ -20,7 +20,6 @@ import '../../widgets/app_snackbar.dart';
 import 'notification_parsers.dart';
 import 'notification_settings_logic.dart';
 import 'notifications_tab_widgets.dart';
-import '../me/me_section_tabs.dart';
 import '../../core/theme/app_typography.dart';
 
 class NotificationsScreen extends StatefulWidget {
@@ -649,9 +648,8 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   Widget build(BuildContext context) {
     return Column(
       children: [
-        const MeSectionTabs(current: MeSection.inbox),
         Container(
-          color: AppColors.darkSurface,
+          color: AppColors.surface,
           padding: AppSpacing.pageHeader,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -659,13 +657,13 @@ class _NotificationsScreenState extends State<NotificationsScreen>
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('Notification Center',
                             style: TextStyle(
-                                fontSize: 22, fontWeight: FontWeight.w700)),
+                                fontSize: 20, fontWeight: FontWeight.w700)),
                         SizedBox(height: 4),
                         Text(
                             'Guild mentions, event reminders, and leave alerts.',
@@ -694,7 +692,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                 controller: _tabController,
                 indicatorColor: AppColors.gold,
                 labelColor: AppColors.gold,
-                unselectedLabelColor: AppColors.textMutedDark,
+                unselectedLabelColor: AppColors.textMuted,
                 tabs: const [
                   Tab(
                       icon: Icon(Icons.notifications_active, size: 18),

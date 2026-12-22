@@ -9,7 +9,6 @@ import '../../widgets/app_card.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../widgets/app_text_field.dart';
 import 'personal_repository.dart';
-import '../me/me_section_tabs.dart';
 import '../../core/theme/app_typography.dart';
 
 
@@ -228,7 +227,6 @@ class _PersonalScreenState extends State<PersonalScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            const MeSectionTabs(current: MeSection.settings),
             Padding(
               padding: AppSpacing.sectionHeader,
               child: Text(
@@ -312,10 +310,10 @@ class _PersonalScreenState extends State<PersonalScreen> {
               ),
               const SizedBox(height: 12),
               if (_keys.isEmpty)
-                const AppCard(
+                AppCard(
                   child: Column(
                     children: <Widget>[
-                      Icon(Icons.key_off, size: 48, color: AppColors.textMutedDark),
+                      Icon(Icons.key_off, size: 48, color: AppColors.textMuted),
                       SizedBox(height: 8),
                       Text('No API Keys Contributed'),
                       SizedBox(height: 4),
@@ -460,9 +458,9 @@ class _PersonalScreenState extends State<PersonalScreen> {
           padding: AppSpacing.all16,
           child: AppCard(
             child: Column(
-              children: const <Widget>[
+              children: <Widget>[
                 Icon(Icons.psychology_outlined,
-                    size: 48, color: AppColors.textMutedDark),
+                    size: 48, color: AppColors.textMuted),
                 SizedBox(height: 8),
                 Text('No Memories Yet'),
                 SizedBox(height: 4),
@@ -700,7 +698,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
       ),
       child: Text(
         label,
-        style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
+        style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -712,7 +710,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            const Icon(Icons.error_outline, size: 44, color: AppColors.crimson),
+            Icon(Icons.error_outline, size: 44, color: AppColors.crimson),
             const SizedBox(height: 12),
             Text(title, style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 6),

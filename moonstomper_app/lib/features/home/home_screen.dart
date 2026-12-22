@@ -613,7 +613,7 @@ class _HomeScreenState extends State<HomeScreen> {
               'Join your guild',
               'Search for your guild by name. An admin approves you, usually within a day.',
               'Find my guild',
-              '/me/guild-rewards',
+              '/guild',
               primary: true),
           const SizedBox(height: 16),
           _stepCard(
@@ -820,7 +820,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             decoration: BoxDecoration(
                               color: i == index
                                   ? AppColors.gold
-                                  : AppColors.textSecondaryDark
+                                  : AppColors.textSecondary
                                       .withValues(alpha: 0.4),
                               borderRadius: BorderRadius.circular(3),
                             ),
@@ -867,7 +867,7 @@ class _HomeScreenState extends State<HomeScreen> {
             AppButton(
               label: 'Find my guild',
               variant: AppButtonVariant.secondary,
-              onPressed: () => context.go('/me/guild-rewards'),
+              onPressed: () => context.go('/guild'),
             ),
           ],
         ),
@@ -931,12 +931,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 AppButton(
                   label: 'Upload screenshot',
                   icon: Icons.upload_outlined,
-                  onPressed: () => context.go('/me/guild-rewards/upload'),
+                  onPressed: () => context.go('/guild/upload'),
                 ),
               AppButton(
                 label: 'Open rewards',
                 variant: AppButtonVariant.secondary,
-                onPressed: () => context.go('/me/guild-rewards'),
+                onPressed: () => context.go('/guild'),
               ),
             ],
           ),
@@ -1238,7 +1238,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Text(
             kicker.toUpperCase(),
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.8,
               color: Theme.of(context).brightness == Brightness.dark

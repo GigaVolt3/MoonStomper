@@ -102,7 +102,7 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                         labelStyle: TextStyle(
                           color: _filter == option[0]
                               ? AppColors.gold
-                              : AppColors.textSecondaryDark,
+                              : AppColors.textSecondary,
                           fontWeight: FontWeight.w600,
                         ),
                         onSelected: (_) =>
@@ -146,7 +146,7 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                                 padding: AppSpacing.all8,
                                 decoration: BoxDecoration(
                                   color: notif.isRead
-                                      ? AppColors.darkCardHover
+                                      ? AppColors.cardHover
                                       : AppColors.goldGlow,
                                   shape: BoxShape.circle,
                                 ),
@@ -158,7 +158,7 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                                           : Icons.notifications),
                                   size: 18,
                                   color: notif.isRead
-                                      ? AppColors.textMutedDark
+                                      ? AppColors.textMuted
                                       : AppColors.gold,
                                 ),
                               ),
@@ -189,21 +189,21 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                                     const SizedBox(height: 4),
                                     Text(
                                       notif.message,
-                                      style: const TextStyle(
-                                          fontSize: 13,
-                                          color: AppColors.textSecondaryDark,
+                                      style: TextStyle(
+                                          fontSize: 14,
+                                          color: AppColors.textSecondary,
                                           height: 1.35),
                                     ),
                                     if (notif.channelId != null) ...<Widget>[
                                       const SizedBox(height: 6),
-                                      const Row(
+                                      Row(
                                         children: <Widget>[
                                           Icon(Icons.arrow_forward,
                                               size: 12, color: AppColors.gold),
                                           SizedBox(width: 4),
                                           Text('Tap to jump to conversation',
                                               style: TextStyle(
-                                                  fontSize: 11,
+                                                  fontSize: 12,
                                                   color: AppColors.gold)),
                                         ],
                                       ),
@@ -213,7 +213,7 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
                               ),
                               if (!notif.isRead) ...<Widget>[
                                 IconButton(
-                                  icon: const Icon(Icons.check,
+                                  icon: Icon(Icons.check,
                                       size: 16, color: AppColors.gold),
                                   tooltip: 'Mark read',
                                   onPressed: () => widget.onMarkRead(notif.id),
@@ -616,22 +616,22 @@ class NotificationsSettingsTab extends StatelessWidget {
                     const Text('Server-Specific Notification Overrides',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 6),
-                    const Text(
+                    Text(
                       'Customize alert behavior for individual Discord servers without affecting global settings.',
                       style: AppTypography.body13Secondary,
                     ),
                     const SizedBox(height: 14),
                     if (guilds.isEmpty) ...[
-                      const Text('No connected servers found.',
+                      Text('No connected servers found.',
                           style: AppTypography.mutedText),
                     ] else ...[
                       DropdownButtonFormField<String>(
                         initialValue: selectedGuildId,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: 'Select Discord Server',
                           prefixIcon: Icon(Icons.dns, color: AppColors.gold),
                         ),
-                        dropdownColor: AppColors.darkSurface,
+                        dropdownColor: AppColors.surface,
                         items: guilds
                             .map((g) => DropdownMenuItem(
                                   value: g.id,
@@ -711,7 +711,7 @@ class NotificationsSettingsTab extends StatelessWidget {
                     const Text('Category Subscriptions',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 6),
-                    const Text(
+                    Text(
                       'Enable or disable notification categories across the entire application.',
                       style: AppTypography.body13Secondary,
                     ),
@@ -761,7 +761,7 @@ class NotificationsSettingsTab extends StatelessWidget {
                       onChanged: onQuietHoursChanged,
                     ),
                     ListTile(
-                      leading: const Icon(Icons.bedtime_outlined,
+                      leading: Icon(Icons.bedtime_outlined,
                           color: AppColors.gold),
                       title: const Text('Quiet hours start'),
                       trailing: TextButton(
@@ -773,7 +773,7 @@ class NotificationsSettingsTab extends StatelessWidget {
                       ),
                     ),
                     ListTile(
-                      leading: const Icon(Icons.wb_sunny_outlined,
+                      leading: Icon(Icons.wb_sunny_outlined,
                           color: AppColors.gold),
                       title: const Text('Quiet hours end'),
                       trailing: TextButton(
@@ -790,7 +790,7 @@ class NotificationsSettingsTab extends StatelessWidget {
               const SizedBox(height: 24),
               Row(
                 children: <Widget>[
-                  const Icon(Icons.cloud_done_outlined,
+                  Icon(Icons.cloud_done_outlined,
                       size: 16, color: AppColors.gold),
                   const SizedBox(width: 8),
                   Expanded(
@@ -913,7 +913,7 @@ class NotificationsAdvancedTab extends StatelessWidget {
                       children: <Widget>[
                         Row(
                           children: <Widget>[
-                            const Icon(Icons.mark_email_unread_outlined,
+                            Icon(Icons.mark_email_unread_outlined,
                                 color: AppColors.gold),
                             const SizedBox(width: 10),
                             Text(
@@ -1019,7 +1019,7 @@ class NotificationsAdvancedTab extends StatelessWidget {
                       children: <Widget>[
                         Row(
                           children: <Widget>[
-                            const Icon(Icons.health_and_safety_outlined,
+                            Icon(Icons.health_and_safety_outlined,
                                 color: AppColors.jade),
                             const SizedBox(width: 10),
                             const Text('Push diagnostics',
