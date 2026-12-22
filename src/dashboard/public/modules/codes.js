@@ -1065,7 +1065,7 @@ async function loadData(signal) {
 
   try {
     const [codesRes, statsRes] = await Promise.all([
-      fetchJson('/api/codes?status=all', { signal }),
+      fetchJson('/api/codes?status=all&limit=5000', { signal }),
       fetchJson('/api/codes/stats', { signal })
     ]);
     if (signal?.aborted) return;
@@ -1098,7 +1098,7 @@ async function loadData(signal) {
       await mergeLocalUsedOnLogin(signal);
       if (signal?.aborted) return;
       const [refreshedCodes, refreshedStats] = await Promise.all([
-        fetchJson('/api/codes?status=all', { signal }),
+        fetchJson('/api/codes?status=all&limit=5000', { signal }),
         fetchJson('/api/codes/stats', { signal })
       ]);
       if (signal?.aborted) return;

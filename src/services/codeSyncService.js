@@ -89,6 +89,9 @@ export function validateCodesPayload(payload) {
   if (!Array.isArray(payload.active) || !Array.isArray(payload.expired)) {
     return { valid: false, reason: 'Payload missing active[] or expired[] arrays' };
   }
+  if (payload.active.length + payload.expired.length > MAX_CODES_ENTRIES) {
+    return { valid: false, reason: 'Payload has too many entries' };
+  }
 
   const active = [];
   const activeSeen = new Set();
@@ -236,6 +239,35 @@ function recordSyncFailureState(db, { now, error }) {
 }
 
 const MAX_CODES_BODY_CHARS = 2 * 1024 * 1024;
+export const MAX_CODES_ENTRIES = 10000;
+
+// Reads a response body under the same deadline, stopping as soon as the
+// size cap is passed instead of buffering an unbounded body first.
+async function readBodyCapped(response) {
+  const declared = Number(response.headers?.get?.('content-length'));
+  if (Number.isFinite(declared) && declared > MAX_CODES_BODY_CHARS) {
+    throw new Error('Codes response is too large');
+  }
+  if (response.body && typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader();
+    const dec = new TextDecoder();
+    let text = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += dec.decode(value, { stream: true });
+      if (text.length > MAX_CODES_BODY_CHARS) {
+        try { await reader.cancel(); } catch {}
+        throw new Error('Codes response is too large');
+      }
+    }
+    text += dec.decode();
+    return text;
+  }
+  const body = await response.text();
+  if (body.length > MAX_CODES_BODY_CHARS) throw new Error('Codes response is too large');
+  return body;
+}
 
 async function fetchCodesWithTimeout({ fetchImpl, url, headers, timeoutMs }) {
   const controller = new AbortController();
@@ -249,9 +281,9 @@ async function fetchCodesWithTimeout({ fetchImpl, url, headers, timeoutMs }) {
       headers,
       signal: controller.signal
     });
-    // Read here, so that the time limit also covers a slow body.
-    const body = response.status === 200 ? await response.text() : '';
-    if (body.length > MAX_CODES_BODY_CHARS) throw new Error('Codes response is too large');
+    // Read here, while the timer is still running, so a slow-drip body is
+    // covered by the same timeout as the headers.
+    const body = response.status === 200 ? await readBodyCapped(response) : '';
     return { response, body };
   } finally {
     clearTimeout(timer);

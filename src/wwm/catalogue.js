@@ -115,11 +115,20 @@ export function buildCatalogueIndex({ dict = null, rows = [] } = {}) {
   return { types, version: dict?.version ?? null };
 }
 
+// Scan-learned names stay private until this many different accounts
+// reported the same id+name (official/static entries are trusted at once).
+export const CATALOGUE_SCAN_TRUST_THRESHOLD = 3;
+
 function entryOut(e) {
   return {
     type: e.type, name: e.name, officialId: e.officialId, iconUrl: e.iconUrl,
-    source: e.source, trusted: Boolean(e.trusted), aliases: [...e.aliases].filter((a) => a !== e.name).sort(),
+    source: e.source, trusted: Boolean(e.trusted), seenCount: e.seenCount || 0,
+    aliases: [...e.aliases].filter((a) => a !== e.name).sort(),
   };
+}
+
+function isPubliclyVisible(e) {
+  return e.source !== 'scan' || (e.seenCount || 0) >= CATALOGUE_SCAN_TRUST_THRESHOLD;
 }
 
 export function resolveInIndex(index, type, value) {
@@ -133,7 +142,9 @@ export function resolveInIndex(index, type, value) {
 export function listInIndex(index, type) {
   const bucket = index?.types?.[type];
   if (!bucket) return [];
-  return [...new Set(bucket.byKey.values())].map(entryOut).sort((a, b) => a.name.localeCompare(b.name));
+  return [...new Set(bucket.byKey.values())]
+    .filter(isPubliclyVisible)
+    .map(entryOut).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 // Official spelling for a user's pick when the official dictionary or the
@@ -193,7 +204,10 @@ export function createWwmCatalogue(options = {}) {
   // `result` the validated DPS-site result. Martial arts pair with
   // kongfuMain/kongfuSub by position; inner ways pair with passiveSlots by
   // position when both lists have the same length.
-  async function recordScan(data, result) {
+  async function recordScan(data, result, reporterId = null) {
+    const reporter = reporterId && typeof reporterId === 'object'
+      ? (reporterId.userId || reporterId.reporterId || null)
+      : reporterId;
     const idx = await getIndex();
     const seen = [];
     const martialIds = [data?.kongfuMain, data?.kongfuSub];
@@ -219,7 +233,7 @@ export function createWwmCatalogue(options = {}) {
       const safeId = id && (!byId || byId === byName) ? id : null;
       const isNew = !byName || (safeId && !byName.officialId);
       try {
-        await db.upsertCatalogue({ type: s.type, nameKey: nameKey(name), name: byName ? byName.name : name, officialId: safeId, source: 'scan', seenAt: nowMs });
+        await db.upsertCatalogue({ type: s.type, nameKey: nameKey(name), name: byName ? byName.name : name, officialId: safeId, source: 'scan', seenAt: nowMs, reporterId: reporter });
         if (isNew) added.push({ type: s.type, name: byName ? byName.name : name, officialId: safeId });
       } catch { /* best-effort: never fail a scan on catalogue writes */ }
     }

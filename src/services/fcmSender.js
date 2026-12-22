@@ -7,23 +7,45 @@ const SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 
 let cachedToken = { value: null, expiresAt: 0 };
 let warnedUnconfigured = false;
+let cachedSa = { key: null, sa: null };
+
+function serviceAccountCacheKey(raw, env) {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('{')) return `json:${crypto.createHash('sha256').update(trimmed).digest('hex')}:${env.FCM_PROJECT_ID || ''}`;
+  try {
+    const st = fs.statSync(trimmed);
+    return `file:${trimmed}:${st.mtimeMs}:${st.size}:${env.FCM_PROJECT_ID || ''}`;
+  } catch {
+    return `file:${trimmed}:${env.FCM_PROJECT_ID || ''}`;
+  }
+}
 
 export function loadServiceAccount(env = process.env) {
   const raw = env.FCM_SERVICE_ACCOUNT_JSON;
   if (!raw || typeof raw !== 'string' || !raw.trim()) return null;
+  const key = serviceAccountCacheKey(raw, env);
+  if (cachedSa.key === key) return cachedSa.sa;
+  let sa = null;
   try {
     const text = raw.trim().startsWith('{') ? raw : fs.readFileSync(raw, 'utf8');
-    const sa = JSON.parse(text);
-    if (!sa.client_email || !sa.private_key) return null;
-    if (env.FCM_PROJECT_ID) sa.project_id = env.FCM_PROJECT_ID;
-    return sa;
+    const parsed = JSON.parse(text);
+    if (parsed.client_email && parsed.private_key) {
+      sa = parsed;
+      if (env.FCM_PROJECT_ID) sa.project_id = env.FCM_PROJECT_ID;
+    }
   } catch (err) {
     if (!warnedUnconfigured) {
       warnedUnconfigured = true;
       console.warn('[FCM] FCM_SERVICE_ACCOUNT_JSON unreadable:', err.message);
     }
-    return null;
+    sa = null;
   }
+  cachedSa = { key, sa };
+  return sa;
+}
+
+export function resetServiceAccountCache() {
+  cachedSa = { key: null, sa: null };
 }
 
 export function isFcmConfigured(env = process.env) {
@@ -83,6 +105,7 @@ async function requestAccessToken(sa, { fetchImpl = fetch, nowMs = Date.now() } 
 
 export function resetFcmTokenCache() {
   cachedToken = { value: null, expiresAt: 0 };
+  cachedSa = { key: null, sa: null };
 }
 
 /** hidden: the user turned previews off, so the lock screen shows no content. */
@@ -131,7 +154,15 @@ export function buildPushBody({ token, title, message, hidden = false, data = {}
 }
 
 
-export async function sendFcmPush({ token, title, message, hidden = false, data = {} }, { env = process.env, fetchImpl = fetch, nowMs = Date.now() } = {}) {
+const RETRY_DELAYS_MS = [250, 750];
+function sleepMs(ms) {
+  return new Promise((resolve) => { const t = setTimeout(resolve, ms); t.unref?.(); });
+}
+function isRetryableStatus(status) {
+  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+}
+
+export async function sendFcmPush({ token, title, message, hidden = false, data = {} }, { env = process.env, fetchImpl = fetch, nowMs = Date.now(), retryDelaysMs = RETRY_DELAYS_MS } = {}) {
   const sa = loadServiceAccount(env);
   if (!sa || !sa.project_id) {
     if (!warnedUnconfigured) {
@@ -143,21 +174,30 @@ export async function sendFcmPush({ token, title, message, hidden = false, data 
   try {
     const accessToken = await getAccessToken(sa, { fetchImpl, nowMs });
     const url = FCM_URL.replace('%s', sa.project_id);
-    const res = await fetchImpl(url, {
+    const init = {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
       signal: AbortSignal.timeout(FCM_TIMEOUT_MS),
       body: JSON.stringify(buildPushBody({ token, title, message, hidden, data }))
-    });
-    if (res.ok) return { ok: true };
-    let errJson = null;
-    try { errJson = await res.json(); } catch {}
-    const status = errJson?.error?.status || '';
-    const errBody = JSON.stringify(errJson?.error || {});
-    const invalid = status === 'UNREGISTERED'
-      || /UNREGISTERED|registration-token-not-registered|not a valid FCM registration token|invalid.*registration/i.test(errBody);
-    if (invalid) return { ok: false, reason: 'unregistered', invalid: true };
-    return { ok: false, reason: `http_${res.status}` };
+    };
+    const attempts = (Array.isArray(retryDelaysMs) ? retryDelaysMs : []).length + 1;
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      if (attempt > 0) await sleepMs(retryDelaysMs[attempt - 1] + Math.random() * 100);
+      const res = await fetchImpl(url, init);
+      if (res.ok) return { ok: true };
+      let errJson = null;
+      try { errJson = await res.json(); } catch {}
+      const status = errJson?.error?.status || '';
+      const errBody = JSON.stringify(errJson?.error || {});
+      // Only an answer about this token makes it invalid. A wrong project or key
+      // also gives 404 or a sender mismatch and must not delete everyone's tokens.
+      const invalid = status === 'UNREGISTERED'
+        || /UNREGISTERED|registration-token-not-registered|not a valid FCM registration token|invalid.*registration/i.test(errBody);
+      if (invalid) return { ok: false, reason: 'unregistered', invalid: true };
+      if (isRetryableStatus(res.status) && attempt < attempts - 1) continue;
+      return { ok: false, reason: `http_${res.status}` };
+    }
+    return { ok: false, reason: 'http_5xx' };
   } catch (err) {
     return { ok: false, reason: err.message };
   }

@@ -14,6 +14,7 @@ import { createWwmCatalogue, resolveInIndex, wwmCatalogue } from './catalogue.js
 export const REPO_URL = 'https://github.com/greydust/where-builds-meet';
 export const SNAPSHOT_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
 export const SNAPSHOT_KEEP_NEWEST = 50;
+export const MAX_BUILDS_PER_USER = 300;
 export const MAX_LABEL_LENGTH = 120;
 export const CUSTOM_BUILD_LABEL = 'Custom build';
 
@@ -241,15 +242,28 @@ export function validateResult(raw) {
   };
 }
 
+const SECRET_KEY_RE = /^((access|refresh|auth|session|id|api|client|my)_?)?(token|secret|password|passwd)(_?(id|key))?$/i;
+
+// Deep copy dropping credential-shaped keys at every level, not just the
+// top: nested equip objects must never persist (or echo back) tokens.
+export function scrubSecrets(value, depth = 0) {
+  if (depth > 30 || value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((v) => scrubSecrets(v, depth + 1));
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (SECRET_KEY_RE.test(k)) continue;
+    out[k] = scrubSecrets(v, depth + 1);
+  }
+  return out;
+}
+
 export function unwrapRoleInfo(roleInfo) {
   if (!isObj(roleInfo)) bad('roleInfo must be an object');
   let data = roleInfo;
   if (isObj(roleInfo.data) && (roleInfo.data.wearEquipsDetailed || roleInfo.data.wearEquips || roleInfo.data.kongfuMain !== undefined)) data = roleInfo.data;
   if (!isObj(data.wearEquipsDetailed)) bad('roleInfo must contain wearEquipsDetailed');
   // Never persist credentials if a caller sends them by mistake.
-  const copy = { ...data };
-  delete copy.access_token; delete copy.accessToken; delete copy.token;
-  return copy;
+  return scrubSecrets(data);
 }
 
 // ── Site recipe ──────────────────────────────────────────────────────────────
@@ -264,6 +278,14 @@ function loadFileRecipe() {
   return fileRecipeCache;
 }
 
+// The address comes from the server's own settings; it only has to be https.
+export function isAllowedRecipeUrl(raw) {
+  try {
+    const u = new URL(String(raw || ''));
+    return u.protocol === 'https:';
+  } catch { return false; }
+}
+
 export function createRecipeLoader(options = {}) {
   const recipeUrl = options.recipeUrl ?? process.env.WWM_SITE_RECIPE_URL ?? null;
   const fetchFn = options.fetchFn || globalThis.fetch;
@@ -273,7 +295,7 @@ export function createRecipeLoader(options = {}) {
   let cached = null; let cachedAt = 0; let inflight = null;
   return async function getSiteRecipe() {
     const fileRecipe = loadFileRecipe();
-    if (!recipeUrl || typeof fetchFn !== 'function') return fileRecipe;
+    if (!recipeUrl || typeof fetchFn !== 'function' || !isAllowedRecipeUrl(recipeUrl)) return fileRecipe;
     if (cached && nowFn() - cachedAt < cacheMs) return cached;
     if (!inflight) {
       inflight = (async () => {
@@ -282,7 +304,14 @@ export function createRecipeLoader(options = {}) {
         try {
           const res = await fetchFn(recipeUrl, { signal: ctrl.signal });
           if (!res || res.ok === false) throw new Error('recipe fetch failed');
-          const parsed = typeof res.json === 'function' ? await res.json() : JSON.parse(await res.text());
+          let parsed;
+          if (typeof res.text === 'function') {
+            const text = await res.text();
+            if (text.length > 1024 * 1024) throw new Error('recipe too large');
+            parsed = JSON.parse(text);
+          } else {
+            parsed = await res.json();
+          }
           if (!isObj(parsed) || !parsed.version || !parsed.url) throw new Error('invalid recipe');
           cached = parsed; cachedAt = nowFn();
           return parsed;
@@ -479,7 +508,7 @@ export function createWwmService(options = {}) {
     let existing = null;
     try { existing = await db.getBuildByFp(uid, buildFp); } catch { existing = null; }
     // Learn new names/ids first so this scan's card already uses them.
-    try { await catalogue.recordScan(data, valid); } catch { /* best-effort */ }
+    try { await catalogue.recordScan(data, valid, uid); } catch { /* best-effort */ }
     let idx = null; try { idx = await catalogue.getIndex(); } catch { idx = null; }
     const card = cardContentFor(valid, data, dict, idx);
     const gear = gearFromRole(data, dict);
@@ -489,12 +518,27 @@ export function createWwmService(options = {}) {
       rotation_name: valid.rotationName, path: valid.path, result_json: JSON.stringify(valid), calculated_at: valid.calculatedAt,
       card_json: JSON.stringify(card), detail_json: JSON.stringify(detail), bundle_sha: null, engine_ver: null,
     };
-    let buildId; const isNewBuild = !existing;
+    let buildId; let isNewBuild = !existing;
     if (existing) {
       buildId = existing.id;
       await db.updateBuild(uid, buildId, { ...cols, last_seen: nowMs, times_seen: (numOrNull(existing.times_seen) ?? 0) + 1 });
     } else {
-      buildId = await db.insertBuild(uid, { build_fp: buildFp, first_seen: nowMs, last_seen: nowMs, times_seen: 1, label: null, pinned: 0, matched_build_override: null, ...cols });
+      // Saved builds are never removed on their own; the person decides.
+      if (typeof db.countBuilds === 'function' && await db.countBuilds(uid) >= MAX_BUILDS_PER_USER) {
+        bad(`You have ${MAX_BUILDS_PER_USER} saved builds. Delete some you no longer need first.`);
+      }
+      try {
+        buildId = await db.insertBuild(uid, { build_fp: buildFp, first_seen: nowMs, last_seen: nowMs, times_seen: 1, label: null, pinned: 0, matched_build_override: null, ...cols });
+      } catch (err) {
+        // Concurrent same-fingerprint snapshot won the UNIQUE race: update
+        // that row instead of failing the request.
+        if (!/unique|constraint/i.test(String(err?.message || err))) throw err;
+        const raced = await db.getBuildByFp(uid, buildFp);
+        if (!raced) throw err;
+        isNewBuild = false;
+        buildId = raced.id;
+        await db.updateBuild(uid, buildId, { ...cols, last_seen: nowMs, times_seen: (numOrNull(raced.times_seen) ?? 0) + 1 });
+      }
     }
     try { await db.insertSnapshot(uid, { fetchedAt: nowMs, buildFp, rawJson: JSON.stringify(data) }); } catch { /* best-effort */ }
     try { await db.pruneSnapshots(uid, { cutoff: nowMs - SNAPSHOT_MAX_AGE_MS, keep: SNAPSHOT_KEEP_NEWEST }); } catch { /* best-effort */ }
@@ -510,7 +554,7 @@ export function createWwmService(options = {}) {
     return { build: found.card, builds: entries.sort((a, b) => a.card.rank - b.card.rank).map((e) => e.card), isNew: isNewBuild, isNewBuild, rank: found.card.rank };
   }
 
-  async function listBuilds(userId, sort = 'dps') {
+  async function listBuilds(userId, sort = 'dps', opts = {}) {
     const uid = userId == null ? '' : String(userId);
     const entries = await loadEntries(uid);
     const mode = VALID_SORTS.has(sort) ? sort : 'dps';
@@ -518,7 +562,16 @@ export function createWwmService(options = {}) {
     if (mode === 'recent') ordered.sort((a, b) => ((numOrNull(b.row.last_seen) ?? 0) - (numOrNull(a.row.last_seen) ?? 0)) || a.card.rank - b.card.rank);
     else if (mode === 'used') ordered.sort((a, b) => ((numOrNull(b.row.times_seen) ?? 0) - (numOrNull(a.row.times_seen) ?? 0)) || ((numOrNull(b.row.last_seen) ?? 0) - (numOrNull(a.row.last_seen) ?? 0)) || a.card.rank - b.card.rank);
     else ordered.sort((a, b) => a.card.rank - b.card.rank);
-    return { link: await readLink(uid), meta: await getMeta(), builds: ordered.map((e) => e.card) };
+    const total = ordered.length;
+    const rawLimit = Number(opts?.limit);
+    const rawOffset = Number(opts?.offset);
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.floor(rawLimit)) : null;
+    const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? Math.floor(rawOffset) : 0;
+    const page = limit === null ? ordered : ordered.slice(offset, offset + limit);
+    return {
+      link: await readLink(uid), meta: await getMeta(), builds: page.map((e) => e.card),
+      total, limit: limit ?? total, offset, hasMore: offset + page.length < total,
+    };
   }
 
   async function getBuild(userId, id) {
@@ -567,9 +620,7 @@ export function createWwmService(options = {}) {
     if (!snap) return null;
     const raw = parseJsonObj(snap.raw_json);
     if (!isObj(raw.wearEquipsDetailed)) return null;
-    const copy = { ...raw };
-    delete copy.access_token; delete copy.accessToken; delete copy.token;
-    return copy;
+    return scrubSecrets(raw);
   }
 
   async function updateBuild(userId, id, patch = {}) {

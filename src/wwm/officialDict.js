@@ -28,8 +28,12 @@ let lastAttemptAt = 0;
 let lastAttemptFailed = false;
 let lastError = null;
 
+export const MAX_OFFICIAL_DICT_CHARS = 10 * 1024 * 1024;
+
 export function decodeWwmDictionary(text) {
-  const reversed = String(text ?? '').trim().split('').reverse().join('');
+  const input = String(text ?? '');
+  if (input.length > MAX_OFFICIAL_DICT_CHARS) throw new Error('official dictionary response too large');
+  const reversed = input.trim().split('').reverse().join('');
   let b64 = '';
   for (let i = 0; i < reversed.length; i += 100) {
     const chunk = reversed.substring(i, i + 100);
@@ -99,7 +103,29 @@ async function fetchText(fetchImpl, url) {
       signal: controller.signal,
     });
     if (!res || !res.ok) throw new Error(`HTTP ${res?.status ?? 'error'} for ${url}`);
-    return await res.text();
+    const declared = Number(res.headers?.get?.('content-length'));
+    if (Number.isFinite(declared) && declared > MAX_OFFICIAL_DICT_CHARS) {
+      throw new Error(`response too large for ${url}`);
+    }
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let text = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        text += dec.decode(value, { stream: true });
+        if (text.length > MAX_OFFICIAL_DICT_CHARS) {
+          try { await reader.cancel(); } catch {}
+          throw new Error(`response too large for ${url}`);
+        }
+      }
+      text += dec.decode();
+      return text;
+    }
+    const text = await res.text();
+    if (text.length > MAX_OFFICIAL_DICT_CHARS) throw new Error(`response too large for ${url}`);
+    return text;
   } finally {
     clearTimeout(timer);
   }

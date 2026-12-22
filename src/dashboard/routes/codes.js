@@ -126,27 +126,47 @@ export function registerCodeRoutes(app, ctx = {}) {
         params.push(`%${escapeLike(queryStr.toLowerCase())}%`);
       }
 
+      // Optional pagination: ?limit=&offset= (defaults keep old clients'
+      // single-response shape, capped so the table cannot grow unboundedly
+      // in one response).
+      const rawLimit = Number.parseInt(String(req.query?.limit ?? ''), 10);
+      const limit = Number.isFinite(rawLimit) && rawLimit > 0
+        ? Math.min(5000, rawLimit)
+        : 1000;
+      const rawOffset = Number.parseInt(String(req.query?.offset ?? ''), 10);
+      const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? rawOffset : 0;
+
+      const countRow = db.prepare(
+        `SELECT COUNT(*) AS c FROM redeem_codes WHERE ${conditions.join(' AND ')}`
+      ).get(...params);
+      const total = Number(countRow?.c || 0);
+
       const sql = `
         SELECT code, status, added_at, verified_at, expires_at, expired_at, source, first_seen_at, last_synced_at
         FROM redeem_codes
         WHERE ${conditions.join(' AND ')}
         ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END, first_seen_at DESC, code ASC
+        LIMIT ? OFFSET ?
       `;
-      const rows = db.prepare(sql).all(...params);
+      const rows = db.prepare(sql).all(...params, limit, offset);
 
       const accountId = req.appUser ? String(req.appUser.discord_user_id) : null;
       const usageMap = new Map();
       const reportMap = new Map();
-      if (accountId) {
+      if (accountId && rows.length) {
+        // Only this page's codes: the caller's usage/report rows for codes
+        // not on the page are irrelevant to the response.
+        const pageCodes = rows.map((r) => r.code);
+        const placeholders = pageCodes.map(() => '?').join(',');
         const usageRows = db.prepare(
-          'SELECT code, state, marked_at, source FROM code_usage WHERE account_id = ?'
-        ).all(accountId);
+          `SELECT code, state, marked_at, source FROM code_usage WHERE account_id = ? AND code IN (${placeholders})`
+        ).all(accountId, ...pageCodes);
         for (const u of usageRows) {
           usageMap.set(u.code, u);
         }
         const reportRows = db.prepare(
-          'SELECT code, reason, reported_at FROM code_reports WHERE account_id = ?'
-        ).all(accountId);
+          `SELECT code, reason, reported_at FROM code_reports WHERE account_id = ? AND code IN (${placeholders})`
+        ).all(accountId, ...pageCodes);
         for (const r of reportRows) {
           reportMap.set(r.code, r);
         }
@@ -176,13 +196,32 @@ export function registerCodeRoutes(app, ctx = {}) {
       const body = {
         authenticated: Boolean(accountId),
         codes,
+        total,
+        limit,
+        offset,
+        hasMore: offset + rows.length < total,
         stale: Boolean(syncState?.stale),
         updatedAt: lastSuccessAt != null ? new Date(lastSuccessAt).toISOString() : null,
         lastAttemptAt: lastAttemptAt != null ? new Date(lastAttemptAt).toISOString() : null,
         attribution: { name: 'yar.gg', url: 'https://codes.yar.gg' }
       };
 
-      const etagHash = crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 24);
+      // ETag from sync state + the caller's usage/report version, not from
+      // hashing the whole response body on every poll.
+      let usageVersion = 'anon';
+      if (accountId) {
+        const uv = db.prepare(
+          `SELECT
+             (SELECT COUNT(*) FROM code_usage WHERE account_id = ?) AS uc,
+             (SELECT COALESCE(MAX(marked_at), 0) FROM code_usage WHERE account_id = ?) AS um,
+             (SELECT COUNT(*) FROM code_reports WHERE account_id = ?) AS rc,
+             (SELECT COALESCE(MAX(reported_at), 0) FROM code_reports WHERE account_id = ?) AS rm`
+        ).get(accountId, accountId, accountId, accountId);
+        usageVersion = `${uv?.uc || 0}:${uv?.um || 0}:${uv?.rc || 0}:${uv?.rm || 0}`;
+      }
+      const etagHash = crypto.createHash('sha256')
+        .update(`${syncState?.payload_hash || ''}|${body.stale}|${body.updatedAt || ''}|${total}|${statusParam}|${queryStr}|${limit}|${offset}|${usageVersion}`)
+        .digest('hex').slice(0, 24);
       const etag = `W/"${etagHash}"`;
 
       res.setHeader('ETag', etag);
@@ -327,35 +366,43 @@ export function registerCodeRoutes(app, ctx = {}) {
       // A report is recorded in code_reports (one row per account+code, latest
       // reason wins). code_usage is only flipped to reported_expired when the
       // player has not already marked the code used - a 'used' row stays.
-      db.prepare(`
-        INSERT INTO code_reports (account_id, code, reason, source, reported_at)
-        VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(account_id, code) DO UPDATE SET
-          reason = excluded.reason,
-          source = excluded.source,
-          reported_at = excluded.reported_at
-      `).run(accountId, found.code, reason, source, now);
-      safeMarkDirty(markDirty, 'code_reports');
-
-      const usageRow = db.prepare(
-        'SELECT state, marked_at FROM code_usage WHERE account_id = ? AND code = ?'
-      ).get(accountId, found.code);
-
-      let state = 'used';
-      let markedAt = usageRow ? Number(usageRow.marked_at) : now;
-      if (usageRow?.state !== 'used') {
+      // Both writes go in one transaction so a crash cannot leave a report
+      // without its usage flag.
+      const writeReport = () => {
         db.prepare(`
-          INSERT INTO code_usage (account_id, code, state, marked_at, source)
-          VALUES (?, ?, 'reported_expired', ?, ?)
+          INSERT INTO code_reports (account_id, code, reason, source, reported_at)
+          VALUES (?, ?, ?, ?, ?)
           ON CONFLICT(account_id, code) DO UPDATE SET
-            state = 'reported_expired',
-            marked_at = excluded.marked_at,
-            source = excluded.source
-        `).run(accountId, found.code, now, source);
-        state = 'reported_expired';
-        markedAt = now;
-        safeMarkDirty(markDirty, 'code_usage');
-      }
+            reason = excluded.reason,
+            source = excluded.source,
+            reported_at = excluded.reported_at
+        `).run(accountId, found.code, reason, source, now);
+
+        const usageRow = db.prepare(
+          'SELECT state, marked_at FROM code_usage WHERE account_id = ? AND code = ?'
+        ).get(accountId, found.code);
+
+        let state = 'used';
+        let markedAt = usageRow ? Number(usageRow.marked_at) : now;
+        if (usageRow?.state !== 'used') {
+          db.prepare(`
+            INSERT INTO code_usage (account_id, code, state, marked_at, source)
+            VALUES (?, ?, 'reported_expired', ?, ?)
+            ON CONFLICT(account_id, code) DO UPDATE SET
+              state = 'reported_expired',
+              marked_at = excluded.marked_at,
+              source = excluded.source
+          `).run(accountId, found.code, now, source);
+          state = 'reported_expired';
+          markedAt = now;
+        }
+        return { state, markedAt };
+      };
+      const { state, markedAt } = typeof db.transaction === 'function'
+        ? db.transaction(writeReport)()
+        : writeReport();
+      safeMarkDirty(markDirty, 'code_reports');
+      safeMarkDirty(markDirty, 'code_usage');
 
       pruneReportMap(now);
       reportLastAt.set(accountId, now);

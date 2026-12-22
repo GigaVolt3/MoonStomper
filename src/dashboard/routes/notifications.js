@@ -8,7 +8,8 @@ import {
   DEFAULT_SERVER_NOTIFICATION_POLICY,
   DEFAULT_JOINING_POLICY,
   normalizeSettingsInput,
-  mergeSettings
+  mergeSettings,
+  validateQuietHours
 } from '../../services/notificationDefaults.js';
 import { createNotificationEngine } from '../../services/notificationEngine.js';
 import { PermissionFlagsBits } from '../../utils/discordConstants.js';
@@ -37,12 +38,41 @@ export function registerNotificationRoutes(app, deps) {
 
   const guildAuth = requireGuildAccess || requireAuth;
 
+  // Personal preferences for one server: any member of it, not only its admins.
+  async function requireServerMember(req, res, next) {
+    const guildId = String(req.params.guildId || '');
+    const user = req.user || {};
+    if (user.role === 'owner') return next();
+    if ([...(user.sharedGuilds || []), ...(user.managedGuilds || [])].map(String).includes(guildId)) return next();
+    const guild = deps.getClientInstance?.()?.guilds?.cache?.get?.(guildId);
+    const userId = String(user.userId || '');
+    const member = guild && userId
+      ? guild.members?.cache?.get?.(userId) || await guild.members?.fetch?.(userId).catch(() => null)
+      : null;
+    if (member) return next();
+    return res.status(403).json({ error: 'You are not a member of this server.' });
+  }
+
   // --- Discovery join helpers -------------------------------------------------
   // Bot-add requires the user's stored Discord OAuth token (guilds.join
   // scope, saved encrypted at login). Returns null when unavailable (user
   // has not re-logged in since the scope was added) — callers then fall
   // back to a single-use invite link, which always works.
-  async function getStoredDiscordAccessToken(userId) {
+  const discordRefreshInflight = new Map();
+
+  function getStoredDiscordAccessToken(userId) {
+    const key = String(userId);
+    let pending = discordRefreshInflight.get(key);
+    if (!pending) {
+      pending = loadStoredDiscordAccessToken(userId).finally(() => {
+        discordRefreshInflight.delete(key);
+      });
+      discordRefreshInflight.set(key, pending);
+    }
+    return pending;
+  }
+
+  async function loadStoredDiscordAccessToken(userId) {
     try {
       const row = await memoryGet(
         'SELECT access_token_enc, refresh_token_enc, expires_at FROM user_discord_tokens WHERE user_id = ?',
@@ -68,16 +98,32 @@ export function registerNotificationRoutes(app, deps) {
           if (resp.ok) {
             const tokenData = await resp.json();
             accessToken = tokenData.access_token;
-            await memoryRun(
-              `UPDATE user_discord_tokens SET access_token_enc = ?, refresh_token_enc = ?, expires_at = ?, updated_at = ? WHERE user_id = ?`,
+            // Conditional on the refresh token we presented: if another
+            // refresh already rotated it, do not clobber the newer row.
+            const upd = await memoryRun(
+              `UPDATE user_discord_tokens SET access_token_enc = ?, refresh_token_enc = ?, expires_at = ?, updated_at = ?
+               WHERE user_id = ? AND refresh_token_enc = ?`,
               [
                 encryptApiKey(tokenData.access_token),
                 tokenData.refresh_token ? encryptApiKey(tokenData.refresh_token) : row.refresh_token_enc,
                 Date.now() + ((Number(tokenData.expires_in) || 0) * 1000),
                 Date.now(),
-                userId
+                userId,
+                row.refresh_token_enc
               ]
             );
+            if (upd && Number(upd.changes ?? upd.rowsAffected ?? 1) === 0) {
+              const fresh = await memoryGet(
+                'SELECT access_token_enc, expires_at FROM user_discord_tokens WHERE user_id = ?',
+                [userId]
+              );
+              if (fresh?.access_token_enc) {
+                const freshToken = decryptApiKey(fresh.access_token_enc);
+                if (freshToken && (!fresh.expires_at || Number(fresh.expires_at) > Date.now())) {
+                  accessToken = freshToken;
+                }
+              }
+            }
           } else if (row.expires_at && Number(row.expires_at) < Date.now()) {
             return null;
           }
@@ -267,6 +313,10 @@ export function registerNotificationRoutes(app, deps) {
       if (!allowedPositions.includes(merged.position)) {
         merged.position = 'bottom-right';
       }
+      const quietError = validateQuietHours(merged.smartRules?.quietHours);
+      if (quietError) {
+        return res.status(400).json({ success: false, error: quietError, code: 'VALIDATION_FAILED' });
+      }
 
       const now = Date.now();
       const settingsStr = JSON.stringify(merged);
@@ -322,7 +372,7 @@ export function registerNotificationRoutes(app, deps) {
   });
 
 
-  app.get('/api/guild/:guildId/notifications/preferences', requireAuth, async (req, res) => {
+  app.get('/api/guild/:guildId/notifications/preferences', requireAuth, requireServerMember, async (req, res) => {
     try {
       const { guildId } = req.params;
       const userId = req.user.userId;
@@ -376,8 +426,8 @@ export function registerNotificationRoutes(app, deps) {
     }
   };
 
-  app.post('/api/guild/:guildId/notifications/preferences', requireAuth, handleSaveServerPreferences);
-  safePut('/api/guild/:guildId/notifications/preferences', requireAuth, handleSaveServerPreferences);
+  app.post('/api/guild/:guildId/notifications/preferences', requireAuth, requireServerMember, handleSaveServerPreferences);
+  safePut('/api/guild/:guildId/notifications/preferences', requireAuth, requireServerMember, handleSaveServerPreferences);
 
 
   app.get('/api/guild/:guildId/notifications/policy', guildAuth, async (req, res) => {

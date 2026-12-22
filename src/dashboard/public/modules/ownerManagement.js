@@ -1235,7 +1235,7 @@ window.downloadDatabaseBackup = async function() {
   });
   if (!ok) return;
   try {
-    const res = await fetch('/api/bot/control/download-backup', { method: 'POST' });
+    const res = await fetch('/api/bot/control/download-backup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const blob = await res.blob();
     const disposition = res.headers.get('content-disposition') || '';
@@ -1296,7 +1296,7 @@ window.confirmUpdate = async function() {
     confirmLabel: 'Sync & update',
     danger: true,
   }))) return;
-  botControl('update-bot');
+  botControl('update-bot', { confirm: true });
 };
 
 window.bumpWebCacheVersion = async function() {
@@ -1477,7 +1477,7 @@ window.triggerGithubRestore = async function() {
   toast('Restoring database from GitHub...', 'info');
   const res = await api('/api/bot/control/github-restore', {
     method: 'POST',
-    body: JSON.stringify({ action: 'github-restore' })
+    body: JSON.stringify({ action: 'github-restore', confirm: true })
   });
   if (res && res.success) {
     toast(res.message || 'Database restored successfully', 'success');

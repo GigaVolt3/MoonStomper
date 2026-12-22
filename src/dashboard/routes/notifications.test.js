@@ -564,6 +564,14 @@ describe('Notification API & Settings', () => {
   });
 
   describe('Per-Server Notification Preferences & Administrative Policies', () => {
+    it('lets every member of a server set their own preferences, but no outsider', async () => {
+      const path = '/api/guild/guild-elsewhere/notifications/preferences';
+      const outsider = await invoke('get', path, { headers: { authorization: `Bearer ${sign({ role: 'user', sharedGuilds: [], managedGuilds: [] })}` } });
+      expect(outsider.statusCode).toBe(403);
+      const member = await invoke('get', path, { headers: { authorization: `Bearer ${sign({ role: 'user', sharedGuilds: ['guild-elsewhere'], managedGuilds: [] })}` } });
+      expect(member.statusCode).toBe(200);
+    });
+
     it('manages per-server user notification preferences', async () => {
 
       const defRes = await invoke('get', '/api/guild/guild-123/notifications/preferences');

@@ -25,10 +25,13 @@ function memoryDb() {
     async upsertCatalogue(e) {
       const k = `${e.type}|${e.nameKey}`;
       const prev = rows.get(k);
+      const reporters = new Set(prev?.reporters || []);
+      if (e.reporterId) reporters.add(String(e.reporterId));
       rows.set(k, {
         type: e.type, name_key: e.nameKey, name: e.name, official_id: e.officialId ?? prev?.official_id ?? null,
         icon_url: e.iconUrl ?? prev?.icon_url ?? null, source: 'scan', aliases_json: null,
-        seen_count: (prev?.seen_count || 0) + 1,
+        reporters,
+        seen_count: e.reporterId ? reporters.size : (prev?.seen_count || 0) + 1,
       });
     },
   };
@@ -80,11 +83,21 @@ describe('catalogue scans', () => {
       martialArts: ['Trialedge Spear', 'Strategic Sword'],
       innerWays: [{ name: 'Wild New Way', tier: 'T1' }, { name: 'Inner 83', tier: null }, { name: 'Evasive Charge', tier: 'T2' }],
     };
-    const { added } = await cat.recordScan(data, result);
+    const { added } = await cat.recordScan(data, result, 'scan-user-1');
     expect(added.map((a) => a.name).sort()).toEqual(['Trialedge Spear', 'Wild New Way']);
     expect([...db.rows.values()].map((r) => r.name).sort()).toEqual(['Trialedge Spear', 'Wild New Way']);
     expect(await cat.resolve('martial_art', 20204)).toMatchObject({ name: 'Trialedge Spear', officialId: '20204', source: 'scan' });
     expect(await cat.resolve('inner_way', 'wild new way')).toMatchObject({ name: 'Wild New Way', officialId: '751' });
+    // One account's scan name stays private: not listed for everyone yet.
+    expect(await cat.listNames('martial_art')).not.toContain('Trialedge Spear');
+    // Two more different accounts reporting the same name make it public;
+    // a repeat from the same account does not count.
+    await cat.recordScan(data, result, 'scan-user-1');
+    await cat.recordScan(data, result, 'scan-user-2');
+    cat.invalidate();
+    expect(await cat.listNames('martial_art')).not.toContain('Trialedge Spear');
+    await cat.recordScan(data, result, 'scan-user-3');
+    cat.invalidate();
     expect(await cat.listNames('martial_art')).toContain('Trialedge Spear');
 
     // A second identical scan adds nothing new and notifies nobody.

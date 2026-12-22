@@ -249,12 +249,17 @@ describe('site recipe loader', () => {
   });
   it('remote override wins and caches; falls back to file on error', async () => {
     let calls = 0;
-    const remote = { version: '9', url: 'https://example.test/x' };
-    const loader = createRecipeLoader({ recipeUrl: 'https://example.test/r.json', fetchFn: async () => { calls++; return { ok: true, json: async () => remote }; } });
+    const remote = { version: '9', url: 'https://greydust.github.io/x' };
+    const loader = createRecipeLoader({ recipeUrl: 'https://greydust.github.io/r.json', fetchFn: async () => { calls++; return { ok: true, json: async () => remote }; } });
     expect(await loader()).toEqual(remote);
     expect(await loader()).toEqual(remote);
     expect(calls).toBe(1);
-    const badLoader = createRecipeLoader({ recipeUrl: 'https://example.test/r.json', fetchFn: async () => { throw new Error('down'); } });
+    const badLoader = createRecipeLoader({ recipeUrl: 'https://greydust.github.io/r.json', fetchFn: async () => { throw new Error('down'); } });
+    // Only https addresses are fetched; otherwise the file recipe is used.
+    let evilCalls = 0;
+    const evilLoader = createRecipeLoader({ recipeUrl: 'http://169.254.169.254/r.json', fetchFn: async () => { evilCalls++; return { ok: true, json: async () => remote }; } });
+    expect((await evilLoader()).url).toContain('greydust.github.io');
+    expect(evilCalls).toBe(0);
     const fb = await badLoader();
     expect(fb.url).toContain('greydust.github.io');
   });

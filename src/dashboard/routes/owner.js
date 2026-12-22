@@ -19,6 +19,33 @@ import { flushAllBeforeExit } from '../../utils/shutdown.js';
 
 
 
+// Additive audit table for destructive owner actions (who/what/when).
+export async function ensureOwnerAuditTable(memoryRun) {
+  await memoryRun(
+    `CREATE TABLE IF NOT EXISTS owner_audit_log (
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       actor TEXT, action TEXT, target TEXT, detail TEXT, created_at INTEGER NOT NULL
+     )`
+  );
+}
+
+export async function writeOwnerAuditLog(memoryRun, { actor = 'owner', action, target = null, detail = null } = {}) {
+  if (typeof memoryRun !== 'function') return;
+  try {
+    await ensureOwnerAuditTable(memoryRun);
+    await memoryRun(
+      'INSERT INTO owner_audit_log (actor, action, target, detail, created_at) VALUES (?, ?, ?, ?, ?)',
+      [String(actor || 'owner').slice(0, 128), String(action || '').slice(0, 64),
+       target == null ? null : String(target).slice(0, 256),
+       detail == null ? null : String(detail).slice(0, 500), Date.now()]
+    );
+  } catch {}
+}
+
+function auditActor(req) {
+  return req?.user?.userId || req?.user?.id || req?.user?.username || 'owner';
+}
+
 export function registerOwnerRoutes(app, ctx) {
   const {
     requireAuth,
@@ -51,6 +78,15 @@ export function registerOwnerRoutes(app, ctx) {
 
   app.post('/api/bot/control/:action', requireOwner, async (req, res) => {
     const { action } = req.params;
+    const auditAction = (name, target = null, detail = null) =>
+      writeOwnerAuditLog(memoryRun, { actor: auditActor(req), action: name, target, detail });
+    const requireConfirm = () => {
+      if (req.body?.confirm !== true) {
+        res.status(400).json({ error: 'Confirmation required: send { "confirm": true } for this action.' });
+        return false;
+      }
+      return true;
+    };
     try {
       if (action === 'restart') {
         if (!withOpLock('restart')) return res.status(409).json({ error: 'A restart is already in progress.' });
@@ -65,6 +101,8 @@ export function registerOwnerRoutes(app, ctx) {
         return;
       }
       if (action === 'update-bot') {
+        if (!requireConfirm()) return;
+        await auditAction('update-bot');
         if (!withOpLock('update-bot')) return res.status(409).json({ error: 'An update is already in progress.' });
         console.log('[Dashboard] Administrator requested bot update. Pulling from Git...');
         const cwd = process.cwd();
@@ -113,7 +151,8 @@ export function registerOwnerRoutes(app, ctx) {
         return res.json({ success: true, message: 'All commands reloaded!' });
       }
       if (action === 'reload-config') {
-        await botBridge.reloadConfig();
+        const reloaded = await botBridge.reloadConfig();
+        if (reloaded?.success === false) return res.status(500).json({ error: 'The .env file could not be read.' });
         return res.json({ success: true, message: 'Config reloaded from .env!' });
       }
       if (action === 'clear-cache') {
@@ -187,6 +226,8 @@ export function registerOwnerRoutes(app, ctx) {
         return res.json({ success: true, message: 'Database replication triggered!' });
       }
       if (action === 'github-restore') {
+        // Released app versions ask the owner on screen but send no confirm field.
+        await auditAction('github-restore', null, req.body?.confirm === true ? null : 'without confirm field');
         const restoreResult = await restoreFromGithubStructured();
         if (restoreResult && restoreResult.success) {
           await onDbRestored?.();
@@ -206,7 +247,8 @@ export function registerOwnerRoutes(app, ctx) {
         return res.status(500).json({ error: restoreResult.error || restoreResult.reason || 'GitHub restore failed' });
       }
       if (action === 'download-backup') {
-
+        if (!requireConfirm()) return;
+        await auditAction('download-backup');
         const { createDatabaseZipFile } = await import('../../utils/syncManager.js');
         const zipPath = await createDatabaseZipFile();
         res.setHeader('Content-disposition', `attachment; filename=moonstomper_db_backup_${Date.now()}.zip`);
@@ -235,12 +277,18 @@ export function registerOwnerRoutes(app, ctx) {
 
 
 
+  // Read-only subcommands only: tag/stash mutations are not offered, and
+  // branch/remote get read-only argument checks below.
   const ALLOWED_GIT_SUBCOMMANDS = new Set([
     'log', 'status', 'diff', 'show', 'branch', 'remote', 'rev-parse',
-    'describe', 'ls-files', 'shortlog', 'blame', 'tag', 'stash',
+    'describe', 'ls-files', 'shortlog', 'blame',
   ]);
 
-  const FORBIDDEN_GIT_ARGS = /^-{1,2}(c|upload-pack|exec-path|config|exec|pager|template|git-dir|namespace|receive-pack)$/;
+  const FORBIDDEN_GIT_FLAG_NAMES = new Set([
+    'c', 'config', 'upload-pack', 'receive-pack', 'exec-path', 'exec',
+    'pager', 'template', 'git-dir', 'namespace', 'output', 'open-files-in-pager',
+    'ext-diff', 'textconv', 'attr-source',
+  ]);
 
   function gitArgs(args) {
     const sub = args.find(a => !a.startsWith('-'));
@@ -248,8 +296,34 @@ export function registerOwnerRoutes(app, ctx) {
       throw new Error('git subcommand not allowed');
     }
     for (const a of args) {
-      if (FORBIDDEN_GIT_ARGS.test(a)) {
+      // Block dangerous flags in every spelling: -c, --config, --output=/tmp/x
+      const m = a.match(/^-{1,2}([A-Za-z][A-Za-z-]*)(?:=.*)?$/);
+      if (m && FORBIDDEN_GIT_FLAG_NAMES.has(m[1].toLowerCase())) {
         throw new Error('git option not allowed');
+      }
+      // Combined short flags carrying -c (e.g. -vc<cfg>) are config injection.
+      if (/^-[A-Za-z]+$/.test(a) && /c/.test(a.slice(1))) {
+        throw new Error('git option not allowed');
+      }
+      if (/^-{1,2}(output|exec-path|upload-pack|receive-pack|pager|template|git-dir|namespace|config)/.test(a)) {
+        throw new Error('git option not allowed');
+      }
+    }
+    const rest = args.slice(args.indexOf(sub) + 1);
+    if (sub === 'branch') {
+      for (const a of rest) {
+        const reads = /^(-[alrvq]+|--(all|list|remotes|verbose|show-current|no-color|column|merged|no-merged|contains|no-contains|points-at|sort|format)(=.*)?)$/;
+        if (a.startsWith('-') && !reads.test(a)) throw new Error('git branch mutation not allowed');
+      }
+      // A bare name creates a branch, so names are only allowed next to a filter.
+      if (rest.some(a => !a.startsWith('-')) && !rest.some(a => /^(-[a-z]*l[a-z]*|--(list|merged|no-merged|contains|no-contains|points-at))/.test(a))) {
+        throw new Error('git branch mutation not allowed');
+      }
+    }
+    if (sub === 'remote') {
+      const verb = rest.find(a => !a.startsWith('-'));
+      if (verb && !['show', 'get-url'].includes(verb)) {
+        throw new Error('git remote mutation not allowed');
       }
     }
     return args;
@@ -283,7 +357,7 @@ export function registerOwnerRoutes(app, ctx) {
   const isOwnerConsoleEnabled = () =>
     process.env.ENABLE_OWNER_CONSOLE === 'true' && process.env.NODE_ENV !== 'production';
 
-  app.post('/api/owner/console/exec', requireAuth, requireOwner, (req, res) => {
+  app.post('/api/owner/console/exec', requireAuth, requireOwner, async (req, res) => {
     if (!isOwnerConsoleEnabled()) {
       return deny(res, 403, 'Command execution is disabled. Set ENABLE_OWNER_CONSOLE=true on a non-production host to enable it.');
     }
@@ -303,6 +377,10 @@ export function registerOwnerRoutes(app, ctx) {
     } catch (argErr) {
       return res.status(403).json({ error: argErr.message });
     }
+    await writeOwnerAuditLog(memoryRun, {
+      actor: auditActor(req), action: 'console_exec', target: cmdPrefix,
+      detail: `${cmdPrefix} ${finalArgs.join(' ')}`.slice(0, 500),
+    });
     execFile(allowed.cmd, finalArgs, { timeout: 30000, cwd: process.cwd(), windowsHide: true }, (error, stdout, stderr) => {
       if (error) {
         const status = error.killed ? 504 : 500;

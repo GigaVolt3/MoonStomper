@@ -337,6 +337,16 @@ describe('notificationEngine', () => {
       expect(rowsB).toHaveLength(1);
       expect(rowsB[0].user_id).toBe('u_userB');
     });
+
+    it('caps tokens per user at 5, evicting the oldest', async () => {
+      for (let i = 0; i < 7; i++) {
+        await ctx.engine.registerToken({ userId: 'u_many', platform: 'android', token: `fcm_token_number_${i}`, deviceId: `dev-${i}` });
+      }
+      const rows = ctx.mem.prepare('SELECT * FROM user_push_tokens WHERE user_id = ?').all('u_many');
+      expect(rows).toHaveLength(5);
+      expect(rows.map((r) => r.token)).not.toContain('fcm_token_number_0');
+      expect(rows.map((r) => r.token)).not.toContain('fcm_token_number_1');
+    });
   });
 });
 
