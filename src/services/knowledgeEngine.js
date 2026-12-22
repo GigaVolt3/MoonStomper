@@ -1,5 +1,11 @@
 import { memoryGet, memoryAll, memoryRun, memoryBatch, invalidateTursoCache } from '../database/turso.js';
 import { db as memoryDb } from '../database/memoryDb.js';
+import { createHash } from 'node:crypto';
+
+// The whole label counts: "Strategic Sword" and "Strategic Spear" are two tabs.
+function tabKey(label) {
+  return createHash('sha1').update(String(label)).digest('hex').slice(0, 16);
+}
 
 
 export const WUXIA_BUILTIN_ALIASES = {
@@ -344,7 +350,7 @@ export async function indexSingleWikiPage(pageId) {
           const aliases = matchedKey ? WUXIA_BUILTIN_ALIASES[matchedKey] : [tabLabel.toLowerCase()];
 
           entities.push({
-            id: `entity_tab_${page.id}_${Buffer.from(tabLabel).toString('hex').slice(0, 12)}`,
+            id: `entity_tab_${page.id}_${tabKey(tabLabel)}`,
             canonical_name: `${page.title} - ${tabLabel}`,
             entity_type: 'build_path',
             category: page.category || 'Builds',
@@ -495,7 +501,7 @@ export async function reindexWikiKnowledge() {
             const aliases = matchedKey ? WUXIA_BUILTIN_ALIASES[matchedKey] : [tabLabel.toLowerCase()];
 
             entities.push({
-              id: `entity_tab_${page.id}_${Buffer.from(tabLabel).toString('hex').slice(0, 12)}`,
+              id: `entity_tab_${page.id}_${tabKey(tabLabel)}`,
               canonical_name: `${page.title} - ${tabLabel}`,
               entity_type: 'build_path',
               category: page.category || 'Builds',
