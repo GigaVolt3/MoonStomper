@@ -90,6 +90,8 @@ export async function sendPendingGameUsernameDMs(client) {
   const oneWeekMs = 7 * 24 * 60 * 60 * 1000;
 
   for (const [userId, profile] of Object.entries(dbProfiles)) {
+    // Another host took over; it sends the rest.
+    if (!isBotActive()) return;
     if (!profile.game_username || profile.game_username.trim() === '') {
       const lastSentAt = profile.game_username_dm_sent_at || 0;
 
@@ -160,6 +162,7 @@ export async function sendPendingWelcomeDMs(client) {
       console.log(`📨 [Welcome DM] Found ${pending.length} member(s) in "${guild.name}" who never received the welcome DM. Sending now...`);
 
       for (const userId of pending) {
+        if (!isBotActive()) return;
         const member = nonBotMembers.get(userId);
         if (!member) continue;
 
@@ -225,6 +228,17 @@ export function registerGuildEvents(client) {
     if (approval.status === 'unknown' || approval.status === 'removed') {
       saveGuildApproval(guild.id, guild.name, 'approved', null, { game: true, nameplate: true, ai: true });
       console.log(`📋 [Join] Initialized guild approval status as APPROVED for server: ${guild.name} (${guild.id})`);
+      try {
+        const { getBotOwnerId } = await import('../utils/constants.js');
+        const ownerId = getBotOwnerId();
+        const owner = ownerId ? await client.users.fetch(ownerId).catch(() => null) : null;
+        if (owner) {
+          await owner.send({
+            content: `MoonStomper joined a new server: **${guild.name}** (${guild.id}). It was approved automatically.`,
+            allowedMentions: { parse: [] }
+          }).catch(() => null);
+        }
+      } catch {}
     }
 
     try {
@@ -303,7 +317,7 @@ export function registerGuildEvents(client) {
           }).catch(err => console.error(`❌ Failed to send fallback notice in #${setProfileChannel.name}:`, err.message));
 
           if (welcomeNotice) {
-            setTimeout(() => welcomeNotice.delete().catch(() => null), 180000);
+            setTimeout(() => welcomeNotice.delete().catch(() => null), 180000).unref?.();
           }
         }
       }
@@ -323,7 +337,35 @@ export function registerGuildEvents(client) {
 
     const leavingId = member.id;
     try {
-      removeUserFromRelationships(leavingId);
+      const guildsCache = member.client?.guilds?.cache || client?.guilds?.cache;
+      if (guildsCache) {
+        const sharedUserIds = new Set();
+        let membershipKnown = true;
+        for (const [gid, g] of guildsCache) {
+          if (gid === member.guild?.id) continue;
+          const memberCache = g.members?.cache;
+          if (!memberCache) {
+            membershipKnown = false;
+            continue;
+          }
+          const cacheComplete = g.memberCount == null || memberCache.size >= g.memberCount;
+          if (memberCache.has(leavingId)) {
+            for (const uid of memberCache.keys()) {
+              if (uid !== leavingId) sharedUserIds.add(uid);
+            }
+          }
+          if (!cacheComplete) {
+            membershipKnown = false;
+          }
+        }
+        removeUserFromRelationships(leavingId, {
+          leftGuildId: member.guild?.id || null,
+          sharedUserIds,
+          membershipKnown,
+        });
+      } else {
+        removeUserFromRelationships(leavingId, { leftGuildId: member.guild?.id || null });
+      }
     } catch (err) {
       console.error(`❌ Error cleaning up relationships for leaving member ${leavingId}:`, err);
     }

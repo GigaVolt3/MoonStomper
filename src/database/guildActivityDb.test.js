@@ -45,7 +45,7 @@ A.acceptReport(saved2.reportId, G, 'u2', 'player');
 // Unmatched raw row: stored, excluded from consensus until manually resolved.
 const ghost = A.saveExtractorReport(fakeReport('2026-W02', [mkRow(0, null, 'GhostRaw', 7000)]), { guildId: G, submittedBy: 'u3', source: 'website' });
 A.acceptReport(ghost.reportId, G, 'u3', 'player');
-const resolved = A.resolveReportRow(ghost.reportId, G, 0, { matchedUserId: 'u9', matchedName: 'GhostUser', matchedUid: '0099999999' }, 'admin1');
+const resolved = A.resolveReportRow(ghost.reportId, G, 0, { matchedUserId: 'u9', matchedName: 'GhostUser', matchedUid: '0099999999', isAdmin: true }, 'admin1');
 assert(resolved.matched_user_id === 'u9', 25);
 
 // created_at is now (Dec 2026) which is AFTER the W02 window (Jan 2026):

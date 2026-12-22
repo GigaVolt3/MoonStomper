@@ -17,18 +17,50 @@ const ENABLED = process.env.TRACE_ENABLED === '1';
 const SLOW_MS = Math.max(0, parseInt(process.env.TRACE_SLOW_MS || '250', 10) || 250);
 
 let fd = null;
+let sinkBytes = 0;
+let sinkPath = null;
+
+const parsedMax = parseInt(process.env.TRACE_MAX_BYTES || '', 10);
+export const TRACE_MAX_BYTES = Number.isFinite(parsedMax) && parsedMax >= 65536 ? parsedMax : 10 * 1024 * 1024;
+
+export function traceFilePath() {
+  return process.env.TRACE_FILE || path.join(process.cwd(), 'logs', 'traces.ndjson');
+}
+
+export function shouldRotate(currentBytes, nextBytes, maxBytes = TRACE_MAX_BYTES) {
+  return currentBytes > 0 && currentBytes + nextBytes > maxBytes;
+}
+
+export function closeTracing() {
+  if (fd === null) return;
+  try { fs.closeSync(fd); } catch {}
+  fd = null;
+  sinkBytes = 0;
+}
 
 function openSink() {
-  if (fd) return fd;
+  if (fd !== null) return fd;
   try {
-    const dir = path.join(process.cwd(), 'logs');
+    sinkPath = traceFilePath();
+    const dir = path.dirname(sinkPath);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    fd = fs.createWriteStream(path.join(dir, 'traces.ndjson'), { flags: 'a' });
-    fd.on('error', () => { fd = null; });
+    try { sinkBytes = fs.statSync(sinkPath).size; } catch { sinkBytes = 0; }
+    fd = fs.openSync(sinkPath, 'a');
   } catch {
     fd = null;
   }
   return fd;
+}
+
+function rotateSink() {
+  // Keep only the previous file (traces.ndjson.1) so disk use stays bounded.
+  closeTracing();
+  try {
+    const old = `${sinkPath}.1`;
+    fs.rmSync(old, { force: true });
+    fs.renameSync(sinkPath, old);
+  } catch {}
+  sinkBytes = 0;
 }
 
 export function tracingRecord(obj) {
@@ -36,7 +68,14 @@ export function tracingRecord(obj) {
   const sink = openSink();
   if (!sink) return;
   try {
-    sink.write(JSON.stringify({ timestamp: new Date().toISOString(), ...obj }) + '\n');
+    const line = JSON.stringify({ timestamp: new Date().toISOString(), ...obj }) + '\n';
+    const bytes = Buffer.byteLength(line);
+    if (shouldRotate(sinkBytes, bytes)) {
+      rotateSink();
+      if (!openSink()) return;
+    }
+    sinkBytes += bytes;
+    fs.writeSync(sink, line);
   } catch {}
 }
 

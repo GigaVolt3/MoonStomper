@@ -23,7 +23,32 @@ import { updateOriginalProfileMessage } from './selects.js';
 import { acceptInviteForParties, declineInviteForParties } from '../services/inviteService.js';
 import { getBotOwnerId } from '../utils/constants.js';
 import { splitDiscordMessage } from '../utils/discordChunk.js';
+import { MODEL_TEXT_MENTIONS, isLeaderOrManager } from '../utils/discordUtils.js';
+import { findRegenerationPair } from '../utils/regeneration.js';
 import { eventBus, Events } from '../services/eventBus.js';
+import { findGuildMember } from '../utils/guildMembers.js';
+
+// Every return-from-leave button posts the same notice to the leave channel
+// of every server the member shares with the bot.
+async function postReturnNoticesAcrossGuilds(client, userId) {
+  if (!client?.guilds?.cache) return;
+  for (const [guildId, guild] of client.guilds.cache) {
+    try {
+      const guildConfig = getGuildConfig(guildId);
+      if (!guildConfig?.leave_channel_id) continue;
+      const { member } = await findGuildMember(guild, userId);
+      if (!member) continue;
+      let channel = guild.channels.cache.get(guildConfig.leave_channel_id);
+      if (!channel) channel = await guild.channels.fetch(guildConfig.leave_channel_id).catch(() => null);
+      if (channel?.isTextBased()) {
+        await channel.send({
+          content: `**Returned from leave:** <@${userId}> is active again.`,
+          allowedMentions: { parse: ['users'] }
+        }).catch(() => null);
+      }
+    } catch {}
+  }
+}
 
 
 
@@ -35,6 +60,7 @@ async function handleDMVerification(interaction) {
   const roleType = parts[2];
   const inviterId = parts[3];
   const inviteeId = parts[4];
+  const inviteId = parts.length > 5 ? parts.slice(5).join('_') : null;
 
   if (interaction.user.id !== inviteeId) {
     return interaction.reply({ content: 'You cannot respond to this invitation.', flags: MessageFlags.Ephemeral });
@@ -43,7 +69,7 @@ async function handleDMVerification(interaction) {
   // M3/A11: DM buttons and the app inbox share the same idempotent service,
   // so an invitation can only be accepted once even if both are used.
   if (type === 'decline') {
-    await declineInviteForParties({ type: roleType, inviterId, inviteeId });
+    await declineInviteForParties({ type: roleType, inviterId, inviteeId, inviteId });
     await interaction.update({
       content: `You declined the request to be <@${inviterId}>'s ${roleType}.`,
       components: []
@@ -57,7 +83,7 @@ async function handleDMVerification(interaction) {
   }
 
   if (type === 'accept') {
-    const result = await acceptInviteForParties({ type: roleType, inviterId, inviteeId });
+    const result = await acceptInviteForParties({ type: roleType, inviterId, inviteeId, inviteId });
     if (!result.success) {
       await interaction.update({
         content: result.error || 'Could not accept this invitation.',
@@ -104,6 +130,9 @@ async function handleVacationButtons(interaction) {
       content: `Welcome back. Your leave has ended and your profile is active again.`,
       components: []
     });
+
+    eventBus.emit(Events.VACATION_ENDED, { userId: targetUserId });
+    await postReturnNoticesAcrossGuilds(interaction.client, targetUserId);
 
     const { syncMemberProfileInAllGuilds } = await import('../utils/activeMemberSync.js');
     await syncMemberProfileInAllGuilds(interaction.client, targetUserId).catch(err => console.error("Error syncing return:", err));
@@ -198,6 +227,9 @@ async function handleConfirmRemoveButtons(interaction) {
 
 
   if (customId.startsWith('btn_cancel_remove_')) {
+    if (interaction.user.id !== parts[parts.length - 1]) {
+      return interaction.reply({ content: 'You cannot use these buttons.', flags: MessageFlags.Ephemeral });
+    }
     return interaction.update({
       content: 'Removal cancelled. No changes were made.',
       components: []
@@ -269,7 +301,7 @@ async function handleConfirmRemoveButtons(interaction) {
 async function handleSendAddProfile(interaction) {
   const adminId = interaction.customId.split('_').pop();
 
-  if (interaction.user.id !== adminId) {
+  if (interaction.user.id !== adminId || !isLeaderOrManager(interaction)) {
     return interaction.reply({ content: 'You cannot use these buttons.', flags: MessageFlags.Ephemeral });
   }
 
@@ -351,7 +383,7 @@ async function handleSendAddProfile(interaction) {
 async function handleSendAddProfileManual(interaction) {
   const adminId = interaction.customId.split('_').pop();
 
-  if (interaction.user.id !== adminId) {
+  if (interaction.user.id !== adminId || !isLeaderOrManager(interaction)) {
     return interaction.reply({ content: 'You cannot use these buttons.', flags: MessageFlags.Ephemeral });
   }
 
@@ -432,7 +464,7 @@ async function handleSendAddProfileManual(interaction) {
 async function handlePageChange(interaction) {
   const adminId = interaction.customId.split('_').pop();
 
-  if (interaction.user.id !== adminId) {
+  if (interaction.user.id !== adminId || !isLeaderOrManager(interaction)) {
     return interaction.reply({ content: 'You cannot use these buttons.', flags: MessageFlags.Ephemeral });
   }
 
@@ -860,23 +892,17 @@ export async function handleButton(interaction) {
 
       const fullHistory = getRecentHistory(interaction.channelId, 30);
 
-      let assistantIdx = -1;
-      for (let i = fullHistory.length - 1; i >= 0; i--) {
-        if (fullHistory[i].role === 'assistant') {
-          assistantIdx = i;
-          break;
-        }
-      }
+      const { assistantIdx, userIdx } = findRegenerationPair(fullHistory, interaction.message.content, originalUserId);
 
-      if (assistantIdx === -1 || assistantIdx === 0) {
+      if (userIdx === -1) {
         return interaction.editReply({
           content: interaction.message.content + "\n\n*Could not regenerate: conversation history not found.*",
           components: [interaction.message.components[0] || null].filter(Boolean)
         });
       }
 
-      const userMsg = fullHistory[assistantIdx - 1];
-      const historyToPass = fullHistory.slice(0, assistantIdx - 1);
+      const userMsg = fullHistory[userIdx];
+      const historyToPass = fullHistory.slice(0, userIdx);
       const lastModelUsed = fullHistory[assistantIdx].model_used;
 
 
@@ -888,7 +914,7 @@ export async function handleButton(interaction) {
 
       const botResponse = await runChatWorker(
         originalUserId,
-        interaction.user.username,
+        userMsg.username || interaction.user.username,
         interaction.channelId,
         userMsg.content,
         historyToPass,
@@ -945,10 +971,11 @@ export async function handleButton(interaction) {
 
       await interaction.editReply({
         content: replyChunks[0],
-        components: [row]
+        components: [row],
+        allowedMentions: MODEL_TEXT_MENTIONS
       });
       for (let i = 1; i < replyChunks.length; i++) {
-        await interaction.followUp({ content: replyChunks[i] }).catch(() => null);
+        await interaction.followUp({ content: replyChunks[i], allowedMentions: MODEL_TEXT_MENTIONS }).catch(() => null);
       }
 
     } catch (err) {
@@ -1215,19 +1242,7 @@ export async function handleButton(interaction) {
 
 
     eventBus.emit(Events.VACATION_ENDED, { userId });
-
-
-    if (interaction.guildId && interaction.guild) {
-      const guildConfig = getGuildConfig(interaction.guildId);
-      if (guildConfig && guildConfig.leave_channel_id) {
-        const channel = interaction.guild.channels.cache.get(guildConfig.leave_channel_id);
-        if (channel && channel.isTextBased()) {
-          await channel.send({
-            content: `**Returned from leave:** <@${userId}> is active again.`
-          }).catch(err => console.error("Failed to send return notice:", err));
-        }
-      }
-    }
+    await postReturnNoticesAcrossGuilds(interaction.client, userId);
 
     return interaction.editReply({
       content: 'Welcome back. Your leave has ended and your profile is active again.'
@@ -1248,6 +1263,8 @@ export async function handleButton(interaction) {
 
 
   if (customId.startsWith('btn_help_')) {
+    // Acknowledge first: loading the help module can be slow on cold start.
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => null);
     const { getHelpEmbed } = await import('../commands/help.js');
     const helpEmbed = getHelpEmbed(
       interaction.client,
@@ -1262,16 +1279,8 @@ export async function handleButton(interaction) {
       .then(() => true)
       .catch(() => false);
 
-    if (dmSent) {
-
-      if (!interaction.guildId) {
-        return interaction.reply({ content: 'Help guide shown above.', flags: MessageFlags.Ephemeral }).catch(() => null);
-      }
-      return interaction.reply({ content: 'Help sent by DM.', flags: MessageFlags.Ephemeral });
-    } else {
-
-      return interaction.reply({ embeds: [helpEmbed], flags: MessageFlags.Ephemeral });
-    }
+    if (!dmSent) return interaction.editReply({ embeds: [helpEmbed] });
+    return interaction.editReply({ content: interaction.guildId ? 'Help sent by DM.' : 'Help guide shown above.' }).catch(() => null);
   }
 
 
@@ -1421,6 +1430,7 @@ export async function handleButton(interaction) {
       return interaction.reply({ content: 'You have no partners or disciples to remove.', flags: MessageFlags.Ephemeral });
     }
 
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const removeComponents = [];
 
     if (currentPartners.length > 0) {
@@ -1463,10 +1473,9 @@ export async function handleButton(interaction) {
       );
     }
 
-    await interaction.reply({
+    await interaction.editReply({
       content: '**Remove partner or disciple**\nSelect one to remove from your profile:',
-      components: removeComponents,
-      flags: MessageFlags.Ephemeral
+      components: removeComponents
     });
 
   } else if (action === 'inner_tiers' || action === 'arttiers') {
@@ -1574,19 +1583,7 @@ export async function handleButton(interaction) {
 
 
     eventBus.emit(Events.VACATION_ENDED, { userId: targetUserId });
-
-
-    if (interaction.guildId && interaction.guild) {
-      const guildConfig = getGuildConfig(interaction.guildId);
-      if (guildConfig && guildConfig.leave_channel_id) {
-        const channel = interaction.guild.channels.cache.get(guildConfig.leave_channel_id);
-        if (channel && channel.isTextBased()) {
-          await channel.send({
-            content: `**Returned from leave:** <@${targetUserId}> is active again.`
-          }).catch(err => console.error("Failed to send return notice:", err));
-        }
-      }
-    }
+    await postReturnNoticesAcrossGuilds(interaction.client, targetUserId);
   }
 }
 

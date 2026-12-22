@@ -2,10 +2,11 @@ import { randomUUID, createHash } from 'node:crypto';
 import { db } from './memoryDb.js';
 import { markTableDirty } from './githubDbSync.js';
 import { computeWeeklyConsensus } from '../services/guildActivityConsensus.js';
-import { getSubmissionWindow, isSubmissionOpenAt, shiftWeekKey, submissionWeekAt, activityTargetWeek } from '../services/rewardEngine.js';
+import { getSubmissionWindow, isSubmissionOpenAt, shiftWeekKey, submissionWeekAt, activityTargetWeek, getSubmissionDeadline } from '../services/rewardEngine.js';
 import { saveWeeklyConsensusRows, lockWeeklySnapshot, hasLockedSnapshot } from './rewardDb.js';
 import { getBasicMetadataList } from './db.js';
 import { readGuildActivityImage } from '../services/guildActivityImageStore.js';
+import { matchRegisteredName } from '../services/guildActivityExtractor.js';
 
 // Global IGN registry from registered MoonStomper profiles.
 // Entries: {userId (Discord), name (IGN), uid (game UID when registered)}.
@@ -139,27 +140,41 @@ export function saveExtractorReport(report, { guildId, submittedBy = null, sourc
 
   const reportId = existingId || randomUUID();
   const now = Date.now();
-  const rows = report.rows || [];
+  const clientRead = report.trust_level === 'client_extracted' || report.processing_location === 'client';
+  const ownerId = report.submitted_by || submittedBy;
+  // Rows about other players in a device-read report are only hints.
+  const rows = (report.rows || []).map((r) => {
+    if (!clientRead || !r || typeof r !== 'object') return r;
+    const own = ownerId && r.matched_user_id && String(r.matched_user_id) === String(ownerId);
+    if (own) return r;
+    const flags = Array.isArray(r.flags) ? r.flags : [];
+    return flags.includes('client_only_source') ? r : { ...r, flags: [...flags, 'client_only_source'] };
+  });
   const confVals = rows.map((r) => r.confidence?.activity).filter((v) => Number.isFinite(v));
   const overallConfidence = confVals.length
     ? Math.round(confVals.reduce((s, v) => s + v, 0) / confVals.length)
     : null;
+  // An update keeps the week the pending report was created in.
+  const existingWeek = existingId ? getReport(reportId, guildId)?.week_key : null;
+  const effectiveWeek = existingWeek || report.week_key;
   db.transaction(() => {
     if (existingId) {
       db.prepare(`
         UPDATE guild_activity_reports SET
-          week_key = ?, submitted_by = COALESCE(?, submitted_by), source = ?,
+          submitted_by = COALESCE(?, submitted_by), source = ?,
+          processing_location = ?, trust_level = ?,
           extractor_engine = ?, extractor_version = ?, template_profile = ?,
           image_sha256 = ?, image_storage_ref = COALESCE(?, image_storage_ref),
           raw_extraction_json = ?, overall_confidence = ?, verification_json = ?,
           status = ?, supersedes_report_id = ?
         WHERE id = ? AND guild_id = ?
       `).run(
-        report.week_key, submittedBy, source || report.source || 'website',
+        submittedBy, source || report.source || 'website',
+        report.processing_location || 'server', report.trust_level || 'server_extracted',
         report.extractor?.engine || null, report.extractor?.version || null,
         report.extractor?.template_profile || null,
         report.image_sha256, imageStorageRef,
-        JSON.stringify(report), overallConfidence,
+        JSON.stringify({ ...report, rows, week_key: effectiveWeek }), overallConfidence,
         report.verification ? JSON.stringify(report.verification) : null,
         status, report.supersedes_report_id || null,
         reportId, guildId,
@@ -179,12 +194,12 @@ export function saveExtractorReport(report, { guildId, submittedBy = null, sourc
         report.extractor?.engine || null, report.extractor?.version || null,
         report.extractor?.template_profile || null,
         report.image_sha256, imageStorageRef,
-        JSON.stringify(report), overallConfidence,
+        JSON.stringify({ ...report, rows }), overallConfidence,
         report.verification ? JSON.stringify(report.verification) : null,
         status, report.supersedes_report_id || null, now,
       );
     }
-    insertReportRows(reportId, guildId, report.week_key, rows);
+    insertReportRows(reportId, guildId, effectiveWeek, rows);
   })();
   dirty('guild_activity_reports', 'guild_activity_report_rows');
   return { reportId, duplicate: false };
@@ -200,26 +215,51 @@ export function saveClientReport({
     err.code = 'VALIDATION_FAILED';
     throw err;
   }
-  if (imageSha256 && extraction.image_sha256 && extraction.image_sha256 !== imageSha256) {
+  if (!imageSha256 || (extraction.image_sha256 && extraction.image_sha256 !== imageSha256)) {
     const err = new Error('extraction image hash does not match uploaded image');
     err.code = 'HASH_MISMATCH';
     throw err;
   }
-  const duplicate = findReportByHash(guildId, imageSha256 || extraction.image_sha256);
+  // Client rows are untrusted: validate shapes/ranges, ignore any client
+  // matched identity, and re-match names against the registry here.
+  const registry = getGlobalIgnRegistry();
+  const numericOk = (v, max) => v === null || v === undefined || (Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= max);
+  const rows = extraction.rows.map((r, i) => {
+    if (!r || typeof r !== 'object' || typeof r.name_raw !== 'string' || !r.name_raw.trim() || r.name_raw.length > 80) {
+      const err = new Error(`extraction row ${i} needs a name`);
+      err.code = 'VALIDATION_FAILED';
+      throw err;
+    }
+    for (const [field, max] of [['activity_value', 10000000], ['last_week_activity', 10000000], ['weekly_activity_table', 10000000], ['hero_realm_clears', 1000000], ['level', 10000]]) {
+      if (!numericOk(r[field], max)) {
+        const err = new Error(`extraction row ${i} field ${field} is out of range`);
+        err.code = 'VALIDATION_FAILED';
+        throw err;
+      }
+    }
+    const m = matchRegisteredName(r.name_raw, registry);
+    return {
+      ...r,
+      matched_user_id: m.matched ? m.matchedUserId : null,
+      matched_name: m.matched ? m.matchedName : null,
+      matched_uid: m.matched ? (m.matchedUid || null) : null,
+    };
+  });
+  const duplicate = findReportByHash(guildId, imageSha256);
   if (duplicate) return { reportId: duplicate.id, duplicate: true };
   const reportLike = {
     ...extraction,
-    week_key: extraction.week_key || weekKey,
+    week_key: weekKey,
     guild_id: guildId,
     source,
     processing_location: 'client',
     trust_level: 'client_extracted',
-    image_sha256: imageSha256 || extraction.image_sha256 || null,
+    image_sha256: imageSha256,
     submitted_by: submittedBy,
     supersedes_report_id: extraction.supersedes_report_id || null,
     verification: extraction.verification || null,
     extractor: extraction.extractor || { engine: 'client', version: null, template_profile: extraction.template_profile || null },
-    rows: extraction.rows,
+    rows,
   };
   return saveExtractorReport(reportLike, { guildId, submittedBy, source, imageStorageRef, status });
 }
@@ -277,8 +317,14 @@ export function acceptReport(reportId, guildId, actorId = null, actorRole = 'adm
   db.transaction(() => {
     const report = getReport(reportId, guildId);
     if (!report) throw Object.assign(new Error('report not found'), { code: 'NOT_FOUND' });
-    if (!['awaiting_confirm', 'flagged', 'queued'].includes(report.status)) {
+    if (report.status === 'queued' || !['awaiting_confirm', 'flagged'].includes(report.status)) {
       throw Object.assign(new Error(`cannot accept report in status ${report.status}`), { code: 'INVALID_STATE' });
+    }
+    const isAdminAccept = ['admin', 'owner'].includes(actorRole);
+    // A submitter may only confirm a report that passed verification.
+    // Flagged reports need an admin accept instead.
+    if (!isAdminAccept && !(report.status === 'awaiting_confirm' && report.verification?.status === 'verified')) {
+      throw Object.assign(new Error('report has not passed verification; a guild admin must accept it'), { code: 'INVALID_STATE' });
     }
     const now = Date.now();
     // Supersede the submitter's previous accepted report for the same
@@ -321,16 +367,44 @@ export function withdrawReport(reportId, guildId, actorId, { isAdmin = false, re
 // Resolve an extracted row whose name did not auto-match the registry
 // (submitter/admin picks the correct registered player). The raw OCR name
 // stays in name_raw; matched identity columns are filled for consensus.
-export function resolveReportRow(reportId, guildId, rowIndex, { matchedUserId, matchedName, matchedUid = null, nameConfidence = 100 } = {}, actorId = null) {
+export function resolveReportRow(reportId, guildId, rowIndex, { matchedUserId, matchedName, matchedUid = null, nameConfidence = 100, isAdmin = false } = {}, actorId = null) {
   if (!matchedUserId && !matchedName) {
     throw Object.assign(new Error('matchedUserId or matchedName required'), { code: 'VALIDATION_FAILED' });
   }
   const report = getReport(reportId, guildId);
   if (!report) throw Object.assign(new Error('report not found'), { code: 'NOT_FOUND' });
+  // Non-admins edit only before acceptance; admins may fix accepted rows.
+  if (!isAdmin && !['awaiting_confirm', 'flagged', 'queued'].includes(report.status)) {
+    throw Object.assign(new Error(`cannot resolve rows on a report in status ${report.status}`), { code: 'INVALID_STATE' });
+  }
+  if (isAdmin && ['withdrawn', 'rejected', 'superseded'].includes(report.status)) {
+    throw Object.assign(new Error(`cannot resolve rows on a report in status ${report.status}`), { code: 'INVALID_STATE' });
+  }
   const row = parseReportDataRow(
     db.prepare('SELECT * FROM guild_activity_report_rows WHERE report_id = ? AND row_index = ?').get(reportId, rowIndex),
   );
   if (!row) throw Object.assign(new Error('report row not found'), { code: 'NOT_FOUND' });
+  if (!isAdmin) {
+    // Non-admins resolve by registered name only, on an unmatched row.
+    if (matchedUid) {
+      throw Object.assign(new Error('only a guild admin can set a uid directly'), { code: 'FORBIDDEN' });
+    }
+    if (row.matched_user_id) {
+      throw Object.assign(new Error('row is already matched'), { code: 'INVALID_STATE' });
+    }
+    if (!matchedName) {
+      throw Object.assign(new Error('matchedName required'), { code: 'VALIDATION_FAILED' });
+    }
+    // Resolve the name against the registry here; a caller-supplied
+    // user id without a name match is never trusted.
+    const m = matchRegisteredName(matchedName, getGlobalIgnRegistry());
+    if (!m.matched) {
+      throw Object.assign(new Error('that name does not match a registered guild member'), { code: 'VALIDATION_FAILED' });
+    }
+    matchedUserId = m.matchedUserId;
+    matchedName = m.matchedName;
+    matchedUid = m.matchedUid || null;
+  }
   const flags = (row.flags || []).filter((f) => f !== 'name_unmatched' && f !== 'name_missing');
   flags.push('name_resolved_manual');
   db.prepare(`
@@ -390,16 +464,20 @@ export async function auditClientReportWithReocr(reportId, guildId, options = {}
     }
   }
   const status = mismatches.length ? 'mismatch' : 'match';
-  const mergedVerification = {
-    ...(report.verification || {}),
-    audit_reocr: { status, at: Date.now(), by: options.actorId || 'system', mismatches },
-  };
-  db.prepare('UPDATE guild_activity_reports SET verification_json = ? WHERE id = ? AND guild_id = ?')
-    .run(JSON.stringify(mergedVerification), reportId, guildId);
-  auditReport({
-    guildId, reportId, actorId: options.actorId || 'system', actorRole: options.actorRole || 'admin',
-    action: 'report_reocr_audit', afterStatus: status, metadata: { mismatches: mismatches.length },
-  });
+  db.transaction(() => {
+    const fresh = getReport(reportId, guildId);
+    if (!fresh) throw Object.assign(new Error('report not found'), { code: 'NOT_FOUND' });
+    const mergedVerification = {
+      ...(fresh.verification || {}),
+      audit_reocr: { status, at: Date.now(), by: options.actorId || 'system', mismatches },
+    };
+    db.prepare('UPDATE guild_activity_reports SET verification_json = ? WHERE id = ? AND guild_id = ?')
+      .run(JSON.stringify(mergedVerification), reportId, guildId);
+    auditReport({
+      guildId, reportId, actorId: options.actorId || 'system', actorRole: options.actorRole || 'admin',
+      action: 'report_reocr_audit', afterStatus: status, metadata: { mismatches: mismatches.length },
+    });
+  })();
   dirty('guild_activity_reports', 'reward_audit_log');
   return { status, reportId, mismatches, reocr_status: result.status };
 }
@@ -420,14 +498,79 @@ export function listAcceptedReports(guildId, submissionWeekKey, statuses = ['acc
   });
 }
 
+// Effective submission deadline for one guild: guild_config keys if set,
+// else the earliest enabled schedule's deadline config (a fixed ordering so
+// the choice does not drift during the week), else the system default
+// (Monday 15:00 UTC). Upload windows, snapshot building, locking and
+// late-report filing all use this same config.
+const DEADLINE_REFERENCE_WEEK = '2026-W01';
+
+export function resolveGuildDeadline(guildId) {
+  let config = null;
+  let source = 'default';
+  let scheduleId = null;
+  try {
+    const row = db.prepare('SELECT config_data FROM guild_config WHERE guild_id = ?').get(String(guildId));
+    const gc = row ? JSON.parse(row.config_data) : null;
+    if (gc?.submission_deadline_time) {
+      config = {
+        submission_deadline_weekday: gc.submission_deadline_weekday,
+        submission_deadline_time: gc.submission_deadline_time,
+        submission_deadline_timezone: gc.submission_deadline_timezone,
+      };
+      source = 'guild_config';
+    }
+  } catch {}
+  if (!config) {
+    try {
+      const rows = db.prepare(`
+        SELECT id, submission_deadline_weekday, submission_deadline_time, submission_deadline_timezone
+        FROM reward_schedules WHERE guild_id = ? AND enabled = 1 ORDER BY id ASC
+      `).all(String(guildId)) || [];
+      let best = null;
+      for (const s of rows) {
+        const c = {
+          submission_deadline_weekday: s.submission_deadline_weekday,
+          submission_deadline_time: s.submission_deadline_time,
+          submission_deadline_timezone: s.submission_deadline_timezone,
+        };
+        let t;
+        try {
+          t = getSubmissionDeadline(DEADLINE_REFERENCE_WEEK, c).getTime();
+        } catch {
+          continue;
+        }
+        if (!best || t < best.t || (t === best.t && String(s.id) < String(best.scheduleId))) {
+          best = { t, cfg: c, scheduleId: s.id };
+        }
+      }
+      if (best) {
+        config = best.cfg;
+        source = 'schedule';
+        scheduleId = best.scheduleId;
+      }
+    } catch {}
+  }
+  if (!config) {
+    config = { submission_deadline_weekday: 1, submission_deadline_time: '15:00', submission_deadline_timezone: 'UTC' };
+  }
+  return { config, source, scheduleId };
+}
+
+export function resolveGuildDeadlineConfig(guildId, options = {}) {
+  return resolveGuildDeadline(guildId, options).config;
+}
+
 // Build weekly consensus snapshot(s) from accepted reports of one submission
 // week. Activity week attribution: last_week reports count toward the previous
 // ISO week, weekly_current reports toward the submission week. During the
 // Monday-before-deadline grace a last-week screenshot is the closing week's
-// data. Reports submitted outside the submission window (default Monday 15:00
-// UTC deadline, customizable) are excluded and counted.
+// data. Reports submitted outside the submission window (effective guild
+// deadline, default Monday 15:00 UTC) are excluded and counted.
 export function buildWeeklySnapshot(guildId, submissionWeekKey, options = {}) {
-  const deadlineConfig = options.deadlineConfig || {};
+  const deadlineConfig = options.deadlineConfig && Object.keys(options.deadlineConfig).length
+    ? options.deadlineConfig
+    : resolveGuildDeadlineConfig(guildId);
   const entries = listAcceptedReports(guildId, submissionWeekKey);
   const itemsByTarget = new Map();
   let excludedLate = 0;
@@ -454,15 +597,26 @@ export function buildWeeklySnapshot(guildId, submissionWeekKey, options = {}) {
   }
 
   const summaries = [];
+  const saveOptions = { inTransaction: Boolean(options.inTransaction), submissionWeek: submissionWeekKey };
+  // Reports of this submission week can fill this week and the one before.
+  // Visit both, so drafts of a withdrawn report are cleared as well.
+  for (const week of [submissionWeekKey, shiftWeekKey(submissionWeekKey, -1)]) {
+    if (!itemsByTarget.has(week)) itemsByTarget.set(week, []);
+  }
   for (const [targetWeek, items] of itemsByTarget) {
     const consensusRows = computeWeeklyConsensus(items);
     if (!consensusRows.length) {
-      summaries.push({ week_key: targetWeek, rows: 0, locked_version: null });
+      try {
+        saveWeeklyConsensusRows(guildId, targetWeek, [], options.actorId || null, saveOptions);
+        if (items.length) summaries.push({ week_key: targetWeek, rows: 0, locked_version: null });
+      } catch (err) {
+        summaries.push({ week_key: targetWeek, rows: 0, locked_version: null, error: err.code || err.message });
+      }
       continue;
     }
     let saved = 0;
     try {
-      saved = saveWeeklyConsensusRows(guildId, targetWeek, consensusRows, options.actorId || null);
+      saved = saveWeeklyConsensusRows(guildId, targetWeek, consensusRows, options.actorId || null, saveOptions);
     } catch (err) {
       summaries.push({ week_key: targetWeek, rows: 0, locked_version: null, error: err.code || err.message });
       continue;
@@ -470,7 +624,7 @@ export function buildWeeklySnapshot(guildId, submissionWeekKey, options = {}) {
     let lockedVersion = null;
     if (options.lock) {
       try {
-        lockedVersion = lockWeeklySnapshot(guildId, targetWeek, options.actorId || null, options.actorRole || 'admin').version;
+        lockedVersion = lockWeeklySnapshot(guildId, targetWeek, options.actorId || null, options.actorRole || 'admin', { inTransaction: Boolean(options.inTransaction) }).version;
       } catch {}
     }
     summaries.push({ week_key: targetWeek, rows: saved, locked_version: lockedVersion });
@@ -478,17 +632,20 @@ export function buildWeeklySnapshot(guildId, submissionWeekKey, options = {}) {
   return { submission_week: submissionWeekKey, reports: entries.length, excluded_late: excludedLate, targets: summaries };
 }
 
-export function autoBuildAndLockDueWeeks(guildId, { now = new Date(), deadlineConfig = {}, actorId = 'system' } = {}) {
+export function autoBuildAndLockDueWeeks(guildId, { now = new Date(), deadlineConfig = null, actorId = 'system' } = {}) {
   const results = [];
-  const currentWeek = submissionWeekAt(now, deadlineConfig);
+  const effective = deadlineConfig && Object.keys(deadlineConfig).length
+    ? deadlineConfig
+    : resolveGuildDeadlineConfig(guildId, { now });
+  const currentWeek = submissionWeekAt(now, effective);
   const candidates = [currentWeek, shiftWeekKey(currentWeek, -1)];
   for (const submissionWeek of candidates) {
     if (!submissionWeek) continue;
-    const win = getSubmissionWindow(submissionWeek, deadlineConfig);
+    const win = getSubmissionWindow(submissionWeek, effective);
     if (now.getTime() < win.closes_at.getTime()) continue;
     const targets = [submissionWeek, shiftWeekKey(submissionWeek, -1)];
     if (targets.every((w) => hasLockedSnapshot(guildId, w))) continue;
-    const built = buildWeeklySnapshot(guildId, submissionWeek, { deadlineConfig, lock: true, actorId });
+    const built = buildWeeklySnapshot(guildId, submissionWeek, { deadlineConfig: effective, lock: true, actorId });
     if (built.reports > 0) results.push(built);
   }
   return results;
@@ -502,6 +659,14 @@ export function autoBuildAndLockDueWeeks(guildId, { now = new Date(), deadlineCo
 // whose image is already filed in the next week is left alone.
 export function refileLateReports({ deadlineConfig = {} } = {}) {
   let moved = 0;
+  const explicitConfig = deadlineConfig && Object.keys(deadlineConfig).length ? deadlineConfig : null;
+  const cfgByGuild = Object.create(null);
+  const configFor = (guildId) => {
+    if (explicitConfig) return explicitConfig;
+    const key = String(guildId);
+    if (!cfgByGuild[key]) cfgByGuild[key] = resolveGuildDeadlineConfig(key);
+    return cfgByGuild[key];
+  };
   const reports = db.prepare(`
     SELECT id, guild_id, week_key, created_at, image_sha256 FROM guild_activity_reports
     WHERE status IN ('accepted', 'awaiting_confirm', 'flagged')
@@ -509,7 +674,7 @@ export function refileLateReports({ deadlineConfig = {} } = {}) {
   for (const r of reports) {
     const next = shiftWeekKey(r.week_key, 1);
     if (!next || !r.created_at) continue;
-    const opensAt = getSubmissionWindow(next, deadlineConfig).opens_at.getTime();
+    const opensAt = getSubmissionWindow(next, configFor(r.guild_id)).opens_at.getTime();
     if (Number(r.created_at) < opensAt) continue;
     if (r.image_sha256) {
       const twin = db.prepare('SELECT id FROM guild_activity_reports WHERE guild_id = ? AND image_sha256 = ? AND week_key = ? AND id != ?')
@@ -537,7 +702,7 @@ export function reconcileWeeklyTiming({ now = new Date(), deadlineConfig = {}, a
   const weeks = [shiftWeekKey(active, -1), active, shiftWeekKey(active, 1)].filter(Boolean);
   const placeholders = weeks.map(() => '?').join(',');
   const reports = db.prepare(`
-    SELECT id, guild_id, week_key, created_at
+    SELECT id, guild_id, week_key, created_at, image_sha256
     FROM guild_activity_reports
     WHERE week_key IN (${placeholders})
       AND status IN ('accepted', 'awaiting_confirm', 'flagged')
@@ -547,6 +712,12 @@ export function reconcileWeeklyTiming({ now = new Date(), deadlineConfig = {}, a
     if (!report.created_at) continue;
     const target = submissionWeekAt(new Date(Number(report.created_at)), deadlineConfig);
     if (!target || target === report.week_key || !weeks.includes(target)) continue;
+    if (report.image_sha256) {
+      const twin = db.prepare(
+        "SELECT id FROM guild_activity_reports WHERE guild_id = ? AND image_sha256 = ? AND week_key = ? AND id != ? AND status NOT IN ('withdrawn', 'rejected')",
+      ).get(report.guild_id, report.image_sha256, target, report.id);
+      if (twin) continue;
+    }
     db.transaction(() => {
       db.prepare('UPDATE guild_activity_reports SET week_key = ? WHERE id = ?').run(target, report.id);
       db.prepare('UPDATE guild_activity_report_rows SET week_key = ? WHERE report_id = ?').run(target, report.id);
@@ -564,22 +735,36 @@ export function reconcileWeeklyTiming({ now = new Date(), deadlineConfig = {}, a
   }
   const rebuilt = [];
   for (const [guildId, weekSet] of byGuild) {
-    for (const weekKey of weekSet) {
-      db.prepare('DELETE FROM guild_activity_weekly WHERE guild_id = ? AND week_key = ?').run(guildId, weekKey);
-    }
-    for (const weekKey of weekSet) {
+    for (const weekKey of [...weekSet].sort()) {
       const accepted = db.prepare(
         "SELECT COUNT(*) AS c FROM guild_activity_reports WHERE guild_id = ? AND week_key = ? AND status = 'accepted'",
       ).get(guildId, weekKey)?.c || 0;
       if (!accepted) continue;
       try {
-        const built = buildWeeklySnapshot(guildId, weekKey, { deadlineConfig, lock: true, actorId });
+        const built = db.transaction(() => {
+          const hadLocked = db.prepare(
+            "SELECT COUNT(*) AS c FROM guild_activity_weekly WHERE guild_id = ? AND week_key = ? AND consensus_status = 'locked'",
+          ).get(guildId, weekKey)?.c || 0;
+          db.prepare('DELETE FROM guild_activity_weekly WHERE guild_id = ? AND week_key = ?').run(guildId, weekKey);
+          const res = buildWeeklySnapshot(guildId, weekKey, { deadlineConfig, lock: true, actorId, inTransaction: true });
+          if (hadLocked > 0) {
+            const hasError = Array.isArray(res.targets) && res.targets.some((t) => t.error);
+            const hasReplacement = Array.isArray(res.targets) && res.targets.some((t) => t.rows > 0 && !t.error);
+            const replacementLocked = db.prepare(
+              "SELECT COUNT(*) AS c FROM guild_activity_weekly WHERE guild_id = ? AND week_key = ? AND consensus_status = 'locked'",
+            ).get(guildId, weekKey)?.c || 0;
+            if (hasError || !hasReplacement || replacementLocked === 0) {
+              throw Object.assign(new Error(`no replacement locked snapshot built for ${weekKey}`), { code: 'NO_REPLACEMENT' });
+            }
+          }
+          return res;
+        })();
         rebuilt.push({ guildId, weekKey, ...built });
       } catch (err) {
         console.error(`[reward-timing] rebuild failed for ${guildId} ${weekKey}:`, err.message);
       }
     }
   }
-  dirty('guild_activity_weekly', 'reward_audit_log');
+  if (rebuilt.length) dirty('guild_activity_weekly', 'reward_audit_log');
   return { moved: moves.length, moves, rebuilt };
 }

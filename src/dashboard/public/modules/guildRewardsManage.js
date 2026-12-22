@@ -125,7 +125,9 @@ export async function openManage(ctx) {
     switch (c.status) {
       case 'reserved': return '<span class="gr-chip ok">Qualifies</span>';
       case 'pending_confirmation': return '<span class="gr-chip warn">Slot offered</span>';
-      case 'applied': return '<span class="gr-chip wait">Registered</span>';
+      case 'applied': return c.eligibility_snapshot?.requires_leader_confirmation
+        ? '<span class="gr-chip warn">Needs leader check</span>'
+        : '<span class="gr-chip wait">Registered</span>';
       case 'waitlisted': return `<span class="gr-chip warn">Waitlist${c.waitlist_position ? ` #${escapeHtml(c.waitlist_position)}` : ''}</span>`;
       case 'not_eligible': return '<span class="gr-chip no">Not qualified yet</span>';
       case 'distributed': return '<span class="gr-chip ok">✓ Given</span>';
@@ -435,19 +437,14 @@ export async function openManage(ctx) {
     const entryOf = (id) => state.entries.find((e) => e.item.id === id);
     const copyReward = async (e) => {
       if (!e) return;
+      // The copy is created paused in the same request, so members never
+      // see a live duplicate while a second call is in flight.
       const res = await api(`${base()}/rewards/campaigns/${encodeURIComponent(e.campaign.id)}/items`, {
         method: 'POST',
-        body: JSON.stringify({ name: `${e.item.name} (copy)`, quantity: e.item.quantity, description: e.item.description || undefined, criteria: e.item.criteria }),
+        body: JSON.stringify({ name: `${e.item.name} (copy)`, quantity: e.item.quantity, description: e.item.description || undefined, criteria: e.item.criteria, status: 'paused' }),
       });
       if (!res) { toast('Could not copy the reward.', 'error'); return; }
       const newId = res.item?.id;
-      if (newId) {
-        // Hide the copy (paused) until a leader resumes it, so members never see a live duplicate.
-        const hidden = await api(`${base()}/rewards/campaigns/${encodeURIComponent(e.campaign.id)}/items/${encodeURIComponent(newId)}`, {
-          method: 'PATCH', body: JSON.stringify({ status: 'paused' }),
-        });
-        if (!hidden) toast('Reward copied, but it could not be paused. Pause or delete the copy before members see it.', 'warning');
-      }
       undoToast('Reward copied as a paused copy.', async () => {
         if (!newId) return;
         const undone = await api(`${base()}/rewards/campaigns/${encodeURIComponent(e.campaign.id)}/items/${encodeURIComponent(newId)}`, { method: 'DELETE' });
@@ -665,6 +662,7 @@ export async function openManage(ctx) {
           run_time: '00:00',
           duration_hours: 159,
           auto_open: true,
+          allow_multiple_rewards: true,
           allow_waitlist: true,
           dataset_week_offset_weeks: -1,
           submission_deadline_weekday: 1,
@@ -719,9 +717,11 @@ export async function openManage(ctx) {
       </div>
       <div class="gr-pl-filters" id="gr-pl-filters"></div>
       <p class="gr-muted" id="gr-pl-summary">Loading…</p>
+      <div id="gr-pl-checks"></div>
       <div id="gr-pl-list"></div>
     </div>`;
     wireTabs();
+    void loadReportsToCheck();
     if (!pl.weeks.length) {
       const w = await api(`${base()}/activity/weeks`);
       if (!stillActive()) return;
@@ -740,6 +740,40 @@ export async function openManage(ctx) {
     search.value = pl.search;
     search.addEventListener('input', () => { pl.search = search.value.trim().toLowerCase(); paintPlayers(); });
     await loadPlayers();
+  }
+
+  // Screenshots that did not pass the automatic check wait here for a leader.
+  async function loadReportsToCheck() {
+    const data = await api(`${base()}/activity/reports?limit=100`);
+    const box = container.querySelector('#gr-pl-checks');
+    if (!stillActive() || !box) return;
+    const waiting = (data?.reports || []).filter((r) => ['flagged', 'awaiting_confirm'].includes(r.status));
+    if (!waiting.length) { box.innerHTML = ''; return; }
+    box.innerHTML = `<div class="card" style="margin-bottom:12px;">
+      <h4 class="gr-section" style="margin:0 0 6px;">Screenshots to check (${waiting.length})</h4>
+      ${waiting.map((r) => {
+        const v = r.verification || {};
+        const who = v.claimed_ign || r.submitted_by || 'Unknown player';
+        const why = Array.isArray(v.reasons) ? v.reasons.map((x) => String(x).replaceAll('_', ' ')).join(', ') : '';
+        const id = escapeHtml(r.id);
+        return `<div class="gr-pclaim"><span><b>${escapeHtml(who)}</b> · ${escapeHtml(r.week_key || '')}${why ? ` · ${escapeHtml(why)}` : ''}</span>
+          <span class="gr-btnrow"><button class="btn btn-secondary btn-sm" type="button" data-gr-check-shot="${id}">View</button>
+          <button class="btn btn-primary btn-sm" type="button" data-gr-check-accept="${id}">Accept</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-gr-check-withdraw="${id}">Withdraw</button></span></div>`;
+      }).join('')}
+    </div>`;
+    box.querySelectorAll('[data-gr-check-shot]').forEach((b) => b.addEventListener('click', () => openScreenshotLightbox(b.getAttribute('data-gr-check-shot'))));
+    box.querySelectorAll('[data-gr-check-withdraw]').forEach((b) => b.addEventListener('click', () => withdrawReport(b.getAttribute('data-gr-check-withdraw'), b)));
+    box.querySelectorAll('[data-gr-check-accept]').forEach((b) => b.addEventListener('click', async () => {
+      b.disabled = true;
+      const res = await api(`${base()}/activity/reports/${encodeURIComponent(b.getAttribute('data-gr-check-accept'))}/confirm`, { method: 'POST', body: JSON.stringify({}) });
+      if (!stillActive()) return;
+      if (res?.report) {
+        toast('Screenshot accepted. It counts for this week.', 'success');
+        await loadReportsToCheck();
+        await loadPlayers();
+      } else if (b.isConnected) b.disabled = false;
+    }));
   }
 
   async function loadPlayers() {
@@ -986,7 +1020,9 @@ export async function openManage(ctx) {
       const st = c.status;
       const chip = GIVEN.includes(st) ? '<span class="gr-chip ok">✓ Given</span>'
         : st === 'reserved' || st === 'pending_confirmation' ? '<span class="gr-chip wait">Qualifies · not given yet</span>'
-          : st === 'applied' ? '<span class="gr-chip wait">Asked · not given yet</span>'
+          : st === 'applied' ? (c.eligibility_snapshot?.requires_leader_confirmation
+            ? '<span class="gr-chip warn">Needs leader check · not given yet</span>'
+            : '<span class="gr-chip wait">Asked · not given yet</span>')
             : st === 'not_eligible' ? '<span class="gr-chip warn">Not qualified yet</span>'
               : st === 'waitlisted' ? `<span class="gr-chip warn">${c.queue_kind === 'standby' ? 'Standby' : 'Waitlist'}</span>`
                 : `<span class="gr-chip wait">${escapeHtml(st)}</span>`;

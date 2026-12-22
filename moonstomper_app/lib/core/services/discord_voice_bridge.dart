@@ -123,12 +123,9 @@ class DiscordVoiceBridge {
 
 
 
+    IOWebSocketChannel? opening;
     try {
-
-
-
-
-      _channel = IOWebSocketChannel.connect(
+      opening = IOWebSocketChannel.connect(
         uri,
         headers: <String, String>{
           ...headers,
@@ -136,14 +133,28 @@ class DiscordVoiceBridge {
             'Authorization': 'Bearer $token',
         },
       );
-      debugPrint('[Bridge] channel created');
+      await opening.ready;
+      debugPrint('[Bridge] channel ready');
     } catch (_) {
       _connecting = false;
-      _scheduleRetry();
+      try {
+        await opening?.sink.close();
+      } catch (_) {}
+      if (_wantConnected) _scheduleRetry();
       return;
     }
 
-    _bridgeSub = _channel!.stream.listen(
+    final IOWebSocketChannel channel = opening;
+    if (!_wantConnected) {
+      _connecting = false;
+      try {
+        await channel.sink.close();
+      } catch (_) {}
+      return;
+    }
+    _channel = channel;
+
+    _bridgeSub = channel.stream.listen(
       (dynamic message) async {
         if (message is Uint8List) {
           _playOpus(message);
@@ -163,18 +174,22 @@ class DiscordVoiceBridge {
 
               debugPrint('[Bridge] bye: ${m['reason'] ?? 'unknown'}; retrying');
               await _dropConnection();
-              _scheduleRetry();
+              if (_wantConnected) _scheduleRetry();
             }
           } catch (_) {}
         }
       },
-      onError: (_) => _scheduleRetry(),
-      onDone: () => _scheduleRetry(),
+      onError: (_) {
+        if (identical(_channel, channel)) _scheduleRetry();
+      },
+      onDone: () {
+        if (identical(_channel, channel)) _scheduleRetry();
+      },
     );
     debugPrint('[Bridge] listener attached');
 
     try {
-      _channel!.sink.add(jsonEncode(<String, dynamic>{
+      channel.sink.add(jsonEncode(<String, dynamic>{
         't': 'hello',
         'canAnchor': true,
       }));
@@ -304,7 +319,8 @@ class DiscordVoiceBridge {
   void _scheduleRetry() {
     if (!_wantConnected || _retryTimer != null) return;
     unawaited(_dropConnection());
-    if (_retries++ >= 8) return;
+    if (_retries >= 8) return;
+    _retries += 1;
     final Duration delay = Duration(seconds: (1 << (_retries > 5 ? 5 : _retries - 1)));
     _retryTimer = Timer(delay, () {
       _retryTimer = null;
@@ -320,6 +336,7 @@ class DiscordVoiceBridge {
     _wantConnected = false;
     _retryTimer?.cancel();
     _retryTimer = null;
+    _retries = 0;
     await _dropConnection(sendBye: true);
   }
 }

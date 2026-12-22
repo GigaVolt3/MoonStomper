@@ -1,4 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../database/turso.js', () => ({
+  memoryAll: vi.fn(async () => [{ guild_id: 'g-approved' }])
+}));
 
 import { getInviteUrl, resolveDiscordUser, sendOtpDM } from './discordOtp.js';
 
@@ -103,6 +107,31 @@ describe('resolveDiscordUser', () => {
   it('reports the bot as offline when no client or token is available', async () => {
     const result = await resolveDiscordUser('100000000000000004', { client: null });
     expect(result).toMatchObject({ ok: false, code: 'BOT_OFFLINE' });
+  });
+
+  it('searches only approved guilds for usernames and caches misses', async () => {
+    process.env.DISCORD_TOKEN = 'bot-token';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const link = String(url);
+      if (link.includes('/guilds/g-approved/members/search')) {
+        return { ok: true, json: async () => [] };
+      }
+      return { ok: true, json: async () => [] };
+    });
+    try {
+      const first = await resolveDiscordUser('random_name_here', { client: null });
+      expect(first).toMatchObject({ ok: false, code: 'UNKNOWN_USER' });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const calledUrl = String(fetchSpy.mock.calls[0][0]);
+      expect(calledUrl).toContain('/guilds/g-approved/members/search');
+      expect(calledUrl).not.toContain('/users/@me/guilds');
+
+      const second = await resolveDiscordUser('random_name_here', { client: null });
+      expect(second).toMatchObject({ ok: false, code: 'UNKNOWN_USER' });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
 

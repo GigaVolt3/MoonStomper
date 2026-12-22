@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as crypto;
+
 import '../../core/api/api_client.dart';
 
 /// Inbuilt on-device OCR engine hook.
@@ -95,6 +97,12 @@ class GuildRewardsService {
       ign ?? extraction['verification']?['claimed_ign'] as String?,
       uid ?? extraction['verification']?['claimed_uid'] as String?,
     );
+    // Bind the extraction to the exact uploaded bytes; the server rejects
+    // a missing or mismatched hash.
+    final String imageSha256 =
+        crypto.sha256.convert(imageBytes).toString();
+    final Map<String, dynamic> bound = Map<String, dynamic>.from(extraction)
+      ..['image_sha256'] = imageSha256;
     final dynamic res = await _api.uploadMultipart(
       '${_base(guildId)}/activity/reports/client',
       fileBytes: imageBytes,
@@ -105,7 +113,7 @@ class GuildRewardsService {
         if (identity.uid != null && identity.uid!.isNotEmpty)
           'uid': identity.uid!,
         'source': source,
-        'extraction_json': jsonEncode(extraction),
+        'extraction_json': jsonEncode(bound),
       },
     );
     return Map<String, dynamic>.from(res as Map);

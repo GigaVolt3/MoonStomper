@@ -115,12 +115,29 @@ describe('invitation service', () => {
     expect(after).toMatchObject({ success: false, code: 'cancelled' });
   });
 
-  it('keeps old DM accepts working when no persisted row exists', async () => {
+  it('does not revive a cancelled or expired invite through its old DM button', async () => {
+    const created = await createInviteRecord({ type: 'partner', inviterId: A, inviteeId: B, deps: h.deps });
+    await cancelInviteRecord({ inviteId: created.invitation.id, inviterId: A, deps: h.deps });
     const result = await acceptInviteForParties({ type: 'partner', inviterId: A, inviteeId: B, deps: h.deps });
-    expect(result.success).toBe(true);
-    expect(h.profile(A).partners).toEqual([B]);
-    expect(h.profile(B).partners).toEqual([A]);
+    expect(result).toMatchObject({ success: false, code: 'not_found', error: 'This invitation is no longer valid.' });
+    expect(h.profile(A).partners).toEqual([]);
+  });
+
+  it('rejects an old DM accept when no pending row exists', async () => {
+    const result = await acceptInviteForParties({ type: 'partner', inviterId: A, inviteeId: B, deps: h.deps });
+    expect(result).toMatchObject({ success: false, code: 'not_found', error: 'This invitation is no longer valid.' });
+    expect(h.profile(A).partners).toEqual([]);
     const rows = await h.deps.memoryAll('SELECT status FROM user_invitations');
-    expect(rows.map((r) => r.status)).toEqual(['accepted']);
+    expect(rows).toEqual([]);
+  });
+
+  it('resolves DM buttons strictly by invitation id when present', async () => {
+    const created = await createInviteRecord({ type: 'partner', inviterId: A, inviteeId: B, deps: h.deps });
+    await cancelInviteRecord({ inviteId: created.invitation.id, inviterId: A, deps: h.deps });
+    const result = await acceptInviteForParties({ type: 'partner', inviterId: A, inviteeId: B, inviteId: created.invitation.id, deps: h.deps });
+    expect(result).toMatchObject({ success: false, code: 'cancelled' });
+    expect(h.profile(A).partners).toEqual([]);
+    const missing = await acceptInviteForParties({ type: 'partner', inviterId: A, inviteeId: B, inviteId: 'no-such-id', deps: h.deps });
+    expect(missing).toMatchObject({ success: false, code: 'not_found', error: 'This invitation is no longer valid.' });
   });
 });

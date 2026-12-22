@@ -13,6 +13,7 @@ const dispatched = [];
 const directReads = [];
 const fakeChatFiles = new Map();
 let fakeEngine;
+let uploadGate = null;
 
 function startServer(app) {
   return new Promise((resolve) => {
@@ -27,7 +28,7 @@ async function cleanup() {
   const tables = [
     'message_receipts', 'message_reactions', 'message_pins', 'message_hides',
     'message_attachments', 'messages', 'conversation_members', 'conversations',
-    'chat_uploads', 'app_users'
+    'chat_uploads', 'user_blocks', 'app_users'
   ];
   for (const table of tables) await db.appRun('DELETE FROM ' + table);
 }
@@ -50,7 +51,7 @@ async function request(userId, pathname, options = {}) {
   const response = await fetch(baseUrl + pathname, Object.assign({}, options, { headers }));
   let data = {};
   try { data = await response.json(); } catch (e) { /* empty */ }
-  return { status: response.status, data };
+  return { status: response.status, data, headers: response.headers };
 }
 
 beforeAll(async () => {
@@ -83,9 +84,14 @@ beforeAll(async () => {
   };
   registerMessagingRoutes(app, {
     requireAppAccount,
+    maxUploadQueue: 2,
     engine: fakeEngine,
     chatFileStore: {
-      upload: async (name, buf) => { fakeChatFiles.set(name, Buffer.from(buf)); return true; },
+      upload: async (name, buf) => {
+        if (uploadGate) await uploadGate;
+        fakeChatFiles.set(name, Buffer.from(buf));
+        return true;
+      },
       download: async (name) => fakeChatFiles.get(name) || null
     }
   });
@@ -99,6 +105,7 @@ beforeEach(async () => {
   dispatched.length = 0;
   directReads.length = 0;
   fakeChatFiles.clear();
+  uploadGate = null;
   await cleanup();
   await addUser('100000000000000301', 'alice', 'Alice');
   await addUser('100000000000000302', 'bob', 'Bob');
@@ -413,5 +420,114 @@ describe('messaging routes', () => {
       body: JSON.stringify({})
     });
     expect(outsider.status).toBe(403);
+  });
+
+  it('blocks and unblocks users over HTTP and enforces the block on DMs and calls', async () => {
+    const created = await request('100000000000000301', '/api/messages/conversations/dm', {
+      method: 'POST',
+      body: JSON.stringify({ userId: '100000000000000302' })
+    });
+    const conversationId = created.data.conversation.id;
+
+    const block = await request('100000000000000302', '/api/messages/blocks/100000000000000301', {
+      method: 'POST',
+      body: JSON.stringify({})
+    });
+    expect(block.status).toBe(200);
+    expect(block.data).toMatchObject({ ok: true, userId: '100000000000000301', blocked: true });
+
+    const list = await request('100000000000000302', '/api/messages/blocks');
+    expect(list.status).toBe(200);
+    expect(list.data.blocks).toMatchObject([{ userId: '100000000000000301' }]);
+
+    const send = await request('100000000000000301', '/api/messages/conversations/' + conversationId + '/messages', {
+      method: 'POST',
+      body: JSON.stringify({ content: 'Blocked?' })
+    });
+    expect(send.status).toBe(403);
+    expect(send.data).toMatchObject({ code: 'BLOCKED', error: "You can't message this person." });
+
+    const call = await request('100000000000000301', '/api/messages/conversations/' + conversationId + '/call', {
+      method: 'POST',
+      body: JSON.stringify({})
+    });
+    expect(call.status).toBe(403);
+    expect(call.data).toMatchObject({ code: 'BLOCKED', error: "You can't message this person." });
+
+    const hidden = await request('100000000000000301', '/api/messages/users/search?q=bob');
+    expect(hidden.data.users).toEqual([]);
+
+    const unblock = await request('100000000000000302', '/api/messages/blocks/100000000000000301', {
+      method: 'DELETE'
+    });
+    expect(unblock.status).toBe(200);
+    expect(unblock.data).toMatchObject({ ok: true, blocked: false });
+    const after = await request('100000000000000301', '/api/messages/conversations/' + conversationId + '/messages', {
+      method: 'POST',
+      body: JSON.stringify({ content: 'Works again' })
+    });
+    expect(after.status).toBe(201);
+  });
+
+  it('processes one upload at a time, queues up to two, then answers 503 with Retry-After', async () => {
+    let releaseGate;
+    uploadGate = new Promise((resolve) => { releaseGate = resolve; });
+    const pngBytes = Uint8Array.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0]);
+    const makeForm = (name) => {
+      const form = new FormData();
+      form.append('file', new Blob([pngBytes], { type: 'image/png' }), name);
+      return form;
+    };
+    const uploadOne = (name) => request('100000000000000301', '/api/messages/uploads', {
+      method: 'POST',
+      body: makeForm(name)
+    });
+    const first = uploadOne('one.png');
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const second = uploadOne('two.png');
+    const third = uploadOne('three.png');
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const filesBeforeBusy = fs.readdirSync(uploadDir).length;
+    const fourth = await uploadOne('four.png');
+    expect(fourth.status).toBe(503);
+    expect(fourth.headers.get('retry-after')).toBe('5');
+    expect(fourth.data.code).toBe('UPLOAD_BUSY');
+    expect(fs.readdirSync(uploadDir).length).toBe(filesBeforeBusy);
+
+    releaseGate();
+    uploadGate = null;
+    const results = await Promise.all([first, second, third]);
+    expect(results.map(result => result.status)).toEqual([200, 200, 200]);
+  });
+
+  it('frees the upload queue when a waiting client disconnects', async () => {
+    let releaseGate;
+    uploadGate = new Promise((resolve) => { releaseGate = resolve; });
+    const pngBytes = Uint8Array.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0]);
+    const makeForm = (name) => {
+      const form = new FormData();
+      form.append('file', new Blob([pngBytes], { type: 'image/png' }), name);
+      return form;
+    };
+    const uploadOne = (name, signal) => request('100000000000000301', '/api/messages/uploads', {
+      method: 'POST',
+      body: makeForm(name),
+      ...(signal ? { signal } : {})
+    });
+    const first = uploadOne('hold.png');
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const controller = new AbortController();
+    const abandoned = uploadOne('abandon.png', controller.signal).catch(() => null);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    controller.abort();
+    await abandoned;
+    await new Promise((resolve) => setTimeout(resolve, 80));
+
+    releaseGate();
+    uploadGate = null;
+    const firstRes = await first;
+    expect(firstRes.status).toBe(200);
+    const after = await uploadOne('after-abort.png');
+    expect(after.status).toBe(200);
   });
 });

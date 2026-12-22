@@ -1,3 +1,17 @@
+import { isBotOwner } from './constants.js';
+
+// Model output repeats whatever people type at it, so it may ping people but
+// never @everyone, @here or a role.
+export const MODEL_TEXT_MENTIONS = Object.freeze({ parse: ['users'], repliedUser: true });
+
+/** Server managers, people with the Leader role, and the bot owner. */
+export function isLeaderOrManager(interaction) {
+  const permissions = interaction.memberPermissions ?? interaction.member?.permissions;
+  return isBotOwner(interaction.user?.id)
+    || Boolean(permissions?.has?.('ManageGuild') || permissions?.has?.('Administrator'))
+    || Boolean(interaction.member?.roles?.cache?.some?.(r => r.name.toLowerCase() === 'leader'));
+}
+
 export async function isBotMentioned(message, client) {
   if (!client.user) return false;
 

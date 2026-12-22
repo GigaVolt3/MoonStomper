@@ -55,7 +55,8 @@ describe('turnoutSummary', () => {
       waitlist: 1,
       tentative: 1,
       late: 1,
-      absent: 1
+      absent: 1,
+      declined: 0
     });
   });
 

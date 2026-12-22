@@ -1,7 +1,7 @@
+import { getClusterSecret } from './clusterHosts.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { execFile } from 'child_process';
 import { simpleGit } from 'simple-git';
 import { getRenderServiceHealth, isRenderApiConfigured } from './renderApi.js';
 import { getBotOwnerId } from './constants.js';
@@ -13,6 +13,11 @@ const __dirname = path.dirname(__filename);
 let BOT_ROLE = 'PRIMARY';
 let INSTANCE_ID = 'self';
 const ROLE_PRIORITY = { PRIMARY: 1, SECONDARY: 2, TERTIARY: 3 };
+const TAKEOVER_RANK_DELAY_MS = 30000;
+function takeoverDelayMsForRole(role) {
+  const rank = ROLE_PRIORITY[role] ?? 1;
+  return Math.max(0, rank - 1) * TAKEOVER_RANK_DELAY_MS;
+}
 let botState = 'PENDING';
 let clientInstance = null;
 let syncChannel = null;
@@ -216,7 +221,8 @@ export async function prewarmWorkerTargets() {
       const start = Date.now();
       const res = await fetch(`${target.url}/health`, {
         signal: AbortSignal.timeout(6000),
-        headers: { 'User-Agent': 'MoonStomper-Worker-Prewarm/1.0' }
+        redirect: 'error',
+        headers: { 'User-Agent': 'MoonStomper-Worker-Prewarm/1.0', 'x-cluster-secret': getClusterSecret() }
       }).catch(err => ({ ok: false, status: 0, error: err.message }));
 
       if (res && res.ok) {
@@ -402,6 +408,8 @@ export async function startSyncManager(client) {
 
 
     if (BOT_ROLE === 'PRIMARY') {
+      // Standbys cannot see the channel either, so they stay quiet. Waiting here
+      // as well would leave nobody running the bot.
       botState = 'ACTIVE';
       await triggerActivationCallback();
       // DB backup schedulers must run even without a sync channel — otherwise
@@ -522,6 +530,17 @@ export function parseHeartbeatTag(content) {
 export function parseStandbyAck(content) {
   const match = /^BACKUP_STATUS: STANDBY:([^: ]+):/.exec(content || '');
   return match ? match[1] : null;
+}
+
+// Negative means A outranks B (PRIMARY < SECONDARY < TERTIARY, then instance id).
+function compareHostRank(aRole, aId, bRole, bId) {
+  const aPri = ROLE_PRIORITY[aRole] ?? 99;
+  const bPri = ROLE_PRIORITY[bRole] ?? 99;
+  if (aPri !== bPri) return aPri - bPri;
+  const aName = String(aId || aRole || '');
+  const bName = String(bId || bRole || '');
+  if (aName === bName) return 0;
+  return aName < bName ? -1 : 1;
 }
 
 async function sendOwnHeartbeat() {
@@ -647,6 +666,7 @@ async function monitorFailover() {
 
     let anyOtherFresh = false;
     let freshFrom = null;
+    let bestFresh = null;
     let anyOtherSeen = false;
     let newestOtherTs = null;
     let releasedAckTs = null;
@@ -666,10 +686,12 @@ async function monitorFailover() {
         if (heartbeatTs > lastHeartbeatTime) lastHeartbeatTime = heartbeatTs;
         const timeDiff = Date.now() - heartbeatTs;
         if (newestOtherTs === null || heartbeatTs > newestOtherTs) newestOtherTs = heartbeatTs;
-        if (timeDiff > 0 && timeDiff < 90000) {
+        if (timeDiff >= -60000 && timeDiff < 90000) {
           anyOtherFresh = true;
-          freshFrom = hb.instanceId || hb.role;
-          break;
+          if (!bestFresh || compareHostRank(hb.role, hb.instanceId || hb.role, bestFresh.role, bestFresh.instanceId || bestFresh.role) < 0) {
+            bestFresh = hb;
+            freshFrom = hb.instanceId || hb.role;
+          }
         }
       } else {
         const ackId = parseStandbyAck(msg.content);
@@ -680,21 +702,30 @@ async function monitorFailover() {
     }
 
     if (anyOtherFresh) {
-      if (botState !== 'STANDBY') {
-        const wasActive = botState === 'ACTIVE';
-        botState = 'STANDBY';
-        if (BOT_ROLE !== 'PRIMARY' && wasActive) {
-          stopRenderWakeupProbe();
-          stopWorkerPrewarmLoop();
-          await syncChannel.send(`BACKUP_STATUS: STANDBY:${INSTANCE_ID}: (${freshFrom} is online)`).catch(() => null);
-          await notifyOwner('FAILOVER_RESTORED', { role: BOT_ROLE, onlineRole: freshFrom });
-        } else if (wasActive) {
-          stopWorkerPrewarmLoop();
+      const shouldStepDown = botState !== 'ACTIVE' || compareHostRank(
+        bestFresh.role,
+        bestFresh.instanceId || bestFresh.role,
+        BOT_ROLE,
+        INSTANCE_ID
+      ) < 0;
+      if (shouldStepDown) {
+        if (botState !== 'STANDBY') {
+          const wasActive = botState === 'ACTIVE';
+          botState = 'STANDBY';
+          if (BOT_ROLE !== 'PRIMARY' && wasActive) {
+            stopRenderWakeupProbe();
+            stopWorkerPrewarmLoop();
+            await syncChannel.send(`BACKUP_STATUS: STANDBY:${INSTANCE_ID}: (${freshFrom} is online)`).catch(() => null);
+            await notifyOwner('FAILOVER_RESTORED', { role: BOT_ROLE, onlineRole: freshFrom });
+          } else if (wasActive) {
+            stopWorkerPrewarmLoop();
+          }
+          stopDbSyncSchedulers();
+          console.log(`[SyncManager] ${freshFrom} is ACTIVE (fresh heartbeat seen). ${BOT_ROLE} stepping to STANDBY to prevent double-handling.`);
         }
-        stopDbSyncSchedulers();
-        console.log(`[SyncManager] ${freshFrom} is ACTIVE (fresh heartbeat seen). ${BOT_ROLE} stepping to STANDBY to prevent double-handling.`);
+        return;
       }
-      return;
+      console.log(`[SyncManager] Lower-ranked fresh heartbeat from ${freshFrom} ignored; ${INSTANCE_ID} (${BOT_ROLE}) remains ACTIVE.`);
     }
 
 
@@ -731,7 +762,8 @@ async function monitorFailover() {
     }
 
     if (botState === 'STANDBY') {
-      const allOtherStale = anyOtherSeen && newestOtherTs !== null && (Date.now() - newestOtherTs) >= 90000;
+      const staleMs = 90000 + takeoverDelayMsForRole(BOT_ROLE);
+      const allOtherStale = anyOtherSeen && newestOtherTs !== null && (Date.now() - newestOtherTs) >= staleMs;
       const releasedRecently = releasedAckTs !== null && (Date.now() - releasedAckTs) < 120000;
 
 
@@ -765,17 +797,42 @@ async function monitorFailover() {
             return;
           }
         }
+        // Re-read heartbeats right before activating: a peer may have claimed
+        // leadership while the render check was running.
+        try {
+          const [freshPins, freshRecent] = await Promise.all([
+            syncChannel.messages.fetchPins().catch(() => ({ items: [] })),
+            syncChannel.messages.fetch({ limit: 50 }).catch(() => [])
+          ]);
+          const freshMessages = new Map();
+          for (const pin of freshPins.items || []) {
+            if (pin?.message) freshMessages.set(pin.message.id, pin.message);
+          }
+          const recentList = Array.isArray(freshRecent) ? freshRecent : [...freshRecent.values()];
+          for (const msg of recentList) freshMessages.set(msg.id, msg);
+          for (const msg of freshMessages.values()) {
+            const hb = parseHeartbeatTag(msg.content);
+            if (!hb) continue;
+            const isSelf = hb.instanceId
+              ? hb.instanceId === INSTANCE_ID
+              : hb.role === BOT_ROLE && msg.createdTimestamp < syncManagerStartTime;
+            if (isSelf) continue;
+            const ts = getHeartbeatTimestamp(msg);
+            const diff = Date.now() - ts;
+            if (diff < -60000 || diff >= 90000) continue;
+            console.log(`[SyncManager] Fresh heartbeat from ${hb.instanceId || hb.role} appeared before activation — deferring ${BOT_ROLE} takeover.`);
+            return;
+          }
+        } catch {}
         botState = 'ACTIVE';
-        startWorkerPrewarmLoop();
-        await startDbSyncSchedulers();
-
-
         try {
           const { restoreFromGithubStructured, getDirtyTables } = await import('../database/githubDbSync.js');
           await restoreFromGithubStructured(null, getDirtyTables());
         } catch (err) {
           console.warn('[SyncManager] Pre-activation GitHub restore failed (continuing with local data):', err.message);
         }
+        startWorkerPrewarmLoop();
+        await startDbSyncSchedulers();
         if (BOT_ROLE !== 'PRIMARY') {
           console.log(`[SyncManager] Higher-priority heartbeats lost. ${BOT_ROLE} activating.`);
           startRenderWakeupProbe();
@@ -841,21 +898,42 @@ export async function handleSyncCommand(message) {
 const SHUTDOWN_IDLE_WAIT_MS = 6000;
 
 export async function executeShutdownBackup() {
+  const customPath = process.env.MEM_DB_PATH ? path.resolve(process.env.MEM_DB_PATH) : null;
   const memoryPath = path.resolve(__dirname, '../database/memory.db');
   const webMemoryPath = path.resolve(__dirname, '../database/memory.web.db');
-  if (!fs.existsSync(memoryPath) && !fs.existsSync(webMemoryPath)) return;
+  const hasDb = customPath
+    ? fs.existsSync(customPath)
+    : (fs.existsSync(memoryPath) || fs.existsSync(webMemoryPath));
+  if (!hasDb) return;
 
   try {
-    const { saveAllGithubTables, flushDirtyTables, waitForSyncIdle } = await import('../database/githubDbSync.js');
+    try {
+      const mem = await import('../database/memoryDb.js');
+      if (typeof mem.flushChatHistory === 'function') {
+        mem.flushChatHistory();
+        await new Promise((r) => setImmediate(r));
+      }
+    } catch {}
+    const { saveAllGithubTables, flushDirtyTables, waitForSyncIdle, getDirtyTables } = await import('../database/githubDbSync.js');
     // Never snapshot over (or into) an in-flight periodic sync: wait for it
-    // to finish, then flush dirty tables, then take the final snapshot.
+    // to finish, then flush dirty tables. Only the active host pushes a full snapshot.
     if (typeof waitForSyncIdle === 'function') {
       await waitForSyncIdle(SHUTDOWN_IDLE_WAIT_MS).catch(() => null);
     }
-    let flushed = await flushDirtyTables().catch(() => null);
-    if (flushed && !Array.isArray(flushed) && flushed.reason === 'already_syncing') {
-      if (typeof waitForSyncIdle === 'function') await waitForSyncIdle(SHUTDOWN_IDLE_WAIT_MS).catch(() => null);
+    const active = isBotActive();
+    let flushed = null;
+    if (active || (typeof getDirtyTables === 'function' && getDirtyTables().length > 0)) {
       flushed = await flushDirtyTables().catch(() => null);
+      if (flushed && !Array.isArray(flushed) && flushed.reason === 'already_syncing') {
+        if (typeof waitForSyncIdle === 'function') await waitForSyncIdle(SHUTDOWN_IDLE_WAIT_MS).catch(() => null);
+        flushed = await flushDirtyTables().catch(() => null);
+      }
+    }
+    if (!active) {
+      if (Array.isArray(flushed) && flushed.some(r => r && r.success === false)) {
+        console.warn('[SyncManager] Standby shutdown dirty flush incomplete.');
+      }
+      return;
     }
     let saved = await saveAllGithubTables().catch(() => null);
     if (saved && saved.reason === 'already_syncing') {
@@ -872,25 +950,96 @@ export async function executeShutdownBackup() {
 
 
 export async function createDatabaseZipFile() {
-  const zipPath = path.resolve(__dirname, '../../logs/backup_' + Date.now() + '.zip');
-  const memoryPath = path.resolve(__dirname, '../database/memory.db');
-
-  const files = [];
-  if (fs.existsSync(memoryPath)) files.push(memoryPath);
-
-  if (files.length === 0) {
+  const dbPath = process.env.MEM_DB_PATH
+    ? path.resolve(process.env.MEM_DB_PATH)
+    : path.resolve(__dirname, '../database/memory.db');
+  if (!fs.existsSync(dbPath)) {
     throw new Error('No database files found to backup');
   }
+  const zipPath = path.resolve(__dirname, '../../logs/backup_' + Date.now() + '.zip');
+  fs.mkdirSync(path.dirname(zipPath), { recursive: true });
 
+  const entryName = path.basename(dbPath);
+  const stat = fs.statSync(dbPath);
+  const crcTable = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    crcTable[i] = c >>> 0;
+  }
+  let crc = 0xffffffff;
+  const fdRead = fs.openSync(dbPath, 'r');
+  const buf = Buffer.alloc(1024 * 1024);
+  try {
+    let n;
+    while ((n = fs.readSync(fdRead, buf, 0, buf.length, null)) > 0) {
+      for (let i = 0; i < n; i++) crc = crcTable[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
+    }
+  } finally {
+    fs.closeSync(fdRead);
+  }
+  crc = (crc ^ 0xffffffff) >>> 0;
 
-  const zipArgs = ['-Command', `Compress-Archive -Path '${files.join("','")}' -DestinationPath '${zipPath}' -Force`];
-  await new Promise((resolve, reject) => {
-    execFile('powershell', zipArgs, { stdio: 'pipe', windowsHide: true, timeout: 60000 }, (err) => {
-      if (err) reject(err);
-      else resolve();
-    });
-  });
+  const mtime = stat.mtime instanceof Date ? stat.mtime : new Date();
+  const dosTime = ((mtime.getHours() & 0x1f) << 11) | ((mtime.getMinutes() & 0x3f) << 5) | Math.floor(mtime.getSeconds() / 2);
+  const dosDate = (((Math.max(1980, mtime.getFullYear()) - 1980) & 0x7f) << 9) | (((mtime.getMonth() + 1) & 0x0f) << 5) | (mtime.getDate() & 0x1f);
+  const nameBuf = Buffer.from(entryName, 'utf8');
+  const size = stat.size;
 
+  const localHeader = Buffer.alloc(30);
+  localHeader.writeUInt32LE(0x04034b50, 0);
+  localHeader.writeUInt16LE(20, 4);
+  localHeader.writeUInt16LE(0, 6);
+  localHeader.writeUInt16LE(0, 8);
+  localHeader.writeUInt16LE(dosTime, 10);
+  localHeader.writeUInt16LE(dosDate, 12);
+  localHeader.writeUInt32LE(crc, 14);
+  localHeader.writeUInt32LE(size, 18);
+  localHeader.writeUInt32LE(size, 22);
+  localHeader.writeUInt16LE(nameBuf.length, 26);
+  localHeader.writeUInt16LE(0, 28);
+
+  const centralHeader = Buffer.alloc(46);
+  centralHeader.writeUInt32LE(0x02014b50, 0);
+  centralHeader.writeUInt16LE(20, 4);
+  centralHeader.writeUInt16LE(20, 6);
+  centralHeader.writeUInt16LE(0, 8);
+  centralHeader.writeUInt16LE(0, 10);
+  centralHeader.writeUInt16LE(dosTime, 12);
+  centralHeader.writeUInt16LE(dosDate, 14);
+  centralHeader.writeUInt32LE(crc, 16);
+  centralHeader.writeUInt32LE(size, 20);
+  centralHeader.writeUInt32LE(size, 24);
+  centralHeader.writeUInt16LE(nameBuf.length, 28);
+  centralHeader.writeUInt16LE(0, 30);
+  centralHeader.writeUInt16LE(0, 32);
+  centralHeader.writeUInt16LE(0, 34);
+  centralHeader.writeUInt16LE(0, 36);
+  centralHeader.writeUInt32LE(0, 38);
+  centralHeader.writeUInt32LE(0, 42);
+
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(1, 8);
+  eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(centralHeader.length + nameBuf.length, 12);
+  eocd.writeUInt32LE(localHeader.length + nameBuf.length + size, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  const fd = fs.openSync(zipPath, 'w');
+  try {
+    fs.writeSync(fd, localHeader);
+    fs.writeSync(fd, nameBuf);
+    const rs = fs.createReadStream(dbPath, { highWaterMark: 1024 * 1024 });
+    for await (const chunk of rs) fs.writeSync(fd, chunk);
+    fs.writeSync(fd, centralHeader);
+    fs.writeSync(fd, nameBuf);
+    fs.writeSync(fd, eocd);
+  } finally {
+    fs.closeSync(fd);
+  }
   return zipPath;
 }
 
@@ -964,8 +1113,10 @@ async function checkForGitUpdates() {
 
 
 
-      await executeShutdownBackup().catch(() => null);
+      const { beginShutdown, flushAllBeforeExit } = await import('./shutdown.js');
+      if (!beginShutdown()) return;
       globalThis.__setExitReason?.('git-update-restart');
+      await flushAllBeforeExit('git-update-restart').catch(() => null);
       process.exit(0);
     }
     gitUpdateFailCount = 0;

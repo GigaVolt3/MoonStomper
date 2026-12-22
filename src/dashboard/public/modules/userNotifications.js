@@ -467,6 +467,10 @@ async function saveSettingsNow() {
   if (!settingsState) return;
   const btn = $('ns-save');
   if (btn) btn.disabled = true;
+  // Quiet hours follow this person's clock; the server runs in UTC.
+  if (settingsState.smartRules?.quietHours) {
+    settingsState.smartRules.quietHours.timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  }
   const res = await api('/api/notifications/settings', {
     method: 'PUT',
     body: JSON.stringify(settingsState),

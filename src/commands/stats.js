@@ -1,6 +1,7 @@
 import _discordPkg from 'discord.js';
 const { SlashCommandBuilder , MessageFlags } = _discordPkg;
-import { getStatsData } from '../database/db.js';
+import { getStatsData, getRegisteredUserIds } from '../database/db.js';
+import { fetchMembersByIds } from '../utils/guildMembers.js';
 import { WEAPON_PATHS } from '../utils/innerWays.js';
 
 export const data = new SlashCommandBuilder()
@@ -14,8 +15,8 @@ export async function execute(interaction) {
 
   await interaction.deferReply();
 
-  const guildMemberIds = Array.from(interaction.guild.members.cache.keys());
-  const rows = getStatsData(guildMemberIds.length > 0 ? guildMemberIds : null);
+  const members = await fetchMembersByIds(interaction.guild, getRegisteredUserIds());
+  const rows = getStatsData([...members.keys()]);
   const totalMembers = rows.length;
 
   if (totalMembers === 0) {

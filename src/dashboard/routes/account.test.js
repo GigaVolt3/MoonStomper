@@ -14,6 +14,8 @@ let deliveryResult;
 let approvedGuildIds = ['guild-admin-1'];
 let restPermissions = async () => null;
 let mockClient = null;
+let customResolveUser = null;
+let sendOtpImpl = null;
 
 function decodeCookieClaims(cookie) {
   const raw = String(cookie || '').split(';')[0].replace(/^jwt_token=/, '');
@@ -52,7 +54,7 @@ function startServer(app) {
 }
 
 async function cleanup() {
-  for (const table of ['otp_verifications', 'conversation_members', 'messages', 'app_users']) {
+  for (const table of ['revoked_sessions', 'user_blocks', 'otp_verifications', 'conversation_members', 'messages', 'app_users']) {
     await db.appRun('DELETE FROM ' + table);
   }
 }
@@ -110,16 +112,21 @@ beforeAll(async () => {
     getApprovedGuildIds: async () => approvedGuildIds,
     getGuildPermissions: (guildId, userId) => restPermissions(guildId, userId),
     getIp: () => '127.0.0.1',
-    resolveUser: async () => ({
-      ok: true,
-      user: {
-        id: '100000000000000201',
-        username: 'wanderer',
-        globalName: 'The Wanderer',
-        avatar: 'https://example.com/avatar.png'
-      }
-    }),
-    sendOtp: async ({ discordUserId, code, purpose }) => {
+    resolveUser: async (identifier, opts) => {
+      if (customResolveUser) return customResolveUser(identifier, opts);
+      return {
+        ok: true,
+        user: {
+          id: '100000000000000201',
+          username: 'wanderer',
+          globalName: 'The Wanderer',
+          avatar: 'https://example.com/avatar.png'
+        }
+      };
+    },
+    sendOtp: async (args) => {
+      if (sendOtpImpl) return sendOtpImpl(args);
+      const { discordUserId, code, purpose } = args;
       otpByKey.set(String(discordUserId) + ':' + String(purpose), String(code));
       return deliveryResult;
     }
@@ -133,6 +140,8 @@ beforeEach(async () => {
   approvedGuildIds = ['guild-admin-1'];
   restPermissions = async () => null;
   mockClient = makeAdminMockClient();
+  customResolveUser = null;
+  sendOtpImpl = null;
   await cleanup();
 });
 
@@ -205,9 +214,75 @@ describe('account routes', () => {
     });
     expect(bad.status).toBe(401);
 
-    const logout = await request('/api/account/logout', { method: 'POST' });
+    const logout = await request('/api/account/logout', {
+      method: 'POST',
+      headers: { Cookie: byUsername.cookie }
+    });
     expect(logout.status).toBe(200);
     expect(logout.cookie).toContain('jwt_token=');
+
+    const revoked = await request('/api/account/me', { headers: { Cookie: byUsername.cookie } });
+    expect(revoked.status).toBe(401);
+    const otherSession = await request('/api/account/me', { headers: { Cookie: byId.cookie } });
+    expect(otherSession.status).toBe(200);
+  });
+
+  it('persists logout revocations across a database reopen and ignores invalid tokens', async () => {
+    await signup('moonwalker', 'Moonlight9');
+    const login = await request('/api/account/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier: 'moonwalker', password: 'Moonlight9' })
+    });
+    expect(login.status).toBe(200);
+
+    const bogus = await request('/api/account/logout', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer not-a-real-jwt' }
+    });
+    expect(bogus.status).toBe(200);
+    const storedBogus = await db.appAll('SELECT token_key FROM revoked_sessions');
+    expect(storedBogus).toHaveLength(0);
+
+    const logout = await request('/api/account/logout', {
+      method: 'POST',
+      headers: { Cookie: login.cookie }
+    });
+    expect(logout.status).toBe(200);
+    const stored = await db.appAll('SELECT token_key FROM revoked_sessions');
+    expect(stored.length).toBeGreaterThan(0);
+
+    // Simulate a process restart: memory cache is cleared, DB rows remain.
+    db.closeAppDb();
+    const me = await request('/api/account/me', { headers: { Cookie: login.cookie } });
+    expect(me.status).toBe(401);
+  });
+
+  it('answers a reset request without waiting for Discord DM delivery errors or latency', async () => {
+    await signup('moonwalker', 'Moonlight9');
+    let finished = false;
+    sendOtpImpl = async ({ discordUserId, code, purpose }) => {
+      otpByKey.set(String(discordUserId) + ':' + String(purpose), String(code));
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      finished = true;
+      return { ok: false, code: 'DM_CLOSED', error: 'DMs closed.' };
+    };
+    const started = Date.now();
+    const response = await request('/api/account/reset/request', {
+      method: 'POST',
+      body: JSON.stringify({ discordId: 'wanderer' })
+    });
+    const elapsed = Date.now() - started;
+    expect(response.status).toBe(200);
+    expect(response.data).toMatchObject({ ok: true, discordUser: { username: 'wanderer', globalName: null, avatar: null } });
+    expect(elapsed).toBeLessThan(300);
+    expect(finished).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(finished).toBe(true);
+    const remaining = await db.appAll(
+      'SELECT id FROM otp_verifications WHERE discord_user_id = ? AND consumed_at IS NULL',
+      ['100000000000000201']
+    );
+    expect(remaining).toHaveLength(0);
   });
 
   it('resets a password through a Discord OTP using Discord username or ID', async () => {
@@ -218,13 +293,15 @@ describe('account routes', () => {
       body: JSON.stringify({ discordId: 'wanderer' })
     });
     expect(start.status).toBe(200);
+    expect(start.data.discordUser).toMatchObject({ username: 'wanderer', globalName: null, avatar: null });
+    expect(start.data.discordUser.discordUserId).not.toBe('100000000000000201');
     const otp = otpByKey.get('100000000000000201:password_reset');
     expect(otp).toMatch(/^\d{6}$/);
 
     const reset = await request('/api/account/reset/verify', {
       method: 'POST',
       body: JSON.stringify({
-        discordUserId: '100000000000000201',
+        discordUserId: start.data.discordUser.discordUserId,
         otp,
         password: 'NewMoonlight9'
       })
@@ -243,6 +320,32 @@ describe('account routes', () => {
       body: JSON.stringify({ identifier: 'wanderer', password: 'NewMoonlight9' })
     });
     expect(newLogin.status).toBe(200);
+  });
+
+  it('returns the same neutral reset response for existing and unknown accounts', async () => {
+    await signup('moonwalker', 'Moonlight9');
+    const existing = await request('/api/account/reset/request', {
+      method: 'POST',
+      body: JSON.stringify({ discordId: 'wanderer' })
+    });
+    customResolveUser = async () => ({ ok: false, code: 'UNKNOWN_USER', error: 'Not found.' });
+    const unknown = await request('/api/account/reset/request', {
+      method: 'POST',
+      body: JSON.stringify({ discordId: 'wait_what_not_a_user' })
+    });
+    expect(existing.status).toBe(200);
+    expect(unknown.status).toBe(200);
+    expect(existing.data).toMatchObject({
+      ok: true,
+      discordUser: { username: 'wanderer', globalName: null, avatar: null }
+    });
+    expect(unknown.data).toMatchObject({
+      ok: true,
+      discordUser: { username: 'wait_what_not_a_user', globalName: null, avatar: null }
+    });
+    expect(Object.keys(existing.data.discordUser).sort()).toEqual(Object.keys(unknown.data.discordUser).sort());
+    expect(existing.data.discordUser.discordUserId).not.toBe('100000000000000201');
+    expect(unknown.data.discordUser.discordUserId).not.toBe('100000000000000201');
   });
 
   it('reports closed Discord DMs with an invite URL', async () => {

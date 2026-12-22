@@ -32,7 +32,7 @@ export async function execute(interaction) {
       .setTitle('Your saved memories')
       .setDescription(`I have **${memories.length}** facts stored about you.\nFacts with higher importance are prioritized in conversations.`);
 
-    for (const mem of memories) {
+    for (const mem of memories.slice(0, 25)) {
       const emoji = typeEmoji[mem.type] || '📝';
       const badge = typeBadge[mem.type] || 'Unknown';
       const conf = Math.round((mem.confidence || 0.80) * 100);

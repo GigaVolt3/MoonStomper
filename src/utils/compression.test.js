@@ -102,3 +102,39 @@ describe('createCompression', () => {
     expect(chunks.length).toBe(0);
   });
 });
+
+describe('large answers', () => {
+  it('arrive complete at a slow reader without piling up listeners', async () => {
+    const http = await import('node:http');
+    const zlib = await import('node:zlib');
+    const { createCompression } = await import('./compression.js');
+    const line = `${'abc,def,'.repeat(100)}\n`;
+    let mostListeners = 0;
+    const server = http.createServer((req, res) => {
+      createCompression()(req, res, async () => {
+        res.setHeader('content-type', 'text/csv');
+        for (let i = 0; i < 3000; i++) {
+          const more = res.write(`${i}${line}`);
+          mostListeners = Math.max(mostListeners, res.listenerCount('drain'));
+          if (!more) await new Promise((resolve) => { res.once('drain', resolve); });
+        }
+        res.end('end');
+      });
+    });
+    await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+    const body = await new Promise((resolve, reject) => {
+      http.get({ port: server.address().port, host: '127.0.0.1', headers: { 'accept-encoding': 'gzip' } }, async (res) => {
+        const chunks = [];
+        for await (const chunk of res) {
+          chunks.push(chunk);
+          await new Promise((r) => { setTimeout(r, 1); });
+        }
+        resolve(zlib.gunzipSync(Buffer.concat(chunks)).toString());
+      }).on('error', reject);
+    });
+    await new Promise((resolve) => { server.close(resolve); });
+    expect(body.length).toBe(Array.from({ length: 3000 }, (_, i) => `${i}${line}`.length).reduce((a, b) => a + b, 0) + 3);
+    expect(body.endsWith('end')).toBe(true);
+    expect(mostListeners).toBeLessThan(5);
+  });
+});

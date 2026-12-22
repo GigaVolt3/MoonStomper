@@ -97,8 +97,8 @@ if (isCLI) {
     await registerCommands(clientId, process.env.DISCORD_TOKEN, guildId, isGuildOnly);
   } catch (error) {
     console.error('❌ Error registering commands:', error);
-  } finally {
-    process.exit(0);
+    process.exit(1);
   }
+  process.exit(0);
 })();
 }

@@ -3,6 +3,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import multer from 'multer';
+import { LRUCache } from 'lru-cache';
 import { appGet, appRun } from '../../database/appChatDb.js';
 import { getGithubDbConfig } from '../../database/githubDbSync.js';
 import { ALLOWED_MEDIA_EXTS, allowedExtension, randomFilename, sniffContentType } from '../../utils/uploadUtils.js';
@@ -10,6 +11,9 @@ import { getMessagingHub } from '../../services/messagingHub.js';
 import {
   MessagingError,
   addGroupMember,
+  blockUser,
+  blockedUserIdsFor,
+  canUseUpload,
   conversationMemberIds,
   createDirectConversation,
   createGroupConversation,
@@ -18,15 +22,19 @@ import {
   forwardMessage,
   getConversationDetails,
   getInvitePreview,
+  getMessageForUser,
   getUnreadTotal,
+  isBlockedBetween,
   joinByInviteCode,
   leaveGroup,
+  listBlocks,
   listConversationMedia,
   listConversations,
   listMessages,
   listPinnedMessages,
   markConversationRead,
   pinMessage,
+  reactionsForMessage,
   removeGroupMember,
   rotateInviteCode,
   searchMessages,
@@ -34,6 +42,7 @@ import {
   sendMessage,
   setGroupMemberRole,
   toggleReaction,
+  unblockUser,
   unpinMessage,
   updateGroup
 } from '../../services/messaging.js';
@@ -170,7 +179,25 @@ function hub() {
 }
 
 function emitConversation(conversationId, event) {
-  hub()?.emitToConversation(conversationId, event);
+  Promise.resolve(hub()?.emitToConversation(conversationId, event))
+    .catch(err => console.warn('[Messages] live update failed:', err.message));
+}
+
+// "mine" depends on who looks at the message, so every member gets their own copy.
+function emitNewMessage(message) {
+  emitConversation(message.conversationId, (userId) => ({
+    type: 'message.created',
+    conversationId: String(message.conversationId),
+    message: { ...message, mine: String(message.sender?.id) === userId }
+  }));
+}
+
+// Title, invite code and unread count of a chat also differ per member.
+function emitConversationState(conversationId, type) {
+  emitConversation(conversationId, async (userId) => ({
+    type,
+    conversation: (await getConversationDetails(conversationId, userId)).conversation
+  }));
 }
 
 function emitUser(userId, event) {
@@ -207,8 +234,9 @@ export function registerMessagingRoutes(app, deps = {}) {
       const senderId = String(message.sender.id);
       const senderName = message.sender.displayName || message.sender.username || 'Member';
       const memberIds = await conversationMemberIds(conversationId);
+      const blockedIds = await blockedUserIdsFor(senderId).catch(() => new Set());
       const recipients = [...new Set(memberIds.map(String))]
-        .filter((id) => id && id !== senderId);
+        .filter((id) => id && id !== senderId && !blockedIds.has(id));
       if (!recipients.length) return;
 
       let conversationType = 'dm';
@@ -251,7 +279,7 @@ export function registerMessagingRoutes(app, deps = {}) {
     }
   }
 
-  const callNotifyAt = new Map();
+  const callNotifyAt = new LRUCache({ max: 2000, ttl: 30000 });
   async function notifyPrivateCall(conversation, caller, callerName) {
     if (!engine || typeof engine.dispatchNotification !== 'function') return 0;
     const conversationId = String(conversation.id);
@@ -262,8 +290,9 @@ export function registerMessagingRoutes(app, deps = {}) {
     callNotifyAt.set(throttleKey, now);
 
     const memberIds = await conversationMemberIds(conversationId);
+    const blockedIds = await blockedUserIdsFor(callerId).catch(() => new Set());
     const recipients = [...new Set(memberIds.map(String))]
-      .filter((id) => id && id !== callerId);
+      .filter((id) => id && id !== callerId && !blockedIds.has(id));
     if (!recipients.length) return 0;
 
     const isGroup = conversation.type === 'group';
@@ -286,13 +315,6 @@ export function registerMessagingRoutes(app, deps = {}) {
       }
     })));
     const sent = results.filter((r) => r.status === 'fulfilled').length;
-    if (sent > 0) {
-      emitConversation(conversationId, {
-        type: 'call.started',
-        conversationId,
-        caller: { id: callerId, displayName: callerName }
-      });
-    }
     return sent;
   }
 
@@ -318,72 +340,173 @@ export function registerMessagingRoutes(app, deps = {}) {
     }
   }).single('file');
 
-  app.post('/api/messages/uploads', requireAppAccount, (req, res) => {
-    upload(req, res, async (err) => {
-      if (err) {
-        if (err instanceof multer.MulterError) {
-          if (err.code !== 'LIMIT_FILE_SIZE') console.warn('[Messages] Upload failed:', err.message);
-          const message = err.code === 'LIMIT_FILE_SIZE'
-            ? 'Files must be 25 MB or smaller.'
-            : 'Upload failed. Check the file and try again.';
-          return res.status(400).json({ error: message, code: err.code });
-        }
-        return sendMessagingError(res, err);
-      }
-      if (!req.file) return res.status(400).json({ error: 'No file uploaded.' });
+  // Waiting uploads are on disk, not in memory; people send several pictures at once.
+  const MAX_UPLOAD_QUEUE = deps.maxUploadQueue ?? 20;
+  let activeUploads = 0;
+  const uploadWaiters = [];
 
-      const filePath = req.file.path;
+  function acquireUploadSlot(req, res) {
+    if (res.destroyed || res.writableEnded) return Promise.resolve(null);
+    if (activeUploads === 0 && uploadWaiters.length === 0) {
+      activeUploads += 1;
+      return Promise.resolve(true);
+    }
+    if (uploadWaiters.length >= MAX_UPLOAD_QUEUE) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const waiter = { req, res, settled: false, onClose: null, finish: null };
+      waiter.finish = (value) => {
+        if (waiter.settled) return;
+        waiter.settled = true;
+        if (waiter.onClose) {
+          try { res.removeListener('close', waiter.onClose); } catch {}
+        }
+        resolve(value);
+      };
+      waiter.onClose = () => {
+        const index = uploadWaiters.indexOf(waiter);
+        if (index >= 0) uploadWaiters.splice(index, 1);
+        waiter.finish(null);
+      };
+      res.once('close', waiter.onClose);
+      uploadWaiters.push(waiter);
+      if (res.destroyed || res.writableEnded) waiter.onClose();
+    });
+  }
+
+  function releaseUploadSlot() {
+    activeUploads = Math.max(0, activeUploads - 1);
+    while (uploadWaiters.length) {
+      const next = uploadWaiters.shift();
+      if (!next) break;
+      if (next.settled || next.res.destroyed || next.res.writableEnded) {
+        next.finish(null);
+        continue;
+      }
+      activeUploads += 1;
+      next.finish(true);
+      return;
+    }
+  }
+
+  async function finishUpload(req, res, err) {
+    if (err) {
+      if (err instanceof multer.MulterError) {
+        if (err.code !== 'LIMIT_FILE_SIZE') console.warn('[Messages] Upload failed:', err.message);
+        const message = err.code === 'LIMIT_FILE_SIZE'
+          ? 'Files must be 25 MB or smaller.'
+          : 'Upload failed. Check the file and try again.';
+        return res.status(400).json({ error: message, code: err.code });
+      }
+      return sendMessagingError(res, err);
+    }
+    if (!req.file) return res.status(400).json({ error: 'No file uploaded.' });
+
+    const filePath = req.file.path;
+    try {
+      const ext = path.extname(req.file.originalname || '').toLowerCase();
+      const head = Buffer.alloc(64);
+      let read = 0;
+      const handle = await fs.promises.open(filePath, 'r');
       try {
-        const ext = path.extname(req.file.originalname || '').toLowerCase();
-        const head = Buffer.alloc(64);
-        let read = 0;
-        const fd = fs.openSync(filePath, 'r');
-        try { read = fs.readSync(fd, head, 0, 64, 0); } finally { fs.closeSync(fd); }
-        const sniffed = sniffContentType(head.subarray(0, read), ext);
-        const hint = String(req.body?.kind || '').toLowerCase();
-        let mime = isAllowedChatMime(sniffed) ? sniffed : null;
-        if (!mime && EXT_MIME[ext]) mime = EXT_MIME[ext];
-        if (!mime && isAllowedChatMime(req.file.mimetype)) mime = req.file.mimetype;
-        if (hint === 'audio' && ext === '.webm') mime = 'audio/webm';
-        if (!mime || !isAllowedChatMime(mime)) {
-          try { fs.unlinkSync(filePath); } catch {}
-          return res.status(400).json({ error: 'That file type is not allowed.', code: 'FILE_TYPE' });
-        }
-
-        const id = crypto.randomUUID();
-        const width = Number(req.body?.width) || null;
-        const height = Number(req.body?.height) || null;
-        const durationMs = Number(req.body?.durationMs) || null;
-        const now = Date.now();
-        await appRun(
-          `INSERT INTO chat_uploads (id, stored_name, filename, mime_type, size_bytes, width, height, duration_ms, uploader_id, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [id, path.basename(filePath), String(req.file.originalname || 'file').slice(0, 180),
-            mime, req.file.size, width, height, durationMs, String(req.appUser.discord_user_id), now]
-        );
-
-        try {
-          await chatFileStore.upload(path.basename(filePath), fs.readFileSync(filePath));
-        } catch (e) {
-          console.warn('[Messages] GitHub chat upload failed, file kept local only:', e.message);
-        }
-
-        return res.json({
-          attachment: {
-            id,
-            filename: String(req.file.originalname || 'file').slice(0, 180),
-            mimeType: mime,
-            sizeBytes: req.file.size,
-            width,
-            height,
-            durationMs,
-            url: `/api/messages/attachments/${id}/file`
-          }
-        });
-      } catch (e) {
-        try { fs.unlinkSync(filePath); } catch {}
-        return sendMessagingError(res, e);
+        const result = await handle.read(head, 0, 64, 0);
+        read = result.bytesRead;
+      } finally {
+        await handle.close();
       }
+      const sniffed = sniffContentType(head.subarray(0, read), ext);
+      const hint = String(req.body?.kind || '').toLowerCase();
+      let mime = isAllowedChatMime(sniffed) ? sniffed : null;
+      if (!mime && EXT_MIME[ext]) mime = EXT_MIME[ext];
+      if (!mime && isAllowedChatMime(req.file.mimetype)) mime = req.file.mimetype;
+      if (hint === 'audio' && ext === '.webm') mime = 'audio/webm';
+      if (!mime || !isAllowedChatMime(mime)) {
+        try { await fs.promises.unlink(filePath); } catch {}
+        return res.status(400).json({ error: 'That file type is not allowed.', code: 'FILE_TYPE' });
+      }
+
+      const id = crypto.randomUUID();
+      const width = Number(req.body?.width) || null;
+      const height = Number(req.body?.height) || null;
+      const durationMs = Number(req.body?.durationMs) || null;
+      const now = Date.now();
+      await appRun(
+        `INSERT INTO chat_uploads (id, stored_name, filename, mime_type, size_bytes, width, height, duration_ms, uploader_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, path.basename(filePath), String(req.file.originalname || 'file').slice(0, 180),
+          mime, req.file.size, width, height, durationMs, String(req.appUser.discord_user_id), now]
+      );
+
+      try {
+        let payload = await fs.promises.readFile(filePath);
+        try {
+          await chatFileStore.upload(path.basename(filePath), payload);
+        } finally {
+          payload = null;
+        }
+      } catch (e) {
+        console.warn('[Messages] GitHub chat upload failed, file kept local only:', e.message);
+      }
+
+      return res.json({
+        attachment: {
+          id,
+          filename: String(req.file.originalname || 'file').slice(0, 180),
+          mimeType: mime,
+          sizeBytes: req.file.size,
+          width,
+          height,
+          durationMs,
+          url: `/api/messages/attachments/${id}/file`
+        }
+      });
+    } catch (e) {
+      try { await fs.promises.unlink(filePath); } catch {}
+      return sendMessagingError(res, e);
+    }
+  }
+
+  async function handleMulterDone(req, res, err) {
+    if (err) {
+      if (req.file?.path) {
+        try { await fs.promises.unlink(req.file.path); } catch {}
+      }
+      return finishUpload(req, res, err);
+    }
+    if (!req.file) return finishUpload(req, res, null);
+
+    const acquired = await acquireUploadSlot(req, res);
+    if (acquired !== true) {
+      try { await fs.promises.unlink(req.file.path); } catch {}
+      if (acquired === false && !res.destroyed && !res.writableEnded) {
+        res.setHeader('Retry-After', '5');
+        return res.status(503).json({ error: 'Uploads are busy. Try again shortly.', code: 'UPLOAD_BUSY' });
+      }
+      return undefined;
+    }
+    if (res.destroyed || res.writableEnded) {
+      try { await fs.promises.unlink(req.file.path); } catch {}
+      releaseUploadSlot();
+      return undefined;
+    }
+    try {
+      await finishUpload(req, res, null);
+    } catch (e) {
+      if (!res.headersSent && !res.destroyed) {
+        try { sendMessagingError(res, e); } catch {}
+      }
+    } finally {
+      releaseUploadSlot();
+    }
+    return undefined;
+  }
+
+  app.post('/api/messages/uploads', requireAppAccount, (req, res) => {
+    upload(req, res, (err) => {
+      handleMulterDone(req, res, err).catch(() => {
+        if (!res.headersSent && !res.destroyed) {
+          try { sendMessagingError(res, new Error('Upload failed.')); } catch {}
+        }
+      });
     });
   });
 
@@ -394,16 +517,7 @@ export function registerMessagingRoutes(app, deps = {}) {
       if (!record) return res.status(404).json({ error: 'File not found.' });
 
       const userId = String(req.appUser.discord_user_id);
-      const attachmentRow = await appGet('SELECT message_id FROM message_attachments WHERE id = ?', [id]);
-      const linked = attachmentRow
-        ? await appGet(
-          `SELECT 1 AS ok FROM messages m
-           JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
-           WHERE m.id = ? LIMIT 1`,
-          [userId, Number(attachmentRow.message_id)]
-        )
-        : null;
-      if (!linked && record.uploader_id !== userId) {
+      if (!(await canUseUpload(record, userId))) {
         return res.status(403).json({ error: 'You do not have access to this file.' });
       }
 
@@ -436,8 +550,7 @@ export function registerMessagingRoutes(app, deps = {}) {
   app.post('/api/messages/conversations/dm', requireAppAccount, asyncHandler(async (req, res) => {
     const userId = req.appUser.discord_user_id;
     const details = await createDirectConversation(userId, req.body?.userId);
-    const event = { type: 'conversation.created', conversation: details.conversation };
-    for (const member of details.members) emitUser(member.id, event);
+    emitConversationState(details.conversation.id, 'conversation.created');
     res.json(details);
   }));
 
@@ -449,8 +562,7 @@ export function registerMessagingRoutes(app, deps = {}) {
       avatar: req.body?.avatar,
       allowEmpty: Boolean(req.body?.allowEmpty)
     });
-    const event = { type: 'conversation.created', conversation: details.conversation };
-    for (const member of details.members) emitUser(member.id, event);
+    emitConversationState(details.conversation.id, 'conversation.created');
     res.json(details);
   }));
 
@@ -465,36 +577,30 @@ export function registerMessagingRoutes(app, deps = {}) {
       name: req.body?.name,
       avatar: req.body?.avatar
     });
-    emitConversation(req.params.id, { type: 'conversation.updated', conversation: details.conversation });
+    emitConversationState(req.params.id, 'conversation.updated');
     res.json(details);
   }));
 
   app.post('/api/messages/conversations/:id/members', requireAppAccount, asyncHandler(async (req, res) => {
     const userId = req.appUser.discord_user_id;
     const details = await addGroupMember(req.params.id, userId, req.body?.userId);
-    const event = { type: 'conversation.updated', conversation: details.conversation };
-    for (const member of details.members) emitUser(member.id, event);
+    emitConversationState(req.params.id, 'conversation.updated');
     res.json(details);
   }));
 
   app.delete('/api/messages/conversations/:id/members/:userId', requireAppAccount, asyncHandler(async (req, res) => {
     const userId = req.appUser.discord_user_id;
     const removedId = String(req.params.userId);
-    const before = await conversationMemberIds(req.params.id);
     const details = await removeGroupMember(req.params.id, userId, removedId);
     emitUser(removedId, { type: 'conversation.removed', conversationId: String(req.params.id) });
-    const event = { type: 'conversation.updated', conversation: details.conversation };
-    for (const memberId of before) {
-      if (memberId !== removedId) emitUser(memberId, event);
-    }
+    emitConversationState(req.params.id, 'conversation.updated');
     res.json(details);
   }));
 
   app.patch('/api/messages/conversations/:id/members/:userId', requireAppAccount, asyncHandler(async (req, res) => {
     const userId = req.appUser.discord_user_id;
     const details = await setGroupMemberRole(req.params.id, userId, req.params.userId, req.body?.role);
-    const event = { type: 'conversation.updated', conversation: details.conversation };
-    for (const member of details.members) emitUser(member.id, event);
+    emitConversationState(req.params.id, 'conversation.updated');
     res.json(details);
   }));
 
@@ -512,8 +618,7 @@ export function registerMessagingRoutes(app, deps = {}) {
 
   app.post('/api/messages/conversations/:id/invite', requireAppAccount, asyncHandler(async (req, res) => {
     const result = await rotateInviteCode(req.params.id, req.appUser.discord_user_id);
-    const details = await getConversationDetails(req.params.id, req.appUser.discord_user_id);
-    emitConversation(req.params.id, { type: 'conversation.updated', conversation: details.conversation });
+    emitConversationState(req.params.id, 'conversation.updated');
     res.json(result);
   }));
 
@@ -525,8 +630,7 @@ export function registerMessagingRoutes(app, deps = {}) {
   app.post('/api/messages/invites/:code/join', requireAppAccount, asyncHandler(async (req, res) => {
     const userId = req.appUser.discord_user_id;
     const details = await joinByInviteCode(userId, req.params.code);
-    const event = { type: 'conversation.created', conversation: details.conversation };
-    for (const member of details.members) emitUser(member.id, event);
+    emitConversationState(details.conversation.id, 'conversation.created');
     emitConversation(details.conversation.id, { type: 'conversation.members', conversationId: details.conversation.id });
     res.json(details);
   }));
@@ -544,11 +648,15 @@ export function registerMessagingRoutes(app, deps = {}) {
     const message = await sendMessage(req.params.id, userId, {
       content: req.body?.content,
       replyToId: req.body?.replyToId,
-      attachments: req.body?.attachments
+      attachments: req.body?.attachments,
+      clientId: req.body?.clientId
     });
-    emitConversation(req.params.id, { type: 'message.created', conversationId: String(req.params.id), message });
-    notifyDirectMessage(message).catch(() => {});
-    res.status(201).json({ message });
+    const { repeated, ...saved } = message;
+    if (!repeated) {
+      emitNewMessage(saved);
+      notifyDirectMessage(saved).catch(() => {});
+    }
+    res.status(repeated ? 200 : 201).json({ message: saved });
   }));
 
   app.get('/api/messages/conversations/:id/messages/search', requireAppAccount, asyncHandler(async (req, res) => {
@@ -579,6 +687,12 @@ export function registerMessagingRoutes(app, deps = {}) {
   app.post('/api/messages/conversations/:id/call', requireAppAccount, asyncHandler(async (req, res) => {
     const userId = String(req.appUser.discord_user_id);
     const details = await getConversationDetails(req.params.id, userId);
+    if (details.conversation.type === 'dm') {
+      const other = details.members.find((m) => String(m.id) !== userId);
+      if (other && await isBlockedBetween(userId, other.id)) {
+        throw new MessagingError("You can't message this person.", { code: 'BLOCKED', status: 403 });
+      }
+    }
     const caller = details.members.find((m) => String(m.id) === userId);
     const callerName = caller?.displayName || caller?.username || 'Member';
     let notified = 0;
@@ -592,7 +706,10 @@ export function registerMessagingRoutes(app, deps = {}) {
 
   app.patch('/api/messages/messages/:id', requireAppAccount, asyncHandler(async (req, res) => {
     const message = await editMessage(req.params.id, req.appUser.discord_user_id, req.body?.content);
-    emitConversation(message.conversationId, { type: 'message.updated', message });
+    emitConversation(message.conversationId, async (userId) => ({
+      type: 'message.updated',
+      message: await getMessageForUser(message.id, userId)
+    }));
     res.json({ message });
   }));
 
@@ -608,11 +725,7 @@ export function registerMessagingRoutes(app, deps = {}) {
   app.post('/api/messages/messages/:id/forward', requireAppAccount, asyncHandler(async (req, res) => {
     const messages = await forwardMessage(req.params.id, req.appUser.discord_user_id, req.body?.conversationIds);
     for (const message of messages) {
-      emitConversation(message.conversationId, {
-        type: 'message.created',
-        conversationId: message.conversationId,
-        message
-      });
+      emitNewMessage(message);
       notifyDirectMessage(message).catch(() => {});
     }
     res.json({ messages });
@@ -620,7 +733,11 @@ export function registerMessagingRoutes(app, deps = {}) {
 
   app.post('/api/messages/messages/:id/reactions', requireAppAccount, asyncHandler(async (req, res) => {
     const result = await toggleReaction(req.params.id, req.appUser.discord_user_id, req.body?.emoji);
-    emitConversation(result.conversationId, { type: 'message.reactions', ...result });
+    emitConversation(result.conversationId, async (userId) => ({
+      type: 'message.reactions',
+      ...result,
+      reactions: await reactionsForMessage(result.messageId, userId)
+    }));
     res.json(result);
   }));
 
@@ -633,6 +750,21 @@ export function registerMessagingRoutes(app, deps = {}) {
   app.delete('/api/messages/messages/:id/pin', requireAppAccount, asyncHandler(async (req, res) => {
     const result = await unpinMessage(req.params.id, req.appUser.discord_user_id);
     emitConversation(result.conversationId, { type: 'message.unpinned', ...result });
+    res.json(result);
+  }));
+
+  app.get('/api/messages/blocks', requireAppAccount, asyncHandler(async (req, res) => {
+    const blocks = await listBlocks(req.appUser.discord_user_id);
+    res.json({ blocks });
+  }));
+
+  app.post('/api/messages/blocks/:userId', requireAppAccount, asyncHandler(async (req, res) => {
+    const result = await blockUser(req.appUser.discord_user_id, req.params.userId);
+    res.json(result);
+  }));
+
+  app.delete('/api/messages/blocks/:userId', requireAppAccount, asyncHandler(async (req, res) => {
+    const result = await unblockUser(req.appUser.discord_user_id, req.params.userId);
     res.json(result);
   }));
 

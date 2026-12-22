@@ -6,6 +6,7 @@ import crypto from 'crypto';
 import Database from 'libsql';
 import { getGithubDbConfig } from './githubDbSync.js';
 import { githubFetchWithRetry, getGithubRateState } from '../utils/githubRateGuard.js';
+import { isBotActive, getBotState } from '../utils/syncManager.js';
 
 function parsePositiveIntEnv(name, fallback) {
   const parsed = parseInt(process.env[name] || '', 10);
@@ -39,7 +40,14 @@ export const PRIORITY_SYNC_WAIT_MS = 12000;
 const AES_ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 12;
 const AUTH_TAG_LENGTH = 16;
+const SALT_LENGTH = 16;
 const SCRYPT_SALT = 'moonstomper-app-chat-backup-v1';
+const SNAPSHOT_MAGIC = Buffer.from('MOONCHAT', 'ascii');
+const SNAPSHOT_VERSION = 2;
+const SNAPSHOT_KEY_INFO = 'moonstomper-app-chat-backup-snapshot-v2';
+const ENCRYPTION_SECRET_SALT = 'moonstomper-app-chat-backup-salt-v1';
+const ENCRYPTION_SECRET_INFO = 'moonstomper-app-chat-backup-key-v1';
+const PROCESS_STARTED_AT = Date.now();
 const SQLITE_MAGIC = Buffer.from('SQLite format 3\0', 'ascii');
 const ASSET_NAME_RE = /^app-chat-(\d+)\.db\.gz(\.enc)?$/;
 const ASSET_PREFIX_RE = /^app-chat-.*\.db\.gz(\.enc)?$/;
@@ -47,6 +55,10 @@ const GITHUB_REQUEST_TIMEOUT_MS = 20000;
 
 let _cachedRawKey = null;
 let _cachedDerivedKey = null;
+let _cachedEncSecretRaw = null;
+let _cachedEncSecretKey = null;
+let _warnedPlaintextMigration = false;
+let _activeNodeOverrideForTests = null;
 
 let _isDirty = false;
 let _dirtyVersion = 0;
@@ -88,6 +100,10 @@ export function _setAppChatBootRestoreFailedForTests(value) {
 
 export function _setAppChatLastUploadForTests(ts) {
   _lastUploadStartedAt = Number(ts) || 0;
+}
+
+export function _setAppChatActiveNodeForTests(value) {
+  _activeNodeOverrideForTests = value === null || value === undefined ? null : Boolean(value);
 }
 
 let _lastBackupStatus = 'never';
@@ -279,6 +295,7 @@ function releaseFloorWaiters(result) {
 /**
  * Derive or validate the 32-byte AES-256 key from APP_CHAT_BACKUP_KEY.
  * Accepts either a 64-character hex string or a passphrase derived via scryptSync.
+ * This is also the legacy key for snapshots created before the versioned header.
  */
 export function resolveBackupKey(rawEnv = process.env.APP_CHAT_BACKUP_KEY) {
   const raw = String(rawEnv ?? '').trim().replace(/^["']|["']$/, '');
@@ -294,15 +311,49 @@ export function resolveBackupKey(rawEnv = process.env.APP_CHAT_BACKUP_KEY) {
   return key;
 }
 
+function deriveKeyFromEncryptionSecret(secret) {
+  const raw = String(secret || '').trim();
+  if (!raw) return null;
+  if (_cachedEncSecretRaw === raw && _cachedEncSecretKey) return _cachedEncSecretKey;
+  const key = Buffer.from(crypto.hkdfSync(
+    'sha256',
+    Buffer.from(raw, 'utf8'),
+    Buffer.from(ENCRYPTION_SECRET_SALT, 'utf8'),
+    ENCRYPTION_SECRET_INFO,
+    32
+  ));
+  _cachedEncSecretRaw = raw;
+  _cachedEncSecretKey = key;
+  return key;
+}
+
+function resolveEffectiveBackupKey() {
+  const backupKey = resolveBackupKey(process.env.APP_CHAT_BACKUP_KEY);
+  const secretKey = deriveKeyFromEncryptionSecret(process.env.ENCRYPTION_SECRET);
+  const candidates = [];
+  for (const candidate of [backupKey, secretKey]) {
+    if (candidate && !candidates.some(existing => existing.equals(candidate))) candidates.push(candidate);
+  }
+  if (backupKey) {
+    return {
+      key: backupKey,
+      source: 'APP_CHAT_BACKUP_KEY',
+      legacyKeys: candidates.filter(candidate => !candidate.equals(backupKey))
+    };
+  }
+  if (secretKey) {
+    return { key: secretKey, source: 'ENCRYPTION_SECRET', legacyKeys: [] };
+  }
+  return { key: null, source: null, legacyKeys: [] };
+}
+
 export function getAppChatBackupConfig() {
   const gh = getGithubDbConfig();
-  const key = resolveBackupKey(process.env.APP_CHAT_BACKUP_KEY);
+  const keyInfo = resolveEffectiveBackupKey();
   const tag = (process.env.APP_CHAT_RELEASE_TAG || APP_CHAT_RELEASE_TAG).trim() || 'app-chat-snapshot';
 
-  // APP_CHAT_BACKUP_KEY is optional: with it, snapshots are AES-256-GCM
-  // encrypted; without it, snapshots are plain gzip SQLite saved to the
-  // same GitHub Release. Backup must never be silently disabled just
-  // because the optional key is unset — GitHub is the durable store.
+  // Encryption key comes from APP_CHAT_BACKUP_KEY, else derived from
+  // ENCRYPTION_SECRET. Only when both are missing are snapshots plain gzip.
   let missingReason = null;
   if (!gh.configured) {
     missingReason = 'GitHub credentials (GITHUB_DB_TOKEN/GITHUB_TOKEN) are not configured';
@@ -313,8 +364,10 @@ export function getAppChatBackupConfig() {
     token: gh.token,
     branch: gh.branch,
     tag,
-    key,
-    encrypted: Boolean(key),
+    key: keyInfo.key,
+    keySource: keyInfo.source,
+    legacyKeys: keyInfo.legacyKeys,
+    encrypted: Boolean(keyInfo.key),
     configured: Boolean(gh.configured),
     missingReason,
   };
@@ -357,11 +410,26 @@ export function compressSnapshot(rawSqliteBuffer, key = null) {
   }
   const compressed = zlib.gzipSync(rawSqliteBuffer);
   if (!key) return compressed;
+  const salt = crypto.randomBytes(SALT_LENGTH);
+  const snapshotKey = Buffer.from(crypto.hkdfSync(
+    'sha256',
+    key,
+    salt,
+    SNAPSHOT_KEY_INFO,
+    32
+  ));
   const iv = crypto.randomBytes(IV_LENGTH);
-  const cipher = crypto.createCipheriv(AES_ALGORITHM, key, iv, { authTagLength: AUTH_TAG_LENGTH });
+  const cipher = crypto.createCipheriv(AES_ALGORITHM, snapshotKey, iv, { authTagLength: AUTH_TAG_LENGTH });
   const ciphertext = Buffer.concat([cipher.update(compressed), cipher.final()]);
   const authTag = cipher.getAuthTag();
-  return Buffer.concat([iv, authTag, ciphertext]);
+  return Buffer.concat([
+    SNAPSHOT_MAGIC,
+    Buffer.from([SNAPSHOT_VERSION]),
+    salt,
+    iv,
+    authTag,
+    ciphertext
+  ]);
 }
 
 /**
@@ -375,30 +443,90 @@ function gunzipSnapshot(payload) {
   return raw;
 }
 
-export function decryptAndDecompressSnapshot(encryptedPayload, key = resolveBackupKey()) {
-  if (!Buffer.isBuffer(encryptedPayload) || encryptedPayload.length < IV_LENGTH + AUTH_TAG_LENGTH + 1) {
+/**
+ * encrypted: true when the file name ends in .enc. New snapshots start with a
+ * versioned header and a random salt; old single-form .enc payloads still
+ * decrypt with the legacy key. Plain .gz is accepted only when no key is
+ * configured, or explicitly allowed for a first-migration restore.
+ */
+export function decryptAndDecompressSnapshot(encryptedPayload, key = resolveBackupKey(), { encrypted = false, allowPlaintext = false, legacyKeys = [] } = {}) {
+  if (!Buffer.isBuffer(encryptedPayload)) {
     throw new Error('Encrypted snapshot payload is missing or truncated');
   }
-  if (!key) {
+  const candidateKeys = [];
+  for (const candidate of [key, ...(Array.isArray(legacyKeys) ? legacyKeys : [])]) {
+    if (candidate && !candidateKeys.some(existing => existing.equals(candidate))) candidateKeys.push(candidate);
+  }
+  const hasMagic = encryptedPayload.length >= SNAPSHOT_MAGIC.length
+    && encryptedPayload.subarray(0, SNAPSHOT_MAGIC.length).equals(SNAPSHOT_MAGIC);
+  if (hasMagic) {
+    if (candidateKeys.length === 0) throw new Error('Snapshot is encrypted but APP_CHAT_BACKUP_KEY is not set');
+    if (encryptedPayload.length < SNAPSHOT_MAGIC.length + 1 + SALT_LENGTH + IV_LENGTH + AUTH_TAG_LENGTH + 1) {
+      throw new Error('Encrypted snapshot payload is missing or truncated');
+    }
+    const version = encryptedPayload[SNAPSHOT_MAGIC.length];
+    if (version !== SNAPSHOT_VERSION) {
+      throw new Error(`Unsupported snapshot format version ${version}`);
+    }
+    let offset = SNAPSHOT_MAGIC.length + 1;
+    const salt = encryptedPayload.subarray(offset, offset + SALT_LENGTH);
+    offset += SALT_LENGTH;
+    const iv = encryptedPayload.subarray(offset, offset + IV_LENGTH);
+    offset += IV_LENGTH;
+    const authTag = encryptedPayload.subarray(offset, offset + AUTH_TAG_LENGTH);
+    offset += AUTH_TAG_LENGTH;
+    const ciphertext = encryptedPayload.subarray(offset);
+    let lastErr = null;
+    for (const candidate of candidateKeys) {
+      try {
+        const snapshotKey = Buffer.from(crypto.hkdfSync(
+          'sha256',
+          candidate,
+          salt,
+          SNAPSHOT_KEY_INFO,
+          32
+        ));
+        const decipher = crypto.createDecipheriv(AES_ALGORITHM, snapshotKey, iv, { authTagLength: AUTH_TAG_LENGTH });
+        decipher.setAuthTag(authTag);
+        const compressed = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+        return gunzipSnapshot(compressed);
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr || new Error('Snapshot decryption failed');
+  }
+
+  if (candidateKeys.length === 0) {
+    if (encrypted) throw new Error('Snapshot is encrypted but APP_CHAT_BACKUP_KEY is not set');
     return gunzipSnapshot(encryptedPayload);
   }
-  try {
-    const iv = encryptedPayload.subarray(0, IV_LENGTH);
-    const authTag = encryptedPayload.subarray(IV_LENGTH, IV_LENGTH + AUTH_TAG_LENGTH);
-    const ciphertext = encryptedPayload.subarray(IV_LENGTH + AUTH_TAG_LENGTH);
 
-    const decipher = crypto.createDecipheriv(AES_ALGORITHM, key, iv, { authTagLength: AUTH_TAG_LENGTH });
-    decipher.setAuthTag(authTag);
-    const compressed = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-    return gunzipSnapshot(compressed);
-  } catch (err) {
-    // Snapshot may have been uploaded as plain gzip before a key was set.
-    try {
-      return gunzipSnapshot(encryptedPayload);
-    } catch {
-      throw err;
+  if (encrypted) {
+    if (encryptedPayload.length < IV_LENGTH + AUTH_TAG_LENGTH + 1) {
+      throw new Error('Encrypted snapshot payload is missing or truncated');
     }
+    let lastErr = null;
+    for (const candidate of candidateKeys) {
+      try {
+        const iv = encryptedPayload.subarray(0, IV_LENGTH);
+        const authTag = encryptedPayload.subarray(IV_LENGTH, IV_LENGTH + AUTH_TAG_LENGTH);
+        const ciphertext = encryptedPayload.subarray(IV_LENGTH + AUTH_TAG_LENGTH);
+        const decipher = crypto.createDecipheriv(AES_ALGORITHM, candidate, iv, { authTagLength: AUTH_TAG_LENGTH });
+        decipher.setAuthTag(authTag);
+        const compressed = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+        return gunzipSnapshot(compressed);
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr || new Error('Snapshot decryption failed');
   }
+
+  if (!allowPlaintext) {
+    throw new Error('Plaintext snapshot refused while backup encryption is configured');
+  }
+  return gunzipSnapshot(encryptedPayload);
 }
 
 function openBoundedSqlite(filePath) {
@@ -693,7 +821,42 @@ async function downloadReleaseAsset(fetchImpl, config, asset, signal = null) {
   throw new Error(`Too many redirects downloading asset ${asset.name}`);
 }
 
-async function pruneOldSnapshotAssets(fetchImpl, config, release, uploadedAsset, keepCount, signal = null) {
+// Time in the name of the newest snapshot this process restored or uploaded.
+let _knownSnapshotAt = null;
+const SET_ASIDE_PREFIX = 'kept-';
+const SET_ASIDE_MS = 14 * 24 * 60 * 60 * 1000;
+
+/**
+ * Another host uploaded a snapshot after the one this process started from, so
+ * it may hold messages missing here. Our upload would make it "old" and pruning
+ * would delete it for good. Renaming keeps it out of pruning and restore for 14
+ * days, so that its content can still be recovered by hand.
+ */
+async function setAsideUnseenSnapshots(fetchImpl, config, release, signal = null) {
+  const assets = Array.isArray(release?.assets) ? release.assets : [];
+  const rename = async (asset, name) => {
+    const res = await githubApiFetch(fetchImpl, config.repo, config.token, `releases/assets/${asset.id}`, { method: 'PATCH', body: { name }, signal });
+    if (!res.ok) throw new Error(`Could not set aside snapshot ${asset.name} (HTTP ${res.status})`);
+    asset.name = name;
+  };
+  const seenAt = _knownSnapshotAt ?? PROCESS_STARTED_AT;
+  {
+    for (const asset of sortSnapshotAssetsNewestFirst(assets)) {
+      if (parseAssetTimestamp(asset) <= seenAt) break;
+      console.error(`[AppChatSync] ${asset.name} was uploaded by another host after this one started. Keeping it as ${SET_ASIDE_PREFIX}${asset.name}.`);
+      await rename(asset, `${SET_ASIDE_PREFIX}${asset.name}`);
+    }
+  }
+  for (const asset of assets) {
+    if (!String(asset.name).startsWith(SET_ASIDE_PREFIX)) continue;
+    const at = parseAssetTimestamp({ ...asset, name: asset.name.slice(SET_ASIDE_PREFIX.length) });
+    if (at && Date.now() - at > SET_ASIDE_MS) {
+      await githubApiFetch(fetchImpl, config.repo, config.token, `releases/assets/${asset.id}`, { method: 'DELETE', signal }).catch(() => null);
+    }
+  }
+}
+
+async function pruneOldSnapshotAssets(fetchImpl, config, release, uploadedAsset, keepCount, signal = null, protectAfter = null) {
   // The release object returned by GET /releases/tags/<tag> already includes
   // its assets array (complete while under 30 entries). Reuse it instead of
   // spending an extra rate-limited GET /assets call on every upload.
@@ -721,6 +884,10 @@ async function pruneOldSnapshotAssets(fetchImpl, config, release, uploadedAsset,
   let kept = 0;
   for (const asset of candidates) {
     if (asset.id === uploadedAsset.id || asset.name === uploadedAsset.name) {
+      kept++;
+      continue;
+    }
+    if (protectAfter != null && parseAssetTimestamp(asset) > protectAfter) {
       kept++;
       continue;
     }
@@ -827,6 +994,8 @@ export async function restoreAppChatDbIfNeeded(opts = {}) {
     let restoredRaw = null;
     let usedAsset = null;
     let lastError = null;
+    const hasEncryptedAsset = sortedAssets.some((a) => /\.enc$/.test(String(a.name || '')));
+    const allowPlaintextMigration = Boolean(config.key) && !hasEncryptedAsset;
 
     const dir = path.dirname(targetPath);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -834,8 +1003,20 @@ export async function restoreAppChatDbIfNeeded(opts = {}) {
 
     for (const candidate of sortedAssets.slice(0, 3)) {
       try {
+        const isEncryptedAsset = /\.enc$/.test(String(candidate.name || ''));
+        if (!isEncryptedAsset && config.key && hasEncryptedAsset) {
+          throw new Error('plaintext snapshot ignored because encrypted snapshots exist');
+        }
+        if (!isEncryptedAsset && allowPlaintextMigration && !_warnedPlaintextMigration) {
+          _warnedPlaintextMigration = true;
+          console.warn('[AppChatSync] WARNING: restoring a plaintext .gz snapshot because no encrypted .enc snapshot exists yet (first migration).');
+        }
         const encryptedBuf = await downloadReleaseAsset(fetchImpl, config, candidate, opts.signal || null);
-        const raw = decryptAndDecompressSnapshot(encryptedBuf, config.key);
+        const raw = decryptAndDecompressSnapshot(encryptedBuf, config.key, {
+          encrypted: isEncryptedAsset,
+          allowPlaintext: !isEncryptedAsset && allowPlaintextMigration,
+          legacyKeys: config.legacyKeys || []
+        });
         // The SQLite header check alone accepted snapshots without the
         // accounts table; open the candidate and require app_users.
         cleanupTempFile(tmpPath);
@@ -880,6 +1061,7 @@ export async function restoreAppChatDbIfNeeded(opts = {}) {
     }
 
     _bootRestoreFailed = false;
+    _knownSnapshotAt = parseAssetTimestamp(usedAsset);
     console.log(`✅ [AppChatSync] Restored app-chat.db from ${usedAsset.name} (${restoredRaw.length} bytes).`);
     _lastRestoreResult = {
       restored: true,
@@ -905,6 +1087,10 @@ export async function syncAppChatBackupNow(opts = {}) {
   if (!config.configured) {
     warnDisabledOnce(config.missingReason);
     return { success: false, reason: 'unconfigured', detail: config.missingReason };
+  }
+  // A standby has nothing to add. If people did write here, it is saved anyway.
+  if (!_isDirty && !isActiveNodeForBackup()) {
+    return { success: false, reason: 'not_active_node' };
   }
 
   if (_isSyncing) {
@@ -1087,11 +1273,22 @@ export async function syncAppChatBackupNow(opts = {}) {
 
       const encryptedPayload = compressSnapshot(rawSnapshot, config.key);
       const release = await ensureSnapshotRelease(fetchImpl, config, signal);
+      let releaseAssets = Array.isArray(release?.assets) ? release.assets : [];
+      if (releaseAssets.length === 0 || releaseAssets.length >= 30) {
+        const listed = await listReleaseAssets(fetchImpl, config, release, signal).catch(() => releaseAssets);
+        if (Array.isArray(listed)) releaseAssets = listed;
+      }
+      // Every deploy ends with a last backup of the old process, written after the
+      // new one started. Refusing to upload then would leave new chats without any
+      // backup, so that snapshot is kept aside and this upload goes on.
+      if (release) release.assets = releaseAssets;
+      await setAsideUnseenSnapshots(fetchImpl, config, release, signal);
       const assetName = nextSnapshotAssetName(Boolean(config.key));
       _lastUploadStartedAt = Date.now();
       const uploadedAsset = await uploadReleaseAsset(fetchImpl, config, release, assetName, encryptedPayload, signal);
       recordUploadedHash(dbFilePath, snapshotHash);
-      const deletedCount = await pruneOldSnapshotAssets(fetchImpl, config, release, uploadedAsset, keepAssets, signal);
+      _knownSnapshotAt = parseAssetTimestamp({ name: assetName });
+      const deletedCount = await pruneOldSnapshotAssets(fetchImpl, config, release, uploadedAsset, keepAssets, signal, _knownSnapshotAt);
 
       if (_dirtyVersion === dirtyVersionBeforeSync) {
         _isDirty = false;
@@ -1249,9 +1446,23 @@ function warnMissingBackupKeyOnce() {
   if (_warnedMissingBackupKey) return;
   _warnedMissingBackupKey = true;
   console.error(
-    '[AppChatSync] WARNING: APP_CHAT_BACKUP_KEY is not set. app-chat.db backups will be ' +
+    '[AppChatSync] WARNING: APP_CHAT_BACKUP_KEY and ENCRYPTION_SECRET are not set. app-chat.db backups will be ' +
     'uploaded to GitHub UNENCRYPTED (plain gzip). Set APP_CHAT_BACKUP_KEY to enable AES-256-GCM encryption.'
   );
+}
+
+function isActiveNodeForBackup() {
+  if (_activeNodeOverrideForTests !== null) return _activeNodeOverrideForTests;
+  try {
+    if (isBotActive()) return true;
+    if (typeof getBotState === 'function' && getBotState() === 'STANDBY') return false;
+    if (process.env.BOT_ROLE) return process.env.BOT_ROLE === 'PRIMARY';
+    const priority = parseInt(process.env.INSTANCE_PRIORITY || '', 10);
+    if (Number.isFinite(priority)) return priority <= 1;
+    return true;
+  } catch {
+    return true;
+  }
 }
 
 export function startAppChatBackupScheduler(timings = {}) {
@@ -1392,6 +1603,10 @@ export function resetAppChatSyncForTests() {
   _inFlightSyncPromise = null;
   _cachedRawKey = null;
   _cachedDerivedKey = null;
+  _cachedEncSecretRaw = null;
+  _cachedEncSecretKey = null;
+  _warnedPlaintextMigration = false;
+  _activeNodeOverrideForTests = null;
   _warnedUnconfiguredReason = null;
   _warnedMissingBackupKey = false;
   _lastBackupTime = 0;

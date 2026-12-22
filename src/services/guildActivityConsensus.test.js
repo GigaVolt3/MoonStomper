@@ -99,6 +99,17 @@ describe('computeWeeklyConsensus', () => {
     expect(clientOnly[0].last_week_activity).toBe(9999); // tie -> latest ballot
   });
 
+  it('device-read own row counts directly; other-player rows stay client_only_source hints', () => {
+    const rows = computeWeeklyConsensus([
+      item({ reportId: 'own', by: 'u1', at: 1000, userId: 'u1', last: 6100, trust: 'client_extracted' }),
+      item({ reportId: 'own', by: 'u1', at: 1000, userId: 'u2', ign: 'Mei', last: 9999, trust: 'client_extracted' }),
+    ]);
+    const own = rows.find((r) => r.user_id === 'u1');
+    const other = rows.find((r) => r.user_id === 'u2');
+    expect(own.consensus_flags).not.toContain('client_only_source');
+    expect(other.consensus_flags).toContain('client_only_source');
+  });
+
   it('no matched users -> empty', () => {
     expect(computeWeeklyConsensus([item({ reportId: 'r', by: 's', at: 1, userId: null })])).toEqual([]);
   });

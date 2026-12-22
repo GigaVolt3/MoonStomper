@@ -133,3 +133,31 @@ that is the point; fix the code or lower the floor deliberately and say so.
   otherwise keep the process alive.
 - There is no live mode. If you want one later, it must be a separate script
   with its own explicit opt-in, so this harness can never spend money.
+
+## Prompt test with a real model (`eval/ai/prompts.mjs`)
+
+`run.mjs` above never calls a model. `prompts.mjs` does: it sends 26 messages
+from `fixtures/prompts.jsonl` through the real gate, intent and chat code and
+checks the decision, the reply and what was saved to memory. Run it before and
+after changing a prompt, and keep the change only if the scores are no worse.
+
+```bash
+GROQ_API_KEY=... node eval/ai/prompts.mjs                 # the production models
+node eval/ai/prompts.mjs --exec "node my-model.mjs"       # any other model
+node eval/ai/prompts.mjs --src ../older-checkout/src      # older prompts
+```
+
+Results of the 2026-12-22 prompt rewrite, two runs each with identical scores.
+No Groq key was available, so a different model (Muse Ember 1.1, low effort)
+stood in for the production ones. Read them as a comparison of the prompts, not
+as a measure of the live bot.
+
+| section | cases | before | after |
+|---|---|---|---|
+| gate (REPLY or IGNORE) | 10 | 9 | 10 |
+| intent and routing | 6 | 6 | 6 |
+| chat reply and memory | 10 | 9 | 10 |
+
+The chat case that failed before is a data bug: asked to forget one fact, the
+bot deleted another, because the prompt numbered facts by relevance and the
+memory code counted them in stored order.

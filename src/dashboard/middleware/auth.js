@@ -1,4 +1,5 @@
 import { verifyAuthToken } from '../authTokens.js';
+import { isSessionRevoked } from '../../database/appChatDb.js';
 
 export function createAuthMiddleware(deps) {
   const { JWT_SECRET, memoryDb, discordAuthCache, getClientInstance } = deps;
@@ -172,7 +173,14 @@ export function createAuthMiddleware(deps) {
   function getToken(req) {
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
-      return authHeader.slice(7).trim();
+      const bearer = authHeader.slice(7).trim();
+      // A stale Bearer header must not shadow a valid session cookie.
+      try {
+        verifyToken(bearer);
+        return bearer;
+      } catch {
+        return (req.cookies ? req.cookies.jwt_token : null) || bearer;
+      }
     }
     return req.cookies ? req.cookies.jwt_token : null;
   }
@@ -188,7 +196,13 @@ export function createAuthMiddleware(deps) {
 
 
   function verifyToken(token) {
-    return verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID || undefined });
+    const decoded = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID || undefined });
+    if (isSessionRevoked(decoded, token)) {
+      const err = new Error('Your session has been revoked. Sign in again.');
+      err.code = 'SESSION_REVOKED';
+      throw err;
+    }
+    return decoded;
   }
 
 
@@ -336,9 +350,15 @@ export function createAuthMiddleware(deps) {
     return async (req, res, next) => {
       const token = getToken(req);
       if (!token) return res.status(401).json({ error: 'Sign in required.' });
+      let decoded;
       try {
-        const decoded = verifyToken(token);
-        req.user = decoded;
+        decoded = verifyToken(token);
+      } catch {
+        res.clearCookie('jwt_token');
+        return res.status(401).json({ error: 'Your session has expired. Sign in again.' });
+      }
+      req.user = decoded;
+      try {
 
 
 
@@ -349,17 +369,10 @@ export function createAuthMiddleware(deps) {
 
 
 
+        // Only the bot owner is a wiki admin by default. Being a server admin
+        // of some guild grants nothing here: everyone else gets their
+        // wiki_user_roles row, else contributor (drafts only).
         if (decoded.role === 'owner') return next();
-
-        if (decoded.role === 'server_admin') {
-          if (process.env.DEV_MODE === 'true') return next();
-          const verdict = await verifyServerAdminLive(decoded, 'wiki admin access');
-          if (verdict === 'unverifiable') return replyUnverifiable(res);
-          if (verdict === 'denied') {
-            return res.status(403).json({ error: 'You do not have permission to do that. Sign in again if your permissions changed.' });
-          }
-          return next();
-        }
 
 
 
@@ -378,8 +391,9 @@ export function createAuthMiddleware(deps) {
         if (userLevel >= requiredLevel) return next();
         return res.status(403).json({ error: 'You do not have permission to do that.' });
       } catch (e) {
-        res.clearCookie('jwt_token');
-        return res.status(401).json({ error: 'Your session has expired. Sign in again.' });
+        // A database problem is not a bad session, so nobody is signed out here.
+        console.error('[Auth] Wiki role check failed:', e.message);
+        return res.status(503).json({ error: 'Could not check your permissions. Please try again.' });
       }
     };
   }

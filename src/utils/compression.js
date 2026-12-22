@@ -40,7 +40,17 @@ export function createCompression() {
       active = true;
       res.removeHeader('content-length');
       res.setHeader('content-encoding', useBr ? 'br' : 'gzip');
-      codec.on('data', (d) => { try { originalWrite.call(res, d); } catch {} });
+      // A slow reader pauses the codec, otherwise it would hold the whole answer in memory.
+      codec.on('data', (d) => {
+        try {
+          if (originalWrite.call(res, d) === false) {
+            codec.pause();
+            res.once('drain', () => codec.resume());
+          }
+        } catch {}
+      });
+      codec.on('drain', () => res.emit('drain'));
+      res.on('close', () => { if (!res.writableFinished) codec.destroy(); });
       codec.on('error', (e) => {
         console.warn('[Compression] codec error:', e.message);
         if (!res.writableEnded) res.destroy();
@@ -50,10 +60,9 @@ export function createCompression() {
 
     res.write = function (chunk, enc, cb) {
       if (!activate()) return originalWrite.call(this, chunk, enc, cb);
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, enc || 'utf8');
-      if (!codec.write(buf)) this.once('drain', () => { if (typeof cb === 'function') cb(); });
-      else if (typeof cb === 'function') cb();
-      return true;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, typeof enc === 'string' ? enc : 'utf8');
+      const done = typeof enc === 'function' ? enc : cb;
+      return codec.write(buf, typeof done === 'function' ? () => done() : undefined);
     };
 
     res.end = function (chunk, enc, cb) {

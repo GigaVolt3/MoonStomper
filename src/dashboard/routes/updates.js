@@ -17,22 +17,35 @@ const CACHE_TTL_MS = 60 * 1000;
 
 export function registerUpdateRoutes(app) {
 
+  // Version files change only on deploy: cache by mtime instead of
+  // re-reading and re-parsing them on every public poll.
+  let versionCache = null;
   const getCurrentVersion = (platform = 'windows') => {
-    try {
-      const vPath = path.join(ROOT, 'beta/version.json');
-      if (fs.existsSync(vPath)) {
-        const parsed = JSON.parse(fs.readFileSync(vPath, 'utf8'));
-        if (platform === 'android' || platform === 'mobile') return parsed.mobile || '0.1.34';
-        return parsed.pc || '1.0.1';
+    const vPath = path.join(ROOT, 'beta/version.json');
+    const pPath = path.join(ROOT, 'package.json');
+    const stamp = (p) => { try { const s = fs.statSync(p); return `${s.mtimeMs}:${s.size}`; } catch { return 'missing'; } };
+    const key = `${stamp(vPath)}|${stamp(pPath)}`;
+    if (!versionCache || versionCache.key !== key) {
+      let versions = null;
+      try {
+        if (fs.existsSync(vPath)) {
+          const parsed = JSON.parse(fs.readFileSync(vPath, 'utf8'));
+          versions = { mobile: parsed.mobile || '0.1.34', pc: parsed.pc || '1.0.1' };
+        }
+      } catch {}
+      if (!versions) {
+        try {
+          const pJson = JSON.parse(fs.readFileSync(pPath, 'utf8'));
+          const v = pJson.version || '1.0.1';
+          versions = { mobile: v, pc: v };
+        } catch {
+          versions = { mobile: '1.0.1', pc: '1.0.1' };
+        }
       }
-    } catch {}
-    try {
-      const pPath = path.join(ROOT, 'package.json');
-      const pJson = JSON.parse(fs.readFileSync(pPath, 'utf8'));
-      return pJson.version || '1.0.1';
-    } catch {
-      return '1.0.1';
+      versionCache = { key, versions };
     }
+    if (platform === 'android' || platform === 'mobile') return versionCache.versions.mobile;
+    return versionCache.versions.pc;
   };
 
 
@@ -53,8 +66,11 @@ export function registerUpdateRoutes(app) {
 
 
   const getLatestReleaseInfo = async (platform, forceRefresh = false) => {
+    // Cache under the normalized platform so made-up platform names cannot
+    // churn the small cache; they all share the pc slot.
+    const cacheKey = normalizePlatform(platform);
     const now = Date.now();
-    const cached = releaseCache.get(platform);
+    const cached = releaseCache.get(cacheKey);
     if (!forceRefresh && cached && (now - cached.time < CACHE_TTL_MS)) {
       return cached.info;
     }
@@ -194,18 +210,16 @@ export function registerUpdateRoutes(app) {
 
         if (!releaseInfo.releaseNotes || releaseInfo.releaseNotes === 'Latest MoonStomper maintenance release.') {
           try {
-            const clPath = path.join(ROOT, 'CHANGELOG.md');
-            if (fs.existsSync(clPath)) {
-              releaseInfo.releaseNotes = fs.readFileSync(clPath, 'utf8');
-            }
+            const raw = getChangelogRaw();
+            if (raw) releaseInfo.releaseNotes = raw;
           } catch (_) {}
         }
       }
 
-      if (!releaseCache.has(platform) && releaseCache.size >= RELEASE_CACHE_MAX) {
+      if (!releaseCache.has(cacheKey) && releaseCache.size >= RELEASE_CACHE_MAX) {
         releaseCache.delete(releaseCache.keys().next().value);
       }
-      releaseCache.set(platform, { info: releaseInfo, time: now });
+      releaseCache.set(cacheKey, { info: releaseInfo, time: now });
     } catch {
 
     }
@@ -217,8 +231,18 @@ export function registerUpdateRoutes(app) {
 
 
 
+  // Anyone can ask for a fresh check, so together they get one every 10 seconds
+  // per platform. Made-up platform names share one slot.
+  const lastForcedAt = {};
+  const mayForceRefresh = (platform) => {
+    const slot = normalizePlatform(platform);
+    if (Date.now() - (lastForcedAt[slot] || 0) < 10000) return false;
+    lastForcedAt[slot] = Date.now();
+    return true;
+  };
+
   const handleUpdateCheck = async (req, res) => {
-    const platform = (req.query.platform || (process.platform === 'win32' ? 'windows' : 'android')).toLowerCase();
+    const platform = String(req.query.platform || (process.platform === 'win32' ? 'windows' : 'android')).toLowerCase();
     const arch = (req.query.arch || process.arch || 'x64').toLowerCase();
     const clientVersion = req.query.currentVersion || req.query.version || req.query.installedVersion || null;
     const installedVersion = clientVersion || getCurrentVersion(platform);
@@ -227,7 +251,7 @@ export function registerUpdateRoutes(app) {
     try {
       const release = await getLatestReleaseInfo(
         platform,
-        req.query.force === '1',
+        req.query.force === '1' && mayForceRefresh(platform),
       );
       const isNewer = compareVersions(release.latestVersion, installedVersion) > 0;
       const history = parseChangelogHistory();
@@ -553,7 +577,12 @@ function getJson(target, timeoutMs = 8000) {
     try {
       request = https.get(target, (resp) => {
         let data = '';
-        resp.on('data', (chunk) => { data += chunk; });
+        let bytes = 0;
+        resp.on('data', (chunk) => {
+          bytes += chunk.length;
+          if (bytes > 5 * 1024 * 1024) { resp.destroy(); finish(null); return; }
+          data += chunk;
+        });
         resp.on('end', () => {
           try {
             finish(JSON.parse(data));
@@ -571,13 +600,32 @@ function getJson(target, timeoutMs = 8000) {
   });
 }
 
+// Parsed changelog, cached by file mtime: update checks poll this often,
+// and re-reading+re-parsing the whole file per request blocks the loop.
+let changelogCache = { key: null, raw: '', history: null };
+
+export function getChangelogRaw() {
+  const clPath = path.join(ROOT, 'CHANGELOG.md');
+  let key = 'missing';
+  try {
+    const s = fs.statSync(clPath);
+    key = `${s.mtimeMs}:${s.size}`;
+  } catch { return ''; }
+  if (changelogCache.key !== key) {
+    let raw = '';
+    try { raw = fs.readFileSync(clPath, 'utf8'); } catch { raw = ''; }
+    changelogCache = { key, raw, history: null };
+  }
+  return changelogCache.raw;
+}
+
 function parseChangelogHistory() {
   try {
-    const clPath = path.join(ROOT, 'CHANGELOG.md');
-    if (!fs.existsSync(clPath)) return [];
-    const raw = fs.readFileSync(clPath, 'utf8');
+    const raw = getChangelogRaw();
+    if (!raw) return [];
+    if (changelogCache.history) return changelogCache.history;
     const sections = raw.split(/^##\s+\[/m).slice(1);
-    return sections.map(sec => {
+    const history = sections.map(sec => {
       const closingBracketIdx = sec.indexOf(']');
       const version = sec.substring(0, closingBracketIdx).trim();
       const afterBracket = sec.substring(closingBracketIdx + 1);
@@ -594,6 +642,8 @@ function parseChangelogHistory() {
         notes: content
       };
     });
+    changelogCache.history = history;
+    return history;
   } catch {
     return [];
   }

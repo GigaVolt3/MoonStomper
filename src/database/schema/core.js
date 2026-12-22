@@ -408,6 +408,7 @@
     CREATE INDEX IF NOT EXISTS idx_ga_reports_guild_week ON guild_activity_reports (guild_id, week_key, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_ga_reports_hash ON guild_activity_reports (guild_id, image_sha256);
     CREATE INDEX IF NOT EXISTS idx_ga_reports_submitter ON guild_activity_reports (guild_id, submitted_by, week_key);
+    CREATE INDEX IF NOT EXISTS idx_ga_reports_status_created ON guild_activity_reports (status, created_at);
 
     CREATE TABLE IF NOT EXISTS guild_activity_report_rows (
       id TEXT PRIMARY KEY,
@@ -571,6 +572,7 @@
     );
 
     CREATE INDEX IF NOT EXISTS idx_reward_campaigns_guild_week ON reward_campaigns (guild_id, week_key, status);
+    CREATE INDEX IF NOT EXISTS idx_reward_campaigns_status_closes ON reward_campaigns (status, closes_at);
 
     CREATE TABLE IF NOT EXISTS reward_items (
       id TEXT PRIMARY KEY,
@@ -621,6 +623,8 @@
 
     CREATE INDEX IF NOT EXISTS idx_reward_claims_campaign_item ON reward_claims (campaign_id, reward_item_id, status, claimed_at);
     CREATE INDEX IF NOT EXISTS idx_reward_claims_user ON reward_claims (guild_id, user_id, status);
+    CREATE INDEX IF NOT EXISTS idx_reward_claims_status_expires ON reward_claims (status, reserved_expires_at);
+    CREATE INDEX IF NOT EXISTS idx_reward_claims_item_status_claimed ON reward_claims (reward_item_id, status, claimed_at);
 
     CREATE TABLE IF NOT EXISTS reward_audit_log (
       id TEXT PRIMARY KEY,

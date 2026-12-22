@@ -12,6 +12,8 @@ import { NOTIFICATION_SCHEMA_STATEMENTS, NOTIFICATION_COLUMN_MIGRATIONS } from '
 
 const FRESH_WINDOW_MS = 10 * 60 * 1000;
 let lastNoTokenWarnedAt = 0;
+const MAX_PUSH_DEVICES = 10;
+const MAX_TOKENS_PER_USER = 5;
 const MAX_RECIPIENTS = 1000;
 const HISTORY_PREVIEW_LIMIT = 20;
 
@@ -24,9 +26,43 @@ function escapeRegex(s) {
   return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const mentionRegexCache = new Map();
+const MENTION_REGEX_CACHE_MAX = 5000;
 function mentionsRegex(name) {
+  const key = String(name || '').toLowerCase();
+  let re = mentionRegexCache.get(key);
+  if (!re) {
+    if (mentionRegexCache.size >= MENTION_REGEX_CACHE_MAX) mentionRegexCache.clear();
+    re = new RegExp('(^|[^\\w-])@' + escapeRegex(name) + '($|[^\\w-])', 'i');
+    mentionRegexCache.set(key, re);
+  }
+  return re;
+}
 
-  return new RegExp('(^|[^\\w-])@' + escapeRegex(name) + '($|[^\\w-])', 'i');
+// Reasons where the user switched alerts off themselves (master/category/
+// server mute or policy). DND and quiet hours are temporary, so those rows
+// stay unread instead.
+const SWITCHED_OFF_REASONS = new Set([
+  'master_disabled', 'category_disabled', 'server_muted', 'server_category_disabled'
+]);
+export function isSwitchedOffReason(reason) {
+  return SWITCHED_OFF_REASONS.has(reason) || String(reason || '').startsWith('server_policy_');
+}
+
+function shortHash(text) {
+  return crypto.createHash('sha256').update(String(text || '')).digest('hex').slice(0, 12);
+}
+
+// Only the same alert again counts as a repeat: same place and same text. Two
+// different messages in one conversation are two alerts.
+export function dedupeKeyFor({ category = '', subType = '', data = {}, title = '', message = '' } = {}) {
+  const cat = categoryKeyFor(subType || category, category || 'mention');
+  const sub = String(subType || category || '');
+  const conv = data?.conversationId || data?.deepLink?.conversationId;
+  const link = data?.deepLink?.url || data?.url;
+  const msgId = data?.deepLink?.messageId || data?.messageId;
+  const place = conv ? `conv:${conv}` : link ? `url:${link}` : msgId ? `msg:${msgId}` : '';
+  return `${cat}|${sub}|${place}|${shortHash(`${title}\n${message}`)}`;
 }
 
 
@@ -46,11 +82,29 @@ export function categoryKeyFor(subType, fallback = 'mention') {
   return fallback;
 }
 
+/** Minutes since midnight where the user lives. The server itself runs in UTC. */
+function localMinutes(quietHours, now) {
+  if (quietHours.timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: String(quietHours.timeZone), hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+      }).formatToParts(now);
+      const part = (type) => Number(parts.find(p => p.type === type)?.value);
+      return part('hour') * 60 + part('minute');
+    } catch { /* unknown zone name, use the offset */ }
+  }
+  const offset = Number(quietHours.utcOffsetMinutes);
+  if (quietHours.utcOffsetMinutes != null && Number.isFinite(offset) && Math.abs(offset) <= 14 * 60) {
+    return (now.getUTCHours() * 60 + now.getUTCMinutes() + offset + 1440) % 1440;
+  }
+  return now.getHours() * 60 + now.getMinutes();
+}
+
 function quietHoursActive(smartRules, now) {
   const q = smartRules?.quietHours;
   if (!q?.enabled) return false;
   try {
-    const curMinutes = now.getHours() * 60 + now.getMinutes();
+    const curMinutes = localMinutes(q, now);
     const [sh, sm] = String(q.start || '22:00').split(':').map(Number);
     const [eh, em] = String(q.end || '08:00').split(':').map(Number);
     const startMin = sh * 60 + sm;
@@ -302,10 +356,39 @@ export function createNotificationEngine({
     return map;
   }
 
+  async function findDedupeRow(uid, category, dedupeKey, windowMs) {
+    if (!dedupeKey || !(windowMs > 0)) return null;
+    try {
+      const rows = await memoryAll(
+        `SELECT id, is_read, data_json, created_at FROM user_notifications
+          WHERE user_id = ? AND category = ? AND created_at >= ?
+          ORDER BY created_at DESC LIMIT 50`,
+        [String(uid), String(category), Date.now() - windowMs]
+      );
+      for (const r of rows || []) {
+        let parsed = {};
+        try { parsed = JSON.parse(r.data_json || '{}'); } catch {}
+        if (parsed.dedupeKey === dedupeKey) return { id: r.id, isRead: Boolean(r.is_read), createdAt: Number(r.created_at) };
+      }
+    } catch {}
+    return null;
+  }
+
+  async function countRecentForUser(uid, windowMs = 60000) {
+    try {
+      const row = await memoryGet(
+        'SELECT COUNT(*) AS c FROM user_notifications WHERE user_id = ? AND created_at >= ?',
+        [String(uid), Date.now() - windowMs]
+      );
+      return Number(row?.c || 0);
+    } catch { return 0; }
+  }
+
   function canViewChannel(ch, member) {
-    if (!ch) return true;
+    // Unknown channel or failed check: say nothing rather than show a private message.
+    if (!ch) return false;
     try { return !!ch.permissionsFor(member)?.has(PermissionFlagsBits.ViewChannel); }
-    catch { return true; }
+    catch { return false; }
   }
 
 
@@ -339,12 +422,18 @@ export function createNotificationEngine({
     if (!guildId) return [];
     const guild = await resolveGuild(guildId);
     if (!guild) return [];
-    const channel = guild.channels?.cache?.get(channelId) || null;
+    const channel = guild.channels?.cache?.get(channelId)
+      || await Promise.resolve(guild.channels?.fetch?.(channelId)).catch(() => null)
+      || null;
     const members = guild.members?.cache;
     if (!members || !members.size) return [];
     const body = String(text || '');
-    const hasEveryone = body.includes('@everyone');
-    const hasHere = body.includes('@here');
+    // Same rule as Discord: only people allowed to ping everyone can do it.
+    const author = members.get(String(authorId || ''));
+    let mayPingEveryone = false;
+    try { mayPingEveryone = Boolean(author && channel?.permissionsFor(author)?.has(PermissionFlagsBits.MentionEveryone)); } catch {}
+    const hasEveryone = mayPingEveryone && body.includes('@everyone');
+    const hasHere = mayPingEveryone && body.includes('@here');
 
     if (replyAuthorId) add(replyAuthorId, 'reply');
 
@@ -359,21 +448,22 @@ export function createNotificationEngine({
 
 
     if (body.includes('@')) {
-      for (const [mid, member] of members) {
-        if (!canViewChannel(channel, member)) continue;
-        const names = [member.displayName, member.user?.username].filter(Boolean);
-        if (names.some((n) => mentionsRegex(n).test(body))) add(member.id || mid, 'mention');
-      }
+      // Test each role name once, then walk members a single time.
+      const mentionedRoles = new Set();
       const roles = guild.roles?.cache;
       if (roles) {
         for (const [rid, role] of roles) {
           if (!role?.name || role.name === '@everyone') continue;
-          if (!mentionsRegex(role.name).test(body)) continue;
-          for (const [mid, member] of members) {
-            if (!canViewChannel(channel, member)) continue;
-            if (member.roles?.cache?.has(rid)) add(member.id || mid, 'mention');
-          }
+          if (mentionsRegex(role.name).test(body)) mentionedRoles.add(rid);
         }
+      }
+      for (const [mid, member] of members) {
+        if (!canViewChannel(channel, member)) continue;
+        const names = [member.displayName, member.user?.username].filter(Boolean);
+        const byName = names.some((n) => mentionsRegex(n).test(body));
+        const byRole = mentionedRoles.size > 0 && member.roles?.cache
+          && [...mentionedRoles].some((rid) => member.roles.cache.has(rid));
+        if (byName || byRole) add(member.id || mid, 'mention');
       }
     }
 
@@ -392,7 +482,8 @@ export function createNotificationEngine({
       }
     } catch {}
 
-    return [...out.values()].slice(0, MAX_RECIPIENTS);
+    // Personal mentions come first, so that a large server cannot push them out.
+    return [...out.values()].sort((a, b) => b.priority - a.priority).slice(0, MAX_RECIPIENTS);
   }
 
   function titleFor(subType, channelName) {
@@ -504,8 +595,25 @@ export function createNotificationEngine({
           }
         }
       }
+      // Alerts the user switched off are stored read; DND/quiet stay unread.
+      if (delivery.alert === false && isSwitchedOffReason(delivery.reason)) storeRead = true;
+      let pushSuppressed = false;
+      if (notify && priority !== 'urgent' && priority !== 'critical') {
+        const maxPerMin = Number(sr.rateLimitMaxPerMin);
+        if (Number.isFinite(maxPerMin) && maxPerMin > 0) {
+          const recent = await countRecentForUser(uid);
+          if (recent >= maxPerMin) {
+            notify = false;
+            suppressed = 'rate_limited';
+            pushSuppressed = true;
+          }
+        }
+      }
+      const dedupeWindowMs = Number(sr.deduplicateSeconds || 0) * 1000;
+      const dedupeKey = `${categoryKeyFor(t.subType)}|${t.subType}|chan:${guildId}:${channelId}|${shortHash(text)}`;
       const id = `n_${guildId}_${channelId}_${messageId}_${t.userId}`;
       const data = {
+        dedupeKey,
         subType: t.subType,
         priority,
         sender: {
@@ -517,9 +625,41 @@ export function createNotificationEngine({
         channel: { id: String(channelId), name: channelName },
         messageId,
         deepLink: { view: 'chat', guildId: String(guildId), channelId: String(channelId), messageId },
-        delivery: { ...delivery, alert: notify, suppressed }
+        delivery: { ...delivery, alert: notify, suppressed, ...(pushSuppressed ? { pushSuppressed: true } : {}) }
       };
       try {
+        const dup = dedupeWindowMs > 0 ? await findDedupeRow(uid, categoryKeyFor(t.subType), dedupeKey, dedupeWindowMs) : null;
+        if (dup) {
+          // Same alert again inside the window: update the existing row
+          // instead of adding a second one. A read row re-alerts, an unread
+          // duplicate stays silent.
+          const newIsRead = storeRead ? 1 : (dup.isRead && notify ? 0 : (dup.isRead ? 1 : 0));
+          await memoryRun(
+            `UPDATE user_notifications SET title = ?, message = ?, data_json = ?, created_at = ?, is_read = ?
+             WHERE id = ? AND user_id = ?`,
+            [
+              titleFor(t.subType, channelName),
+              `${messageRow.username || 'Member'}: ${body}`,
+              JSON.stringify(data), ts, newIsRead, dup.id, t.userId
+            ]
+          );
+          // Re-storing the very same message is a no-op (as before); a
+          // duplicate of a different message counts as the updated row.
+          if (dup.id !== id) created.push(dup.id);
+          dirty('user_notifications');
+          if (dup.id !== id && notify && !storeRead && dup.isRead) {
+            const clientRow = buildClientRow({
+              id: dup.id, user_id: t.userId, category: categoryKeyFor(t.subType),
+              title: titleFor(t.subType, channelName),
+              message: `${messageRow.username || 'Member'}: ${body}`,
+              data_json: JSON.stringify(data), is_read: newIsRead, created_at: ts,
+              guild_id: String(guildId), channel_id: String(channelId), message_id: messageId
+            });
+            emitToUser(t.userId, { type: 'notif', notification: clientRow });
+            pushDeliver(t.userId, clientRow).catch(() => {});
+          }
+          continue;
+        }
         const res = await memoryRun(
           `INSERT OR IGNORE INTO user_notifications
             (id, user_id, category, title, message, data_json, is_read, created_at, guild_id, channel_id, message_id)
@@ -885,18 +1025,11 @@ export function createNotificationEngine({
 
 
 
+    // A push token is one installed app. Whoever signed in there last gets its
+    // alerts; the person who used the app before must not have theirs shown there.
     try {
-      await memoryRun(
-        'DELETE FROM user_push_tokens WHERE token = ? AND user_id != ?',
-        [String(token), uid]
-      );
+      await memoryRun('DELETE FROM user_push_tokens WHERE token = ? AND user_id != ?', [String(token), uid]);
       if (devId) {
-        await memoryRun(
-          'DELETE FROM user_push_tokens WHERE device_id = ? AND user_id != ?',
-          [devId, uid]
-        );
-        // Drop this user's stale tokens for the same device (e.g. after an
-        // FCM token refresh) so dead tokens don't accumulate until prune.
         await memoryRun(
           'DELETE FROM user_push_tokens WHERE device_id = ? AND user_id = ? AND token != ?',
           [devId, uid, String(token)]
@@ -911,6 +1044,15 @@ export function createNotificationEngine({
        ON CONFLICT(id) DO UPDATE SET device_id = excluded.device_id, updated_at = excluded.updated_at`,
       [id, uid, plat, String(token), devId, ts, ts]
     );
+    // Cap tokens per user, evicting the oldest beyond the limit.
+    try {
+      await memoryRun(
+        `DELETE FROM user_push_tokens WHERE user_id = ? AND id NOT IN (
+           SELECT id FROM user_push_tokens WHERE user_id = ? ORDER BY updated_at DESC, id DESC LIMIT ?
+         )`,
+        [uid, uid, MAX_TOKENS_PER_USER]
+      );
+    } catch {}
     dirty('user_push_tokens');
     const preview = token.length > 14 ? `${token.slice(0, 6)}…${token.slice(-4)}` : '***';
     console.log(`[Notifications] push token registered user=${uid} platform=${plat} token=${preview}`);
@@ -969,6 +1111,7 @@ export function createNotificationEngine({
     try {
       if (!row?.id || !row.message) return;
       if (row.delivery && row.delivery.alert === false) return;
+      if (row.delivery && row.delivery.pushSuppressed) return;
 
 
 
@@ -1024,10 +1167,10 @@ export function createNotificationEngine({
       let tokens = [];
       try {
         const rs = await memoryAll(
-          'SELECT token, platform FROM user_push_tokens WHERE user_id = ?',
+          'SELECT token, platform FROM user_push_tokens WHERE user_id = ? ORDER BY updated_at DESC',
           [uid]
         );
-      tokens = (rs || []).filter((r) => r.platform === 'android');
+      tokens = (rs || []).filter((r) => r.platform === 'android').slice(0, MAX_PUSH_DEVICES);
     } catch { return; }
     if (!tokens.length) {
 
@@ -1055,7 +1198,14 @@ export function createNotificationEngine({
         priority: rowPriority || 'normal'
       };
       for (const t of tokens) {
-        const res = await pushSend({ token: t.token, title: row.title, message: row.message, data });
+        const hidden = userSettings?.previewEnabled === false;
+        const res = await pushSend({
+          token: t.token,
+          title: hidden ? 'MoonStomper' : row.title,
+          message: hidden ? 'New notification' : row.message,
+          hidden,
+          data
+        });
         if (res && res.invalid) {
           try { await unregisterToken({ userId: uid, token: t.token }); } catch {}
         }
@@ -1121,7 +1271,7 @@ export function createNotificationEngine({
     }
 
 
-    const delivery = evaluateDelivery(userSettings, {
+    let delivery = evaluateDelivery(userSettings, {
       subType: effectiveSubType,
       priority,
       now: now(),
@@ -1129,16 +1279,49 @@ export function createNotificationEngine({
       serverPreferences
     });
 
-
-    const notifId = id || `n_${uid}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+    const sr = userSettings.smartRules || {};
+    const isCritical = priority === 'critical' || priority === 'urgent';
+    const dedupeWindowMs = Number(sr.deduplicateSeconds || 0) * 1000;
+    const dedupeKey = dedupeKeyFor({ category, subType: effectiveSubType, data, title, message });
     const nowTs = Date.now();
-    const dataStr = JSON.stringify({ ...data, priority, subType: effectiveSubType, delivery });
 
-    await memoryRun(
-      `INSERT INTO user_notifications (id, user_id, category, title, message, data_json, is_read, created_at, guild_id, channel_id)
-       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
-      [notifId, uid, category, title, message, dataStr, nowTs, guildId, channelId]
+    // Same type+link inside the dedupe window: update the existing row only.
+    if (dedupeWindowMs > 0 && !isCritical && delivery.alert !== false) {
+      const dup = await findDedupeRow(uid, category, dedupeKey, dedupeWindowMs);
+      if (dup) {
+        const dupDataStr = JSON.stringify({ ...data, priority, subType: effectiveSubType, dedupeKey, delivery });
+        await memoryRun(
+          `UPDATE user_notifications SET title = ?, message = ?, data_json = ?, created_at = ?
+           WHERE id = ? AND user_id = ?`,
+          [title, message, dupDataStr, nowTs, dup.id, uid]
+        );
+        dirty('user_notifications');
+        return { notifId: dup.id, delivery, deduped: true, repeated: true };
+      }
+    }
+
+    // Over the per-minute rate limit the row is still stored, without a push.
+    if (delivery.alert !== false && !isCritical) {
+      const maxPerMin = Number(sr.rateLimitMaxPerMin);
+      if (Number.isFinite(maxPerMin) && maxPerMin > 0) {
+        const recent = await countRecentForUser(uid);
+        if (recent >= maxPerMin) {
+          delivery = { ...delivery, reason: 'rate_limited', pushSuppressed: true };
+        }
+      }
+    }
+
+    const storeRead = delivery.alert === false && isSwitchedOffReason(delivery.reason);
+    const notifId = id || `n_${uid}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+    const dataStr = JSON.stringify({ ...data, priority, subType: effectiveSubType, dedupeKey, delivery });
+
+    const saved = await memoryRun(
+      `INSERT OR IGNORE INTO user_notifications (id, user_id, category, title, message, data_json, is_read, created_at, guild_id, channel_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [notifId, uid, category, title, message, dataStr, storeRead ? 1 : 0, nowTs, guildId, channelId]
     );
+    // The same event was already announced.
+    if (saved && Number(saved.changes ?? saved.rowsAffected ?? 1) === 0) return { notifId, delivery, repeated: true };
     dirty('user_notifications');
 
     const notifRow = {
@@ -1148,7 +1331,7 @@ export function createNotificationEngine({
       title,
       message,
       data_json: dataStr,
-      is_read: 0,
+      is_read: storeRead ? 1 : 0,
       created_at: nowTs,
       guild_id: guildId,
       channel_id: channelId,
@@ -1189,6 +1372,7 @@ export function createNotificationEngine({
   }
   const NOTIF_RETENTION_OFF = process.env.NOTIF_RETENTION_OFF === '1';
   async function pruneNotifications(maxAgeMs, keepPerUser) {
+    await pruneTokens();
     if (NOTIF_RETENTION_OFF) return { pruned: 0, disabled: true };
     await ensureSchema();
     const readRetentionDays = positiveIntEnv('NOTIFICATION_READ_RETENTION_DAYS', 7);

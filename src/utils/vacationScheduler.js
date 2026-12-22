@@ -20,45 +20,36 @@ export const VACATION_DURATIONS = [
 
 
 
+export const MAX_LEAVE_DAYS = 365;
+const DEFAULT_LEAVE_DAYS = 3;
+const UNIT_DAYS = { d: 1, w: 7, m: 30 };
+
+function daysFromNow(days) {
+  const date = new Date();
+  date.setDate(date.getDate() + Math.min(Math.max(days, 1), MAX_LEAVE_DAYS));
+  return date;
+}
+
+/** Turns "5 days", "2 weeks", "1 month" or a date such as "June 25" into the return date. */
 export function parseVacationDuration(durationStr) {
-  const clean = durationStr.trim().toLowerCase();
+  const clean = String(durationStr ?? '').trim().toLowerCase();
 
+  const amount = clean.match(/^(\d+)\s*(d|days?|w|weeks?|mo|months?)$/);
+  if (amount) return daysFromNow(Number(amount[1]) * UNIT_DAYS[amount[2][0]]);
 
-  const dayMatch = clean.match(/^(\d+)\s*(d|day|days)$/);
-  if (dayMatch) {
-    const days = parseInt(dayMatch[1]);
-    const d = new Date();
-    d.setDate(d.getDate() + days);
-    return d;
-  }
-
-
-  const weekMatch = clean.match(/^(\d+)\s*(w|week|weeks)$/);
-  if (weekMatch) {
-    const weeks = parseInt(weekMatch[1]);
-    const d = new Date();
-    d.setDate(d.getDate() + (weeks * 7));
-    return d;
-  }
-
-
-  let normalized = clean.replace(/(\d+)(st|nd|rd|th)/g, '$1');
-  const parsed = Date.parse(normalized);
-  if (!isNaN(parsed)) {
-    const d = new Date(parsed);
+  const text = clean.replace(/(\d+)(st|nd|rd|th)/g, '$1');
+  const parsed = new Date(text);
+  if (!Number.isNaN(parsed.getTime())) {
     const now = new Date();
-    if (d < now) {
-      if (!normalized.includes(String(now.getFullYear()))) {
-        d.setFullYear(now.getFullYear() + 1);
-      }
+    if (!/\b\d{4}\b/.test(text)) {
+      // Without a year JavaScript assumes 2001. Use the next time this date comes.
+      parsed.setFullYear(now.getFullYear());
+      if (parsed < now) parsed.setFullYear(now.getFullYear() + 1);
     }
-    return d;
+    if (parsed > now && parsed <= daysFromNow(MAX_LEAVE_DAYS)) return parsed;
   }
 
-
-  const fallback = new Date();
-  fallback.setDate(fallback.getDate() + 3);
-  return fallback;
+  return daysFromNow(DEFAULT_LEAVE_DAYS);
 }
 
 

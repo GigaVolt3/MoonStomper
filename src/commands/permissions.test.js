@@ -114,14 +114,22 @@ describe('/set voice permissions', () => {
     await setExecute(interaction);
     expect(bindVoiceChannel).toHaveBeenCalledTimes(1);
     expect(bindVoiceChannel).toHaveBeenCalledWith(interaction.guild, 'vc1');
-    expect(calls.reply[0].content).toContain('#Gaming');
+    expect(calls.editReply[0].content).toContain('#Gaming');
+  });
+
+  it('allows the bot owner without any server role', async () => {
+    vi.stubEnv('BOT_OWNER_ID', OWNER_ID);
+    const { interaction } = makeInteraction({ userId: OWNER_ID, subcommand: 'voice', channel });
+    await setExecute(interaction);
+    vi.unstubAllEnvs();
+    expect(bindVoiceChannel).toHaveBeenCalledTimes(1);
   });
 
   it('allows an Administrator', async () => {
     const { interaction, calls } = makeInteraction({ administrator: true, subcommand: 'voice', channel });
     await setExecute(interaction);
     expect(bindVoiceChannel).toHaveBeenCalledTimes(1);
-    expect(calls.reply[0].content).toContain('#Gaming');
+    expect(calls.editReply[0].content).toContain('#Gaming');
   });
 });
 
@@ -160,14 +168,14 @@ describe('/admin owner-only subcommands', () => {
     const { interaction, calls } = makeInteraction({ userId: OWNER_ID, administrator: true, subcommand: 'db-status' });
     await adminExecute(interaction);
     expect(getGithubSyncStatus).toHaveBeenCalledTimes(1);
-    expect(calls.reply[0].embeds[0].title).toBe('Database backup status');
+    expect(calls.editReply[0].embeds[0].title).toBe('Database backup status');
   });
 
   it('db-status allows the bot owner even without Administrator or Leader', async () => {
     const { interaction, calls } = makeInteraction({ userId: OWNER_ID, subcommand: 'db-status' });
     await adminExecute(interaction);
     expect(getGithubSyncStatus).toHaveBeenCalledTimes(1);
-    expect(calls.reply[0].embeds[0].title).toBe('Database backup status');
+    expect(calls.editReply[0].embeds[0].title).toBe('Database backup status');
   });
 
   it.each(['set-leave-channel', 'sync'])('%s still denies the bot owner without Administrator or Leader', async (sub) => {
@@ -192,7 +200,7 @@ describe('/admin owner-only subcommands', () => {
     const { interaction, calls } = makeInteraction({ userId: OWNER_ID, administrator: true, subcommand: 'bump-web-version' });
     await adminExecute(interaction);
     expect(bumpAppCacheVersion).toHaveBeenCalledTimes(1);
-    expect(calls.reply[0].embeds[0].title).toBe('Web cache updated');
+    expect(calls.editReply[0].embeds[0].title).toBe('Web cache updated');
   });
 });
 

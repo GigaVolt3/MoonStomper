@@ -1,5 +1,6 @@
 import _discordPkg from 'discord.js';
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ComponentType , MessageFlags } = _discordPkg;
+import { isLeaderOrManager } from '../utils/discordUtils.js';
 import { getProfile, saveProfile, hasProfile } from '../database/db.js';
 import { sendPartnerInvite, sendDiscipleInvite } from '../services/inviteService.js';
 import { findInnerWay } from '../utils/innerWays.js';
@@ -129,7 +130,7 @@ async function handleVacationDurationSelect(interaction) {
 async function handleAddProfileSelect(interaction) {
   const adminId = interaction.customId.split('_').pop();
 
-  if (interaction.user.id !== adminId) {
+  if (interaction.user.id !== adminId || !isLeaderOrManager(interaction)) {
     return interaction.reply({ content: 'You cannot use this menu.', flags: MessageFlags.Ephemeral });
   }
 
@@ -153,7 +154,7 @@ async function handleAddProfileSelect(interaction) {
 async function handleAddProfileManualSelect(interaction) {
   const adminId = interaction.customId.split('_').pop();
 
-  if (interaction.user.id !== adminId) {
+  if (interaction.user.id !== adminId || !isLeaderOrManager(interaction)) {
     return interaction.reply({ content: 'You cannot use this menu.', flags: MessageFlags.Ephemeral });
   }
 
@@ -289,8 +290,11 @@ export async function handleSelect(interaction) {
 
   if (selectedValue && selectedValue.startsWith('inner_page_')) {
     const parts = selectedValue.split('_');
-    const pageNum = parseInt(parts[2]);
+    const pageNum = parseInt(parts[2], 10);
     const slotKey = parts.slice(3).join('_');
+    if (!['slot_1', 'slot_2', 'slot_3', 'slot_4'].includes(slotKey) || !Number.isInteger(pageNum) || pageNum < 1) {
+      return interaction.reply({ content: 'That page selection is invalid.', flags: MessageFlags.Ephemeral });
+    }
     const targetUserId = customId.split('_').pop();
 
     const profile = getProfile(targetUserId);
@@ -335,7 +339,8 @@ export async function handleSelect(interaction) {
   let slotIndex = null;
 
   if (action === 'inner') {
-    slotIndex = parseInt(parts[2]);
+    slotIndex = parseInt(parts[2], 10);
+    if (!Number.isInteger(slotIndex) || slotIndex < 1 || slotIndex > 4) slotIndex = null;
   }
 
   const profile = getProfile(targetUserId);

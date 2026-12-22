@@ -270,7 +270,7 @@ function bindEvents() {
       try {
         const res = await api('/api/owner/storage/bulk-delete', {
           method: 'POST',
-          body: JSON.stringify({ assetIds: ids })
+          body: JSON.stringify({ ids, assetIds: ids, confirm: true })
         });
         if (res && res.success) {
           toast(`Deleted ${res.deletedCount} assets and reclaimed ${fmtBytes(res.reclaimedBytes || 0)}`, 'success');

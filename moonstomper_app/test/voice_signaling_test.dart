@@ -212,6 +212,61 @@ void main() {
     expect(signals, isEmpty);
   });
 
+  test('out-of-order ids: SSE id 7 first, inbox id 6 still delivered', () async {
+    final _FakeApi api = _FakeApi();
+    api.onPost = (String path, dynamic body) {
+      if (path.endsWith('/join')) {
+        return <String, dynamic>{
+          'peerId': 'me',
+          'peers': <dynamic>[],
+          'tree': <String, dynamic>{},
+        };
+      }
+      return <String, dynamic>{'ok': true};
+    };
+    api.onGet = (String path) {
+      expect(path, contains('since=0'));
+      return <String, dynamic>{
+        'signals': <dynamic>[
+          <String, dynamic>{
+            'id': 6,
+            'from': 'them',
+            'to': 'me',
+            'type': 'offer',
+            'payload': <String, dynamic>{'sdp': 'v=0'},
+          },
+          <String, dynamic>{
+            'id': 7,
+            'from': 'them',
+            'to': 'me',
+            'type': 'candidate',
+            'payload': <String, dynamic>{'candidate': 'c'},
+          },
+        ],
+        'peers': <dynamic>[],
+        'tree': <String, dynamic>{},
+      };
+    };
+    final List<VoiceSignal> got = <VoiceSignal>[];
+    final VoiceSignalingClient sig = VoiceSignalingClient(
+      api: api,
+      room: kVoiceRoom,
+      inboxInterval: const Duration(days: 1),
+      onSignal: got.add,
+    );
+    await sig.join(username: 'Me');
+
+    api.emit('{"type":"signal","signal":{"id":7,"from":"them",'
+        '"to":"me","type":"candidate","payload":{"candidate":"c"}}}');
+    await Future<void>.delayed(Duration.zero);
+    expect(got.map((VoiceSignal s) => s.id), <int>[7]);
+
+    await sig.pollOnce();
+    expect(got.map((VoiceSignal s) => s.id), containsAll(<int>[6, 7]));
+    expect(got, hasLength(2));
+    await sig.leave();
+  });
+
   test('404 session loss notifies caller so the peer can rejoin', () async {
     final _FakeApi api = _FakeApi();
     api.onPost = (String path, dynamic body) {

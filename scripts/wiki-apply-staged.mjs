@@ -45,6 +45,16 @@ if (!apply) { console.log('dry run; pass --apply'); process.exit(0); }
 fs.copyFileSync(dbPath, dbPath + '.bak-wiki-' + new Date().toISOString().slice(0, 10));
 const db = new DatabaseSync(dbPath);
 const now = Date.now();
+const known = db.prepare('select version from guide_pages where id=?');
+const unknown = staged.filter((s) => s.id && !known.get(s.id));
+if (unknown.length) {
+  console.log('No such page:', unknown.map((s) => `${s.key} (${s.id})`).join(', '), '- nothing was changed');
+  db.close();
+  process.exit(1);
+}
+// All pages or none.
+db.exec('begin immediate');
+process.on('exit', () => { try { db.exec('rollback'); } catch { /* already finished */ } });
 for (const { key, page, id } of staged) {
   const blocksJson = JSON.stringify(page.content_blocks);
   const md = blocksToMarkdown(page.content_blocks);
@@ -67,4 +77,5 @@ for (const { key, page, id } of staged) {
     console.log('created', key, slug);
   }
 }
+db.exec('commit');
 db.close();

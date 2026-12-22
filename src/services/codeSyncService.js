@@ -89,6 +89,9 @@ export function validateCodesPayload(payload) {
   if (!Array.isArray(payload.active) || !Array.isArray(payload.expired)) {
     return { valid: false, reason: 'Payload missing active[] or expired[] arrays' };
   }
+  if (payload.active.length + payload.expired.length > MAX_CODES_ENTRIES) {
+    return { valid: false, reason: 'Payload has too many entries' };
+  }
 
   const active = [];
   const activeSeen = new Set();
@@ -235,6 +238,37 @@ function recordSyncFailureState(db, { now, error }) {
   `).run(now, String(error || 'Sync failed').slice(0, 500));
 }
 
+const MAX_CODES_BODY_CHARS = 2 * 1024 * 1024;
+export const MAX_CODES_ENTRIES = 10000;
+
+// Reads a response body under the same deadline, stopping as soon as the
+// size cap is passed instead of buffering an unbounded body first.
+async function readBodyCapped(response) {
+  const declared = Number(response.headers?.get?.('content-length'));
+  if (Number.isFinite(declared) && declared > MAX_CODES_BODY_CHARS) {
+    throw new Error('Codes response is too large');
+  }
+  if (response.body && typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader();
+    const dec = new TextDecoder();
+    let text = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += dec.decode(value, { stream: true });
+      if (text.length > MAX_CODES_BODY_CHARS) {
+        try { await reader.cancel(); } catch {}
+        throw new Error('Codes response is too large');
+      }
+    }
+    text += dec.decode();
+    return text;
+  }
+  const body = await response.text();
+  if (body.length > MAX_CODES_BODY_CHARS) throw new Error('Codes response is too large');
+  return body;
+}
+
 async function fetchCodesWithTimeout({ fetchImpl, url, headers, timeoutMs }) {
   const controller = new AbortController();
   const timer = setTimeout(() => {
@@ -242,11 +276,15 @@ async function fetchCodesWithTimeout({ fetchImpl, url, headers, timeoutMs }) {
   }, timeoutMs);
   timer.unref?.();
   try {
-    return await fetchImpl(url, {
+    const response = await fetchImpl(url, {
       method: 'GET',
       headers,
       signal: controller.signal
     });
+    // Read here, while the timer is still running, so a slow-drip body is
+    // covered by the same timeout as the headers.
+    const body = response.status === 200 ? await readBodyCapped(response) : '';
+    return { response, body };
   } finally {
     clearTimeout(timer);
   }
@@ -286,7 +324,7 @@ async function executeSync(options = {}) {
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const attemptAt = nowFn();
     try {
-      const response = await fetchCodesWithTimeout({ fetchImpl, url, headers, timeoutMs });
+      const { response, body: rawText } = await fetchCodesWithTimeout({ fetchImpl, url, headers, timeoutMs });
 
       if (response.status === 304) {
         // 304 means payload is unchanged; only rewrite state when it actually
@@ -318,7 +356,6 @@ async function executeSync(options = {}) {
         throw new Error(`HTTP ${response.status}`);
       }
 
-      const rawText = await response.text();
       let payload;
       try {
         payload = JSON.parse(rawText);
@@ -360,6 +397,13 @@ async function executeSync(options = {}) {
           removed: 0,
           updatedAt: parsed.updatedAt || new Date(attemptAt).toISOString()
         };
+      }
+
+      // A list with no codes at all is a fault at the source, not news: taking it
+      // at its word would remove every code players can still use.
+      if (parsed.activeSet.size === 0 && parsed.expiredSet.size === 0
+        && db.prepare("SELECT 1 FROM redeem_codes WHERE status = 'active' LIMIT 1").get()) {
+        throw new Error('Source returned an empty code list');
       }
 
       const responseEtag = response.headers?.get?.('etag') || null;

@@ -4,17 +4,25 @@ const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 12;
 const TAG_LENGTH = 16;
 
-function getKey() {
-  let secret = process.env.ENCRYPTION_SECRET;
-  if (!secret) {
-    return null;
-  }
+const HEX_KEY_RE = /^[0-9a-fA-F]{64}$/;
 
-  secret = secret.trim().replace(/^["']|["']$/, '');
-  if (secret.length < 64) {
-    return null;
+function parseHexKey(raw) {
+  if (!raw) return null;
+  let secret = String(raw).trim();
+  while (
+    secret.length >= 2 &&
+    ((secret.startsWith('"') && secret.endsWith('"')) || (secret.startsWith("'") && secret.endsWith("'")))
+  ) {
+    secret = secret.slice(1, -1).trim();
   }
-  return Buffer.from(secret.slice(0, 64), 'hex');
+  // Longer secrets have always been cut to the first 64 characters. Refusing
+  // them now would make everything encrypted so far unreadable.
+  const key = secret.slice(0, 64);
+  return HEX_KEY_RE.test(key) ? Buffer.from(key, 'hex') : null;
+}
+
+function getKey() {
+  return parseHexKey(process.env.ENCRYPTION_SECRET);
 }
 
 
@@ -90,15 +98,10 @@ export function decryptApiKey(encrypted) {
 
 
 export function encryptBuffer(buffer) {
-  let secret = process.env.SYNC_ENCRYPTION_KEY;
-  if (!secret) {
+  const key = parseHexKey(process.env.SYNC_ENCRYPTION_KEY);
+  if (!key) {
     throw new Error('[Crypto] SYNC_ENCRYPTION_KEY must be configured as a 64-character hex string in .env.');
   }
-  secret = secret.trim().replace(/^["']|["']$/, '');
-  if (secret.length < 64) {
-    throw new Error('[Crypto] SYNC_ENCRYPTION_KEY must be configured as a 64-character hex string in .env.');
-  }
-  const key = Buffer.from(secret.slice(0, 64), 'hex');
   const iv = randomBytes(IV_LENGTH);
   const cipher = createCipheriv(ALGORITHM, key, iv, { authTagLength: TAG_LENGTH });
   const ciphertext = Buffer.concat([cipher.update(buffer), cipher.final()]);
@@ -111,15 +114,10 @@ export function encryptBuffer(buffer) {
 
 
 export function decryptBuffer(buffer) {
-  let secret = process.env.SYNC_ENCRYPTION_KEY;
-  if (!secret) {
+  const key = parseHexKey(process.env.SYNC_ENCRYPTION_KEY);
+  if (!key) {
     throw new Error('[Crypto] SYNC_ENCRYPTION_KEY must be configured as a 64-character hex string in .env.');
   }
-  secret = secret.trim().replace(/^["']|["']$/, '');
-  if (secret.length < 64) {
-    throw new Error('[Crypto] SYNC_ENCRYPTION_KEY must be configured as a 64-character hex string in .env.');
-  }
-  const key = Buffer.from(secret.slice(0, 64), 'hex');
   if (buffer.length < IV_LENGTH + TAG_LENGTH) {
     throw new Error('[Crypto] Invalid encrypted buffer payload (too short).');
   }

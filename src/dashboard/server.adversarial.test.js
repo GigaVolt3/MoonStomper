@@ -1,3 +1,4 @@
+import { getClusterSecret } from '../utils/clusterHosts.js';
 import { createHash } from 'node:crypto';
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import jwt from 'jsonwebtoken';
@@ -566,7 +567,7 @@ describe('wiki edit-request / approve base_version conflicts (W1)', () => {
   });
 
   it('returns 409 on stale approve and leaves the change PENDING (no writes)', async () => {
-    mockChangeAndPage({ id: 'chg-1', guide_id: 'pg1', user_id: 'user-9', username: 'Sub', new_content: 'draft', new_content_blocks: null, base_version: 3, change_reason: 'x' });
+    mockChangeAndPage({ id: 'chg-1', status: 'PENDING', guide_id: 'pg1', user_id: 'user-9', username: 'Sub', new_content: 'draft', new_content_blocks: null, base_version: 3, change_reason: 'x' });
     const res = await fetch(`${baseUrl}/api/wiki/changes/chg-1/approve`, {
       method: 'POST',
       headers: bearer(ownerToken())
@@ -576,27 +577,28 @@ describe('wiki edit-request / approve base_version conflicts (W1)', () => {
     expect(body.current_version).toBe(5);
     expect(body.base_version).toBe(3);
     expect(h.turso.memoryRun).not.toHaveBeenCalled();
+    expect(h.turso.memoryBatch).not.toHaveBeenCalled();
   });
 
   it('approves when base_version matches the live version', async () => {
-    mockChangeAndPage({ id: 'chg-2', guide_id: 'pg1', user_id: 'user-9', username: 'Sub', new_content: 'draft', new_content_blocks: null, base_version: 5, change_reason: 'x' });
+    mockChangeAndPage({ id: 'chg-2', status: 'PENDING', guide_id: 'pg1', user_id: 'user-9', username: 'Sub', new_content: 'draft', new_content_blocks: null, base_version: 5, change_reason: 'x' });
     const res = await fetch(`${baseUrl}/api/wiki/changes/chg-2/approve`, {
       method: 'POST',
       headers: bearer(ownerToken())
     });
     expect(res.status).toBe(200);
     expect((await res.json()).success).toBe(true);
-    expect(h.turso.memoryRun).toHaveBeenCalled();
+    expect(h.turso.memoryBatch).toHaveBeenCalledTimes(1);
   });
 
   it('still approves legacy rows with a null base_version', async () => {
-    mockChangeAndPage({ id: 'chg-3', guide_id: 'pg1', user_id: 'user-9', username: 'Sub', new_content: 'draft', new_content_blocks: null, base_version: null, change_reason: 'x' });
+    mockChangeAndPage({ id: 'chg-3', status: 'PENDING', guide_id: 'pg1', user_id: 'user-9', username: 'Sub', new_content: 'draft', new_content_blocks: null, base_version: null, change_reason: 'x' });
     const res = await fetch(`${baseUrl}/api/wiki/changes/chg-3/approve`, {
       method: 'POST',
       headers: bearer(ownerToken())
     });
     expect(res.status).toBe(200);
-    expect(h.turso.memoryRun).toHaveBeenCalled();
+    expect(h.turso.memoryBatch).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1397,8 +1399,8 @@ describe('cluster info disclosure (/health, /api/instance)', () => {
     expect(body.redacted).toBe(true);
   });
 
-  it('serves the full /health payload to same-origin requests', async () => {
-    const res = await fetch(`${baseUrl}/health`, { headers: { origin: baseUrl } });
+  it('serves the full /health payload to cluster peers', async () => {
+    const res = await fetch(`${baseUrl}/health`, { headers: { origin: baseUrl, 'x-cluster-secret': getClusterSecret() } });
     expect(res.status).toBe(200);
     expect(res.headers.get('access-control-allow-origin')).toBe(baseUrl);
     const body = await res.json();
@@ -1440,8 +1442,9 @@ describe('cluster info disclosure (/health, /api/instance)', () => {
     expect(body.bandwidth).toBeUndefined();
   });
 
-  it('serves the full /api/instance payload to same-origin requests', async () => {
-    const res = await fetch(`${baseUrl}/api/instance`, { headers: { origin: baseUrl } });
+  it('serves the full /api/instance payload to cluster peers only', async () => {
+    expect((await (await fetch(`${baseUrl}/api/instance`, { headers: { origin: baseUrl } })).json()).redacted).toBe(true);
+    const res = await fetch(`${baseUrl}/api/instance`, { headers: { 'x-cluster-secret': getClusterSecret() } });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.cluster).toBeDefined();

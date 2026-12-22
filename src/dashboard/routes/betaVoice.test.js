@@ -106,6 +106,21 @@ const baseReq = (over = {}) => ({
   ...over,
 });
 
+async function joinDistinctPeers(count, { room = 'vc-beta', body = {} } = {}) {
+  const mounts = [];
+  const ids = [];
+  for (let i = 0; i < count; i++) {
+    const r = mount({ userId: `distinct-${i + 1}`, username: `Peer${i + 1}` });
+    const res = await runLast(r.post['/api/beta/voice/:room/join'], baseReq({
+      params: { room }, body: { ...body },
+    }));
+    expect(res.statusCode, `join ${i + 1}`).toBe(200);
+    mounts.push(r);
+    ids.push(res.body.peerId);
+  }
+  return { mounts, ids };
+}
+
 beforeEach(() => {
   __testOnly.rooms.clear();
   __testOnly.peerMetrics.clear();
@@ -245,33 +260,22 @@ describe('beta voice signaling (Phase 0)', () => {
   });
 
   it('caps room at MAX_PEERS', async () => {
-    const r = mount();
-    for (let i = 0; i < __testOnly.MAX_PEERS; i++) {
-      await runLast(r.post['/api/beta/voice/:room/join'], baseReq({
-        params: { room: 'vc-beta' }, body: {},
-      }));
-    }
-    const full = await runLast(r.post['/api/beta/voice/:room/join'], baseReq({
+    await joinDistinctPeers(__testOnly.MAX_PEERS);
+    const extra = mount({ userId: 'extra-peer', username: 'Extra' });
+    const full = await runLast(extra.post['/api/beta/voice/:room/join'], baseReq({
       params: { room: 'vc-beta' }, body: {},
     }));
     expect(full.statusCode).toBe(429);
   });
 
   it('holds invariants at 32 peers: fanout, depth, single-parent, acyclic', async () => {
-    const r = mount();
-    const ids = [];
-    for (let i = 0; i < 32; i++) {
-      const res = await runLast(r.post['/api/beta/voice/:room/join'], baseReq({
-        params: { room: 'vc-beta' }, body: {},
-      }));
-      expect(res.statusCode).toBe(200);
-      ids.push(res.body.peerId);
-    }
-    const over = await runLast(r.post['/api/beta/voice/:room/join'], baseReq({
+    const { mounts, ids } = await joinDistinctPeers(32);
+    const extra = mount({ userId: 'extra-peer', username: 'Extra' });
+    const over = await runLast(extra.post['/api/beta/voice/:room/join'], baseReq({
       params: { room: 'vc-beta' }, body: {},
     }));
     expect(over.statusCode).toBe(429);
-    const tree = await runLast(r.get['/api/beta/voice/:room/tree'], baseReq({
+    const tree = await runLast(mounts[0].get['/api/beta/voice/:room/tree'], baseReq({
       params: { room: 'vc-beta' },
       query: { peerId: ids[0] },
     }));
@@ -353,13 +357,19 @@ describe('beta voice signaling (Phase 0)', () => {
   });
 
   it('ice endpoint appends an env-configured TURN entry and clears p2pOnly', async () => {
-    const keys = ['VOICE_TURN_URLS', 'VOICE_TURN_USERNAME', 'VOICE_TURN_CREDENTIAL'];
+    const keys = ['VOICE_TURN_URLS', 'VOICE_TURN_USERNAME', 'VOICE_TURN_CREDENTIAL', 'VOICE_TURN_SECRET'];
     const original = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
     try {
       process.env.VOICE_TURN_URLS = 'turn:turn.example.com:3478, turns:turn.example.com:5349,';
       process.env.VOICE_TURN_USERNAME = 'test-user';
       process.env.VOICE_TURN_CREDENTIAL = 'test-cred';
-      const r = mount();
+      delete process.env.VOICE_TURN_SECRET;
+      // Static credentials are only for users who share a server with the bot.
+      const memberClient = {
+        isDummy: false,
+        guilds: { cache: new Map([['g1', { members: { cache: new Map([['u1', {}]]) } }]]) },
+      };
+      const r = mount({ getClientInstance: () => memberClient });
       const res = await runLast(r.get['/api/beta/voice/ice'], baseReq());
       expect(res.statusCode).toBe(200);
       expect(res.body.iceServers).toHaveLength(4);
@@ -383,6 +393,49 @@ describe('beta voice signaling (Phase 0)', () => {
     }
   });
 
+  it('ice endpoint withholds static TURN credentials from users sharing no room/server', async () => {
+    const keys = ['VOICE_TURN_URLS', 'VOICE_TURN_USERNAME', 'VOICE_TURN_CREDENTIAL', 'VOICE_TURN_SECRET'];
+    const original = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    try {
+      process.env.VOICE_TURN_URLS = 'turn:turn.example.com:3478';
+      process.env.VOICE_TURN_USERNAME = 'test-user';
+      process.env.VOICE_TURN_CREDENTIAL = 'test-cred';
+      delete process.env.VOICE_TURN_SECRET;
+      const r = mount();
+      const res = await runLast(r.get['/api/beta/voice/ice'], baseReq());
+      expect(res.body.iceServers).toHaveLength(3);
+      expect(res.body.p2pOnly).toBe(true);
+    } finally {
+      for (const k of keys) {
+        if (original[k] === undefined) delete process.env[k];
+        else process.env[k] = original[k];
+      }
+    }
+  });
+
+  it('ice endpoint issues short-lived HMAC TURN credentials when VOICE_TURN_SECRET is set', async () => {
+    const keys = ['VOICE_TURN_URLS', 'VOICE_TURN_USERNAME', 'VOICE_TURN_CREDENTIAL', 'VOICE_TURN_SECRET'];
+    const original = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    try {
+      process.env.VOICE_TURN_URLS = 'turn:turn.example.com:3478';
+      process.env.VOICE_TURN_USERNAME = 'static-user';
+      process.env.VOICE_TURN_CREDENTIAL = 'static-cred';
+      process.env.VOICE_TURN_SECRET = 'turn-secret-for-test';
+      const r = mount();
+      const res = await runLast(r.get['/api/beta/voice/ice'], baseReq());
+      const turn = res.body.iceServers[3];
+      expect(turn.username).toMatch(/^\d{10}:u1$/);
+      expect(turn.credential).not.toBe('static-cred');
+      expect(turn.credential.length).toBeGreaterThan(10);
+      expect(res.body.p2pOnly).toBe(false);
+    } finally {
+      for (const k of keys) {
+        if (original[k] === undefined) delete process.env[k];
+        else process.env[k] = original[k];
+      }
+    }
+  });
+
   it('join returns a tree snapshot with self as root when alone', async () => {
     const r = mount();
     const res = await runLast(r.post['/api/beta/voice/:room/join'], baseReq({
@@ -393,15 +446,8 @@ describe('beta voice signaling (Phase 0)', () => {
   });
 
   it('builds a balanced k-ary tree: one parent per peer, bounded fanout/depth', async () => {
-    const r = mount();
-    const ids = [];
-    for (let i = 0; i < 7; i++) {
-      const res = await runLast(r.post['/api/beta/voice/:room/join'], baseReq({
-        params: { room: 'vc-beta' }, body: {},
-      }));
-      ids.push(res.body.peerId);
-    }
-    const tree = await runLast(r.get['/api/beta/voice/:room/tree'], baseReq({
+    const { mounts, ids } = await joinDistinctPeers(7);
+    const tree = await runLast(mounts[0].get['/api/beta/voice/:room/tree'], baseReq({
       params: { room: 'vc-beta' },
       query: { peerId: ids[0] },
     }));
@@ -440,26 +486,18 @@ describe('beta voice signaling (Phase 0)', () => {
   });
 
   it('flags overloaded relays and proposes without moving anyone', async () => {
-    const r = mount();
+    const { mounts, ids } = await joinDistinctPeers(5);
 
-    const ids = [];
-    for (let i = 0; i < 5; i++) {
-      const res = await runLast(r.post['/api/beta/voice/:room/join'], baseReq({
-        params: { room: 'vc-beta' }, body: {},
-      }));
-      ids.push(res.body.peerId);
-    }
-
-    await runLast(r.post['/api/beta/voice/:room/metrics'], baseReq({
+    await runLast(mounts[0].post['/api/beta/voice/:room/metrics'], baseReq({
       params: { room: 'vc-beta' },
       body: { peerId: ids[0], stats: { rttMs: 500, loss: 8, jitterMs: 60, children: 3, fwdStreams: 9, rejoins: 3 } },
     }));
 
-    await runLast(r.post['/api/beta/voice/:room/metrics'], baseReq({
+    await runLast(mounts[1].post['/api/beta/voice/:room/metrics'], baseReq({
       params: { room: 'vc-beta' },
       body: { peerId: ids[1], stats: { rttMs: 30, loss: 0, jitterMs: 4, children: 1, fwdStreams: 1, rejoins: 0 } },
     }));
-    const tree = await runLast(r.get['/api/beta/voice/:room/tree'], baseReq({
+    const tree = await runLast(mounts[0].get['/api/beta/voice/:room/tree'], baseReq({
       params: { room: 'vc-beta' },
       query: { peerId: ids[0] },
     }));
@@ -471,16 +509,9 @@ describe('beta voice signaling (Phase 0)', () => {
   });
 
   it('parent override rehangs the node in the next snapshot', async () => {
-    const r = mount();
-    const ids = [];
-    for (let i = 0; i < 4; i++) {
-      const res = await runLast(r.post['/api/beta/voice/:room/join'], baseReq({
-        params: { room: 'vc-beta' }, body: {},
-      }));
-      ids.push(res.body.peerId);
-    }
+    const { mounts, ids } = await joinDistinctPeers(4);
 
-    const move = await runLast(r.post['/api/beta/voice/:room/parent'], baseReq({
+    const move = await runLast(mounts[3].post['/api/beta/voice/:room/parent'], baseReq({
       params: { room: 'vc-beta' },
       body: { peerId: ids[3], requestedParent: ids[1] },
     }));
@@ -490,41 +521,35 @@ describe('beta voice signaling (Phase 0)', () => {
   });
 
   it('parent override rejects self, descendants, and full targets', async () => {
-    const r = mount();
-    const ids = [];
-    for (let i = 0; i < 5; i++) {
-      const res = await runLast(r.post['/api/beta/voice/:room/join'], baseReq({
-        params: { room: 'vc-beta' }, body: {},
-      }));
-      ids.push(res.body.peerId);
-    }
-    const self = await runLast(r.post['/api/beta/voice/:room/parent'], baseReq({
+    const { mounts, ids } = await joinDistinctPeers(5);
+    const self = await runLast(mounts[1].post['/api/beta/voice/:room/parent'], baseReq({
       params: { room: 'vc-beta' }, body: { peerId: ids[1], requestedParent: ids[1] },
     }));
     expect(self.statusCode).toBe(400);
 
 
 
-    for (const mover of [ids[2], ids[3], ids[4]]) {
-      const ok = await runLast(r.post['/api/beta/voice/:room/parent'], baseReq({
-        params: { room: 'vc-beta' }, body: { peerId: mover, requestedParent: ids[1] },
+    for (const i of [2, 3, 4]) {
+      const ok = await runLast(mounts[i].post['/api/beta/voice/:room/parent'], baseReq({
+        params: { room: 'vc-beta' }, body: { peerId: ids[i], requestedParent: ids[1] },
       }));
       expect(ok.statusCode).toBe(200);
     }
-    const loop = await runLast(r.post['/api/beta/voice/:room/parent'], baseReq({
+    const loop = await runLast(mounts[1].post['/api/beta/voice/:room/parent'], baseReq({
       params: { room: 'vc-beta' }, body: { peerId: ids[1], requestedParent: ids[4] },
     }));
     expect(loop.statusCode).toBe(400);
 
-    const rootMove = await runLast(r.post['/api/beta/voice/:room/parent'], baseReq({
+    const rootMove = await runLast(mounts[0].post['/api/beta/voice/:room/parent'], baseReq({
       params: { room: 'vc-beta' }, body: { peerId: ids[0], requestedParent: ids[1] },
     }));
     expect(rootMove.statusCode).toBe(400);
 
-    const fresh = await runLast(r.post['/api/beta/voice/:room/join'], baseReq({
+    const freshUser = mount({ userId: 'fresh-user', username: 'Fresh' });
+    const fresh = await runLast(freshUser.post['/api/beta/voice/:room/join'], baseReq({
       params: { room: 'vc-beta' }, body: {},
     }));
-    const full = await runLast(r.post['/api/beta/voice/:room/parent'], baseReq({
+    const full = await runLast(freshUser.post['/api/beta/voice/:room/parent'], baseReq({
       params: { room: 'vc-beta' }, body: { peerId: fresh.body.peerId, requestedParent: ids[1] },
     }));
     expect(full.statusCode).toBe(429);
@@ -690,31 +715,23 @@ describe('beta voice signaling (Phase 0)', () => {
   });
 
   it('smart tree placement avoids unstable relay parents when capacity is available', async () => {
-    const r = mount();
+    const { mounts, ids } = await joinDistinctPeers(4);
 
-    const ids = [];
-    for (let i = 0; i < 4; i++) {
-      const res = await runLast(r.post['/api/beta/voice/:room/join'], baseReq({
-        params: { room: 'vc-beta' }, body: {},
-      }));
-      ids.push(res.body.peerId);
-    }
-
-
-    await runLast(r.post['/api/beta/voice/:room/metrics'], baseReq({
+    await runLast(mounts[1].post['/api/beta/voice/:room/metrics'], baseReq({
       params: { room: 'vc-beta' },
       body: { peerId: ids[1], stats: { loss: 12, rttMs: 450, rejoins: 3 } }
     }));
 
 
-    await runLast(r.post['/api/beta/voice/:room/metrics'], baseReq({
+    await runLast(mounts[2].post['/api/beta/voice/:room/metrics'], baseReq({
       params: { room: 'vc-beta' },
       body: { peerId: ids[2], stats: { loss: 0, rttMs: 15, rejoins: 0 } }
     }));
 
 
 
-    const fresh = await runLast(r.post['/api/beta/voice/:room/join'], baseReq({
+    const freshUser = mount({ userId: 'smart-user', username: 'SmartPlaced' });
+    const fresh = await runLast(freshUser.post['/api/beta/voice/:room/join'], baseReq({
       params: { room: 'vc-beta' }, body: { username: 'SmartPlaced' }
     }));
 

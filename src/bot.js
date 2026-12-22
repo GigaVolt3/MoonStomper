@@ -23,6 +23,7 @@ import * as tournamentCmd from './commands/tournament.js';
 import * as clusterCmd from './commands/cluster.js';
 import * as setCmd from './commands/set.js';
 import * as exchangeCodeCmd from './commands/exchangecode.js';
+import * as rewardCmd from './commands/reward.js';
 
 import { startHourlyLogger } from './utils/hourlyLogger.js';
 import { syncActiveMemberThreads, setStatusChannelOnline, setStatusChannelOffline } from './utils/activeMemberSync.js';
@@ -30,20 +31,20 @@ import { startBotDreamsScheduler, stopBotDreamsScheduler } from './utils/botDrea
 import { startBackgroundThinkingScheduler, stopBackgroundThinkingScheduler } from './utils/backgroundThinking.js';
 import { scheduleAFKMaintenance, stopAFKMaintenance } from './utils/maintenance.js';
 import { getGuildApproval, saveGuildApproval, stopWelcomeDmCacheCleanup } from './database/db.js';
-import { closeDb as closeMemoryDb, initMemoryDb } from './database/memoryDb.js';
+import { initMemoryDb } from './database/memoryDb.js';
 import { setClient } from './utils/clientInstance.js';
 
-import { startEventScheduler } from './services/eventSyncService.js';
-import { installBotSilenceGuard, startSilenceWatcher } from './utils/botSilence.js';
+import { startEventScheduler, stopEventScheduler } from './services/eventSyncService.js';
+import { installBotSilenceGuard, startSilenceWatcher, stopSilenceWatcher } from './utils/botSilence.js';
 import { startBridgeServer } from './services/voiceBridge.js';
 
 
 await initMemoryDb();
 
-import { startSyncManager, isBotActive, executeShutdownBackup, registerActivationCallback, stopSyncManager } from './utils/syncManager.js';
+import { startSyncManager, isBotActive, registerActivationCallback, stopSyncManager } from './utils/syncManager.js';
 import { flushAllBeforeExit } from './utils/shutdown.js';
 import { startClusterMonitor } from './utils/instanceRegistry.js';
-import { recordPresence, primeFromClient } from './services/discordPresence.js';
+import { recordPresence, recordGameActivity, primeFromClient } from './services/discordPresence.js';
 
 
 import { handleMessageCreate } from './events/messageCreate.js';
@@ -71,6 +72,9 @@ const client = new Client({
     Partials.Channel,
     Partials.Message
   ],
+  // User text never pings @everyone or @here. AI replies also block role pings.
+  // deliberate @everyone posts opt in per-send.
+  allowedMentions: { parse: ['users', 'roles'], repliedUser: true },
   makeCache: Options.cacheWithLimits({
     ...Options.DefaultMakeCacheSettings,
     MessageManager: 50,
@@ -120,6 +124,7 @@ client.commands.set(tournamentCmd.data.name, tournamentCmd);
 client.commands.set(clusterCmd.data.name, clusterCmd);
 client.commands.set(setCmd.data.name, setCmd);
 client.commands.set(exchangeCodeCmd.data.name, exchangeCodeCmd);
+client.commands.set(rewardCmd.data.name, rewardCmd);
 
 
 client.on('messageCreate', async (message) => {
@@ -135,6 +140,7 @@ client.on('interactionCreate', async (interaction) => {
 client.on('presenceUpdate', (_old, newP) => {
   const uid = newP?.userId ?? newP?.member?.id;
   if (uid) recordPresence(uid, newP.status);
+  if (uid) recordGameActivity(uid, newP.activities);
 });
 
 registerGuildEvents(client);
@@ -278,23 +284,20 @@ async function handleShutdown(signal) {
   stopBotDreamsScheduler();
   stopBackgroundThinkingScheduler();
   stopAFKMaintenance();
-
+  try { stopEventScheduler(); } catch {}
+  try { stopSilenceWatcher(); } catch {}
+  try {
+    const vb = await import('./services/voiceBridge.js');
+    vb.stopBridgeServer?.();
+  } catch {}
 
   if (heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
   stopSyncManager();
   stopWelcomeDmCacheCleanup();
 
 
-  // Bounded so a hung GitHub push cannot run into the platform's hard kill
-  // before the databases are closed cleanly.
-  const budgetMs = parseInt(process.env.SHUTDOWN_BACKUP_BUDGET_MS || '', 10) || 25000;
-  await Promise.race([
-    executeShutdownBackup().catch(err => console.error("❌ Shutdown backup error:", err.message)),
-    new Promise((resolve) => setTimeout(() => {
-      console.error(`[Shutdown] Backup exceeded ${budgetMs}ms — closing anyway.`);
-      resolve();
-    }, budgetMs)),
-  ]);
+  // Shared exit flush: main backup + app-chat + image mirrors, then DB close.
+  await flushAllBeforeExit('signal').catch(() => null);
 
 
   try {
@@ -305,17 +308,6 @@ async function handleShutdown(signal) {
 
 
   try { client.destroy(); } catch {}
-
-
-  try {
-    const { closeClients } = await import('./database/turso.js');
-    closeClients();
-  } catch {}
-  try {
-    await closeMemoryDb();
-  } catch (dbErr) {
-    console.error("❌ Error closing databases during shutdown:", dbErr.message);
-  }
   console.log("👋 Graceful shutdown complete. Exiting.");
   process.exit(0);
 }

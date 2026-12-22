@@ -72,6 +72,24 @@ export function registerWwmRoutes(app, deps = {}) {
 
   const jsonBody = express.json({ limit: WWM_JSON_LIMIT });
 
+  // Per-user snapshot rate limit: each snapshot loads the user's builds, so
+  // unbounded posts are unbounded work.
+  const snapshotWindows = new Map();
+  const SNAPSHOT_WINDOW_MS = 60000;
+  const SNAPSHOT_MAX_PER_MIN = 30;
+  function snapshotAllowed(userId) {
+    const now = Date.now();
+    if (snapshotWindows.size > 10000) snapshotWindows.clear();
+    const key = String(userId);
+    let win = snapshotWindows.get(key);
+    if (!win || now - win.start >= SNAPSHOT_WINDOW_MS) {
+      win = { start: now, count: 0 };
+      snapshotWindows.set(key, win);
+    }
+    win.count += 1;
+    return win.count <= SNAPSHOT_MAX_PER_MIN;
+  }
+
   function userIdOf(req, res) {
     const userId = req.user?.userId;
     if (userId === undefined || userId === null || userId === '') {
@@ -96,6 +114,10 @@ export function registerWwmRoutes(app, deps = {}) {
     try {
       const userId = userIdOf(req, res);
       if (userId === null) return;
+      if (!snapshotAllowed(userId)) {
+        res.setHeader('Retry-After', '60');
+        return fail(res, 429, 'Too many snapshot uploads. Please wait a moment.');
+      }
       const roleInfo = extractRoleInfo(req.body);
       if (!roleInfo) {
         return fail(res, 400, 'roleInfo must be an object containing wearEquipsDetailed');
@@ -125,12 +147,20 @@ export function registerWwmRoutes(app, deps = {}) {
       const rawSort = String(req.query?.sort || 'dps').toLowerCase();
       const sort = ['dps', 'recent', 'used'].includes(rawSort) ? rawSort : 'dps';
       const service = await resolveService(deps);
-      const result = await service.listBuilds(userId, sort);
+      const limit = Number.parseInt(String(req.query?.limit ?? ''), 10);
+      const offset = Number.parseInt(String(req.query?.offset ?? ''), 10);
+      const pageOpts = {
+        limit: Number.isFinite(limit) && limit > 0 ? limit : undefined,
+        offset: Number.isFinite(offset) && offset > 0 ? offset : 0,
+      };
+      const result = await service.listBuilds(userId, sort, pageOpts);
       return res.json({
         ok: true,
         link: result?.link ?? null,
         meta: result?.meta ?? null,
         builds: Array.isArray(result?.builds) ? result.builds : [],
+        total: result?.total ?? (Array.isArray(result?.builds) ? result.builds.length : 0),
+        hasMore: result?.hasMore ?? false,
       });
     } catch (err) {
       return fail(res, errorStatus(err), err?.message || 'Failed to list builds');

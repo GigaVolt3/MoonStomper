@@ -40,6 +40,36 @@ function detectMemoryLimitBytes() {
 export const MEMORY_LIMIT_BYTES = detectMemoryLimitBytes();
 export const MEMORY_LIMIT_MB = Math.round(MEMORY_LIMIT_BYTES / 1048576);
 
+// CPU quota in cores: env override, then cgroup v2 cpu.max, then cgroup v1.
+// Returns null when unlimited/unavailable (caller falls back to host cores).
+export function detectCpuQuotaCores(env = process.env, readFile = (p) => fs.readFileSync(p, 'utf8')) {
+  const override = parseFloat(env.RM_CPU_CORES || '');
+  if (Number.isFinite(override) && override > 0) return override;
+  try {
+    const raw = String(readFile('/sys/fs/cgroup/cpu.max')).trim();
+    const [quota, period] = raw.split(/\s+/);
+    if (quota && quota !== 'max') {
+      const q = Number(quota); const p = Number(period);
+      if (Number.isFinite(q) && q > 0 && Number.isFinite(p) && p > 0) return q / p;
+    }
+    if (quota === 'max') return null;
+  } catch {}
+  try {
+    const q = Number(String(readFile('/sys/fs/cgroup/cpu/cpu.cfs_quota_us')).trim());
+    const p = Number(String(readFile('/sys/fs/cgroup/cpu/cpu.cfs_period_us')).trim());
+    if (Number.isFinite(q) && q > 0 && Number.isFinite(p) && p > 0) return q / p;
+  } catch {}
+  return null;
+}
+
+export const CPU_QUOTA_CORES = detectCpuQuotaCores();
+
+export function cpuPercentFor(totalMicros, elapsedMs, cores) {
+  const c = Number.isFinite(cores) && cores > 0 ? cores : 1;
+  if (!(elapsedMs > 0)) return 0;
+  return Math.min(100, (totalMicros / 1000) / elapsedMs / c * 100);
+}
+
 
 
 
@@ -174,9 +204,9 @@ class ResourceManager extends EventEmitter {
     this._lastCpuTime = now;
 
     const totalMicros = usage.user + usage.system;
-    const cores = this._state._cpus;
+    const cores = CPU_QUOTA_CORES ?? this._state._cpus;
 
-    const pct = Math.min(100, (totalMicros / 1000) / elapsed / cores * 100);
+    const pct = cpuPercentFor(totalMicros, elapsed, cores);
     this._state.cpuPercent = Math.round(pct * 10) / 10;
     this._recalcZone();
   }
@@ -259,6 +289,10 @@ class ResourceManager extends EventEmitter {
 
     const rssMb = this._state.rssMb || 0;
     const ceilingMb = MEMORY_LIMIT_MB - CFG.emergency.oomGuardMarginMb;
+    // Re-arm after recovery well below the ceiling so a later rise fires again.
+    if (this._oomGuardFired && rssMb < ceilingMb - CFG.emergency.oomGuardMarginMb) {
+      this._oomGuardFired = false;
+    }
     if (rssMb >= ceilingMb && !this._oomGuardFired) {
       this._oomGuardFired = true;
       this.emit('oomApproaching', rssMb, MEMORY_LIMIT_MB);
@@ -402,6 +436,7 @@ class ResourceManager extends EventEmitter {
       startupPhase: this._state.startupPhase,
       startupComplete: this._state.startupComplete,
       cpus: this._state._cpus,
+      cpuQuotaCores: CPU_QUOTA_CORES,
     };
   }
 }

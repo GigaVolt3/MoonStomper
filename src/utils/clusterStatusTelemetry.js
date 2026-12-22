@@ -1,6 +1,7 @@
 import { getCachedPrimaryUrl, getSelf, getClusterStatus } from './instanceRegistry.js';
 import { getBandwidthStats } from './bandwidthMeter.js';
 import { RENDER_ACCOUNTS, OTHER_NODES } from './renderLifecycleManager.js';
+import { getClusterSecret } from './clusterHosts.js';
 
 export { RENDER_ACCOUNTS, OTHER_NODES };
 
@@ -9,8 +10,10 @@ export { RENDER_ACCOUNTS, OTHER_NODES };
 
 
 async function probeNodeDetails(node) {
+  // This goes to the browser, so the account's Render key and service id stay out.
+  const { apiKey: _apiKey, serviceId: _serviceId, ...publicNode } = node;
   const result = {
-    ...node,
+    ...publicNode,
     alive: false,
     latencyMs: null,
     suspended: null,
@@ -41,9 +44,15 @@ async function probeNodeDetails(node) {
   if (!isSelf && node.url) {
     const start = Date.now();
     try {
+      const clusterSecret = getClusterSecret();
       const res = await fetch(`${node.url}/health`, {
         signal: AbortSignal.timeout(3500),
-        headers: { Accept: 'application/json', 'User-Agent': 'MoonStomper-Telemetry/1.0' }
+        redirect: 'error',
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'MoonStomper-Telemetry/1.0',
+          ...(clusterSecret ? { 'x-cluster-secret': clusterSecret } : {})
+        }
       });
       result.latencyMs = Date.now() - start;
       if (res.ok) {

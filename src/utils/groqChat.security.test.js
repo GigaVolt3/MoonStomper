@@ -124,7 +124,7 @@ function call(overrides = {}) {
     '999999999999999999',
     null,
     false,
-    null
+    overrides.requestedModel ?? null
   );
 }
 
@@ -291,7 +291,9 @@ describe('web results are untrusted data, not system text (PRJ-32 #3)', () => {
       keyId: 'DEFAULT'
     });
 
-    const res = await call({ prompt: 'latest news on the new patch' });
+    // A non-compound model is answering, so external results are fetched
+    // (compound models search by themselves and skip the external search).
+    const res = await call({ prompt: 'latest news on the new patch', requestedModel: 'openai/gpt-oss-20b' });
 
     const messages = m.callGroqAPIWithChain.mock.calls[0][0];
     const systemMessages = messages.filter((msg) => msg.role === 'system');
@@ -313,5 +315,48 @@ describe('web results are untrusted data, not system text (PRJ-32 #3)', () => {
     expect(String(untrusted.content).indexOf(injected))
       .toBeLessThan(String(untrusted.content).indexOf('</untrusted_web_search>'));
     expect(res.text).toBe('A grounded answer.');
+  });
+
+  it('does not run external search when a compound model will answer (AI-22)', async () => {
+    m.analyzeMessageIntent.mockResolvedValue({
+      needs_context: true,
+      category: 'general',
+      emotion: 'serious',
+      routing_mode: 'SEARCH',
+      complexity: 1,
+      context_budget: { history: 1000, memory: 500, user_profile: 200 }
+    });
+    m.performWebSearch.mockResolvedValue([{ title: 't', link: 'https://example.test', snippet: 'x' }]);
+    m.formatWebSearchResults.mockReturnValue('<live_web_knowledge>x</live_web_knowledge>');
+    m.callGroqAPIWithChain.mockResolvedValue({
+      content: replyWith('Compound answered.'),
+      model: 'groq/compound',
+      keyId: 'DEFAULT'
+    });
+
+    const res = await call({ prompt: 'latest news on the new patch' });
+
+    expect(m.performWebSearch).not.toHaveBeenCalled();
+    expect(res.text).toBe('Compound answered.');
+  });
+
+  it('searches itself and asks again when compound was not available', async () => {
+    m.analyzeMessageIntent.mockResolvedValue({
+      needs_context: true, category: 'general', emotion: 'serious', routing_mode: 'SEARCH', complexity: 1,
+      context_budget: { history: 1000, memory: 500, user_profile: 200 }
+    });
+    m.performWebSearch.mockResolvedValue([{ title: 't', link: 'https://example.test', snippet: 'x' }]);
+    m.formatWebSearchResults.mockReturnValue('<live_web_knowledge>fresh</live_web_knowledge>');
+    m.callGroqAPIWithChain.mockReset();
+    m.callGroqAPIWithChain
+      .mockResolvedValueOnce({ content: replyWith('Old knowledge.'), model: 'openai/gpt-oss-20b', keyId: 'DEFAULT' })
+      .mockResolvedValue({ content: replyWith('Fresh answer.'), model: 'openai/gpt-oss-20b', keyId: 'DEFAULT' });
+
+    const res = await call({ prompt: 'latest news on the new patch' });
+
+    expect(m.performWebSearch).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(m.callGroqAPIWithChain.mock.calls[1][0])).toContain('fresh');
+    expect(m.callGroqAPIWithChain.mock.calls[1][1].some((x) => x.includes('compound'))).toBe(false);
+    expect(res.text).toBe('Fresh answer.');
   });
 });

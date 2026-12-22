@@ -27,6 +27,7 @@ class MessagesController extends ChangeNotifier {
   final Map<String, String> _presence = <String, String>{};
   final Map<String, String> _typingUsers = <String, String>{};
   final Map<String, Timer> _typingTimers = <String, Timer>{};
+  final Set<String> _blockedIds = <String>{};
 
   String _filter = 'all';
   String _searchQuery = '';
@@ -82,6 +83,9 @@ class MessagesController extends ChangeNotifier {
       0, (int acc, ConversationItem item) => acc + item.unreadCount);
 
   String? get currentUserId => AuthController.instance.user?.userId;
+
+  bool isBlocked(String? userId) =>
+      userId != null && _blockedIds.contains(userId.toString());
 
   List<ConversationItem> get filteredConversations {
     final String q = _searchQuery.trim().toLowerCase();
@@ -146,6 +150,7 @@ class MessagesController extends ChangeNotifier {
       return;
     }
     await loadConversations();
+    await loadBlocks();
     if (!_requiresAppAccount && _error == null) {
       connectWebSocket();
       // Desktop split view may pre-open the most recent DM. On compact
@@ -195,6 +200,56 @@ class MessagesController extends ChangeNotifier {
     }
   }
 
+  Future<void> loadBlocks() async {
+    try {
+      final dynamic res = await ApiClient.instance
+          .get(ApiEndpoints.messagesBlocks, useCache: false);
+      if (res is Map<String, dynamic>) {
+        final List<dynamic> list =
+            (res['blocks'] as List<dynamic>?) ?? const <dynamic>[];
+        _blockedIds
+          ..clear()
+          ..addAll(list.whereType<Map<String, dynamic>>().map(
+              (Map<String, dynamic> item) =>
+                  (item['userId'] ?? item['id'] ?? '').toString()).where(
+              (String id) => id.isNotEmpty));
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<bool> blockUser(String userId) async {
+    try {
+      await ApiClient.instance.post(
+        ApiEndpoints.messagesBlock(userId),
+        body: const <String, dynamic>{},
+      );
+      _blockedIds.add(userId);
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _error = e is ApiException ? e.message : e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> unblockUser(String userId) async {
+    try {
+      await ApiClient.instance.delete(
+        ApiEndpoints.messagesBlock(userId),
+        body: const <String, dynamic>{},
+      );
+      _blockedIds.remove(userId);
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _error = e is ApiException ? e.message : e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
   void _sortConversations() {
     _conversations.sort((ConversationItem a, ConversationItem b) {
       final int at = a.lastMessage?.createdAt ?? a.updatedAt;
@@ -202,6 +257,9 @@ class MessagesController extends ChangeNotifier {
       return bt.compareTo(at);
     });
   }
+
+  String? _failedSendKey;
+  String? _failedSendId;
 
   void _upsertConversation(ConversationItem conv) {
     final int idx =
@@ -384,8 +442,7 @@ class MessagesController extends ChangeNotifier {
           ..clear()
           ..addAll(map.values);
       }
-      _messages.sort((DirectMessageItem a, DirectMessageItem b) =>
-          a.numericId.compareTo(b.numericId));
+      _messages.sort(DirectMessageItem.compareInChat);
       _hasMore = res['hasMore'] == true;
       notifyListeners();
     }
@@ -508,6 +565,19 @@ class MessagesController extends ChangeNotifier {
           : null,
     );
 
+    // Sending the same text again after an error reuses its ID, so the server
+    // can tell a repeat from a new message.
+    final String sendKey = <String>[
+      id,
+      content,
+      replySnapshot?.id ?? '',
+      ...attSnapshot.map((MessageAttachmentItem a) => a.id),
+    ].join('|');
+    final String clientId =
+        _failedSendKey == sendKey ? _failedSendId! : tempId;
+    _failedSendKey = sendKey;
+    _failedSendId = clientId;
+
     _messages.add(optimistic);
     _pendingAttachments.clear();
     _replyTo = null;
@@ -519,11 +589,14 @@ class MessagesController extends ChangeNotifier {
         ApiEndpoints.messagesList(id),
         body: <String, dynamic>{
           'content': content,
+          'clientId': clientId,
           if (replySnapshot != null && replySnapshot.numericId > 0)
             'replyToId': replySnapshot.numericId,
           'attachments': attSnapshot.map((a) => a.toJson()).toList(),
         },
       );
+      _failedSendKey = null;
+      _failedSendId = null;
       _messages.removeWhere((DirectMessageItem m) => m.id == tempId);
       if (res is Map<String, dynamic> &&
           res['message'] is Map<String, dynamic>) {
@@ -532,8 +605,7 @@ class MessagesController extends ChangeNotifier {
         if (_activeId == id &&
             !_messages.any((DirectMessageItem m) => m.id == saved.id)) {
           _messages.add(saved);
-          _messages.sort((DirectMessageItem a, DirectMessageItem b) =>
-              a.numericId.compareTo(b.numericId));
+          _messages.sort(DirectMessageItem.compareInChat);
         }
         _updateConversationLastMessage(saved);
       }
@@ -995,7 +1067,7 @@ class MessagesController extends ChangeNotifier {
       lastReadMessageId: lastRead,
       messageIds: ids.isEmpty ? null : ids,
       seen: seen,
-      marker: seen ? reader : (currentUserId ?? reader),
+      marker: reader,
       deliveredTo: deliveredTo,
       seenBy: seenBy,
     );
@@ -1054,8 +1126,7 @@ class MessagesController extends ChangeNotifier {
           if (msg.conversationId == _activeId &&
               !_messages.any((DirectMessageItem m) => m.id == msg.id)) {
             _messages.add(msg);
-            _messages.sort((DirectMessageItem a, DirectMessageItem b) =>
-                a.numericId.compareTo(b.numericId));
+            _messages.sort(DirectMessageItem.compareInChat);
             markRead();
           }
           _updateConversationLastMessage(msg);

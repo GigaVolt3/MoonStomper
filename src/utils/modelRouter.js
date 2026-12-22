@@ -1,6 +1,9 @@
+import { COMPACT_CHAT_RULES, CONTEXT_MARKER } from './chatPrompt.js';
 import { getActiveKeys, getModelPerformanceScores, incrementKeyUsage, incrementKeyTokens, incrementRequestsServed, disableKeyAutomatically, incrementDailyModelUsage } from '../database/memoryDb.js';
 import { getGuildConfig } from '../database/db.js';
+import { decryptApiKey } from './crypto.js';
 import dns from 'node:dns';
+import { LRUCache } from 'lru-cache';
 
 
 
@@ -196,6 +199,59 @@ export function isModelNearLimit(model) {
   return used >= threshold;
 }
 
+// TPM is enforced per API key by Groq, so usage is also tracked per
+// (key, model): one exhausted key must not mark a model unusable for every
+// other key in the pool.
+const keyModelTokenUsage = new LRUCache({ max: 500, ttl: 60 * 1000 });
+const keyModelKey = (keyId, model) => `${keyId || 'DEFAULT'}\0${model}`;
+
+export function recordKeyModelTokenUsage(keyId, model, tokens) {
+  if (!keyId || !tokens) return;
+  const now = Date.now();
+  const entry = keyModelTokenUsage.get(keyModelKey(keyId, model)) || { count: 0, windowStart: now };
+  if (now - entry.windowStart >= 60000) {
+    entry.count = 0;
+    entry.windowStart = now;
+  }
+  entry.count += tokens;
+  keyModelTokenUsage.set(keyModelKey(keyId, model), entry);
+}
+
+export function getKeyModelTokensUsed(keyId, model) {
+  const entry = keyModelTokenUsage.get(keyModelKey(keyId, model));
+  if (!entry) return 0;
+  if (Date.now() - entry.windowStart >= 60000) return 0;
+  return entry.count;
+}
+
+export function isKeyModelNearLimit(keyId, model) {
+  if (!keyId) return false;
+  return getKeyModelTokensUsed(keyId, model) >= Math.floor(getModelTPM(model) * 0.80);
+}
+
+// Undo a reservation in both trackers after a failed HTTP call.
+export function refundTokenUsage(model, tokens, keyId = null) {
+  if (!tokens) return;
+  const entry = modelTokenUsage.get(model);
+  if (entry && Date.now() - entry.windowStart < 60000) {
+    entry.count = Math.max(0, entry.count - tokens);
+  }
+  if (keyId) {
+    const keyEntry = keyModelTokenUsage.get(keyModelKey(keyId, model));
+    if (keyEntry && Date.now() - keyEntry.windowStart < 60000) {
+      keyEntry.count = Math.max(0, keyEntry.count - tokens);
+    }
+  }
+}
+
+function reconcileKeyModelUsage(keyId, model, estimatedTokens, actualTokens) {
+  if (!keyId) return;
+  const entry = keyModelTokenUsage.get(keyModelKey(keyId, model));
+  if (entry) {
+    entry.count = Math.max(0, entry.count - (estimatedTokens || 0)) + (actualTokens || 0);
+  }
+}
+
 const reservedKeyUsage = new Map();
 
 export function recordReservedKeyUsage(keyId, tokens) {
@@ -386,8 +442,9 @@ export function getAPIKeysPool(guildId = null) {
   if (guildId) {
     try {
       const config = getGuildConfig(guildId);
-      if (config && config.groq_api_key && config.groq_api_key.trim().startsWith('gsk_')) {
-        const sKey = config.groq_api_key.trim();
+      // Keys saved before encryption was added are still plain text.
+      const sKey = config?.groq_api_key ? String(decryptApiKey(config.groq_api_key) || '').trim() : '';
+      if (sKey.startsWith('gsk_')) {
         seenKeyValues.add(sKey);
         pool.push({
           id: 'GUILD_SPECIFIC',
@@ -410,6 +467,7 @@ export function getAPIKeysPool(guildId = null) {
         id: row.key_id,
         key: row.api_key,
         owner: row.owner_username,
+        owner_id: row.owner_id ?? row.owner_username,
         isDefault: false,
         failureCount: 0,
         lastUsedMs: 0
@@ -458,6 +516,10 @@ export function markKeyFailure(keyId) {
   pruneKeyStats();
 }
 
+export function markKeySuccess(keyId) {
+  keyFailureCounts.delete(keyId);
+}
+
 export function markKeyRateLimited(keyId, cooldownMs = 60000) {
   keyRateLimitedUntil.set(keyId, Date.now() + cooldownMs);
   pruneKeyStats();
@@ -501,13 +563,37 @@ export function selectBestKey(keysPool, purpose = 'main', excludeIds = new Set()
 export function parseResetMs(resetStr) {
   if (!resetStr) return 2000;
   let ms = 0;
-  const minutes = resetStr.match(/(\d+)m(?!s)/);
-  const seconds = resetStr.match(/(\d+)s/);
-  const millis  = resetStr.match(/(\d+)ms/);
-  if (minutes) ms += parseInt(minutes[1]) * 60000;
-  if (seconds) ms += parseInt(seconds[1]) * 1000;
-  if (millis)  ms += parseInt(millis[1]);
-  return ms > 0 ? ms : 2000;
+  // Groq sends Go durations with decimals: "7.66s", "2m59.56s", "120ms".
+  const unitMs = { h: 3600000, m: 60000, s: 1000, ms: 1 };
+  for (const [, amount, unit] of String(resetStr).matchAll(/(\d+(?:\.\d+)?)(ms|h|m|s)/g)) {
+    ms += Number(amount) * unitMs[unit];
+  }
+  return ms > 0 ? Math.ceil(ms) : 2000;
+}
+
+// How long to rest a key after a 429. `retry-after` (seconds) covers request
+// limits, which the token-reset header knows nothing about.
+export function rateLimitWaitMs(headers) {
+  const retryAfterRaw = headers?.get?.('retry-after') ?? '';
+  const retryAfter = Number.parseFloat(retryAfterRaw);
+  if (Number.isFinite(retryAfter) && retryAfter > 0 && /^\d+(?:\.\d+)?$/.test(String(retryAfterRaw).trim())) {
+    return Math.ceil(retryAfter * 1000);
+  }
+  // Retry-After may also be an HTTP date instead of a number of seconds.
+  const retryDateMs = Date.parse(retryAfterRaw);
+  if (Number.isFinite(retryDateMs)) {
+    const waitMs = retryDateMs - Date.now();
+    if (waitMs > 0) return waitMs;
+  }
+  const resetTokens = headers?.get?.('x-ratelimit-reset-tokens');
+  if (resetTokens) return parseResetMs(resetTokens);
+  return parseResetMs(headers?.get?.('x-ratelimit-reset-requests'));
+}
+
+// gpt-oss models spend output tokens on hidden reasoning before the answer.
+// Short classifier calls must keep that small or they return empty content.
+export function lowReasoning(model) {
+  return String(model).includes('gpt-oss') ? { reasoning_effort: 'low' } : {};
 }
 
 export class Semaphore {
@@ -658,11 +744,13 @@ export function readStreamChunkWithTimeout(reader, timeoutMs = STREAM_CHUNK_TIME
 
 
 
-export async function executeRequest(messages, model, apiKey, estimatedInputTokens = 0, abortSignal = null, maxTokens = 1200, bodyTimeoutMs = BODY_READ_TIMEOUT_MS) {
+export async function executeRequest(messages, model, apiKey, estimatedInputTokens = 0, abortSignal = null, maxTokens = 1200, bodyTimeoutMs = BODY_READ_TIMEOUT_MS, keyId = null) {
   await requestSemaphore.acquire();
+  let providerSpentTokens = false;
   try {
     if (estimatedInputTokens > 0) {
       recordTokenUsage(model, estimatedInputTokens);
+      recordKeyModelTokenUsage(keyId, model, estimatedInputTokens);
     }
 
     let requestMessages = messages;
@@ -670,20 +758,9 @@ export async function executeRequest(messages, model, apiKey, estimatedInputToke
       requestMessages = messages.map(msg => {
         if (msg.role === 'system') {
           let content = msg.content;
-          const contextMarker = '--- CURRENT CONTEXT ---';
+          const contextMarker = CONTEXT_MARKER;
           if (content.includes(contextMarker)) {
             const parts = content.split(contextMarker);
-
-            const shortInstructions = `You are "MoonStomper", a witty Discord bot for a Where Winds Meet RPG server.
-  Analyze the user message and respond with this XML format:
-  <should_reply>true|false</should_reply>
-  <required_action>NONE|TEXT_ONLY|TEXT_AND_IMAGE|IMAGE_ONLY</required_action>
-  <image_prompt>[image prompt or blank]</image_prompt>
-  <self_reflection>[planning/reasoning]</self_reflection>
-  <memory_updates>[memory commands: ADD_USER_FACT: <fact> or ADD_SERVER_FACT: <fact>]</memory_updates>
-  <reply>[your response text]</reply>
-
-  Rules: Keep replies short and conversational. Cite search sources if routing is SEARCH.`;
 
             let dynamicContext = parts[1];
 
@@ -695,7 +772,7 @@ export async function executeRequest(messages, model, apiKey, estimatedInputToke
 
             return {
               role: 'system',
-              content: `${shortInstructions}\n\n${contextMarker}\n${dynamicContext.trim()}`
+              content: `${COMPACT_CHAT_RULES}\n\n${contextMarker}\n${dynamicContext.trim()}`
             };
           }
         }
@@ -733,9 +810,10 @@ export async function executeRequest(messages, model, apiKey, estimatedInputToke
     if (!response.ok) {
       const errText = await readTextWithDeadline(response, bodyTimeoutMs);
       const err = new Error(`Groq API returned HTTP ${response.status}: ${errText}`);
-      err._resetTokensMs = response._resetTokensMs;
+      err._resetTokensMs = rateLimitWaitMs(response.headers);
       throw err;
     }
+    providerSpentTokens = true;
 
     const data = await readJsonWithDeadline(response, bodyTimeoutMs);
     const msgObj = data.choices?.[0]?.message || {};
@@ -754,14 +832,24 @@ export async function executeRequest(messages, model, apiKey, estimatedInputToke
       if (entry) {
         entry.count = Math.max(0, entry.count - estimatedInputTokens) + actualTokens;
       }
+      reconcileKeyModelUsage(keyId, model, estimatedInputTokens, actualTokens);
     }
 
     if (remainingTokens >= 0) {
       const limit = getModelTPM(model);
       const usedByGroq = limit - remainingTokens;
-      const entry = modelTokenUsage.get(model);
-      if (entry) {
-        entry.count = Math.max(entry.count, usedByGroq);
+      if (keyId) {
+        // Groq reports remaining tokens for this key only; raising the global
+        // tracker here would poison the model for every healthy key.
+        const entry = keyModelTokenUsage.get(keyModelKey(keyId, model));
+        if (entry) {
+          entry.count = Math.max(entry.count, usedByGroq);
+        }
+      } else {
+        const entry = modelTokenUsage.get(model);
+        if (entry) {
+          entry.count = Math.max(entry.count, usedByGroq);
+        }
       }
     }
 
@@ -777,6 +865,11 @@ export async function executeRequest(messages, model, apiKey, estimatedInputToke
     }
 
     return { content, reasoning, actualTokens: actualTokens || estimatedInputTokens || 100, originalContent: msgObj.content };
+  } catch (err) {
+    // Refund only rejected/no-response calls: after a 2xx Groq spent the
+    // tokens even if the content turned out empty or unreadable.
+    if (!providerSpentTokens) refundTokenUsage(model, estimatedInputTokens, keyId);
+    throw err;
   } finally {
     requestSemaphore.release();
   }
@@ -786,11 +879,18 @@ export async function executeRequest(messages, model, apiKey, estimatedInputToke
 export function classifyGroqError(message) {
   const msg = String(message ?? '');
   const lowerMsg = msg.toLowerCase();
+  // The status decides whenever there is one. The body is free text full of
+  // token counts ("Requested 4013"), so digits in it mean nothing.
+  const status = Number(/\bHTTP (\d{3})\b/.exec(msg)?.[1]) || null;
+  const says = (...phrases) => status === null && phrases.some((p) => lowerMsg.includes(p));
   return {
-    isRateLimit: msg.includes('429') || lowerMsg.includes('rate limit'),
-    isUnauthorized: msg.includes('401') || lowerMsg.includes('unauthorized') || lowerMsg.includes('invalid api key'),
-    isForbidden: msg.includes('403') || lowerMsg.includes('forbidden'),
-    isBlocked: msg.includes('403') || lowerMsg.includes('blocked') || lowerMsg.includes('permission'),
+    isRateLimit: status === 429 || says('rate limit'),
+    isUnauthorized: status === 401 || says('unauthorized', 'invalid api key'),
+    isForbidden: status === 403 || says('forbidden'),
+    isBlocked: status === 403 || says('forbidden', 'blocked', 'permission'),
+    // The model refuses this request whichever key sends it.
+    isModelError: [400, 404, 413, 422].includes(status),
+    isServerError: status !== null && status >= 500,
     isTcpError:
       lowerMsg.includes('tcp connect error') ||
       lowerMsg.includes('connection timed out') ||
@@ -803,11 +903,15 @@ export function classifyGroqError(message) {
 
 let lastSuccessfulModel = null;
 
-export async function callGroqAPIWithChain(messages, modelChain = TEXT_MODEL_CHAIN, estimatedInputTokens = 0, category = 'general', abortSignal = null, guildId = null, maxTokens = 1200) {
+export async function callGroqAPIWithChain(messages, modelChain = TEXT_MODEL_CHAIN, estimatedInputTokens = 0, category = 'general', abortSignal = null, guildId = null, maxTokens = 1200, options = {}) {
   const keysPool = getAPIKeysPool(guildId);
   if (keysPool.length === 0) {
     throw new Error('No Groq API Keys are configured (neither env key nor contributed keys).');
   }
+  // Keys the caller already used (draft/critic) stay out of this call, unless
+  // excluding them would leave no key at all.
+  const excludeKeyIds = new Set(options?.excludeKeyIds || []);
+  const effectiveExclude = excludeKeyIds.size < keysPool.length ? excludeKeyIds : new Set();
 
   const isVisionRequest = messages.some(msg =>
     Array.isArray(msg.content) &&
@@ -843,8 +947,11 @@ export async function callGroqAPIWithChain(messages, modelChain = TEXT_MODEL_CHA
 
   let lastErr = null;
 
-  const availableModels = orderedChain.filter(m => !isModelNearLimit(m));
-  const nearLimitModels = orderedChain.filter(m => isModelNearLimit(m));
+  // A globally near-limit model still counts as available when at least one
+  // key is healthy for that specific model.
+  const hasHealthyKeyForModel = (m) => keysPool.some(k => !effectiveExclude.has(k.id) && !isKeyRateLimited(k.id) && !isKeyModelNearLimit(k.id, m));
+  const availableModels = orderedChain.filter(m => !isModelNearLimit(m) || hasHealthyKeyForModel(m));
+  const nearLimitModels = orderedChain.filter(m => isModelNearLimit(m) && !hasHealthyKeyForModel(m));
 
   const tryOrder = availableModels.length > 0
     ? availableModels
@@ -852,17 +959,31 @@ export async function callGroqAPIWithChain(messages, modelChain = TEXT_MODEL_CHA
         console.warn(`⚠️ [Model Rotation] All models near TPM limit — attempting best-remaining fallback...`);
         return orderedChain;
       })();
+  // When every model is near limit, the main loop itself is the last resort,
+  // so near-limit pairs must not be skipped there.
+  const mainLoopIsLastResort = availableModels.length === 0;
+  const attemptedPairs = new Set();
 
   for (const model of tryOrder) {
-    if (isModelNearLimit(model)) {
-      console.warn(`⏩ [Token Tracker] Skipping "${model}" — near TPM limit. Trying next model...`);
+    // A model whose TPM cannot hold even system+last message will only 413.
+    const modelFit = fitMessagesToTokenBudget(messages, Math.max(1, getModelTPM(model) - ROUTING_OUTPUT_RESERVE));
+    if (modelFit.estimatedTokens > getModelTPM(model) - ROUTING_OUTPUT_RESERVE) {
+      console.warn(`⏩ [Token Tracker] Skipping "${model}" — prompt needs ~${modelFit.estimatedTokens} tokens but TPM is ${getModelTPM(model)}.`);
+      lastErr = new Error(`Prompt too large for model "${model}" (TPM ${getModelTPM(model)}).`);
       continue;
     }
 
-    const triedKeyIds = new Set();
+    const triedKeyIds = new Set(effectiveExclude);
     while (triedKeyIds.size < keysPool.length) {
       const keyObj = selectBestKey(keysPool, 'chain', triedKeyIds);
       triedKeyIds.add(keyObj.id);
+      const pairKey = `${keyObj.id}\0${model}`;
+      if (attemptedPairs.has(pairKey)) continue;
+      if (!mainLoopIsLastResort && isKeyModelNearLimit(keyObj.id, model)) {
+        console.warn(`⏩ [Token Tracker] Skipping key ${keyObj.id} for "${model}" — near TPM limit for this key.`);
+        continue;
+      }
+      attemptedPairs.add(pairKey);
 
       try {
         console.log(`📡 [Key Rotation] Trying model "${model}" with key from ${keyObj.owner} (${keyObj.id})...`);
@@ -871,7 +992,7 @@ export async function callGroqAPIWithChain(messages, modelChain = TEXT_MODEL_CHA
           console.log(`✂️ [Budget Fit] Trimmed ${fitted.trimmedMessages} message(s) for "${model}" (${fitted.estimatedTokens}/${getModelTPM(model)} TPM).`);
         }
         const fittedInputTokens = fitted.trimmedMessages > 0 ? fitted.estimatedTokens : estimatedInputTokens;
-        const { content, reasoning, actualTokens, originalContent } = await executeRequest(fitted.messages, model, keyObj.key, fittedInputTokens, abortSignal, maxTokens);
+        const { content, reasoning, actualTokens, originalContent } = await executeRequest(fitted.messages, model, keyObj.key, fittedInputTokens, abortSignal, maxTokens, undefined, keyObj.id);
 
         if (!keyObj.isDefault) {
           incrementKeyUsage(keyObj.id);
@@ -880,6 +1001,7 @@ export async function callGroqAPIWithChain(messages, modelChain = TEXT_MODEL_CHA
           recordReservedKeyUsage(keyObj.id || 'DEFAULT', actualTokens);
         }
         incrementRequestsServed();
+        markKeySuccess(keyObj.id);
 
         if (model !== orderedChain[0]) {
           console.log(`✅ [Model Rotation] Succeeded with "${model}" using key ${keyObj.id}`);
@@ -892,9 +1014,14 @@ export async function callGroqAPIWithChain(messages, modelChain = TEXT_MODEL_CHA
           throw err;
         }
         lastErr = err;
-        const { isRateLimit, isBlocked, isUnauthorized, isTcpError } = classifyGroqError(err.message);
+        const { isRateLimit, isBlocked, isUnauthorized, isTcpError, isModelError, isServerError } = classifyGroqError(err.message);
 
-        if (!isTcpError) markKeyFailure(keyObj.id);
+        if (isModelError || (isServerError && tryOrder.length > 1)) {
+          console.warn(`⏩ [Model Rotation] "${model}" rejected the request (${err.message.slice(0, 160)}). Trying next model...`);
+          break;
+        }
+
+        if (!isTcpError && !isServerError) markKeyFailure(keyObj.id);
 
         if (isUnauthorized) {
           console.error(`🚫 [Key Rotation] Key from ${keyObj.owner} (${keyObj.id}) returned 401 Unauthorized. Disabling...`);
@@ -919,13 +1046,23 @@ export async function callGroqAPIWithChain(messages, modelChain = TEXT_MODEL_CHA
     }
   }
 
-  if (availableModels.length > 0 && nearLimitModels.length > 0) {
+  if (nearLimitModels.length > 0) {
     console.warn(`⚠️ [Model Rotation] Available models exhausted — trying near-limit models as last resort...`);
     for (const model of nearLimitModels) {
-      const triedKeyIds = new Set();
+      const modelFit = fitMessagesToTokenBudget(messages, Math.max(1, getModelTPM(model) - ROUTING_OUTPUT_RESERVE));
+      if (modelFit.estimatedTokens > getModelTPM(model) - ROUTING_OUTPUT_RESERVE) {
+        lastErr = new Error(`Prompt too large for model "${model}" (TPM ${getModelTPM(model)}).`);
+        continue;
+      }
+      const triedKeyIds = new Set(effectiveExclude);
       while (triedKeyIds.size < keysPool.length) {
         const keyObj = selectBestKey(keysPool, 'last-resort', triedKeyIds);
         triedKeyIds.add(keyObj.id);
+        // Near-limit pairs belong here: this loop is the last resort. Only
+        // pairs already tried in this call are skipped, never retried.
+        const pairKey = `${keyObj.id}\0${model}`;
+        if (attemptedPairs.has(pairKey)) continue;
+        attemptedPairs.add(pairKey);
         try {
           console.log(`📡 [Key Rotation] Last Resort: Trying near-limit "${model}" with key ${keyObj.id}...`);
           const fitted = fitMessagesToTokenBudget(messages, Math.max(1, getModelTPM(model) - ROUTING_OUTPUT_RESERVE));
@@ -933,7 +1070,7 @@ export async function callGroqAPIWithChain(messages, modelChain = TEXT_MODEL_CHA
             console.log(`✂️ [Budget Fit] Trimmed ${fitted.trimmedMessages} message(s) for "${model}" (${fitted.estimatedTokens}/${getModelTPM(model)} TPM).`);
           }
           const fittedInputTokens = fitted.trimmedMessages > 0 ? fitted.estimatedTokens : estimatedInputTokens;
-        const { content, reasoning, actualTokens, originalContent } = await executeRequest(fitted.messages, model, keyObj.key, fittedInputTokens, abortSignal, maxTokens);
+        const { content, reasoning, actualTokens, originalContent } = await executeRequest(fitted.messages, model, keyObj.key, fittedInputTokens, abortSignal, maxTokens, undefined, keyObj.id);
           if (!keyObj.isDefault) {
             incrementKeyUsage(keyObj.id);
             incrementKeyTokens(keyObj.id, actualTokens);
@@ -943,15 +1080,18 @@ export async function callGroqAPIWithChain(messages, modelChain = TEXT_MODEL_CHA
           incrementRequestsServed();
           lastSuccessfulModel = model;
           console.log(`✅ [Model Rotation] Last-resort success with near-limit model "${model}" using key ${keyObj.id}`);
-          return { content, reasoning, actualTokens, model, originalContent };
+          return { content, reasoning, actualTokens, model, keyId: keyObj.id, originalContent };
         } catch (err) {
           if (err.name === 'AbortError' || err.message.toLowerCase().includes('aborted')) {
             console.log(`🛑 [Key Rotation] Last Resort: Request aborted for model "${model}".`);
             throw err;
           }
           lastErr = err;
-          const { isTcpError, isUnauthorized } = classifyGroqError(err.message);
-          if (!isTcpError) markKeyFailure(keyObj.id);
+          const { isTcpError, isUnauthorized, isRateLimit, isBlocked, isModelError, isServerError } = classifyGroqError(err.message);
+          if (isModelError) break;
+          if (!isTcpError && !isServerError) markKeyFailure(keyObj.id);
+          if (isRateLimit) markKeyRateLimited(keyObj.id, Math.min((err._resetTokensMs || 2000) + 5000, 65000));
+          else if (isBlocked) markKeyRateLimited(keyObj.id, 120000);
           if (isUnauthorized && !keyObj.isDefault) disableKeyAutomatically(keyObj.id);
           if (isTcpError) {
             console.warn(`🌐 [Last Resort] Model "${model}" TCP error with key ${keyObj.id}: ${err.message}. Key not penalized.`);
@@ -970,20 +1110,21 @@ export async function callGroqAPIWithChain(messages, modelChain = TEXT_MODEL_CHA
 
 
 
-export async function executeStreamRequest(messages, model, apiKey, onChunk, estimatedInputTokens = 0, abortSignal = null) {
+export async function executeStreamRequest(messages, model, apiKey, onChunk, estimatedInputTokens = 0, abortSignal = null, keyId = null) {
   await requestSemaphore.acquire();
+  let providerSpentTokens = false;
   try {
     if (estimatedInputTokens > 0) {
       recordTokenUsage(model, estimatedInputTokens);
+      recordKeyModelTokenUsage(keyId, model, estimatedInputTokens);
     }
 
     let requestMessages = messages;
     if (model === 'groq/compound' || model === 'groq/compound-mini') {
       requestMessages = messages.map(msg => {
-        if (msg.role === 'system' && msg.content.includes('--- CURRENT CONTEXT ---')) {
-          const parts = msg.content.split('--- CURRENT CONTEXT ---');
-          const shortInstructions = `You are "MoonStomper", a witty Discord bot for a Where Winds Meet RPG server. Keep replies short and conversational.`;
-          return { role: 'system', content: `${shortInstructions}\n\n--- CURRENT CONTEXT ---\n${parts[1].trim()}` };
+        if (msg.role === 'system' && msg.content.includes(CONTEXT_MARKER)) {
+          const parts = msg.content.split(CONTEXT_MARKER);
+          return { role: 'system', content: `${COMPACT_CHAT_RULES}\n\n${CONTEXT_MARKER}\n${parts[1].trim()}` };
         }
         return msg;
       });
@@ -994,8 +1135,10 @@ export async function executeStreamRequest(messages, model, apiKey, onChunk, est
       messages: requestMessages,
       temperature: 0.7,
       max_tokens: 1000,
-      stream: true
+      stream: true,
+      stream_options: { include_usage: true }
     };
+    let usageTotalTokens = 0;
 
     const response = await fetchWithTimeout(GROQ_URL, {
       method: 'POST',
@@ -1015,9 +1158,10 @@ export async function executeStreamRequest(messages, model, apiKey, onChunk, est
     if (!response.ok) {
       const errText = await readTextWithDeadline(response, BODY_READ_TIMEOUT_MS);
       const err = new Error(`Groq API returned HTTP ${response.status}: ${errText}`);
-      err._resetTokensMs = response._resetTokensMs;
+      err._resetTokensMs = rateLimitWaitMs(response.headers);
       throw err;
     }
+    providerSpentTokens = true;
 
     let fullText = '';
 
@@ -1041,6 +1185,7 @@ export async function executeStreamRequest(messages, model, apiKey, onChunk, est
             if (trimmed.startsWith('data: ')) {
               try {
                 const parsed = JSON.parse(trimmed.slice(6));
+                if (parsed.usage?.total_tokens) usageTotalTokens = parsed.usage.total_tokens;
                 const delta = parsed.choices?.[0]?.delta?.content;
                 if (delta) {
                   fullText += delta;
@@ -1056,6 +1201,7 @@ export async function executeStreamRequest(messages, model, apiKey, onChunk, est
         if (buffer.trim().startsWith('data: ') && buffer.trim() !== 'data: [DONE]') {
           try {
             const parsed = JSON.parse(buffer.trim().slice(6));
+            if (parsed.usage?.total_tokens) usageTotalTokens = parsed.usage.total_tokens;
             const delta = parsed.choices?.[0]?.delta?.content;
             if (delta) {
               fullText += delta;
@@ -1081,6 +1227,7 @@ export async function executeStreamRequest(messages, model, apiKey, onChunk, est
           if (trimmed.startsWith('data: ')) {
             try {
               const parsed = JSON.parse(trimmed.slice(6));
+              if (parsed.usage?.total_tokens) usageTotalTokens = parsed.usage.total_tokens;
               const delta = parsed.choices?.[0]?.delta?.content;
               if (delta) {
                 fullText += delta;
@@ -1101,6 +1248,7 @@ export async function executeStreamRequest(messages, model, apiKey, onChunk, est
         if (trimmed.startsWith('data: ')) {
           try {
             const parsed = JSON.parse(trimmed.slice(6));
+            if (parsed.usage?.total_tokens) usageTotalTokens = parsed.usage.total_tokens;
             const delta = parsed.choices?.[0]?.delta?.content;
             if (delta) {
               fullText += delta;
@@ -1121,7 +1269,33 @@ export async function executeStreamRequest(messages, model, apiKey, onChunk, est
       incrementDailyModelUsage(model);
     } catch {}
 
-    return { content: fullText, actualTokens: Math.ceil(fullText.length / 4) };
+    const actualTokens = usageTotalTokens > 0
+      ? usageTotalTokens
+      : (estimatedInputTokens || 0) + estimateTokens(fullText);
+    if (usageTotalTokens > 0) {
+      const entry = modelTokenUsage.get(model);
+      if (entry) {
+        entry.count = Math.max(0, entry.count - estimatedInputTokens) + actualTokens;
+      }
+      reconcileKeyModelUsage(keyId, model, estimatedInputTokens, actualTokens);
+    }
+    if (remainingTokens >= 0) {
+      const usedByGroq = getModelTPM(model) - remainingTokens;
+      if (keyId) {
+        const entry = keyModelTokenUsage.get(keyModelKey(keyId, model));
+        if (entry) entry.count = Math.max(entry.count, usedByGroq);
+      } else {
+        const entry = modelTokenUsage.get(model);
+        if (entry) entry.count = Math.max(entry.count, usedByGroq);
+      }
+    }
+
+    return { content: fullText, actualTokens };
+  } catch (err) {
+    // A stream that broke midway still spent tokens; only refund when the
+    // request was rejected or never got a response.
+    if (!providerSpentTokens) refundTokenUsage(model, estimatedInputTokens, keyId);
+    throw err;
   } finally {
     requestSemaphore.release();
   }
@@ -1134,17 +1308,60 @@ export async function callGroqAPIWithChainStreaming(messages, onChunk, modelChai
   }
 
   const onRetryReset = typeof streamOptions?.onRetryReset === 'function' ? streamOptions.onRetryReset : null;
+  const excludeKeyIds = new Set(streamOptions?.excludeKeyIds || []);
+  const effectiveExclude = excludeKeyIds.size < keysPool.length ? excludeKeyIds : new Set();
 
-  const orderedChain = selectAndSortModels(modelChain, estimatedInputTokens, category, messages);
+  // Same ordering rules as the non-streaming chain: vision models first for
+  // image requests, self-searching compound models first for SEARCH.
+  const isVisionRequest = messages.some(msg =>
+    Array.isArray(msg.content) &&
+    msg.content.some(item => item.type === 'image_url')
+  );
+  const isSearchRequest = messages.some(msg =>
+    msg.role === 'system' &&
+    (msg.content.includes('Routing: SEARCH') || msg.content.includes('[SEARCH Mode]'))
+  );
+  let orderedChain;
+  if (isVisionRequest) {
+    const [visionModel, ...rest] = modelChain;
+    orderedChain = [visionModel, ...selectAndSortModels(rest, estimatedInputTokens, category, messages)];
+  } else if (isSearchRequest) {
+    const compoundModels = ['groq/compound', 'groq/compound-mini'].filter(m => modelChain.includes(m));
+    const rest = modelChain.filter(m => !compoundModels.includes(m));
+    orderedChain = [...compoundModels, ...selectAndSortModels(rest, estimatedInputTokens, category, messages)];
+  } else {
+    orderedChain = selectAndSortModels(modelChain, estimatedInputTokens, category, messages);
+  }
   let lastErr = null;
 
-  for (const model of orderedChain) {
-    if (isModelNearLimit(model)) continue;
+  // Near-limit models go last instead of being dropped, so a busy minute
+  // degrades to a slower answer rather than to no answer.
+  const tryOrder = [
+    ...orderedChain.filter(m => !isModelNearLimit(m)),
+    ...orderedChain.filter(m => isModelNearLimit(m)),
+  ];
+  const attemptedPairs = new Set();
 
-    const triedKeyIds = new Set();
+  for (const model of tryOrder) {
+    const modelFit = fitMessagesToTokenBudget(messages, Math.max(1, getModelTPM(model) - ROUTING_OUTPUT_RESERVE));
+    if (modelFit.estimatedTokens > getModelTPM(model) - ROUTING_OUTPUT_RESERVE) {
+      lastErr = new Error(`Prompt too large for model "${model}" (TPM ${getModelTPM(model)}).`);
+      continue;
+    }
+    const attemptedKeyIdsForModel = new Set();
+    let modelRejected = false;
+    // Healthy (key, model) pairs first; near-limit pairs only on the second
+    // pass, so they are a last resort instead of being dropped.
+    for (const allowNearPairs of [false, true]) {
+    const triedKeyIds = new Set([...effectiveExclude, ...attemptedKeyIdsForModel]);
     while (triedKeyIds.size < keysPool.length) {
       const keyObj = selectBestKey(keysPool, 'chain', triedKeyIds);
       triedKeyIds.add(keyObj.id);
+      const pairKey = `${keyObj.id}\0${model}`;
+      if (attemptedPairs.has(pairKey)) continue;
+      if (!allowNearPairs && isKeyModelNearLimit(keyObj.id, model)) continue;
+      attemptedPairs.add(pairKey);
+      attemptedKeyIdsForModel.add(keyObj.id);
 
 
 
@@ -1163,7 +1380,7 @@ export async function callGroqAPIWithChainStreaming(messages, onChunk, modelChai
           console.log(`✂️ [Budget Fit] Trimmed ${fitted.trimmedMessages} message(s) for "${model}" (${fitted.estimatedTokens}/${getModelTPM(model)} TPM).`);
         }
         const fittedInputTokens = fitted.trimmedMessages > 0 ? fitted.estimatedTokens : estimatedInputTokens;
-        const { content, actualTokens } = await executeStreamRequest(fitted.messages, model, keyObj.key, bufferOnChunk, fittedInputTokens, abortSignal);
+        const { content, actualTokens } = await executeStreamRequest(fitted.messages, model, keyObj.key, bufferOnChunk, fittedInputTokens, abortSignal, keyObj.id);
 
         if (!keyObj.isDefault) {
           incrementKeyUsage(keyObj.id);
@@ -1172,6 +1389,7 @@ export async function callGroqAPIWithChainStreaming(messages, onChunk, modelChai
           recordReservedKeyUsage(keyObj.id || 'DEFAULT', actualTokens);
         }
         incrementRequestsServed();
+        markKeySuccess(keyObj.id);
         lastSuccessfulModel = model;
 
 
@@ -1189,14 +1407,19 @@ export async function callGroqAPIWithChainStreaming(messages, onChunk, modelChai
         if (pendingDeltas.length > 0 && onRetryReset) {
           try { onRetryReset({ model, error: err }); } catch {}
         }
-        const { isRateLimit, isUnauthorized, isTcpError } = classifyGroqError(err.message);
+        const { isRateLimit, isBlocked, isUnauthorized, isTcpError, isModelError, isServerError } = classifyGroqError(err.message);
 
-        if (!isTcpError) markKeyFailure(keyObj.id);
+        if (isModelError || (isServerError && tryOrder.length > 1)) { modelRejected = true; break; }
+        if (!isTcpError && !isServerError) markKeyFailure(keyObj.id);
         if (isUnauthorized && !keyObj.isDefault) disableKeyAutomatically(keyObj.id);
         if (isRateLimit) {
-          markKeyRateLimited(keyObj.id, 10000);
+          markKeyRateLimited(keyObj.id, Math.min((err._resetTokensMs || 2000) + 5000, 65000));
+        } else if (isBlocked) {
+          markKeyRateLimited(keyObj.id, 120000);
         }
       }
+    }
+    if (modelRejected) break;
     }
   }
 

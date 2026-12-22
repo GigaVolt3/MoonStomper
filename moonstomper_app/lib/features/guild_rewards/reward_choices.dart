@@ -54,8 +54,18 @@ class RewardChoice {
       for (final entry in campaigns)
         for (final Map<dynamic, dynamic> raw
             in entry.items.whereType<Map<dynamic, dynamic>>())
-          _one(entry.campaign, raw, byItem),
+          // Paused/draft items are not tickable; the server sends a status
+          // on every item (missing status is treated as active for legacy
+          // payloads).
+          if (_itemStatus(raw) == null || _itemStatus(raw) == 'active')
+            _one(entry.campaign, raw, byItem),
     ];
+  }
+
+  static String? _itemStatus(Map<dynamic, dynamic> raw) {
+    final dynamic item = raw['item'] is Map ? raw['item'] : raw;
+    final dynamic status = item is Map ? item['status'] : null;
+    return status == null ? null : '$status';
   }
 
   static RewardChoice _one(Map<String, dynamic> campaign,

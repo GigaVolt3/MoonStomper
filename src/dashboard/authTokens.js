@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 
 import jwt from 'jsonwebtoken';
 import { getBotOwnerId } from '../utils/constants.js';
@@ -11,7 +12,8 @@ function requireJwtSecret() {
 }
 
 export function signAuthToken(payload, { expiresIn, secret } = {}) {
-  return jwt.sign(payload, secret ?? requireJwtSecret(), { expiresIn, algorithm: 'HS256' });
+  // The id lets one session be signed out without touching the others.
+  return jwt.sign(payload.jti ? payload : { ...payload, jti: randomUUID() }, secret ?? requireJwtSecret(), { expiresIn, algorithm: 'HS256' });
 }
 
 export function verifyAuthToken(token, { secret, ownerId } = {}) {

@@ -28,6 +28,23 @@ describe('parseJudgeVerdict (PRJ-27)', () => {
     }
   });
 
+  it('does not take a negation from another clause', () => {
+    expect(parseJudgeVerdict('This is not spam, REPLY')).toBe('REPLY');
+    expect(parseJudgeVerdict('IGNORE. The user does not expect a REPLY')).toBe('IGNORE');
+  });
+
+  it('fails closed when the negation is more than three words before REPLY', () => {
+    for (const no of ['not going to be a REPLY', 'This message is definitely not something that deserves a reply at all']) {
+      expect(parseJudgeVerdict(no)).toBe('IGNORE');
+    }
+  });
+
+  it('trusts an exact final verdict line over earlier prose', () => {
+    expect(parseJudgeVerdict('This is not spam.\nREPLY')).toBe('REPLY');
+    expect(parseJudgeVerdict('some reasoning here\n**IGNORE**')).toBe('IGNORE');
+    expect(parseJudgeVerdict('REPLY\nignore.')).toBe('IGNORE');
+  });
+
   it('fails closed on everything else, including an empty completion', () => {
     for (const no of ['No.', 'IGNORE.', '', '   ']) {
       expect(parseJudgeVerdict(no)).toBe('IGNORE');

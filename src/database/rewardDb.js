@@ -70,6 +70,25 @@ function parseClaimRow(row) {
   return { ...row, eligibility_snapshot: parseJson(row.eligibility_snapshot_json, null) };
 }
 
+function weeklyConsensusFlags(weekly) {
+  if (!weekly) return [];
+  let flags = weekly.consensus_flags;
+  if (flags === undefined || flags === null) flags = parseJson(weekly.consensus_flags_json, []);
+  if (typeof flags === 'string') flags = parseJson(flags, []);
+  return Array.isArray(flags) ? flags : [];
+}
+
+// A claim resting on a row with disagreement/client-only flags or failed
+// verification is a request a leader must confirm, not an automatic reservation.
+function rowNeedsLeaderConfirmation(weekly) {
+  if (!weekly) return false;
+  // Two people reading a different guild position says nothing about activity.
+  if (weeklyConsensusFlags(weekly).some((flag) => flag !== 'position_disagreement')) return true;
+  // "partial" only means the UID was not readable, and a leader has already
+  // accepted such a screenshot. A UID of somebody else is another matter.
+  return weekly.verification_status === 'mismatch';
+}
+
 function audit({ guildId, campaignId = null, rewardItemId = null, claimId = null, reportId = null, actorId = null, actorRole = 'admin', action, targetUserId = null, beforeStatus = null, afterStatus = null, reason = null, metadata = null }) {
   db.prepare(`
     INSERT INTO reward_audit_log (
@@ -183,6 +202,11 @@ export function requestGuildMembership(guildId, userId, ign = null, actorId = nu
 export function reviewGuildMembership(guildId, userId, { approve, reason = null } = {}, actorId = null, actorRole = 'admin') {
   const existing = getGuildMembership(guildId, userId);
   if (!existing) throw fail('NOT_FOUND', 'membership request not found');
+  // Pressing the same decision twice changes nothing; a leader may still
+  // change a decision (accept someone who was rejected, or remove someone).
+  if (existing.status === (approve ? 'approved' : 'rejected')) {
+    return { ...existing, transitioned: false };
+  }
   const now = Date.now();
   const status = approve ? 'approved' : 'rejected';
   db.prepare(`
@@ -194,7 +218,7 @@ export function reviewGuildMembership(guildId, userId, { approve, reason = null 
     targetUserId: String(userId), beforeStatus: existing.status, afterStatus: status, reason,
   });
   dirty('guild_memberships', 'reward_audit_log');
-  return getGuildMembership(guildId, userId);
+  return { ...getGuildMembership(guildId, userId), transitioned: true };
 }
 
 export function listGuildMemberships(guildId, { status = null } = {}) {
@@ -210,15 +234,18 @@ export function listGuildMemberships(guildId, { status = null } = {}) {
 // Weekly consensus snapshot helpers (consumed by rewards)
 // ---------------------------------------------------------------------------
 
-export function saveWeeklyConsensusRows(guildId, weekKey, rows, actorId = null) {
+export function saveWeeklyConsensusRows(guildId, weekKey, rows, actorId = null, { inTransaction = false, submissionWeek = null } = {}) {
   const now = Date.now();
   let saved = 0;
-  db.transaction(() => {
+  const run = () => {
     for (const r of rows || []) {
       const userId = r.user_id || r.userId || null;
+      const ign = r.ign_registered || r.ign || null;
       const existing = userId
         ? db.prepare('SELECT id, consensus_status FROM guild_activity_weekly WHERE guild_id = ? AND week_key = ? AND user_id = ?').get(guildId, weekKey, userId)
-        : null;
+        : (ign
+            ? db.prepare('SELECT id, consensus_status FROM guild_activity_weekly WHERE guild_id = ? AND week_key = ? AND user_id IS NULL AND lower(trim(ign_registered)) = lower(trim(?))').get(guildId, weekKey, ign)
+            : null);
       if (existing && existing.consensus_status === 'locked') {
         throw fail('WEEK_LOCKED', `Weekly snapshot ${weekKey} is locked`);
       }
@@ -242,9 +269,11 @@ export function saveWeeklyConsensusRows(guildId, weekKey, rows, actorId = null) 
             ign_registered = ?, position = ?, level = ?, online_status = ?,
             last_week_activity = ?, weekly_activity_table = ?, hero_realm_clears = ?,
             activity_rank = ?, card_json = ?, verification_status = ?, updated_at = ?,
-            consensus_flags_json = ?
+            consensus_flags_json = ?, distinct_submitters = ?, agreeing_reports = ?,
+            source_report_ids_json = ?
           WHERE id = ?
-        `).run(...values, existing.id);
+        `).run(...values, r.distinct_submitters ?? 0, r.agreeing_reports ?? 0,
+          JSON.stringify(r.source_report_ids || []), existing.id);
       } else {
         db.prepare(`
           INSERT INTO guild_activity_weekly (
@@ -263,10 +292,33 @@ export function saveWeeklyConsensusRows(guildId, weekKey, rows, actorId = null) 
       }
       saved++;
     }
+    // Draft rows for players absent from this rebuild are stale; drop them.
+    // Locked rows are never deleted here. One activity week can be filled from
+    // two submission weeks, so a draft that still rests on an accepted report
+    // of the other submission week stays.
+    const restsOnOtherWeek = (d) => {
+      if (!submissionWeek) return false;
+      let ids;
+      try { ids = JSON.parse(d.source_report_ids_json || '[]'); } catch { ids = []; }
+      return ids.some((id) => {
+        const report = db.prepare('SELECT status, week_key FROM guild_activity_reports WHERE id = ? AND guild_id = ?').get(String(id), guildId);
+        return report?.status === 'accepted' && report.week_key !== submissionWeek;
+      });
+    };
+    const keepUsers = new Set((rows || []).map((r) => String(r.user_id || r.userId || '')).filter(Boolean));
+    const keepIgns = new Set((rows || []).map((r) => String(r.ign_registered || r.ign || '').trim().toLowerCase()).filter(Boolean));
+    const drafts = db.prepare("SELECT id, user_id, ign_registered, source_report_ids_json FROM guild_activity_weekly WHERE guild_id = ? AND week_key = ? AND consensus_status = 'draft'").all(guildId, weekKey) || [];
+    for (const d of drafts) {
+      const keep = (d.user_id && keepUsers.has(String(d.user_id)))
+        || (!d.user_id && keepIgns.has(String(d.ign_registered || '').trim().toLowerCase()));
+      if (!keep && !restsOnOtherWeek(d)) db.prepare('DELETE FROM guild_activity_weekly WHERE id = ?').run(d.id);
+    }
     if (saved) {
       audit({ guildId, actorId, action: 'weekly_consensus_saved', afterStatus: 'draft', metadata: { week_key: weekKey, rows: saved } });
     }
-  })();
+  };
+  if (inTransaction) run();
+  else db.transaction(run)();
   dirty('guild_activity_weekly', 'reward_audit_log');
   return saved;
 }
@@ -283,10 +335,10 @@ export function hasLockedSnapshot(guildId, weekKey) {
   return getLockedSnapshotVersion(guildId, weekKey) > 0;
 }
 
-export function lockWeeklySnapshot(guildId, weekKey, actorId = null, actorRole = 'admin') {
+export function lockWeeklySnapshot(guildId, weekKey, actorId = null, actorRole = 'admin', { inTransaction = false } = {}) {
   let version = 0;
   let count = 0;
-  db.transaction(() => {
+  const run = () => {
     version = getLockedSnapshotVersion(guildId, weekKey) + 1;
     const res = db.prepare(`
       UPDATE guild_activity_weekly
@@ -299,7 +351,9 @@ export function lockWeeklySnapshot(guildId, weekKey, actorId = null, actorRole =
     // Applications collected before lock are evaluated now, in
     // application-time order per reward item (FCFS).
     evaluateAppliedClaimsTx(guildId, weekKey, version, actorId);
-  })();
+  };
+  if (inTransaction) run();
+  else db.transaction(run)();
   dirty('guild_activity_weekly', 'reward_audit_log');
   return { version, count };
 }
@@ -326,8 +380,9 @@ function evaluateAppliedClaimsTx(guildId, weekKey, version, actorId = 'system', 
       for (const claim of applied) {
         const weekly = db.prepare(`
           SELECT * FROM guild_activity_weekly
-          WHERE guild_id = ? AND week_key = ? AND user_id = ? AND consensus_status = 'locked' AND snapshot_version = ?
-        `).get(guildId, weekKey, claim.user_id, version);
+          WHERE guild_id = ? AND week_key = ? AND user_id = ? AND consensus_status = 'locked'
+          ORDER BY snapshot_version DESC LIMIT 1
+        `).get(guildId, weekKey, claim.user_id);
         let status;
         let reason = null;
         let slotNumber = null;
@@ -340,9 +395,11 @@ function evaluateAppliedClaimsTx(guildId, weekKey, version, actorId = 'system', 
         } else {
           const weeklyForEval = { ...weekly, card: parseJson(weekly.card_json, null) };
           const evaluation = evaluateCriteria(item.criteria, weeklyForEval);
+          const priorSnapshot = claim.eligibility_snapshot || {};
+          const needsLeaderConfirmation = rowNeedsLeaderConfirmation(weekly);
           snapshot = {
             week_key: weekKey,
-            snapshot_version: version,
+            snapshot_version: weekly.snapshot_version,
             ign_registered: weekly.ign_registered,
             values: {
               last_week_activity: weekly.last_week_activity,
@@ -353,8 +410,12 @@ function evaluateAppliedClaimsTx(guildId, weekKey, version, actorId = 'system', 
               activity_rank: weekly.activity_rank,
               card: weeklyForEval.card,
             },
+            consensus_flags: weeklyConsensusFlags(weekly),
+            verification_status: weekly.verification_status || null,
+            requires_leader_confirmation: needsLeaderConfirmation,
             evaluation,
           };
+          if (priorSnapshot.manual_override_reason) snapshot.manual_override_reason = priorSnapshot.manual_override_reason;
           const membership = getGuildMembership(guildId, claim.user_id);
           if (claim.source !== 'admin_claim' && (!membership || membership.status !== 'approved')) {
             status = 'not_eligible';
@@ -362,10 +423,15 @@ function evaluateAppliedClaimsTx(guildId, weekKey, version, actorId = 'system', 
           } else if (!evaluation.eligible) {
             status = 'not_eligible';
             reason = 'criteria_not_met';
+          } else if (needsLeaderConfirmation) {
+            status = 'applied';
+            queueKind = 'applied';
+            reason = 'flagged_row_requires_leader_confirmation';
           } else if (slotsUsed < item.quantity) {
             status = 'reserved';
             queueKind = 'slot';
-            slotNumber = ++slotsUsed;
+            slotNumber = nextFreeSlotNumber(item.id, item.quantity);
+            slotsUsed++;
             expiresAt = now + (campaign.reserve_expiry_hours || 24) * HOUR_MS;
           } else {
             // Every slot is marked/taken: keep the application as standby.
@@ -387,9 +453,14 @@ function evaluateAppliedClaimsTx(guildId, weekKey, version, actorId = 'system', 
           actorId, actorRole: 'system',
           action: status === 'reserved' ? 'claim_reserved'
             : status === 'waitlisted' ? (queueKind === 'standby' ? 'claim_standby' : 'claim_waitlisted')
-              : 'claim_not_eligible',
+              : status === 'applied' ? 'claim_pending_confirmation'
+                : 'claim_not_eligible',
           targetUserId: claim.user_id, beforeStatus: claim.status, afterStatus: status, reason,
-          metadata: { slot_number: slotNumber, queue_kind: queueKind, snapshot_version: version },
+          metadata: {
+            slot_number: slotNumber, queue_kind: queueKind,
+            snapshot_version: weekly?.snapshot_version ?? version,
+            ...(claim.eligibility_snapshot?.manual_override_reason ? { override_reason: claim.eligibility_snapshot.manual_override_reason } : {}),
+          },
         });
         evaluated++;
       }
@@ -416,6 +487,19 @@ export function listWeeklyRows(guildId, weekKey, { lockedOnly = false } = {}) {
     ? db.prepare('SELECT * FROM guild_activity_weekly WHERE guild_id = ? AND week_key = ? AND consensus_status = \'locked\' ORDER BY activity_rank ASC, ign_registered ASC').all(guildId, weekKey)
     : db.prepare('SELECT * FROM guild_activity_weekly WHERE guild_id = ? AND week_key = ? ORDER BY activity_rank ASC, ign_registered ASC').all(guildId, weekKey);
   return (rows || []).map((r) => ({ ...r, card: parseJson(r.card_json, null), consensus_flags: parseJson(r.consensus_flags_json, []) }));
+}
+
+function latestLockedWeeklyRows(guildId, weekKey) {
+  const locked = listWeeklyRows(guildId, weekKey, { lockedOnly: true });
+  const latestByKey = new Map();
+  for (const r of locked) {
+    const key = r.user_id ? `u:${r.user_id}` : `ign:${String(r.ign_registered || r.id).trim().toLowerCase()}`;
+    const prev = latestByKey.get(key);
+    if (!prev || (r.snapshot_version || 0) > (prev.snapshot_version || 0)) {
+      latestByKey.set(key, r);
+    }
+  }
+  return [...latestByKey.values()];
 }
 
 // ---------------------------------------------------------------------------
@@ -568,8 +652,10 @@ export function updateSchedule(scheduleId, guildId, patch, actorId = null, actor
 }
 
 export function setScheduleEnabled(scheduleId, guildId, enabled, actorId = null, actorRole = 'admin') {
+  const schedule = getSchedule(scheduleId, guildId);
+  if (!schedule) throw fail('NOT_FOUND', 'schedule not found');
   const now = Date.now();
-  const next = enabled ? nextOccurrence(scheduleInputFromRow(getSchedule(scheduleId, guildId)), new Date()) : null;
+  const next = enabled ? nextOccurrence(scheduleInputFromRow(schedule), new Date()) : null;
   db.prepare('UPDATE reward_schedules SET enabled = ?, next_run_at = ?, updated_by = ?, updated_at = ? WHERE id = ? AND guild_id = ?')
     .run(boolInt(enabled), next ? next.opens_at.getTime() : null, actorId, now, scheduleId, guildId);
   audit({ guildId, actorId, actorRole, action: enabled ? 'schedule_enabled' : 'schedule_paused', metadata: { schedule_id: scheduleId } });
@@ -745,7 +831,7 @@ export function addRewardItem(campaignId, guildId, item, actorId = null, actorRo
   `).run(
     id, campaignId, guildId, validated.name, validated.description, validated.quantity,
     JSON.stringify(validated.criteria), validated.sort_order,
-    campaign.status === 'open' ? 'active' : 'draft', actorId, now, now,
+    item.status === 'paused' ? 'paused' : (campaign.status === 'open' ? 'active' : 'draft'), actorId, now, now,
   );
   audit({ guildId, campaignId, rewardItemId: id, actorId, actorRole, action: 'reward_item_added', metadata: { name: validated.name, quantity: validated.quantity } });
   dirty('reward_items', 'reward_audit_log');
@@ -765,6 +851,19 @@ function slotConsumingCount(itemId) {
     WHERE reward_item_id = ? AND status IN (${SLOT_CONSUMING_STATUSES.map(() => '?').join(',')})
   `).get(itemId, ...SLOT_CONSUMING_STATUSES);
   return row?.c || 0;
+}
+
+function nextFreeSlotNumber(itemId, quantity = 0) {
+  const rows = db.prepare(`
+    SELECT slot_number FROM reward_claims
+    WHERE reward_item_id = ? AND status IN (${SLOT_CONSUMING_STATUSES.map(() => '?').join(',')})
+      AND slot_number IS NOT NULL
+  `).all(itemId, ...SLOT_CONSUMING_STATUSES) || [];
+  const used = new Set(rows.map((r) => Number(r.slot_number)).filter((n) => Number.isInteger(n) && n >= 1));
+  let slot = 1;
+  const max = Math.max(Number(quantity) || 0, used.size + 1);
+  while (slot <= max && used.has(slot)) slot++;
+  return slot;
 }
 
 export function updateRewardItem(itemId, guildId, patch, actorId = null, actorRole = 'admin') {
@@ -792,21 +891,30 @@ export function updateRewardItem(itemId, guildId, patch, actorId = null, actorRo
     criteriaJson = JSON.stringify(v.normalized);
   }
   const now = Date.now();
-  db.prepare(`
-    UPDATE reward_items SET
-      name = ?, description = ?, quantity = ?, criteria_json = ?, sort_order = ?, status = ?, updated_at = ?
-    WHERE id = ? AND guild_id = ?
-  `).run(
-    patch.name !== undefined ? String(patch.name) : item.name,
-    patch.description !== undefined ? patch.description : item.description,
-    patch.quantity !== undefined ? Number.parseInt(String(patch.quantity), 10) : item.quantity,
-    criteriaJson,
-    patch.sort_order !== undefined ? patch.sort_order : item.sort_order,
-    patch.status !== undefined ? patch.status : item.status,
-    now, itemId, guildId,
-  );
-  audit({ guildId, campaignId: item.campaign_id, rewardItemId: itemId, actorId, actorRole, action: 'reward_item_updated', metadata: { patch: Object.keys(patch) } });
-  dirty('reward_items', 'reward_audit_log');
+  const newQuantity = patch.quantity !== undefined ? Number.parseInt(String(patch.quantity), 10) : item.quantity;
+  db.transaction(() => {
+    db.prepare(`
+      UPDATE reward_items SET
+        name = ?, description = ?, quantity = ?, criteria_json = ?, sort_order = ?, status = ?, updated_at = ?
+      WHERE id = ? AND guild_id = ?
+    `).run(
+      patch.name !== undefined ? String(patch.name) : item.name,
+      patch.description !== undefined ? patch.description : item.description,
+      newQuantity,
+      criteriaJson,
+      patch.sort_order !== undefined ? patch.sort_order : item.sort_order,
+      patch.status !== undefined ? patch.status : item.status,
+      now, itemId, guildId,
+    );
+    audit({ guildId, campaignId: item.campaign_id, rewardItemId: itemId, actorId, actorRole, action: 'reward_item_updated', metadata: { patch: Object.keys(patch) } });
+    // Growth frees slots: promote waitlisted claims into them right away.
+    if (campaign && !['closed', 'completed', 'cancelled'].includes(campaign.status)) {
+      while (slotConsumingCount(itemId) < newQuantity) {
+        if (!promoteNextInTx(itemId, guildId, campaign, now, actorId)) break;
+      }
+    }
+  })();
+  dirty('reward_items', 'reward_audit_log', 'reward_claims');
   return getRewardItem(itemId, guildId);
 }
 
@@ -866,7 +974,7 @@ export function countEligibleForItem(itemId, guildId) {
   const item = getRewardItem(itemId, guildId);
   if (!item) throw fail('NOT_FOUND', 'reward item not found');
   const campaign = getCampaign(item.campaign_id, guildId);
-  const rows = listWeeklyRows(guildId, campaign.week_key, { lockedOnly: true });
+  const rows = latestLockedWeeklyRows(guildId, campaign.week_key);
   return countEligible(item.criteria, rows);
 }
 
@@ -889,10 +997,13 @@ function attachWaitlistPositions(claimRows) {
   });
 }
 
-export function claimReward({ campaignId, itemId, guildId, userId, actorId = null, bypassMembership = false }) {
+export function claimReward({ campaignId, itemId, guildId, userId, actorId = null, bypassMembership = false, reason = null }) {
   let result = null;
   db.transaction(() => {
     const now = Date.now();
+    const manualReason = bypassMembership ? (String(reason || '').trim() || 'no reason given') : null;
+    const claimSource = bypassMembership ? 'admin_claim' : 'self';
+    const claimActorRole = bypassMembership ? 'admin' : 'player';
     const campaign = getCampaign(campaignId, guildId);
     if (!campaign) throw fail('NOT_FOUND', 'campaign not found');
     const item = getRewardItem(itemId, guildId);
@@ -952,13 +1063,17 @@ export function claimReward({ campaignId, itemId, guildId, userId, actorId = nul
         ) VALUES (?, ?, ?, ?, ?, ?, ?, 'applied', 'applied', NULL, ?, ?, NULL)
       `).run(
         appliedClaimId, campaignId, itemId, guildId, userId, resolveClaimIgn(guildId, userId),
-        JSON.stringify({ pending_evaluation: true, week_key: campaign.week_key, criteria: item.criteria }),
-        bypassMembership ? 'admin_claim' : 'self', now,
+        JSON.stringify({
+          pending_evaluation: true, week_key: campaign.week_key, criteria: item.criteria,
+          ...(manualReason ? { manual_override_reason: manualReason } : {}),
+        }),
+        claimSource, now,
       );
       audit({
         guildId, campaignId, rewardItemId: itemId, claimId: appliedClaimId,
-        actorId: actorId || userId, actorRole: 'player', action: 'claim_applied',
-        targetUserId: userId, afterStatus: 'applied',
+        actorId: actorId || userId, actorRole: claimActorRole, action: 'claim_applied',
+        targetUserId: userId, afterStatus: 'applied', reason: manualReason,
+        metadata: manualReason ? { manual_override_reason: manualReason } : null,
       });
       result = {
         claim: parseClaimRow(db.prepare('SELECT * FROM reward_claims WHERE id = ?').get(appliedClaimId)),
@@ -969,8 +1084,9 @@ export function claimReward({ campaignId, itemId, guildId, userId, actorId = nul
 
     weekly = db.prepare(`
       SELECT * FROM guild_activity_weekly
-      WHERE guild_id = ? AND week_key = ? AND user_id = ? AND consensus_status = 'locked' AND snapshot_version = ?
-    `).get(guildId, campaign.week_key, userId, lockedVersion);
+      WHERE guild_id = ? AND week_key = ? AND user_id = ? AND consensus_status = 'locked'
+      ORDER BY snapshot_version DESC LIMIT 1
+    `).get(guildId, campaign.week_key, userId);
     if (weekly) {
       weeklyForEval = { ...weekly, card: parseJson(weekly.card_json, null) };
       evaluation = evaluateCriteria(item.criteria, weeklyForEval);
@@ -991,13 +1107,17 @@ export function claimReward({ campaignId, itemId, guildId, userId, actorId = nul
         ) VALUES (?, ?, ?, ?, ?, ?, ?, 'not_eligible', 'applied', NULL, ?, ?, NULL)
       `).run(
         waitId, campaignId, itemId, guildId, userId, weekly?.ign_registered || resolveClaimIgn(guildId, userId),
-        JSON.stringify({ week_key: campaign.week_key, wants_reward: true, reason, evaluation }),
-        bypassMembership ? 'admin_claim' : 'self', now,
+        JSON.stringify({
+          week_key: campaign.week_key, wants_reward: true, reason, evaluation,
+          ...(manualReason ? { manual_override_reason: manualReason } : {}),
+        }),
+        claimSource, now,
       );
       audit({
         guildId, campaignId, rewardItemId: itemId, claimId: waitId,
-        actorId: actorId || userId, actorRole: 'player', action: 'claim_wanted_not_qualified',
+        actorId: actorId || userId, actorRole: claimActorRole, action: 'claim_wanted_not_qualified',
         targetUserId: userId, afterStatus: 'not_eligible', reason,
+        metadata: manualReason ? { manual_override_reason: manualReason } : null,
       });
       result = { claim: parseClaimRow(db.prepare('SELECT * FROM reward_claims WHERE id = ?').get(waitId)), existing: false, notQualified: true };
       return;
@@ -1021,6 +1141,7 @@ export function claimReward({ campaignId, itemId, guildId, userId, actorId = nul
 
     const slotCount = slotConsumingCount(itemId);
     const claimId = randomUUID();
+    const needsLeaderConfirmation = rowNeedsLeaderConfirmation(weekly);
     const eligibleSnapshot = {
       week_key: campaign.week_key,
       snapshot_version: weekly.snapshot_version,
@@ -1034,16 +1155,25 @@ export function claimReward({ campaignId, itemId, guildId, userId, actorId = nul
         activity_rank: weekly.activity_rank,
         card: weeklyForEval.card,
       },
+      consensus_flags: weeklyConsensusFlags(weekly),
+      verification_status: weekly.verification_status || null,
+      requires_leader_confirmation: needsLeaderConfirmation,
+      ...(manualReason ? { manual_override_reason: manualReason } : {}),
       evaluation,
     };
     let status;
     let queueKind;
     let slotNumber = null;
     let expiresAt = null;
-    if (slotCount < item.quantity) {
+    if (needsLeaderConfirmation) {
+      // Flagged row (disagreement, client-only source, failed verification):
+      // keep as a request for a leader to confirm instead of reserving now.
+      status = 'applied';
+      queueKind = 'applied';
+    } else if (slotCount < item.quantity) {
       status = 'reserved';
       queueKind = 'slot';
-      slotNumber = slotCount + 1;
+      slotNumber = nextFreeSlotNumber(itemId, item.quantity);
       expiresAt = now + (campaign.reserve_expiry_hours || 24) * HOUR_MS;
     } else {
       // All slots are already taken or marked as awarded. The player can still
@@ -1061,16 +1191,31 @@ export function claimReward({ campaignId, itemId, guildId, userId, actorId = nul
     `).run(
       claimId, campaignId, itemId, guildId, userId, weekly.ign_registered,
       JSON.stringify(eligibleSnapshot), status, queueKind, slotNumber,
-      bypassMembership ? 'admin_claim' : 'self', now, expiresAt,
+      claimSource, now, expiresAt,
     );
     audit({
       guildId, campaignId, rewardItemId: itemId, claimId,
-      actorId: actorId || userId, actorRole: 'player',
-      action: status === 'reserved' ? 'claim_reserved' : queueKind === 'standby' ? 'claim_standby' : 'claim_waitlisted',
-      targetUserId: userId, afterStatus: status, metadata: { slot_number: slotNumber, queue_kind: queueKind },
+      actorId: actorId || userId, actorRole: claimActorRole,
+      action: status === 'reserved' ? 'claim_reserved'
+        : status === 'applied' ? 'claim_pending_confirmation'
+          : queueKind === 'standby' ? 'claim_standby' : 'claim_waitlisted',
+      targetUserId: userId, afterStatus: status,
+      reason: status === 'applied' ? 'flagged_row_requires_leader_confirmation' : manualReason,
+      metadata: {
+        slot_number: slotNumber, queue_kind: queueKind,
+        ...(manualReason ? { manual_override_reason: manualReason } : {}),
+        ...(status === 'applied' ? { requires_leader_confirmation: true, consensus_flags: eligibleSnapshot.consensus_flags } : {}),
+      },
     });
     const claim = parseClaimRow(db.prepare('SELECT * FROM reward_claims WHERE id = ?').get(claimId));
-    result = { claim, existing: false };
+    result = {
+      claim,
+      existing: false,
+      ...(needsLeaderConfirmation ? {
+        requiresLeaderConfirmation: true,
+        message: 'A guild leader needs to confirm this reward first.',
+      } : {}),
+    };
   })();
   dirty('reward_claims', 'reward_audit_log');
   return result;
@@ -1107,12 +1252,13 @@ function promoteNextInTx(itemId, guildId, campaign, now, actorId) {
   `).get(itemId, guildId));
   if (!next) return null;
   const expiresAt = now + (campaign.promoted_confirm_hours || 2) * HOUR_MS;
+  const item = getRewardItem(itemId, guildId);
   db.prepare(`
     UPDATE reward_claims SET status = 'pending_confirmation', queue_kind = 'slot',
       slot_number = ?, promoted_at = ?, reserved_expires_at = ?
     WHERE id = ?
   `).run(
-    slotConsumingCount(itemId) + 1, now, expiresAt, next.id,
+    nextFreeSlotNumber(itemId, item?.quantity || 0), now, expiresAt, next.id,
   );
   audit({
     guildId, campaignId: next.campaign_id, rewardItemId: itemId, claimId: next.id,
@@ -1171,6 +1317,9 @@ export function releaseClaim(claimId, guildId, actorId = null, actorRole = 'admi
 export function withdrawClaim(claimId, guildId, userId) {
   const current = parseClaimRow(db.prepare('SELECT * FROM reward_claims WHERE id = ? AND guild_id = ? AND user_id = ?').get(claimId, guildId, userId));
   if (!current) throw fail('NOT_FOUND', 'claim not found for this user');
+  if (['distributed', 'received'].includes(current.status)) {
+    throw fail('INVALID_STATE', `cannot withdraw claim in status ${current.status}`);
+  }
   return releaseClaim(claimId, guildId, userId, 'player', { reason: SELF_WITHDRAWN });
 }
 
@@ -1264,6 +1413,10 @@ export function confirmPromotion(claimId, guildId, userId) {
       throw fail('CLAIM_EXPIRED', 'promotion window has expired');
     }
     const campaign = getCampaign(current.campaign_id, guildId);
+    if (!campaign || ['closed', 'completed', 'cancelled'].includes(campaign.status)
+      || (campaign.closes_at && now > campaign.closes_at)) {
+      throw fail('CAMPAIGN_CLOSED', 'campaign has closed');
+    }
     const expiresAt = now + (campaign?.reserve_expiry_hours || 24) * HOUR_MS;
     db.prepare('UPDATE reward_claims SET status = \'reserved\', reserved_expires_at = ? WHERE id = ?').run(expiresAt, claimId);
     audit({
@@ -1297,15 +1450,42 @@ export function expireDueClaims({ now = new Date() } = {}) {
 }
 
 export function closeDueCampaigns({ now = new Date() } = {}) {
+  const nowMs = now.getTime();
   const rows = db.prepare(`
     SELECT id, guild_id FROM reward_campaigns
     WHERE status IN ('open', 'distributing') AND closes_at IS NOT NULL AND closes_at <= ?
-  `).all(now.getTime()) || [];
+  `).all(nowMs) || [];
+  let ended = 0;
   for (const r of rows) {
-    db.prepare('UPDATE reward_campaigns SET status = \'closed\', updated_at = ? WHERE id = ?').run(now.getTime(), r.id);
-    audit({ guildId: r.guild_id, campaignId: r.id, actorId: 'system', actorRole: 'system', action: 'campaign_closed_deadline', beforeStatus: 'open', afterStatus: 'closed' });
+    db.transaction(() => {
+      const campaign = parseCampaignRow(db.prepare('SELECT * FROM reward_campaigns WHERE id = ? AND guild_id = ?').get(r.id, r.guild_id));
+      if (!campaign || !['open', 'distributing'].includes(campaign.status)) return;
+      db.prepare('UPDATE reward_campaigns SET status = \'closed\', updated_at = ? WHERE id = ?').run(nowMs, r.id);
+      audit({ guildId: r.guild_id, campaignId: r.id, actorId: 'system', actorRole: 'system', action: 'campaign_closed_deadline', beforeStatus: campaign.status, afterStatus: 'closed' });
+      // Unanswered promotion offers and waitlists end on close; reserved
+      // slots stay so leaders can still hand them out.
+      const claims = db.prepare(`
+        SELECT * FROM reward_claims
+        WHERE campaign_id = ? AND guild_id = ? AND status IN ('waitlisted', 'pending_confirmation')
+      `).all(r.id, r.guild_id) || [];
+      for (const c of claims) {
+        db.prepare(`
+          UPDATE reward_claims
+          SET status = 'expired', released_by = ?, released_at = ?, release_reason = 'campaign_closed',
+              reserved_expires_at = NULL
+          WHERE id = ?
+        `).run('system', nowMs, c.id);
+        audit({
+          guildId: r.guild_id, campaignId: r.id, rewardItemId: c.reward_item_id, claimId: c.id,
+          actorId: 'system', actorRole: 'system', action: 'claim_expired',
+          targetUserId: c.user_id, beforeStatus: c.status, afterStatus: 'expired',
+          reason: 'campaign_closed',
+        });
+        ended++;
+      }
+    })();
   }
-  if (rows.length) dirty('reward_campaigns', 'reward_audit_log');
+  if (rows.length || ended) dirty('reward_campaigns', 'reward_claims', 'reward_audit_log');
   return rows.length;
 }
 
@@ -1407,8 +1587,7 @@ export function getCampaignCounters(campaignId, guildId) {
   const campaign = getCampaign(campaignId, guildId);
   if (!campaign) throw fail('NOT_FOUND', 'campaign not found');
   const items = listRewardItems(campaignId, guildId);
-  const weeklyRows = listWeeklyRows(guildId, campaign.week_key, { lockedOnly: true })
-    .filter((r) => !campaign.snapshot_version || r.snapshot_version === campaign.snapshot_version);
+  const weeklyRows = latestLockedWeeklyRows(guildId, campaign.week_key);
   const perItem = items.map((item) => {
     const counts = {};
     const rows = db.prepare('SELECT status, COUNT(*) AS c FROM reward_claims WHERE reward_item_id = ? GROUP BY status').all(item.id) || [];

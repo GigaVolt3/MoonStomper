@@ -19,7 +19,44 @@ import { recordMessageActivity } from '../../services/discordPresence.js';
 import { applyBetaCors } from './betaCors.js';
 
 export const bus = new EventEmitter();
-bus.setMaxListeners(200);
+const MAX_BETA_STREAMS = 100;
+const MAX_BETA_STREAMS_PER_USER = 5;
+const MAX_BETA_STREAMS_PER_CHANNEL = 25;
+bus.setMaxListeners(MAX_BETA_STREAMS + 20);
+
+const activeBetaStreams = new Set();
+const betaStreamsByUser = new Map();
+const betaStreamsByChannel = new Map();
+let betaStreamHeartbeat = null;
+
+function ensureBetaStreamHeartbeat() {
+  if (betaStreamHeartbeat) return;
+  betaStreamHeartbeat = setInterval(() => {
+    for (const stream of [...activeBetaStreams]) {
+      try { stream.ping(); } catch {}
+    }
+  }, 15000);
+  betaStreamHeartbeat.unref?.();
+}
+
+function stopBetaStreamHeartbeatIfIdle() {
+  if (activeBetaStreams.size > 0 || !betaStreamHeartbeat) return;
+  clearInterval(betaStreamHeartbeat);
+  betaStreamHeartbeat = null;
+}
+
+export function closeBetaStreams() {
+  for (const stream of [...activeBetaStreams]) {
+    try { stream.close(); } catch {}
+  }
+  activeBetaStreams.clear();
+  betaStreamsByUser.clear();
+  betaStreamsByChannel.clear();
+  if (betaStreamHeartbeat) {
+    clearInterval(betaStreamHeartbeat);
+    betaStreamHeartbeat = null;
+  }
+}
 
 
 export const gatewayState = {
@@ -45,6 +82,14 @@ export function resetBetaRateLimits() {
 
 
 const idempotencyCache = new Map();
+const IDEMPOTENCY_CACHE_MAX = 1000;
+function setIdempotencyEntry(key, entry) {
+  idempotencyCache.delete(key);
+  idempotencyCache.set(key, entry);
+  while (idempotencyCache.size > IDEMPOTENCY_CACHE_MAX) {
+    idempotencyCache.delete(idempotencyCache.keys().next().value);
+  }
+}
 export function resetBetaIdempotency() {
   idempotencyCache.clear();
 }
@@ -104,6 +149,9 @@ export function key(g, c) { return `${g}:${c}`; }
 const BACKFILL_MAX = 2000;
 const BACKFILL_TTL_MS = 60 * 60 * 1000;
 const backfillAt = new Map();
+export function resetBetaBackfill() {
+  backfillAt.clear();
+}
 setInterval(() => {
   const now = Date.now();
   for (const [k, ts] of backfillAt) {
@@ -196,19 +244,31 @@ export async function storeDiscordMessage(deps, guildId, channelId, msg, authorO
   let author = authorOverride || msg.author || {};
   let username = author.username || author.displayName;
   let avatarOverride = null;
+  let resolvedAuthor = false;
+  const client = botClient(deps);
+  const botUserId = client?.user?.id ? String(client.user.id) : '';
   if (!authorOverride) {
-    const fb = text.match(/^\*\*(.+?)\:\*\*\s+([\s\S]+)$/);
-    if (fb) {
-      username = fb[1].trim();
-      text = fb[2].trim().slice(0, 2000);
-      author = { ...(author || {}), username };
-      const mem = await memberByName(deps, guildId, username);
+    const webhookId = msg.webhookId ? String(msg.webhookId) : '';
+    const applicationId = msg.applicationId ? String(msg.applicationId) : '';
+    const ownedWebhook = Boolean(webhookId && ownedWebhookIds.has(webhookId));
+    const appApplication = Boolean(applicationId && botUserId && applicationId === botUserId);
+    const botAuthor = Boolean(botUserId && String(msg.author?.id) === botUserId);
+    const appAuthored = ownedWebhook || appApplication || botAuthor;
+    if (appAuthored) {
+      const fb = text.match(/^\*\*(.+?)\:\*\*\s+([\s\S]+)$/);
+      if (fb) {
+        username = fb[1].trim();
+        text = fb[2].trim().slice(0, 2000);
+        author = { ...(author || {}), username };
+      } else if (!username && webhookId) {
+        username = 'Member';
+      }
+      const mem = username ? await memberByName(deps, guildId, username) : null;
       if (mem) {
         author = { ...author, id: mem.id, username };
+        resolvedAuthor = true;
         try { avatarOverride = mem.displayAvatarURL({ size: 64 }); } catch {}
       }
-    } else if (!username && msg.webhookId) {
-      username = 'Member';
     }
   }
   if (!text) return null;
@@ -228,6 +288,9 @@ export async function storeDiscordMessage(deps, guildId, channelId, msg, authorO
   const replyTo = msg.reference?.messageId || msg.messageReference?.messageId || authorOverride?.replyTo || null;
   const mid = String(msg.id || `${author.id || 'x'}-${created}`);
 
+  const explicitAuthor = Boolean(authorOverride);
+  const botAuthorId = String(msg.author?.id || '');
+  const webhookAuthorId = String(msg.webhookId || '');
   try {
     await deps.memoryRun(
       `INSERT INTO beta_discord_messages
@@ -236,11 +299,23 @@ export async function storeDiscordMessage(deps, guildId, channelId, msg, authorO
        ON CONFLICT(message_id) DO UPDATE SET
          content = excluded.content,
          username = excluded.username,
-         avatar = excluded.avatar,
-         color = excluded.color,
-         reply_to = excluded.reply_to`,
+         avatar = COALESCE(excluded.avatar, beta_discord_messages.avatar),
+         color = COALESCE(excluded.color, beta_discord_messages.color),
+         reply_to = excluded.reply_to,
+         author_id = CASE
+           WHEN excluded.author_id = beta_discord_messages.author_id THEN beta_discord_messages.author_id
+           WHEN ? = 1 THEN excluded.author_id
+           WHEN ? = 1 AND (
+             beta_discord_messages.author_id = ?
+             OR beta_discord_messages.author_id = ?
+             OR beta_discord_messages.author_id = ?
+             OR beta_discord_messages.author_id = 'unknown'
+           ) THEN excluded.author_id
+           ELSE beta_discord_messages.author_id
+         END`,
       [guildId, channelId, mid, String(author.id || author.userId || 'unknown'),
-       String(username), avatar, color, text, replyTo, created]
+       String(username), avatar, color, text, replyTo, created,
+       explicitAuthor ? 1 : 0, resolvedAuthor ? 1 : 0, botAuthorId, webhookAuthorId, botUserId]
     );
 
     const row = await deps.memoryGet(
@@ -254,8 +329,8 @@ export async function storeDiscordMessage(deps, guildId, channelId, msg, authorO
     if (row && row.reply_to) {
       try {
         const ref = await deps.memoryGet(
-          'SELECT author_id, username, content FROM beta_discord_messages WHERE message_id = ? LIMIT 1',
-          [String(row.reply_to)]
+          'SELECT author_id, username, content FROM beta_discord_messages WHERE guild_id = ? AND channel_id = ? AND message_id = ? LIMIT 1',
+          [guildId, channelId, String(row.reply_to)]
         );
         if (ref) {
           replyAuthor = replyAuthor || ref.username;
@@ -275,8 +350,8 @@ export async function storeDiscordMessage(deps, guildId, channelId, msg, authorO
       if (row.reply_to) {
         try {
           const ref = await deps.memoryGet(
-            'SELECT author_id FROM beta_discord_messages WHERE message_id = ? LIMIT 1',
-            [String(row.reply_to)]
+            'SELECT author_id FROM beta_discord_messages WHERE guild_id = ? AND channel_id = ? AND message_id = ? LIMIT 1',
+            [guildId, channelId, String(row.reply_to)]
           );
           replyAuthorId = ref?.author_id || null;
         } catch {}
@@ -321,8 +396,8 @@ export async function updateDiscordMessage(deps, guildId, channelId, msg) {
     if (row && row.reply_to) {
       try {
         const ref = await deps.memoryGet(
-          'SELECT author_id, username, content FROM beta_discord_messages WHERE message_id = ? LIMIT 1',
-          [String(row.reply_to)]
+          'SELECT author_id, username, content FROM beta_discord_messages WHERE guild_id = ? AND channel_id = ? AND message_id = ? LIMIT 1',
+          [guildId, channelId, String(row.reply_to)]
         );
         if (ref) {
           row.reply_author = ref.username;
@@ -407,18 +482,19 @@ const MENTION_FMT_MAX = 500;
 const MENTION_FMT_TTL_MS = 60 * 1000;
 const mentionFmtCache = new Map();
 
-function getMentionFormatter(guild) {
+function getMentionFormatter(guild, allowRoles = true) {
   const gid = guild?.id;
+  const cacheKey = gid ? `${gid}:${allowRoles ? 'roles' : 'users'}` : null;
   const mSize = guild?.members?.cache?.size ?? -1;
   const rSize = guild?.roles?.cache?.size ?? -1;
-  const hit = gid ? mentionFmtCache.get(gid) : null;
+  const hit = cacheKey ? mentionFmtCache.get(cacheKey) : null;
   if (hit && Date.now() - hit.at < MENTION_FMT_TTL_MS && hit.members === mSize && hit.roles === rSize) {
     return hit.run;
   }
   const rules = [];
   try {
     const rc = guild?.roles?.cache;
-    if (rc) {
+    if (allowRoles && rc) {
       for (const [rid, r] of rc) {
         const id = r.id || rid;
         if (!r.name || r.name === '@everyone' || r.name === '@here') continue;
@@ -447,19 +523,33 @@ function getMentionFormatter(guild) {
     for (let i = 0; i < rules.length; i++) out = out.replace(rules[i][0], rules[i][1]);
     return out;
   };
-  if (gid) {
-    mentionFmtCache.set(gid, { at: Date.now(), members: mSize, roles: rSize, run });
+  if (cacheKey) {
+    mentionFmtCache.set(cacheKey, { at: Date.now(), members: mSize, roles: rSize, run });
     while (mentionFmtCache.size > MENTION_FMT_MAX) mentionFmtCache.delete(mentionFmtCache.keys().next().value);
   }
   return run;
 }
 
-function formatMentionsForDiscord(guild, text) {
+function formatMentionsForDiscord(guild, text, { allowRoles = true } = {}) {
   if (!text || !text.includes('@') || !guild) return text;
   try {
-    return getMentionFormatter(guild)(text);
+    let out = getMentionFormatter(guild, allowRoles)(text);
+    if (!allowRoles) out = out.replace(/<@&([\w-]+)>/g, '@&$1');
+    return out;
   } catch {}
   return text;
+}
+
+function memberCanMentionEveryone(guildAuth, ch) {
+  if (!guildAuth) return false;
+  if (guildAuth.isOwner || guildAuth.isAdmin || guildAuth.isGuildOwner) return true;
+  try {
+    const member = guildAuth.member;
+    const perms = ch?.permissionsFor?.(member) || member?.permissions;
+    return Boolean(perms?.has?.(PermissionFlagsBits.MentionEveryone));
+  } catch {
+    return false;
+  }
 }
 
 function botClient(deps) {
@@ -709,6 +799,18 @@ export function startDbPoll(store) {
 const HOOK_CACHE_MAX = 200;
 const HOOK_CACHE_TTL_MS = 10 * 60 * 1000;
 const hookCache = new Map();
+const OWNED_WEBHOOK_MAX = 500;
+const ownedWebhookIds = new Set();
+
+function rememberOwnedWebhook(id) {
+  const value = String(id || '');
+  if (!value) return;
+  ownedWebhookIds.delete(value);
+  ownedWebhookIds.add(value);
+  while (ownedWebhookIds.size > OWNED_WEBHOOK_MAX) {
+    ownedWebhookIds.delete(ownedWebhookIds.values().next().value);
+  }
+}
 
 const hookResolveInflight = new Map();
 setInterval(() => {
@@ -745,11 +847,13 @@ async function channelWebhook(ch, { force = false } = {}) {
       const hooks = await ch.fetchWebhooks();
       const mine = hooks.find(h => h.name === 'MoonStomper Chat' && h.token);
       if (mine) {
+        rememberOwnedWebhook(mine.id);
         hookCache.set(ch.id, { hook: mine, at: Date.now() });
         while (hookCache.size > HOOK_CACHE_MAX) hookCache.delete(hookCache.keys().next().value);
         return mine;
       }
       const created = await ch.createWebhook({ name: 'MoonStomper Chat', reason: 'Beta app profile sync' });
+      rememberOwnedWebhook(created.id);
       hookCache.set(ch.id, { hook: created, at: Date.now() });
       while (hookCache.size > HOOK_CACHE_MAX) hookCache.delete(hookCache.keys().next().value);
       return created;
@@ -951,13 +1055,17 @@ export function registerBetaRoutes(app, ctx) {
     if (!client) return;
     const guildId = String(req.params.guildId || '');
     const channelId = String(req.params.channelId || '');
-    const limit = Math.min(parseInt(req.query.limit, 10) || 50, 100);
+    const limit = Math.max(1, Math.min(parseInt(req.query.limit, 10) || 50, 100));
     const afterRaw = String(req.query.after ?? '');
     const beforeRaw = String(req.query.before ?? '');
     const afterIsSnow = /^\d{17,25}$/.test(afterRaw);
     const beforeIsSnow = /^\d{17,25}$/.test(beforeRaw);
-    const after = afterIsSnow ? 0 : (parseInt(afterRaw, 10) || 0);
-    const before = beforeIsSnow ? 0 : (parseInt(beforeRaw, 10) || 0);
+    const positiveInt = (raw) => {
+      const n = parseInt(raw, 10);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    };
+    const after = afterIsSnow ? 0 : positiveInt(afterRaw);
+    const before = beforeIsSnow ? 0 : positiveInt(beforeRaw);
     const afterMid = afterIsSnow ? afterRaw : null;
     const beforeMid = beforeIsSnow ? beforeRaw : null;
 
@@ -1103,8 +1211,9 @@ export function registerBetaRoutes(app, ctx) {
               const placeholders = missing.map(() => '?').join(',');
               try {
                 const fetchedRefs = await deps.memoryAll(
-                  `SELECT message_id, username, content FROM beta_discord_messages WHERE message_id IN (${placeholders})`,
-                  missing.map(String)
+                  `SELECT message_id, username, content FROM beta_discord_messages
+                   WHERE guild_id = ? AND channel_id = ? AND message_id IN (${placeholders})`,
+                  [guildId, channelId, ...missing.map(String)]
                 );
                 for (const f of fetchedRefs) {
                   known.set(String(f.message_id), { username: f.username, content: f.content });
@@ -1137,7 +1246,7 @@ export function registerBetaRoutes(app, ctx) {
       if (!after && !before && !afterMid && !beforeMid) {
 
 
-        const needsSync = rows.length < limit || isMissingLatest || hadGatewayInterruption || backfillDue(15000);
+        const needsSync = isMissingLatest || hadGatewayInterruption || backfillDue(15000);
         if (needsSync) {
           try {
             const fetched = await ch.messages.fetch({ limit: Math.min(100, limit) });
@@ -1193,10 +1302,6 @@ export function registerBetaRoutes(app, ctx) {
     const replyTo = req.body?.reply_to ? String(req.body.reply_to).slice(0, 64) : null;
     const idempotencyKey = req.body?.idempotency_key || req.body?.client_id || req.headers['x-idempotency-key'];
 
-    if (idempotencyKey && idempotencyCache.has(idempotencyKey)) {
-      return res.json(idempotencyCache.get(idempotencyKey).response);
-    }
-
     if (!content) return res.status(400).json({ error: 'Message must be 1–2000 characters.' });
     if (rateLimited(req.user.userId)) return res.status(429).json({ error: 'Slow down — rate limited.' });
 
@@ -1207,76 +1312,106 @@ export function registerBetaRoutes(app, ctx) {
       const chanAuth = await authorizeChannelAccess(guildAuth, channelId, { checkSend: true });
       if (!chanAuth.ok) return res.status(chanAuth.status).json({ error: chanAuth.error });
 
+      const scopedKey = idempotencyKey
+        ? `${req.user.userId}:${guildId}:${channelId}:${String(idempotencyKey)}`
+        : null;
+      if (scopedKey) {
+        const cached = idempotencyCache.get(scopedKey);
+        if (cached?.response) return res.json(cached.response);
+        if (cached?.promise) {
+          try {
+            return res.json(await cached.promise);
+          } catch {
+            return res.status(500).json({ error: 'Failed to send message' });
+          }
+        }
+      }
+
       const ch = chanAuth.channel;
+      const canMentionRoles = memberCanMentionEveryone(guildAuth, ch);
+      const mentionParse = canMentionRoles ? ['users', 'roles'] : ['users'];
       const displayName = String(guildAuth.member.displayName || req.user.username || 'Member').slice(0, 32);
       let avatarURL = null;
       try { avatarURL = guildAuth.member.displayAvatarURL({ size: 64 }); } catch {}
-      const discordContent = formatMentionsForDiscord(guildAuth.guild, content);
-      let sent = null;
-      let viaWebhook = true;
+      const discordContent = formatMentionsForDiscord(guildAuth.guild, content, { allowRoles: canMentionRoles });
 
-      if (replyTo) {
-        viaWebhook = false;
-        try {
-          sent = await ch.send({
-            content: `**${displayName}:** ${discordContent}`,
-            reply: { messageReference: replyTo, failIfNotExists: false },
-            allowedMentions: { parse: ['users', 'roles'], repliedUser: true },
-          });
-        } catch {
-          sent = await ch.send({
-            content: `**${displayName}:** ${discordContent}`,
-            allowedMentions: { parse: ['users', 'roles'], repliedUser: true },
-          });
-        }
-      } else {
-        try {
-          sent = await withLiveWebhook(ch, (hook) => hook.send({
-            content: discordContent,
-            username: displayName,
-            avatarURL: avatarURL || undefined,
-            allowedMentions: { parse: ['users', 'roles'] },
-          }));
-        } catch { sent = null; }
-        if (!sent) {
+      const runSend = async () => {
+        let sent = null;
+        let viaWebhook = true;
+
+        if (replyTo) {
           viaWebhook = false;
-          sent = await ch.send({
-            content: `**${displayName}:** ${discordContent}`,
-            allowedMentions: { parse: ['users', 'roles'] },
-          });
+          try {
+            sent = await ch.send({
+              content: `**${displayName}:** ${discordContent}`,
+              reply: { messageReference: replyTo, failIfNotExists: false },
+              allowedMentions: { parse: mentionParse, repliedUser: true },
+            });
+          } catch {
+            sent = await ch.send({
+              content: `**${displayName}:** ${discordContent}`,
+              allowedMentions: { parse: mentionParse, repliedUser: true },
+            });
+          }
+        } else {
+          try {
+            sent = await withLiveWebhook(ch, (hook) => hook.send({
+              content: discordContent,
+              username: displayName,
+              avatarURL: avatarURL || undefined,
+              allowedMentions: { parse: mentionParse },
+            }));
+          } catch { sent = null; }
+          if (!sent) {
+            viaWebhook = false;
+            sent = await ch.send({
+              content: `**${displayName}:** ${discordContent}`,
+              allowedMentions: { parse: mentionParse },
+            });
+          }
+        }
+
+        const color = guildAuth.member.displayHexColor && guildAuth.member.displayHexColor !== '#000000' ? guildAuth.member.displayHexColor : null;
+        const stored = await storeDiscordMessage(deps, guildId, channelId, sent, {
+          id: req.user.userId,
+          username: displayName,
+          avatar: avatarURL,
+          replyTo,
+          replyAuthor: req.body?.reply_author ? String(req.body.reply_author).slice(0, 64) : null,
+          replyContent: req.body?.reply_content ? String(req.body.reply_content).slice(0, 500) : null,
+        });
+
+        if (stored && color && !stored.color) {
+          try {
+            await deps.memoryRun('UPDATE beta_discord_messages SET color = ? WHERE guild_id = ? AND channel_id = ? AND message_id = ?',
+              [color, guildId, channelId, stored.message_id]);
+            stored.color = color;
+          } catch {}
+        }
+
+        if (stored) {
+          dirty('beta_discord_messages');
+          bus.emit(key(guildId, channelId), stored);
+        }
+        return stored
+          ? { ...stored, via: viaWebhook ? 'webhook' : 'bot' }
+          : { success: true, via: viaWebhook ? 'webhook' : 'bot' };
+      };
+
+      if (scopedKey) {
+        const pending = runSend();
+        setIdempotencyEntry(scopedKey, { ts: Date.now(), promise: pending });
+        try {
+          const responsePayload = await pending;
+          setIdempotencyEntry(scopedKey, { ts: Date.now(), response: responsePayload });
+          return res.json(responsePayload);
+        } catch (err) {
+          if (idempotencyCache.get(scopedKey)?.promise === pending) idempotencyCache.delete(scopedKey);
+          throw err;
         }
       }
 
-      const color = guildAuth.member.displayHexColor && guildAuth.member.displayHexColor !== '#000000' ? guildAuth.member.displayHexColor : null;
-      const stored = await storeDiscordMessage(deps, guildId, channelId, sent, {
-        id: req.user.userId,
-        username: displayName,
-        avatar: avatarURL,
-        replyTo,
-        replyAuthor: req.body?.reply_author ? String(req.body.reply_author).slice(0, 64) : null,
-        replyContent: req.body?.reply_content ? String(req.body.reply_content).slice(0, 500) : null,
-      });
-
-      if (stored && color && !stored.color) {
-        try {
-          await deps.memoryRun('UPDATE beta_discord_messages SET color = ? WHERE guild_id = ? AND channel_id = ? AND message_id = ?',
-            [color, guildId, channelId, stored.message_id]);
-          stored.color = color;
-        } catch {}
-      }
-
-      const responsePayload = stored
-        ? { ...stored, via: viaWebhook ? 'webhook' : 'bot' }
-        : { success: true, via: viaWebhook ? 'webhook' : 'bot' };
-
-      if (idempotencyKey) {
-        idempotencyCache.set(idempotencyKey, { ts: Date.now(), response: responsePayload });
-      }
-
-      if (stored) {
-        dirty('beta_discord_messages');
-        bus.emit(key(guildId, channelId), stored);
-      }
+      const responsePayload = await runSend();
       res.json(responsePayload);
     } catch {
       res.status(500).json({ error: 'Failed to send message' });
@@ -1323,19 +1458,21 @@ export function registerBetaRoutes(app, ctx) {
       const found = await ownBetaMessage(guildId, channelId, messageId, req.user, { isAdmin: guildAuth.isAdmin });
       if (!found.ok) return res.status(found.status).json({ error: found.error });
 
-      const discordContent = formatMentionsForDiscord(guildAuth.guild, content);
+      const canMentionRoles = memberCanMentionEveryone(guildAuth, chanAuth.channel);
+      const mentionParse = canMentionRoles ? ['users', 'roles'] : ['users'];
+      const discordContent = formatMentionsForDiscord(guildAuth.guild, content, { allowRoles: canMentionRoles });
       const ch = chanAuth.channel;
       let edited = false;
 
 
       try {
-        await withLiveWebhook(ch, (hook) => hook.editMessage(messageId, { content: discordContent, allowedMentions: { parse: ['users', 'roles'] } }));
+        await withLiveWebhook(ch, (hook) => hook.editMessage(messageId, { content: discordContent, allowedMentions: { parse: mentionParse } }));
         edited = true;
       } catch {}
       if (!edited) {
         try {
           const msg = await ch.messages.fetch(messageId);
-          await msg.edit({ content: discordContent, allowedMentions: { parse: ['users', 'roles'] } });
+          await msg.edit({ content: discordContent, allowedMentions: { parse: mentionParse } });
           edited = true;
         } catch {}
       }
@@ -1422,12 +1559,18 @@ export function registerBetaRoutes(app, ctx) {
   });
 
   app.get('/api/beta/unfurl', optionalAuth, async (req, res) => {
+    // Public endpoint triggers outbound fetches, so cap calls per caller
+    // (signed-in user, else IP) well below the shared bucket limit.
+    const callerKey = `unfurl:${req.user?.userId || req.ip || 'anon'}`;
+    if (rateLimited(callerKey)) return res.status(429).json({ error: 'Slow down — rate limited.' });
     const raw = String(req.query.url || '').slice(0, 500);
     let host = '';
     try { host = new URL(raw).hostname.toLowerCase(); } catch { return res.status(400).json({ error: 'Bad URL' }); }
     if (!UNFURL_HOSTS.has(host)) return res.status(400).json({ error: 'Unsupported host' });
     const hit = unfurlCache.get(raw);
-    if (hit && Date.now() - hit.at < 600000) return res.json(hit.body);
+    if (hit && !hit.negative && Date.now() - hit.at < 600000) return res.json(hit.body);
+    // Negative cache: repeated bad/broken URLs do not re-hit the network for a minute.
+    if (hit?.negative && Date.now() - hit.at < 60000) return res.status(502).json({ error: 'Unfurl failed' });
     try {
       const ctrl = new AbortController();
       const t = setTimeout(() => ctrl.abort(), 4000);
@@ -1436,10 +1579,16 @@ export function registerBetaRoutes(app, ctx) {
         : 'https://tenor.com/oembed?url=' + encodeURIComponent(raw);
       const r = await fetch(endpoint, { signal: ctrl.signal, headers: { 'User-Agent': 'MoonStomperBeta/1.0' } });
       clearTimeout(t);
-      if (!r.ok) return res.status(502).json({ error: 'Unfurl failed' });
+      if (!r.ok) {
+        unfurlCache.set(raw, { at: Date.now(), negative: true });
+        return res.status(502).json({ error: 'Unfurl failed' });
+      }
       const j = await r.json();
       const direct = j.url || (j.data && (j.data.images?.original?.url || j.data.image_url)) || null;
-      if (!direct) return res.status(502).json({ error: 'No media found' });
+      if (!direct) {
+        unfurlCache.set(raw, { at: Date.now(), negative: true });
+        return res.status(502).json({ error: 'No media found' });
+      }
       const body = { type: /\.mp4(\?|#|$)/i.test(direct) ? 'video' : 'gif', url: String(direct).slice(0, 500) };
       unfurlCache.set(raw, { at: Date.now(), body });
       if (unfurlCache.size > 500) {
@@ -1451,6 +1600,7 @@ export function registerBetaRoutes(app, ctx) {
       }
       res.json(body);
     } catch {
+      unfurlCache.set(raw, { at: Date.now(), negative: true });
       res.status(502).json({ error: 'Unfurl failed' });
     }
   });
@@ -1473,6 +1623,14 @@ export function registerBetaRoutes(app, ctx) {
     const chanAuth = await authorizeChannelAccess(guildAuth, channelId, { checkSend: false });
     if (!chanAuth.ok) return res.status(chanAuth.status).json({ error: chanAuth.error });
 
+    const userId = String(req.user?.userId || '');
+    const k = key(guildId, channelId);
+    if (activeBetaStreams.size >= MAX_BETA_STREAMS ||
+        (betaStreamsByUser.get(userId) || 0) >= MAX_BETA_STREAMS_PER_USER ||
+        (betaStreamsByChannel.get(k) || 0) >= MAX_BETA_STREAMS_PER_CHANNEL) {
+      return res.status(429).json({ error: 'Too many live streams.' });
+    }
+
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
@@ -1480,7 +1638,6 @@ export function registerBetaRoutes(app, ctx) {
     res.flushHeaders?.();
 
     let closed = false;
-    const k = key(guildId, channelId);
 
 
 
@@ -1504,20 +1661,18 @@ export function registerBetaRoutes(app, ctx) {
 
     bus.on(k, onMsg);
 
-    const hb = setInterval(() => {
-      if (closed || res.writableEnded) return;
-      try {
-        res.write(': ping\n\n');
-        res.flush?.();
-      } catch {}
-    }, 15000);
-    hb.unref?.();
-
     const cleanup = () => {
       if (closed) return;
       closed = true;
-      clearInterval(hb);
       bus.off(k, onMsg);
+      activeBetaStreams.delete(streamEntry);
+      const uc = (betaStreamsByUser.get(userId) || 1) - 1;
+      if (uc > 0) betaStreamsByUser.set(userId, uc);
+      else betaStreamsByUser.delete(userId);
+      const cc = (betaStreamsByChannel.get(k) || 1) - 1;
+      if (cc > 0) betaStreamsByChannel.set(k, cc);
+      else betaStreamsByChannel.delete(k);
+      stopBetaStreamHeartbeatIfIdle();
       try {
         const eng = deps.engine;
         if (eng && typeof eng.markChannelClosed === 'function' && req.user?.userId) {
@@ -1525,6 +1680,24 @@ export function registerBetaRoutes(app, ctx) {
         }
       } catch {}
     };
+    const streamEntry = {
+      ping: () => {
+        if (closed || res.writableEnded) return;
+        try {
+          res.write(': ping\n\n');
+          res.flush?.();
+        } catch {}
+      },
+      close: () => {
+        if (closed) return;
+        try { res.end?.(); } catch {}
+        cleanup();
+      },
+    };
+    activeBetaStreams.add(streamEntry);
+    betaStreamsByUser.set(userId, (betaStreamsByUser.get(userId) || 0) + 1);
+    betaStreamsByChannel.set(k, (betaStreamsByChannel.get(k) || 0) + 1);
+    ensureBetaStreamHeartbeat();
 
     req.on('close', cleanup);
     res.on('close', cleanup);

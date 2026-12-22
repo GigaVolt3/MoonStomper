@@ -1,8 +1,10 @@
 import { saveProfile, getProfile, getGuildConfig } from '../database/db.js';
 import { getClient } from '../utils/clientInstance.js';
-import { parseVacationDuration } from '../utils/vacationScheduler.js';
+import { parseVacationDuration, MAX_LEAVE_DAYS } from '../utils/vacationScheduler.js';
+import { guildLeaderMembers } from '../utils/guildMembers.js';
 
-export async function startVacation(userId, username, durationStr, reason, isPrivate, adminFiler = null) {
+export async function startVacation(userId, username, durationStr, rawReason, isPrivate, adminFiler = null) {
+  const reason = String(rawReason ?? '');
   const endDate = parseVacationDuration(durationStr);
 
   const profile = saveProfile(userId, {
@@ -43,17 +45,19 @@ export async function startVacation(userId, username, durationStr, reason, isPri
                 contentText = `**Leave recorded:** <@${userId}> is on leave. Recorded by **${adminFiler}**.`;
               }
               await channel.send({
-                content: `${contentText}\n• **Expected return:** ${durationStr} (approx. ${endDate.toLocaleDateString()})\n• **Reason:** ${channelReason}`
+                content: `${contentText}\n• **Expected return:** ${durationStr} (approx. ${endDate.toLocaleDateString()})\n• **Reason:** ${channelReason}`,
+                allowedMentions: { parse: ['users'] }
               }).catch(err => console.error("Failed to send LOA channel alert:", err));
             }
           }
 
           if (isPrivate && reason.trim() !== "") {
-            const leaders = guild.members.cache.filter(m =>
-              m.roles.cache.some(r => r.name.toLowerCase() === 'leader')
-            );
-            for (const [leaderId, leader] of leaders) {
-              leader.send(`**Private leave reason:** <@${userId}> is on leave.\n**Reason:** ${reason}`).catch(() => {});
+            const leaders = await guildLeaderMembers(guild);
+            for (const leader of leaders) {
+              leader.send({
+                content: `**Private leave reason:** <@${userId}> is on leave.\n**Reason:** ${reason.slice(0, 1500)}`,
+                allowedMentions: { parse: ['users'] }
+              }).catch(() => {});
             }
           }
         }
@@ -76,15 +80,17 @@ export async function extendVacation(userId, username, additionalDurationStr) {
   if (isNaN(currentEnd.getTime())) currentEnd = new Date();
 
 
-  const daysMatch = additionalDurationStr.match(/(\d+)\s*d/i);
-  const weeksMatch = additionalDurationStr.match(/(\d+)\s*w/i);
-  const monthsMatch = additionalDurationStr.match(/(\d+)\s*m/i);
+  // "10m" is not accepted: it could mean minutes and used to add ten months.
+  const text = String(additionalDurationStr ?? '');
+  const daysMatch = text.match(/\b(\d+)\s*(?:d|days?)\b/i);
+  const weeksMatch = text.match(/\b(\d+)\s*(?:w|weeks?)\b/i);
+  const monthsMatch = text.match(/\b(\d+)\s*(?:mo|months?)\b/i);
   let addMs = 0;
   if (daysMatch) addMs += parseInt(daysMatch[1]) * 24 * 60 * 60 * 1000;
   if (weeksMatch) addMs += parseInt(weeksMatch[1]) * 7 * 24 * 60 * 60 * 1000;
   if (monthsMatch) addMs += parseInt(monthsMatch[1]) * 30 * 24 * 60 * 60 * 1000;
 
-  if (addMs === 0) {
+  if (addMs === 0 || addMs > MAX_LEAVE_DAYS * 24 * 60 * 60 * 1000) {
     return { success: false, error: 'Invalid extension duration format.' };
   }
 
@@ -95,7 +101,7 @@ export async function extendVacation(userId, username, additionalDurationStr) {
     leave_status: {
       on_leave: true,
       return_date: newDurationRaw,
-      reason: profile.vacation.reason
+      reason: profile.vacation.is_private ? '🔒 Private' : profile.vacation.reason
     },
     vacation: {
       ...profile.vacation,

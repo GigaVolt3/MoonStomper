@@ -1,8 +1,9 @@
-import { getProfile, saveProfile, clearVacationStatus, getProfilesForUsers } from '../database/db.js';
+import { getProfile, saveProfile, clearVacationStatus, getProfilesForUsers, getRegisteredUserIds } from '../database/db.js';
 import { upsertDiscordUser, upsertDiscordUsers } from '../database/eventsDb.js';
 import { syncMemberRoles } from './roles.js';
 import { getOrCreateActiveMemberChannel } from './channelSetup.js';
 import { bulkDeleteMessages } from './discordUtils.js';
+import { fetchMembersByIds } from './guildMembers.js';
 import { syncVacationChannel, setupVacationIntroMessage, setupSetProfileChannel } from './vacationSync.js';
 
 
@@ -11,42 +12,46 @@ import { syncVacationChannel, setupVacationIntroMessage, setupSetProfileChannel 
 
 
 
-const MAX_QUEUED_GUILDS = parseInt(process.env.ROSTER_SYNC_MAX_QUEUED ?? '25', 10);
+const SYNC_WAIT_MS = 30000;
+const SYNC_STUCK_MS = 5 * 60 * 1000;
 const syncQueues = new Map();
 
+function afterMs(ms, message) {
+  let timer;
+  const promise = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+    timer.unref?.();
+  });
+  return { promise, clear: () => clearTimeout(timer) };
+}
+
+/**
+ * Runs sync tasks of one server one after another. A caller stops waiting after
+ * 30 seconds, but the next task still waits for the slow one to end, otherwise
+ * both would edit the same messages. After 5 minutes a task counts as stuck.
+ */
 export function enqueueGuildTask(guildId, task) {
-  if (syncQueues.size >= MAX_QUEUED_GUILDS && !syncQueues.has(guildId)) {
-    const oldest = syncQueues.keys().next().value;
-    if (oldest !== undefined) syncQueues.delete(oldest);
-  }
-  if (!syncQueues.has(guildId)) {
-    syncQueues.set(guildId, Promise.resolve());
-  }
+  const previous = syncQueues.get(guildId) || Promise.resolve();
+  const running = previous.then(() => {
+    const stuck = afterMs(SYNC_STUCK_MS, 'Sync task is stuck, continuing without it');
+    return Promise.race([Promise.resolve().then(task), stuck.promise]).finally(stuck.clear);
+  });
+  const settled = running.catch(err => {
+    console.error(`⚠️ [SyncQueue] Guild ${guildId} task error:`, err.message);
+    return null;
+  });
+  syncQueues.set(guildId, settled);
+  settled.finally(() => {
+    if (syncQueues.get(guildId) === settled) syncQueues.delete(guildId);
+  });
 
-  const promise = syncQueues.get(guildId)
-    .catch(() => null)
-    .then(() => {
-      let timeoutId;
-      const timeoutPromise = new Promise((_, reject) => {
-        timeoutId = setTimeout(() => reject(new Error('Sync task timed out after 30s')), 30000);
-        timeoutId.unref?.();
-      });
-      const taskPromise = Promise.resolve().then(task);
-      return Promise.race([taskPromise, timeoutPromise])
-        .catch(err => {
-          console.error(`⚠️ [SyncQueue] Guild ${guildId} task error:`, err.message);
-          return null;
-        })
-        .finally(() => clearTimeout(timeoutId));
+  const wait = afterMs(SYNC_WAIT_MS, 'Sync task still running after 30s');
+  return Promise.race([settled, wait.promise])
+    .catch(err => {
+      console.warn(`⚠️ [SyncQueue] Guild ${guildId}: ${err.message}`);
+      return null;
     })
-    .finally(() => {
-      if (syncQueues.get(guildId) === promise) {
-        syncQueues.delete(guildId);
-      }
-    });
-
-  syncQueues.set(guildId, promise);
-  return promise;
+    .finally(wait.clear);
 }
 
 export async function syncActiveMemberThreads(guild) {
@@ -64,11 +69,11 @@ async function performSyncActiveMemberThreads(guild) {
 
 
 
-    let allMembers = guild.members.cache;
-    if (allMembers.size === 0) {
-      allMembers = await guild.members.fetch({ limit: 200 }).catch(() => guild.members.cache);
-    }
-    const members = allMembers.filter(m => !m.user.bot);
+    const allMembers = new Map([
+      ...guild.members.cache,
+      ...await fetchMembersByIds(guild, getRegisteredUserIds())
+    ]);
+    const members = new Map([...allMembers].filter(([, m]) => !m.user.bot));
 
 
     const discordUsers = [];
@@ -224,14 +229,6 @@ async function performTargetedSyncInGuild(guild, userId) {
       .catch(err => console.error(`❌ [Targeted Role Sync] Failed for ${member.user.tag}:`, err));
 
     await performSyncActiveMemberThreads(guild);
-
-    await syncVacationChannel(guild).catch(err =>
-      console.error(`❌ [Targeted Sync] Failed to sync vacation channel for ${member.user.tag}:`, err.message)
-    );
-
-    await setupVacationIntroMessage(guild).catch(err =>
-      console.error(`❌ [Targeted Sync] Failed to sync vacation intro message for ${member.user.tag}:`, err.message)
-    );
 
     console.log(`✅ [Targeted Sync] Roles + roster updated for ${member.user.tag} in ${guild.name}`);
   } catch (err) {

@@ -19,7 +19,7 @@ import {
   WWM_RESULT_COLUMN_MIGRATIONS
 } from './features.js';
 import { ensureGuideContributorsPk } from './guideContributors.js';
-import { migrateWeeklyRewardTiming } from './weeklyTiming.js';
+import { migrateWeeklyRewardTiming, repairRewardCampaignOpensAt } from './weeklyTiming.js';
 import { execSchemaSql, ensureSchemaColumn, runSchemaMigrations, splitSchemaParts } from './runner.js';
 
 function ensureColumns(handle, migrations, label) {
@@ -181,6 +181,47 @@ export const SCHEMA_MIGRATIONS = [
     up(handle) {
       execSchemaSql(handle, WWM_SCHEMA_SQL, 'wwm-catalogue');
     }
+  },
+  {
+    // Indexes for the 60s reward scheduler scans and promotion lookups.
+    version: 15,
+    name: 'reward_scheduler_indexes',
+    up(handle) {
+      execSchemaSql(handle, `
+        CREATE INDEX IF NOT EXISTS idx_ga_reports_status_created ON guild_activity_reports (status, created_at);
+        CREATE INDEX IF NOT EXISTS idx_reward_campaigns_status_closes ON reward_campaigns (status, closes_at);
+        CREATE INDEX IF NOT EXISTS idx_reward_claims_status_expires ON reward_claims (status, reserved_expires_at);
+        CREATE INDEX IF NOT EXISTS idx_reward_claims_item_status_claimed ON reward_claims (reward_item_id, status, claimed_at);
+      `, 'reward-scheduler-indexes');
+    }
+  },
+  {
+    // Repair rounds saved with opens_at >= closes_at by the earlier timing
+    // migration (existing opens_at was kept by COALESCE).
+    version: 16,
+    name: 'repair_reward_campaign_opens_at',
+    up(handle) {
+      repairRewardCampaignOpensAt(handle);
+    }
+  },
+  {
+    // Secondary indexes for hot lookups; drop the redundant beta_channel_reads
+    // index (identical to its primary key prefix).
+    version: 17,
+    name: 'secondary_lookup_indexes',
+    up(handle) {
+      execSchemaSql(handle, `
+        CREATE INDEX IF NOT EXISTS idx_chat_history_timestamp ON chat_history (timestamp);
+        CREATE INDEX IF NOT EXISTS idx_image_descriptions_created_at ON image_descriptions (created_at);
+        CREATE INDEX IF NOT EXISTS idx_reward_audit_claim_action_created ON reward_audit_log (claim_id, action, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_reward_schedule_items_schedule_guild ON reward_schedule_items (schedule_id, guild_id);
+        CREATE INDEX IF NOT EXISTS idx_wiki_page_relations_from ON wiki_page_relations (from_page_id);
+        CREATE INDEX IF NOT EXISTS idx_wiki_page_relations_to ON wiki_page_relations (to_page_id);
+        CREATE INDEX IF NOT EXISTS idx_wiki_knowledge_proposals_page_status ON wiki_knowledge_proposals (page_id, status);
+        CREATE INDEX IF NOT EXISTS idx_wiki_evidence_log_proposal ON wiki_evidence_log (proposal_id);
+        DROP INDEX IF EXISTS idx_beta_channel_reads_user;
+      `, 'secondary-lookup-indexes');
+    }
   }
 ];
 
@@ -202,4 +243,5 @@ export {
   SCHEMA_MIGRATIONS_TABLE
 } from './runner.js';
 export { ensureGuideContributorsPk } from './guideContributors.js';
+export { repairRewardCampaignOpensAt } from './weeklyTiming.js';
 export { CORE_SCHEMA_SQL, CORE_COLUMN_MIGRATIONS } from './core.js';

@@ -241,6 +241,9 @@ function initDb() {
       });
 
       transaction();
+      markTableDirty('profiles');
+      markTableDirty('guild_config');
+      markTableDirty('welcome_dm_sent');
       triggerAsyncTursoSync();
       console.log("✅ [Migration] Legacy data migrated successfully!");
 
@@ -260,9 +263,9 @@ function initDb() {
 
   try {
 
-    const welcomeDms = db.prepare('SELECT user_id FROM welcome_dm_sent').all();
+    const welcomeDms = db.prepare('SELECT user_id, timestamp FROM welcome_dm_sent').all();
     for (const row of welcomeDms) {
-      _welcomeDmCache.set(row.user_id, row.timestamp);
+      _welcomeDmCache.set(row.user_id, row.timestamp || Date.now());
     }
 
 
@@ -440,6 +443,7 @@ export function findUidOwner(uid, excludeUserId = null) {
 
 export function saveProfile(userId, profileData, username) {
   initDb();
+  let upsertPayload = null;
   const result = db.transaction(() => {
 
     let existing = null;
@@ -460,14 +464,20 @@ export function saveProfile(userId, profileData, username) {
 
     // IGN and UID are unique project-wide. Only enforced when the value
     // actually changes, so pre-existing duplicates never block unrelated saves.
-    if (typeof profileData?.game_username === 'string' && profileData.game_username.trim()
-      && ignKey(profileData.game_username) !== ignKey(existing.game_username)
-      && findIgnOwner(profileData.game_username, userId)) {
+    const incomingIgn = (typeof profileData?.game_username === 'string' || typeof profileData?.game_username === 'number')
+      ? String(profileData.game_username).trim()
+      : '';
+    if (incomingIgn
+      && ignKey(incomingIgn) !== ignKey(existing.game_username)
+      && findIgnOwner(incomingIgn, userId)) {
       throw Object.assign(new Error('That in-game name is already registered by another player.'), { code: 'IGN_TAKEN' });
     }
-    if (typeof profileData?.game_uid === 'string' && profileData.game_uid.trim()
-      && String(profileData.game_uid).replace(/\D/g, '') !== String(existing.game_uid || '').replace(/\D/g, '')
-      && findUidOwner(profileData.game_uid, userId)) {
+    const incomingUid = (typeof profileData?.game_uid === 'string' || typeof profileData?.game_uid === 'number')
+      ? String(profileData.game_uid).trim()
+      : '';
+    if (incomingUid
+      && incomingUid.replace(/\D/g, '') !== String(existing.game_uid || '').replace(/\D/g, '')
+      && findUidOwner(incomingUid, userId)) {
       throw Object.assign(new Error('That in-game UID is already registered by another player.'), { code: 'UID_TAKEN' });
     }
 
@@ -493,15 +503,16 @@ export function saveProfile(userId, profileData, username) {
       `);
       stmt.run(userId, base.username || 'unknown', JSON.stringify(base), Date.now());
       _profileCache.set(userId, base);
-
-
-      import('./eventsDb.js').then(({ upsertDiscordUser }) => {
-        upsertDiscordUser(userId, base.username || '', base.game_username || '', base.game_uid || '');
-      }).catch(() => {});
+      upsertPayload = [userId, base.username || '', base.game_username || '', base.game_uid || ''];
     }
 
     return base;
   })();
+  if (upsertPayload) {
+    import('./eventsDb.js').then(({ upsertDiscordUser }) => {
+      upsertDiscordUser(...upsertPayload);
+    }).catch(() => {});
+  }
   markTableDirty('profiles');
   triggerAsyncTursoSync();
   return result;
@@ -577,13 +588,7 @@ export function getGuildConfig(guildId) {
     guild_id: guildId,
     leave_channel_id: ""
   };
-  const insertStmt = db.prepare(`
-    INSERT OR IGNORE INTO guild_config (guild_id, config_data, updated_at)
-    VALUES (?, ?, ?)
-  `);
-  insertStmt.run(guildId, JSON.stringify(defaultConfig), Date.now());
   _guildCache.set(guildId, defaultConfig);
-  triggerAsyncTursoSync();
   return clone(defaultConfig);
 }
 
@@ -628,7 +633,8 @@ export function markDmSent(userId) {
     INSERT OR IGNORE INTO welcome_dm_sent (user_id, timestamp)
     VALUES (?, ?)
   `);
-  stmt.run(userId, Date.now());
+  const info = stmt.run(userId, Date.now());
+  if (info?.changes > 0) markTableDirty('welcome_dm_sent');
   _welcomeDmCache.set(userId, Date.now());
   triggerAsyncTursoSync();
 }
@@ -652,6 +658,7 @@ export function markMembersAsSentBulk(userIds) {
       });
 
       transaction(userIds);
+      markTableDirty('welcome_dm_sent');
       const now = Date.now();
       for (const id of userIds) {
         _welcomeDmCache.set(id, now);
@@ -803,20 +810,66 @@ registerMemoryChangeCallback((_userId) => {
 
 
 
-export function removeUserFromRelationships(leavingUserId) {
+export function removeUserFromRelationships(leavingUserId, { leftGuildId = null, sharedUserIds = null, membershipKnown = undefined } = {}) {
   initDb();
-  const rows = db.prepare(`
-    SELECT DISTINCT p.user_id, p.profile_data FROM profiles p
-    WHERE EXISTS (SELECT 1 FROM json_each(p.profile_data, '$.partners') WHERE value = ?)
-       OR EXISTS (SELECT 1 FROM json_each(p.profile_data, '$.disciples') WHERE value = ?)
-  `).all(leavingUserId, leavingUserId);
+  // Keep relationships whenever guild membership cannot be confirmed.
+  if (membershipKnown === false) return 0;
+
+  const hasExplicitShared = sharedUserIds != null;
+  const knownShared = new Set(hasExplicitShared ? [...sharedUserIds].map(String) : []);
+  let leavingOtherGuilds = null;
+  let leavingMembershipKnown = false;
+  try {
+    const leavingRows = db.prepare(
+      "SELECT guild_id FROM guild_memberships WHERE user_id = ? AND status = 'approved'"
+    ).all(String(leavingUserId)) || [];
+    leavingMembershipKnown = leavingRows.length > 0;
+    leavingOtherGuilds = new Set(
+      leavingRows
+        .map(r => String(r.guild_id))
+        .filter(gid => !leftGuildId || gid !== String(leftGuildId))
+    );
+    if (leavingOtherGuilds.size > 0) {
+      const placeholders = [...leavingOtherGuilds].map(() => '?').join(',');
+      const peers = db.prepare(
+        `SELECT DISTINCT user_id FROM guild_memberships WHERE status = 'approved' AND user_id != ? AND guild_id IN (${placeholders})`
+      ).all(String(leavingUserId), ...leavingOtherGuilds) || [];
+      for (const peer of peers) knownShared.add(String(peer.user_id));
+    }
+  } catch {
+    if (!hasExplicitShared) return 0;
+  }
+
+  if (!hasExplicitShared && !leavingMembershipKnown) return 0;
+
   const update = db.prepare(`
     UPDATE profiles SET profile_data = ?, updated_at = ? WHERE user_id = ?
   `);
 
+  let removed = 0;
   const transaction = db.transaction(() => {
+    const rows = db.prepare(`
+      SELECT DISTINCT p.user_id, p.profile_data FROM profiles p
+      WHERE EXISTS (SELECT 1 FROM json_each(p.profile_data, '$.partners') WHERE value = ?)
+         OR EXISTS (SELECT 1 FROM json_each(p.profile_data, '$.disciples') WHERE value = ?)
+    `).all(leavingUserId, leavingUserId);
     for (const row of rows) {
       if (row.user_id === leavingUserId) continue;
+      if (knownShared.has(String(row.user_id))) continue;
+
+      if (!hasExplicitShared) {
+        // Without a complete client cache, only drop when the other player's guild membership is also known.
+        let otherKnown = false;
+        try {
+          otherKnown = Boolean(db.prepare(
+            "SELECT 1 FROM guild_memberships WHERE user_id = ? AND status = 'approved' LIMIT 1"
+          ).get(String(row.user_id)));
+        } catch {
+          continue;
+        }
+        if (!otherKnown) continue;
+      }
+
       let profile;
       try { profile = JSON.parse(row.profile_data); } catch { continue; }
 
@@ -830,12 +883,17 @@ export function removeUserFromRelationships(leavingUserId) {
       update.run(JSON.stringify(profile), Date.now(), row.user_id);
 
       _profileCache.delete(row.user_id);
+      removed++;
       console.log(`🔗 Removed ${leavingUserId} from relationships of ${profile.username || row.user_id}`);
     }
   });
 
   transaction();
-  triggerAsyncTursoSync();
+  if (removed > 0) {
+    markTableDirty('profiles');
+    triggerAsyncTursoSync();
+  }
+  return removed;
 }
 
 
@@ -872,7 +930,7 @@ export function saveGuildApproval(guildId, guildName, status, approvedBy, module
     const modulesStr = JSON.stringify(modules || { game: true, nameplate: true, ai: true });
     const stmt = db.prepare(`
       INSERT INTO guild_approval (guild_id, guild_name, status, approved_by, modules, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?)
       ON CONFLICT(guild_id) DO UPDATE SET
         guild_name = excluded.guild_name,
         status = excluded.status,
@@ -978,16 +1036,25 @@ export function getVacationProfiles() {
   return profiles;
 }
 
-export function getStatsData() {
+/** Loadout data for the /stats command, limited to the given users. */
+export function getStatsData(userIds = null) {
   initDb();
+  const wanted = userIds ? new Set(userIds.map(String)) : null;
   const stmt = db.prepare(`
     SELECT
+      user_id,
       json_extract(profile_data, '$.sect') as sect,
       json_extract(profile_data, '$.loadout.primary') as primary_weapon,
       json_extract(profile_data, '$.loadout.secondary') as secondary_weapon
     FROM profiles
   `);
-  return stmt.all();
+  const rows = stmt.all();
+  return wanted ? rows.filter(row => wanted.has(String(row.user_id))) : rows;
+}
+
+export function getRegisteredUserIds() {
+  initDb();
+  return db.prepare('SELECT user_id FROM profiles').all().map(row => String(row.user_id));
 }
 
 export function getProfilesWithoutIgn() {

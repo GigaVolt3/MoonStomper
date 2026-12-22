@@ -1,5 +1,6 @@
 import _discordPkg from 'discord.js';
 const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = _discordPkg;
+import { isBotOwner } from '../utils/constants.js';
 import { db as memoryDb } from '../database/memoryDb.js';
 import { markTableDirty } from '../database/githubDbSync.js';
 import { CODES_SYNC_INTERVAL_MS, isCodesEnabled, getSyncTimes } from '../services/codeSyncService.js';
@@ -79,7 +80,7 @@ export function createExchangeCodeExecutor(deps = {}) {
       });
     }
 
-    const canManage = Boolean(
+    const canManage = isBotOwner(interaction.user?.id) || Boolean(
       interaction.memberPermissions?.has?.(PermissionFlagsBits.ManageGuild)
       || interaction.memberPermissions?.has?.(PermissionFlagsBits.Administrator)
     );
@@ -109,15 +110,16 @@ export function createExchangeCodeExecutor(deps = {}) {
         });
       }
 
+      // fetchMe can be slow on cold start; acknowledge before it.
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const botMember = await resolveBotMember(interaction.guild);
       const perms = botMember && typeof channel.permissionsFor === 'function'
         ? channel.permissionsFor(botMember)
         : null;
 
       if (!perms || typeof perms.has !== 'function') {
-        return interaction.reply({
-          content: 'Could not verify my channel permissions here. Make sure I can **View Channel**, **Send Messages**, and **Embed Links**.',
-          flags: MessageFlags.Ephemeral
+        return interaction.editReply({
+          content: 'Could not verify my channel permissions here. Make sure I can **View Channel**, **Send Messages**, and **Embed Links**.'
         });
       }
 
@@ -126,9 +128,8 @@ export function createExchangeCodeExecutor(deps = {}) {
         .map((p) => p.label);
 
       if (missing.length > 0) {
-        return interaction.reply({
-          content: `Cannot bind <#${interaction.channelId}> because I am missing permission(s): **${missing.join(', ')}**.`,
-          flags: MessageFlags.Ephemeral
+        return interaction.editReply({
+          content: `Cannot bind <#${interaction.channelId}> because I am missing permission(s): **${missing.join(', ')}**.`
         });
       }
 
@@ -154,12 +155,11 @@ export function createExchangeCodeExecutor(deps = {}) {
         ? ` (moved from <#${existing.channel_id}>)`
         : '';
 
-      return interaction.reply({
+      return interaction.editReply({
         content: [
           `Redeem code notifications enabled in <#${channelId}>${movedNote}.`,
           `I will post batched embeds whenever new Where Winds Meet redeem codes are discovered (with links to ${getCodesPageLink()}).`
-        ].join('\n'),
-        flags: MessageFlags.Ephemeral
+        ].join('\n')
       });
     }
 

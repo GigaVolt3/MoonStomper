@@ -1,12 +1,30 @@
 import resourceManager, { MEMORY_LIMIT_MB } from './resourceManager.js';
 import { getMemorySnapshot, formatMb } from './memoryTelemetry.js';
 
-const FRACTIONS = {
-  green: parseFloat(process.env.MEM_GREEN ?? '0.60'),
-  yellow: parseFloat(process.env.MEM_YELLOW ?? '0.72'),
-  orange: parseFloat(process.env.MEM_ORANGE ?? '0.85'),
-  red: parseFloat(process.env.MEM_RED ?? '0.94'),
-};
+export function parseFraction(value, fallback) {
+  const n = parseFloat(value);
+  return Number.isFinite(n) && n > 0 && n < 1 ? n : fallback;
+}
+
+function buildFractions(env = process.env) {
+  const out = {
+    green: parseFraction(env.MEM_GREEN ?? '0.60', 0.60),
+    yellow: parseFraction(env.MEM_YELLOW ?? '0.72', 0.72),
+    orange: parseFraction(env.MEM_ORANGE ?? '0.85', 0.85),
+    red: parseFraction(env.MEM_RED ?? '0.94', 0.94),
+  };
+  // Keep thresholds strictly increasing; a bad/out-of-order value falls back.
+  const defaults = { green: 0.60, yellow: 0.72, orange: 0.85, red: 0.94 };
+  let prev = 0;
+  for (const key of ['green', 'yellow', 'orange', 'red']) {
+    if (!(out[key] > prev)) out[key] = defaults[key];
+    if (!(out[key] > prev)) out[key] = Math.min(0.99, prev + 0.01);
+    prev = out[key];
+  }
+  return out;
+}
+
+const FRACTIONS = buildFractions();
 
 const ORDER = ['GREEN', 'YELLOW', 'ORANGE', 'RED', 'CRITICAL'];
 let _state = 'GREEN';
@@ -139,12 +157,17 @@ export function canAfford(memoryClass = 'small', opts = {}) {
 }
 
 export function beginExclusive(name) {
+  if (_exclusiveRunning && _exclusiveRunning !== name) return false;
+  if (_exclusiveRunning === name) return true;
   _exclusiveRunning = name;
   _heavyCount++;
+  return true;
 }
 export function endExclusive(name) {
-  if (_exclusiveRunning === name) _exclusiveRunning = null;
+  if (_exclusiveRunning !== name) return false;
+  _exclusiveRunning = null;
   _heavyCount = Math.max(0, _heavyCount - 1);
+  return true;
 }
 export function activeHeavyJobs() {
   return { exclusive: _exclusiveRunning, heavyCount: _heavyCount, state: getMemoryState() };

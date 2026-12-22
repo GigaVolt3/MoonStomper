@@ -117,8 +117,11 @@ describe('memoryDb binary snapshot is written atomically', () => {
 
   it('never writes the decompressed DB straight onto the live file', () => {
     expect(SYNC_SRC).not.toMatch(/writeFileSync\(dbPath,\s*decompressed\)/);
-    expect(SYNC_SRC).toMatch(/writeFileSync\(dbPath \+ '\.restore\.tmp'/);
-    expect(SYNC_SRC).toMatch(/renameSync\(dbPath \+ '\.restore\.tmp', dbPath\)/);
+    // The shared helper checks the file and swaps it in with one rename.
+    expect(SYNC_SRC).toMatch(/await applyDbGzipBuffer\(gzippedBuffer, dbPath\)/);
+    const P2P_SRC = fs.readFileSync(path.resolve(__dirname, 'database/p2pSync.js'), 'utf8');
+    expect(P2P_SRC).toMatch(/quick_check/);
+    expect(P2P_SRC).toMatch(/renameSync\(\w+, targetPath\)/);
   });
 });
 

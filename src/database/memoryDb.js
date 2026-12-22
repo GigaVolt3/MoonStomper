@@ -308,6 +308,9 @@ try {
  */
 export function memoryDbHasUserRows(handle = rawDb) {
   try {
+    // The tables with everyday rows are left out on purpose: a host that
+    // started without its data fills them within minutes and must still
+    // restore on the next start.
     // schema_migrations is filled by the migration runner on every init, so
     // it says nothing about whether real data was restored.
     const tables = handle.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('system_stats', 'chat_history', 'welcome_dm_sent', 'profiles', 'guild_config', 'user_personality', 'user_memories', 'server_memories', 'schema_migrations')").all();
@@ -318,6 +321,10 @@ export function memoryDbHasUserRows(handle = rawDb) {
     }
   } catch {}
   return false;
+}
+
+export function restoreChildResultOk(parsed) {
+  return parsed?.success === true && parsed?.partial !== true;
 }
 
 export async function initMemoryDb() {
@@ -359,7 +366,15 @@ export async function initMemoryDb() {
         }
         const m = childOut.stdout.match(/RESULT:(\{[\s\S]*\})/);
         const parsed = m ? (() => { try { return JSON.parse(m[1]); } catch { return null; } })() : null;
-        restored = parsed?.success === true;
+        // The child persisted the manifest in its own process; reload it here
+        // so partial restores keep their failed-table guards in the parent.
+        if (parsed) {
+          try {
+            const gh = await import('./githubDbSync.js');
+            gh.reloadExportManifest();
+          } catch {}
+        }
+        restored = restoreChildResultOk(parsed);
         console.log(parsed ? `[GithubDbSync] restore-child: ${JSON.stringify(parsed)}` : '[GithubDbSync] restore-child: no result');
       } catch (ghErr) {
         console.warn('[GithubDbSync] Initial restore check notice:', ghErr.message);
@@ -468,23 +483,21 @@ export async function initMemoryDb() {
 
 
 
-try { rawDb.pragma('journal_mode = WAL'); } catch {}
-try { rawDb.pragma('synchronous = NORMAL'); } catch {}
-try { rawDb.pragma('cache_size = -2048'); } catch {}
-try { rawDb.pragma('temp_store = FILE'); } catch {}
-try { rawDb.pragma('mmap_size = 0'); } catch {}
-try { rawDb.pragma('busy_timeout = 5000'); } catch {}
-try { rawDb.pragma('foreign_keys = ON'); } catch {}
+function applyConnectionPragmas(conn) {
+  try { conn.pragma('journal_mode = WAL'); } catch {}
+  try { conn.pragma('synchronous = NORMAL'); } catch {}
+  try { conn.pragma('cache_size = -2048'); } catch {}
+  try { conn.pragma('temp_store = FILE'); } catch {}
+  try { conn.pragma('mmap_size = 0'); } catch {}
+  try { conn.pragma('busy_timeout = 5000'); } catch {}
+  try { conn.pragma('foreign_keys = ON'); } catch {}
+  try { conn.pragma('wal_autocheckpoint = 1000'); } catch {}
+  try { conn.pragma('journal_size_limit = 67108864'); } catch {}
+  try { conn.pragma('threads = 0'); } catch {}
+  try { conn.pragma('soft_heap_limit = 8388608'); } catch {}
+}
 
-
-
-try { rawDb.pragma('wal_autocheckpoint = 1000'); } catch {}
-try { rawDb.pragma('journal_size_limit = 67108864'); } catch {}
-
-
-try { rawDb.pragma('threads = 0'); } catch {}
-
-try { rawDb.pragma('soft_heap_limit = 8388608'); } catch {}
+applyConnectionPragmas(rawDb);
 
 
 try { registerSyncDbs(rawDb, null); } catch {}
@@ -682,9 +695,15 @@ function markTableDirtyLazy(table) {
 }
 
 export function parseMutatedTableForDirty(sql) {
-  const s = String(sql || '');
+  const s = String(sql || '').trim();
+  // Match the statement verb at the start first so "update"/"into" inside a
+  // string literal or comment cannot be mistaken for a table name.
+  const lead = s.match(/^(?:insert(?:\s+or\s+[a-z]+)?\s+into|replace\s+into|update(?:\s+or\s+[a-z]+)?|delete\s+from|create\s+(?:temp\s+|temporary\s+)?table\s+(?:if\s+not\s+exists\s+)?|alter\s+table|drop\s+table(?:\s+if\s+exists\s+)?)\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i);
+  if (lead) return lead[1];
   const create = s.match(/\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?["'`]?([A-Za-z_][A-Za-z0-9_]*)/i);
   if (create) return create[1];
+  const alter = s.match(/\balter\s+table\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i);
+  if (alter) return alter[1];
   const m =
     s.match(/\binto\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i) ||
     s.match(/\bupdate\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i) ||
@@ -1147,7 +1166,7 @@ export function registerCacheManager() {
 const pendingChatHistory = [];
 const channelsToPrune = new Set();
 
-function flushChatHistory() {
+export function flushChatHistory() {
   if (pendingChatHistory.length === 0 && channelsToPrune.size === 0) return;
 
 
@@ -1240,10 +1259,12 @@ function ensureDbReady() {
   try {
     const oldRaw = rawDb;
     rawDb = new Database(DB_PATH, dbOptions);
+    applyConnectionPragmas(rawDb);
     clearStmtCache(oldRaw);
     clearStmtCache(rawDb);
-    _memoryDbHandles.add(rawDb);
-    db = rawDb;
+    db = createDbProxy(rawDb);
+    registerMemoryDb(db);
+    registerSyncDbs(rawDb, null);
     const writes = getMonthlyWriteCount();
     if (writes < 9999000) {
       db.sync();
@@ -1254,12 +1275,91 @@ function ensureDbReady() {
   }
 }
 
+function createMigrationDirtyTracker(conn) {
+  const committed = new Set();
+  let tx = null;
+  const recordTable = (table) => {
+    if (!table || table.toLowerCase() === 'schema_migrations') return;
+    (tx || committed).add(table);
+  };
+  const readTotalChanges = () => {
+    try {
+      const row = conn.prepare('SELECT total_changes() AS c').get();
+      return typeof row?.c === 'number' ? row.c : null;
+    } catch {
+      return null;
+    }
+  };
+  const proxy = new Proxy(conn, {
+    get(target, prop, receiver) {
+      if (prop === 'prepare') {
+        return function (...args) {
+          const sql = String(args[0] ?? '');
+          const stmt = target.prepare(...args);
+          return new Proxy(stmt, {
+            get(sTarget, sProp, sReceiver) {
+              if (sProp === 'run') {
+                return function (...rArgs) {
+                  const res = sTarget.run(...rArgs);
+                  if (res && res.changes > 0) recordTable(parseMutatedTableForDirty(sql));
+                  return res;
+                };
+              }
+              const v = Reflect.get(sTarget, sProp, sReceiver);
+              return typeof v === 'function' ? v.bind(sTarget) : v;
+            }
+          });
+        };
+      }
+      if (prop === 'exec') {
+        return function (...args) {
+          const sql = String(args[0] ?? '');
+          const trimmed = sql.trim();
+          if (/^BEGIN\b/i.test(trimmed)) {
+            tx = new Set();
+            return target.exec(...args);
+          }
+          if (/^COMMIT\b/i.test(trimmed)) {
+            const out = target.exec(...args);
+            if (tx) {
+              for (const t of tx) committed.add(t);
+              tx = null;
+            }
+            return out;
+          }
+          if (/^ROLLBACK\b/i.test(trimmed)) {
+            tx = null;
+            return target.exec(...args);
+          }
+          const dmlSegments = sql.split(';').map(s => s.trim()).filter(s => /^(insert|update|delete|replace)\b/i.test(s));
+          const before = dmlSegments.length ? readTotalChanges() : null;
+          const out = target.exec(...args);
+          if (before !== null) {
+            const after = readTotalChanges();
+            if (after !== null && after > before) {
+              for (const seg of dmlSegments) recordTable(parseMutatedTableForDirty(seg));
+            }
+          }
+          return out;
+        };
+      }
+      const v = Reflect.get(target, prop, receiver);
+      return typeof v === 'function' ? v.bind(target) : v;
+    }
+  });
+  return { proxy, getMutatedTables: () => [...committed] };
+}
+
 export function initializeMemorySchemas() {
   MIGRATION_STATUS.startedAt = Date.now();
   MIGRATION_STATUS.finishedAt = null;
   ensureDbReady();
 
-  const result = applySchemaMigrations(rawDb);
+  const tracker = createMigrationDirtyTracker(rawDb);
+  const result = applySchemaMigrations(tracker.proxy);
+  for (const table of tracker.getMutatedTables()) {
+    markTableDirtyLazy(table);
+  }
 
   try {
     const tableExists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='model_performance'").get();
@@ -1322,8 +1422,8 @@ export function getRecentHistory(channelId, limit = 15) {
 
 
   const pending = pendingChatHistory.filter(m => m.channelId === channelId);
-  const dbContentSet = new Set(rows.map(r => `${r.user_id}:${r.content}`));
-  const uniquePending = pending.filter(m => !dbContentSet.has(`${m.userId}:${m.content}`));
+  const dbContentSet = new Set(rows.map(r => `${r.user_id}:${r.content}:${r.timestamp ?? ''}`));
+  const uniquePending = pending.filter(m => !dbContentSet.has(`${m.userId}:${m.content}:${m.timestamp ?? ''}`));
 
   const combined = rows.map(r => ({
     id: r.id,
@@ -1366,6 +1466,7 @@ export function saveUserMemory(userId, facts) {
       updated_at = excluded.updated_at
   `);
   stmt.run(userId, facts, Date.now());
+  markTableDirtyLazy('user_memories');
 
   if (onMemoryChangeCallback) {
     try {
@@ -1595,7 +1696,8 @@ export function saveUserMemoryList(userId, factsArray) {
           confidence: 0.80,
           usage_count: 1,
           last_used: Date.now(),
-          created_at: Date.now()
+          created_at: Date.now(),
+          type: detectFactType(text, importance)
         });
       }
     }
@@ -1657,6 +1759,7 @@ export function saveServerMemory(guildId, facts) {
       updated_at = excluded.updated_at
   `);
   stmt.run(guildId, facts, Date.now());
+  markTableDirtyLazy('server_memories');
 }
 
 
@@ -1736,22 +1839,26 @@ export function getServerMemoryList(guildId) {
 
 export function saveServerMemoryList(guildId, factsArray) {
   const currentObjects = getServerMemoryObjects(guildId);
-    const newObjects = (factsArray || []).map(text => {
-      const clean = cleanFact(text);
-      if (!clean) return null;
-      const existing = currentObjects.find(obj => obj.text.toLowerCase() === clean.toLowerCase());
-      if (existing) {
-        return existing;
-      }
-      return {
-        text: clean,
-        confidence: 0.80,
-        usage_count: 1,
-        last_used: Date.now()
-      };
-    }).filter(Boolean);
+  const seen = new Set();
+  const newObjects = [];
+  for (const text of (factsArray || [])) {
+    const clean = cleanFact(text);
+    if (!clean) continue;
+    const lower = clean.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    const existing = currentObjects.find(obj => obj.text.toLowerCase() === lower);
+    newObjects.push(existing || {
+      text: clean,
+      confidence: 0.80,
+      usage_count: 1,
+      last_used: Date.now(),
+      type: detectFactType(clean, 5)
+    });
+    if (newObjects.length >= 10) break;
+  }
 
-    saveServerMemoryObjects(guildId, newObjects);
+  saveServerMemoryObjects(guildId, newObjects);
 }
 
 
@@ -1793,11 +1900,15 @@ export function recordServerMemoryUsage(guildId, usedTexts) {
 
 
 
-export function applyMemoryUpdates(userId, memoryUpdatesText, guildId = null) {
+export function applyMemoryUpdates(userId, memoryUpdatesText, guildId = null, { canManageServerFacts = false } = {}) {
   if (!memoryUpdatesText) return;
 
-  let userFacts = getUserMemoryList(userId);
-  let serverFacts = (guildId && guildId !== 'DM') ? getServerMemoryList(guildId) : [];
+  let userObjects = getUserMemoryObjects(userId);
+  let serverObjects = (guildId && guildId !== 'DM') ? getServerMemoryObjects(guildId) : [];
+  // Commands name facts by the number shown to the model. Those numbers must not
+  // shift when an earlier command of the same answer deletes a fact.
+  const numberedUser = [...userObjects];
+  const numberedServer = [...serverObjects];
 
     const lines = memoryUpdatesText.split('\n').map(l => l.trim()).filter(Boolean);
 
@@ -1811,29 +1922,39 @@ export function applyMemoryUpdates(userId, memoryUpdatesText, guildId = null) {
       if (guildId && guildId !== 'DM' && upperLine.startsWith('ADD_SERVER_FACT:')) {
         const fact = cleanFact(line.substring(16));
         const lowerFact = fact.toLowerCase();
-        const exists = serverFacts.some(f => f.toLowerCase() === lowerFact);
-        if (fact && !exists && serverFacts.length < 10) {
-          serverFacts.push(fact);
+        const exists = serverObjects.some(obj => obj.text.toLowerCase() === lowerFact);
+        if (fact && !exists && serverObjects.length < 10) {
+          serverObjects.push({
+            text: fact,
+            confidence: 0.80,
+            usage_count: 1,
+            last_used: Date.now(),
+            type: detectFactType(fact, 5)
+          });
           serverChanged = true;
         }
       } else if (guildId && guildId !== 'DM' && upperLine.startsWith('UPDATE_SERVER_FACT:')) {
+        // Server facts are shared across members; only authorized managers may edit/delete/clear them.
+        if (!canManageServerFacts) continue;
         const parts = line.substring(19).split('|');
         if (parts.length >= 2) {
           const idx = parseInt(parts[0].trim(), 10) - 1;
           const fact = cleanFact(parts.slice(1).join('|'));
-          if (idx >= 0 && idx < serverFacts.length && fact) {
-            serverFacts[idx] = fact;
+          if (serverObjects.includes(numberedServer[idx]) && fact) {
+            Object.assign(numberedServer[idx], { text: fact, last_used: Date.now() });
             serverChanged = true;
           }
         }
       } else if (guildId && guildId !== 'DM' && upperLine.startsWith('DELETE_SERVER_FACT:')) {
+        if (!canManageServerFacts) continue;
         const idx = parseInt(line.substring(19).trim(), 10) - 1;
-        if (idx >= 0 && idx < serverFacts.length) {
-          serverFacts.splice(idx, 1);
+        if (serverObjects.includes(numberedServer[idx])) {
+          serverObjects = serverObjects.filter(obj => obj !== numberedServer[idx]);
           serverChanged = true;
         }
       } else if (guildId && guildId !== 'DM' && upperLine === 'CLEAR_SERVER_FACT') {
-        serverFacts = [];
+        if (!canManageServerFacts) continue;
+        serverObjects = [];
         serverChanged = true;
       }
 
@@ -1841,9 +1962,17 @@ export function applyMemoryUpdates(userId, memoryUpdatesText, guildId = null) {
       else if (upperLine.startsWith('ADD_USER_FACT:')) {
         const fact = cleanFact(line.substring(14));
         const lowerFact = fact.toLowerCase();
-        const exists = userFacts.some(f => f.toLowerCase() === lowerFact || isNearDuplicate(f, fact));
-        if (fact && !exists && userFacts.length < 5) {
-          userFacts.push(fact);
+        const exists = userObjects.some(obj => obj.text.toLowerCase() === lowerFact || isNearDuplicate(obj.text, fact));
+        if (fact && !exists && userObjects.length < 5) {
+          userObjects.push({
+            text: fact,
+            importance: 5,
+            confidence: 0.80,
+            usage_count: 1,
+            last_used: Date.now(),
+            created_at: Date.now(),
+            type: detectFactType(fact, 5)
+          });
           userChanged = true;
         }
       } else if (upperLine.startsWith('UPDATE_USER_FACT:')) {
@@ -1851,19 +1980,19 @@ export function applyMemoryUpdates(userId, memoryUpdatesText, guildId = null) {
         if (parts.length >= 2) {
           const idx = parseInt(parts[0].trim(), 10) - 1;
           const fact = cleanFact(parts.slice(1).join('|'));
-          if (idx >= 0 && idx < userFacts.length && fact) {
-            userFacts[idx] = fact;
+          if (userObjects.includes(numberedUser[idx]) && fact) {
+            Object.assign(numberedUser[idx], { text: fact, last_used: Date.now() });
             userChanged = true;
           }
         }
       } else if (upperLine.startsWith('DELETE_USER_FACT:')) {
         const idx = parseInt(line.substring(17).trim(), 10) - 1;
-        if (idx >= 0 && idx < userFacts.length) {
-          userFacts.splice(idx, 1);
+        if (userObjects.includes(numberedUser[idx])) {
+          userObjects = userObjects.filter(obj => obj !== numberedUser[idx]);
           userChanged = true;
         }
       } else if (upperLine === 'CLEAR_USER_FACT') {
-        userFacts = [];
+        userObjects = [];
         userChanged = true;
       }
 
@@ -1871,9 +2000,17 @@ export function applyMemoryUpdates(userId, memoryUpdatesText, guildId = null) {
       else if (upperLine.startsWith('ADD:')) {
         const fact = cleanFact(line.substring(4));
         const lowerFact = fact.toLowerCase();
-        const exists = userFacts.some(f => f.toLowerCase() === lowerFact || isNearDuplicate(f, fact));
-        if (fact && !exists && userFacts.length < 5) {
-          userFacts.push(fact);
+        const exists = userObjects.some(obj => obj.text.toLowerCase() === lowerFact || isNearDuplicate(obj.text, fact));
+        if (fact && !exists && userObjects.length < 5) {
+          userObjects.push({
+            text: fact,
+            importance: 5,
+            confidence: 0.80,
+            usage_count: 1,
+            last_used: Date.now(),
+            created_at: Date.now(),
+            type: detectFactType(fact, 5)
+          });
           userChanged = true;
         }
       } else if (upperLine.startsWith('UPDATE:')) {
@@ -1881,30 +2018,30 @@ export function applyMemoryUpdates(userId, memoryUpdatesText, guildId = null) {
         if (parts.length >= 2) {
           const idx = parseInt(parts[0].trim(), 10) - 1;
           const fact = cleanFact(parts.slice(1).join('|'));
-          if (idx >= 0 && idx < userFacts.length && fact) {
-            userFacts[idx] = fact;
+          if (userObjects.includes(numberedUser[idx]) && fact) {
+            Object.assign(numberedUser[idx], { text: fact, last_used: Date.now() });
             userChanged = true;
           }
         }
       } else if (upperLine.startsWith('DELETE:')) {
         const idx = parseInt(line.substring(7).trim(), 10) - 1;
-        if (idx >= 0 && idx < userFacts.length) {
-          userFacts.splice(idx, 1);
+        if (userObjects.includes(numberedUser[idx])) {
+          userObjects = userObjects.filter(obj => obj !== numberedUser[idx]);
           userChanged = true;
         }
       } else if (upperLine === 'CLEAR') {
-        userFacts = [];
+        userObjects = [];
         userChanged = true;
       }
     }
 
   if (userChanged) {
-    saveUserMemoryList(userId, userFacts);
-    console.log(`🧠 [Memory System] Updated user facts for ${userId}: ${JSON.stringify(userFacts)}`);
+    saveUserMemoryObjects(userId, userObjects.slice(0, 10));
+    console.log(`🧠 [Memory System] Updated user facts for ${userId} (${userObjects.length} stored)`);
   }
   if (serverChanged && guildId && guildId !== 'DM') {
-    saveServerMemoryList(guildId, serverFacts);
-    console.log(`🧠 [Memory System] Updated server facts for ${guildId}: ${JSON.stringify(serverFacts)}`);
+    saveServerMemoryObjects(guildId, serverObjects.slice(0, 10));
+    console.log(`🧠 [Memory System] Updated server facts for ${guildId} (${serverObjects.length} stored)`);
   }
 }
 
@@ -1929,6 +2066,7 @@ export function saveChannelSummary(channelId, summary) {
       updated_at = excluded.updated_at
   `);
   stmt.run(channelId, summary, Date.now());
+  markTableDirtyLazy('channel_summaries');
 }
 
 export function getLastKeyPromptTime(userId) {
@@ -1944,6 +2082,7 @@ export function markKeyPromptSent(userId, timestamp = Date.now()) {
     ON CONFLICT(user_id) DO UPDATE SET timestamp = excluded.timestamp
   `);
   stmt.run(userId, timestamp);
+  markTableDirtyLazy('key_prompt_sent');
 }
 
 export function getLastGuildKeyPromptTime(guildId) {
@@ -1959,6 +2098,7 @@ export function markGuildKeyPromptSent(guildId, timestamp = Date.now()) {
     ON CONFLICT(guild_id) DO UPDATE SET timestamp = excluded.timestamp
   `);
   stmt.run(guildId, timestamp);
+  markTableDirtyLazy('guild_key_prompt_sent');
 }
 
 
@@ -1988,6 +2128,7 @@ export function addContributedKey(ownerId, ownerUsername, apiKey, provider = 'gr
     VALUES (?, ?, ?, ?, ?, ?, 0, ?)
   `);
   insertStmt.run(keyId, ownerId, ownerUsername, encryptedKey, provider, 'ACTIVE', Date.now());
+  markTableDirtyLazy('contributed_keys');
   clearKeysCache();
   return keyId;
 }
@@ -2076,6 +2217,7 @@ export function updateKeyStatus(keyId, userId, newStatus) {
   `);
   const result = stmt.run(newStatus, keyId, userId);
   if (result.changes > 0) {
+    markTableDirtyLazy('contributed_keys');
     clearKeysCache();
   }
   return result.changes > 0;
@@ -2088,6 +2230,7 @@ export function disableKeyAutomatically(keyId) {
     WHERE key_id = ?
   `);
   stmt.run(keyId);
+  markTableDirtyLazy('contributed_keys');
   clearKeysCache();
 }
 
@@ -2098,6 +2241,7 @@ export function deleteKey(keyId, userId) {
   `);
   const result = stmt.run(keyId, userId);
   if (result.changes > 0) {
+    markTableDirtyLazy('contributed_keys');
     clearKeysCache();
   }
   return result.changes > 0;
@@ -2110,6 +2254,7 @@ export function incrementKeyUsage(keyId) {
     WHERE key_id = ?
   `);
   stmt.run(keyId);
+  markTableDirtyLazy('contributed_keys');
 }
 
 export function incrementRequestsServed() {
@@ -2125,6 +2270,7 @@ export function incrementRequestsServed() {
     WHERE stat_key = 'total_requests_served'
   `);
   stmt.run();
+  markTableDirtyLazy('system_stats');
 }
 
 export function getRequestsServedCount() {
@@ -2160,6 +2306,7 @@ export function incrementDailyModelUsage(model) {
   } catch (err) {
     console.error("⚠️ [Daily Stats Pruning Error]:", err.message);
   }
+  markTableDirtyLazy('system_stats');
 }
 
 export function getDailyModelUsage(model) {
@@ -2188,6 +2335,7 @@ export function incrementKeyTokens(keyId, tokens) {
     WHERE key_id = ?
   `);
   stmt.run(tokens, keyId);
+  markTableDirtyLazy('contributed_keys');
 }
 
 export function getModelPerformanceScores(category) {
@@ -2201,6 +2349,7 @@ export function getModelPerformanceScores(category) {
 
 export function updateModelScore(modelName, category, delta) {
   const deltaPercent = delta * 100;
+  const initialScore = Math.max(10.0, Math.min(100.0, 80.0 + deltaPercent));
   const upsertStmt = db.prepare(`
     INSERT INTO model_performance (model_name, category, score, requests_served)
     VALUES (?, ?, ?, 1)
@@ -2208,7 +2357,8 @@ export function updateModelScore(modelName, category, delta) {
       score = MAX(10.0, MIN(100.0, score + ?)),
       requests_served = requests_served + 1
   `);
-  upsertStmt.run(modelName, category, 80.0 + deltaPercent, deltaPercent);
+  upsertStmt.run(modelName, category, initialScore, deltaPercent);
+  markTableDirtyLazy('model_performance');
 }
 
 export function getModelSkills(modelName) {
@@ -2230,6 +2380,7 @@ export function decayModelPerformanceScores() {
       SET score = MAX(10.0, MIN(100.0, score + (80.0 - score) * 0.05))
     `);
     const result = stmt.run();
+    if (result.changes > 0) markTableDirtyLazy('model_performance');
     console.log(`📉 [Model Decay] Successfully decayed model scores. Rows affected: ${result.changes}`);
     return result.changes;
   } catch (err) {
@@ -2349,6 +2500,13 @@ export async function closeDb() {
   }
 }
 
+export function closeMemoryDbForFileReplace() {
+  try {
+    clearStmtCache(rawDb);
+    rawDb.close();
+  } catch {}
+}
+
 export function reopenMemoryDb() {
 
 
@@ -2431,10 +2589,22 @@ export function checkpointMemoryDb() {
 
 
 export const getUserPersonality = (userId) => _getUserPersonality(db, userId);
-export const saveUserPersonality = (userId, data) => _saveUserPersonality(db, userId, data);
+export const saveUserPersonality = (userId, data) => {
+  const result = _saveUserPersonality(db, userId, data);
+  markTableDirtyLazy('user_personality');
+  return result;
+};
 export const getPersonalityTier = _getPersonalityTier;
-export const incrementPersonalityMessageCount = (userId) => _incrementPersonalityMessageCount(db, userId);
-export const applyPersonalityPatch = (userId, patch) => _applyPersonalityPatch(db, userId, patch);
+export const incrementPersonalityMessageCount = (userId) => {
+  const result = _incrementPersonalityMessageCount(db, userId);
+  markTableDirtyLazy('user_personality');
+  return result;
+};
+export const applyPersonalityPatch = (userId, patch) => {
+  const result = _applyPersonalityPatch(db, userId, patch);
+  markTableDirtyLazy('user_personality');
+  return result;
+};
 export const formatPersonalityForPrompt = (userId, ignSeed) => _formatPersonalityForPrompt(db, userId, ignSeed);
 
 
@@ -2458,6 +2628,7 @@ export function saveImageDescription(imageKey, description) {
       created_at = excluded.created_at
   `);
   stmt.run(imageKey, description, Date.now());
+  markTableDirtyLazy('image_descriptions');
 }
 
 export async function addPendingConversation(channelId, userId, username, guildId) {
@@ -2472,6 +2643,7 @@ export async function addPendingConversation(channelId, userId, username, guildI
         VALUES (?, ?, ?, ?, ?)
       `);
       stmt.run(channelId, userId, usernameStr, guildId, Date.now());
+      markTableDirtyLazy('pending_conversations');
       break;
     } catch (e) {
       if (e.message.includes('WalConflict') || e.message.includes('database is locked') || e.code === 'SQLITE_BUSY' || e.message.includes('atomic rename') || e.message.includes('PermissionDenied')) {
@@ -2489,12 +2661,14 @@ export async function addPendingConversation(channelId, userId, username, guildI
   }
 }
 
-export async function removePendingConversation(channelId) {
+/** Pass createdAt to keep the row when someone wrote again in the meantime. */
+export async function removePendingConversation(channelId, createdAt = Date.now()) {
   let retries = 3;
   while (retries > 0) {
     try {
-      const stmt = db.prepare('DELETE FROM pending_conversations WHERE channel_id = ?');
-      stmt.run(channelId);
+      const stmt = db.prepare('DELETE FROM pending_conversations WHERE channel_id = ? AND created_at <= ?');
+      stmt.run(channelId, createdAt);
+      markTableDirtyLazy('pending_conversations');
       break;
     } catch (e) {
       if (e.message.includes('WalConflict') || e.message.includes('database is locked') || e.code === 'SQLITE_BUSY' || e.message.includes('atomic rename') || e.message.includes('PermissionDenied')) {
@@ -2528,7 +2702,7 @@ export function getAllPendingConversations() {
 
 export function getExpiredPendingConversations(maxAgeMs) {
   const cutoff = Date.now() - maxAgeMs;
-  const stmt = db.prepare('SELECT channel_id, user_id, username, guild_id FROM pending_conversations WHERE created_at <= ?');
+  const stmt = db.prepare('SELECT channel_id, user_id, username, guild_id, created_at FROM pending_conversations WHERE created_at <= ?');
   const rows = stmt.all(cutoff);
   return rows.map(r => {
     let parsedUsername = r.username;

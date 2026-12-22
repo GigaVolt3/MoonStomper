@@ -353,10 +353,13 @@ assert(r.status === 200 && r.data.generated.length === 1, 8, JSON.stringify(r.da
   dlNow = await (await fetch(base + '/activity/deadline', { headers: asAdmin() })).json();
   assert(dlNow.scheduleId === s3.id && new Date(dlNow.closesAt).getTime() > Date.now()
     && new Date(dlNow.closesAt).getUTCDay() === todayDow && dlNow.closesAt.endsWith('T00:00:00.000Z'), 49, JSON.stringify(dlNow));
+  // Later steps test default upload windows; stop the closed-deadline schedule.
+  R.setScheduleEnabled(s3.id, G, false, 'admin1', 'admin');
 }
 
 // Client-extracted report: wrong hash rejected, correct hash accepted + server-recomputed verification.
-const imgBytes = Buffer.from('fake-but-consistent-image-bytes');
+const sharp = (await import('sharp')).default;
+const imgBytes = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#888888' } }).png().toBuffer();
 const goodHash = crypto.createHash('sha256').update(imgBytes).digest('hex');
 const mkForm = (hash, withIdentity = true) => {
   const fd = new FormData();

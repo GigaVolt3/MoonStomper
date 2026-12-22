@@ -42,7 +42,7 @@ export const DEFAULT_NOTIFICATION_SETTINGS = {
   },
   smartRules: {
     dnd: false,
-    quietHours: { enabled: false, start: '22:00', end: '08:00' },
+    quietHours: { enabled: false, start: '22:00', end: '08:00', timeZone: '', utcOffsetMinutes: null },
     muteActiveChannel: true,
 
     suppressWhenDiscordActive: true,
@@ -100,6 +100,29 @@ export const DEFAULT_JOINING_POLICY = 'request_to_join';
 
 
 
+
+const HH_MM = /^([01]?\d|2[0-3]):[0-5]\d$/;
+
+export function isValidHHMM(value) {
+  return typeof value === 'string' && HH_MM.test(value.trim());
+}
+
+// Returns an error string, or null when quiet-hours settings are usable.
+// Malformed times would otherwise silently never trigger.
+export function validateQuietHours(q) {
+  if (!q || typeof q !== 'object') return null;
+  if (q.start !== undefined && !isValidHHMM(q.start)) return 'quietHours.start must be HH:MM';
+  if (q.end !== undefined && !isValidHHMM(q.end)) return 'quietHours.end must be HH:MM';
+  if (q.timeZone) {
+    try { Intl.DateTimeFormat(undefined, { timeZone: String(q.timeZone) }); }
+    catch { return 'quietHours.timeZone is not a valid IANA time zone'; }
+  }
+  if (q.utcOffsetMinutes != null) {
+    const n = Number(q.utcOffsetMinutes);
+    if (!Number.isFinite(n) || Math.abs(n) > 14 * 60) return 'quietHours.utcOffsetMinutes is out of range';
+  }
+  return null;
+}
 
 export function normalizeSettingsInput(input) {
   if (!input || typeof input !== 'object') return {};

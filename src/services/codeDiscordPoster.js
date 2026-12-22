@@ -7,6 +7,7 @@ import { isCodesEnabled } from './codeSyncService.js';
 import { CODE_USED_BUTTON_PREFIX } from './codeUsageService.js';
 import { dashboardUrl } from '../utils/dashboardLinks.js';
 import { isBotActive } from '../utils/syncManager.js';
+import { pooledMap } from '../utils/bounded.js';
 
 export const MAX_FIELDS_PER_EMBED = 10;
 export const MAX_FOLLOWUP_MESSAGES = 3;
@@ -173,45 +174,72 @@ function codeButtonIdsFromMessage(message) {
 /**
  * Best effort: attach code buttons to messages posted before buttons existed.
  */
-export async function ensurePostedCodeComponents({ client, db = memoryDb } = {}) {
-  if (!client || client.isDummy) return { updated: 0, failed: 0 };
+export const ENSURE_COMPONENTS_DEFAULT_LIMIT = 200;
+export const ENSURE_COMPONENTS_DEFAULT_TIMEOUT_MS = 30000;
 
+export async function ensurePostedCodeComponents({
+  client,
+  db = memoryDb,
+  limit = ENSURE_COMPONENTS_DEFAULT_LIMIT,
+  timeoutMs = ENSURE_COMPONENTS_DEFAULT_TIMEOUT_MS,
+  concurrency = 3,
+  nowFn = Date.now,
+} = {}) {
+  if (!client || client.isDummy) return { updated: 0, failed: 0, processed: 0, truncated: false };
+
+  const maxRows = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : ENSURE_COMPONENTS_DEFAULT_LIMIT;
   const rows = db.prepare(`
     SELECT p.guild_id, p.message_id, b.channel_id
     FROM posted_codes p JOIN guild_code_channels b ON b.guild_id = p.guild_id
     WHERE p.message_id IS NOT NULL AND b.enabled = 1
     GROUP BY p.guild_id, p.message_id
-  `).all();
+    LIMIT ?
+  `).all(maxRows);
   const selectCodes = db.prepare(
     'SELECT code FROM posted_codes WHERE guild_id = ? AND message_id = ? ORDER BY rowid'
   );
 
+  const deadline = timeoutMs > 0 ? nowFn() + timeoutMs : Infinity;
+  const channelCache = new Map();
+  const fetchChannel = async (channelId) => {
+    if (!channelCache.has(channelId)) channelCache.set(channelId, await client.channels.fetch(channelId));
+    return channelCache.get(channelId);
+  };
+
   let updated = 0;
   let failed = 0;
-  for (const row of rows) {
+  let processed = 0;
+  let truncated = rows.length >= maxRows;
+  const results = await pooledMap(rows, async (row) => {
+    if (nowFn() > deadline) {
+      truncated = true;
+      return 'skipped';
+    }
+    processed++;
     try {
       const codes = selectCodes.all(row.guild_id, row.message_id).map((r) => r.code).filter(Boolean);
-      if (codes.length === 0) continue;
+      if (codes.length === 0) return 'ok';
       const expectedIds = codes.map((code) => `${CODE_USED_BUTTON_PREFIX}${code}`);
-      const channel = await client.channels.fetch(row.channel_id);
+      const channel = await fetchChannel(row.channel_id);
       const message = await channel?.messages?.fetch(row.message_id);
-      if (!message) {
-        failed++;
-        continue;
-      }
+      if (!message) return 'failed';
       const currentIds = codeButtonIdsFromMessage(message);
       if (currentIds.length === expectedIds.length && expectedIds.every((id) => currentIds.includes(id))) {
-        continue;
+        return 'ok';
       }
       await message.edit({ components: buildCodeComponents(codes.map((code) => ({ code }))) });
-      updated++;
+      return 'updated';
     } catch (err) {
-      failed++;
       console.warn('[CodePoster] Could not add code buttons to an existing post:', err?.message || err);
+      return 'failed';
     }
+  }, concurrency);
+  for (const r of results) {
+    if (r === 'updated') updated++;
+    else if (r === 'failed') failed++;
   }
 
-  return { updated, failed };
+  return { updated, failed, processed, truncated };
 }
 
 async function disableGoneGuildChannel({ db, client, binding, markDirty }) {
@@ -371,7 +399,13 @@ export function registerCodeDiscordListener(client, opts = {}) {
     if (_boundExpired) _boundBus.off?.(Events.CODES_EXPIRED, _boundExpired);
   }
   _boundBus = bus;
-  _boundHandler = async (payload) => {
+  // One batch after another: two at once would both see a code as not posted yet.
+  let lastBatch = Promise.resolve();
+  _boundHandler = (payload) => {
+    lastBatch = lastBatch.then(() => postBatch(payload));
+    return lastBatch;
+  };
+  const postBatch = async (payload) => {
     try {
       await postNewCodesToGuilds({
         client,

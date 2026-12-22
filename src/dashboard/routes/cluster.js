@@ -122,7 +122,7 @@ export function registerClusterRoutes(app, ctx) {
 
   app.get('/api/cluster/db-snapshot', async (req, res) => {
     try {
-      const { getClusterSecret, createLocalDbGzipBuffer } = await import('../../database/p2pSync.js');
+      const { getClusterSecret, streamLocalDbGzip } = await import('../../database/p2pSync.js');
       const authHeader = req.headers['x-cluster-secret'] || req.headers.authorization?.replace(/^Bearer\s+/i, '');
       const expectedSecret = getClusterSecret();
 
@@ -146,11 +146,19 @@ export function registerClusterRoutes(app, ctx) {
         return res.status(404).json({ error: 'Local database not initialized' });
       }
 
-      const gzipBuffer = await createLocalDbGzipBuffer(dbPath);
       res.setHeader('Content-Type', 'application/gzip');
       res.setHeader('Content-Disposition', 'attachment; filename="memory.db.gz"');
-      res.setHeader('X-Cluster-Snapshot-Size', String(gzipBuffer.length));
-      res.send(gzipBuffer);
+      try {
+        await streamLocalDbGzip(dbPath, res);
+      } catch (streamErr) {
+        if (streamErr?.code === 'SNAPSHOT_IN_FLIGHT') {
+          if (!res.headersSent) return res.status(503).json({ error: 'Cluster database snapshot already in progress' });
+          return;
+        }
+        console.error('[Cluster] Failed to stream DB snapshot:', streamErr.message);
+        if (!res.headersSent) return denyInternal(res, 500, 'Failed to create DB snapshot', streamErr);
+        res.destroy?.();
+      }
     } catch (err) {
       console.error('[Cluster] Failed to create DB snapshot:', err.message);
       denyInternal(res, 500, 'Failed to create DB snapshot', err);

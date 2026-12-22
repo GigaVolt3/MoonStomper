@@ -60,6 +60,10 @@ class VoiceSignalingClient {
 
   String? _peerId;
   int _since = 0;
+  // Ids actually delivered. SSE and inbox polling race each other, so a
+  // high-water mark alone drops lower ids that arrive second; dedupe by set
+  // and poll with a lookback window instead of the max id seen.
+  final Set<int> _seenSignalIds = <int>{};
   Timer? _inboxTimer;
   StreamSubscription<String>? _sseSub;
   bool _stopped = true;
@@ -107,6 +111,7 @@ class VoiceSignalingClient {
     }
     _peerId = res['peerId'].toString();
     _since = 0;
+    _seenSignalIds.clear();
     _applyRoster(res['peers'], res['tree']);
     _setStatus(VoiceLinkStatus.live);
     _startSse();
@@ -187,7 +192,7 @@ class VoiceSignalingClient {
     _inboxInFlight = true;
     try {
       final dynamic res = await api.get(
-        '/api/beta/voice/$room/inbox?peerId=${Uri.encodeComponent(id)}&since=$_since',
+        '/api/beta/voice/$room/inbox?peerId=${Uri.encodeComponent(id)}&since=${_pollSince()}',
       );
 
 
@@ -218,6 +223,8 @@ class VoiceSignalingClient {
     onRoster?.call(parsed, parsedTree);
   }
 
+  int _pollSince() => _since > 100 ? _since - 100 : 0;
+
   void _deliverSignal(dynamic raw) {
     final List<VoiceSignal> signals = raw is VoiceSignal
         ? <VoiceSignal>[raw]
@@ -227,8 +234,14 @@ class VoiceSignalingClient {
     for (final VoiceSignal s in signals) {
       onDebug?.call('signal intake #${s.id} ${s.type} since=$_since '
           'to=${s.to} self=$_peerId');
-      if (s.id > 0 && s.id <= _since) continue;
-      if (s.id > 0) _since = s.id;
+      if (s.id > 0 && _seenSignalIds.contains(s.id)) continue;
+      if (s.id > 0) {
+        _seenSignalIds.add(s.id);
+        while (_seenSignalIds.length > 1000) {
+          _seenSignalIds.remove(_seenSignalIds.first);
+        }
+        if (s.id > _since) _since = s.id;
+      }
       onDebug?.call('signal #${s.id} ${s.type} from=${s.from} '
           'to=${s.to} self=$_peerId since=$_since');
       if (_peerId != null && s.from == _peerId) continue;

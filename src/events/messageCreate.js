@@ -29,6 +29,8 @@ import { getOrAnalyzeImage, getAPIKeysPool, runChatWorker, generateImageBuffer, 
 import { eventBus, Events } from '../services/eventBus.js';
 import { recordMessageActivity } from '../services/discordPresence.js';
 import { getBotOwnerId } from '../utils/constants.js';
+import { mentionsBotKeyword, parseSilenceCommand } from '../utils/messageClassifier.js';
+import { MODEL_TEXT_MENTIONS } from '../utils/discordUtils.js';
 
 
 const lastBotReplies = new LRUCache({ max: 1000, ttl: 5 * 60 * 1000 });
@@ -90,6 +92,18 @@ function enqueueChannelMessage(channelId, task) {
 }
 
 
+function rememberInChannel(channelId, author, content) {
+  const buffer = channelRollingBuffer.get(channelId) || [];
+  buffer.push({ author, content });
+  if (buffer.length > 6) buffer.shift();
+  channelRollingBuffer.set(channelId, buffer);
+}
+
+function hasMedia(message) {
+  return Array.from(message.attachments?.values?.() || []).some(att =>
+    /^(?:audio|image)\//.test(att.contentType || '') || /\.(?:ogg|mp3|wav|m4a)$/i.test(att.name || ''));
+}
+
 async function processMessageAttachments(msg) {
   try {
     const imageAttachments = msg.attachments ? Array.from(msg.attachments.values()).filter(att => att.contentType?.startsWith('image/')) : [];
@@ -97,7 +111,7 @@ async function processMessageAttachments(msg) {
 
     const descriptions = [];
     for (const att of imageAttachments) {
-      const desc = await getOrAnalyzeImage(att);
+      const desc = await getOrAnalyzeImage(att, msg.guild?.id || msg.guildId || null);
       if (desc) {
         descriptions.push(`[Attached Image: ${desc}]`);
       } else {
@@ -112,7 +126,14 @@ async function processMessageAttachments(msg) {
 }
 
 
-async function extractMessageText(m, client) {
+// `describeImages: false` is for channel history: running OCR and a model over
+// every old screenshot would cost up to 30 calls for one "hi".
+function canManageServer(message) {
+  if (message.author.id === getBotOwnerId()) return true;
+  return Boolean(message.member?.permissions?.has?.('ManageGuild'));
+}
+
+async function extractMessageText(m, client, { describeImages = true } = {}) {
   if (!m) return "";
   let content = m.content || "";
 
@@ -124,7 +145,7 @@ async function extractMessageText(m, client) {
 
   const hasImg = m.attachments && Array.from(m.attachments.values()).some(att => att.contentType?.startsWith('image/'));
   if (hasImg) {
-    const imgNote = await processMessageAttachments(m);
+    const imgNote = describeImages ? await processMessageAttachments(m) : '';
     if (imgNote) {
       content = content ? `${content}\n${imgNote}` : imgNote;
     } else {
@@ -168,6 +189,25 @@ async function extractMessageText(m, client) {
 
 
 
+// A user-typed profile-lookup tag must never reach the model as an
+// instruction; ownership is still enforced again in groqChat.
+export function stripProfileLookupTags(text) {
+  return String(text ?? '').replace(/\[(?:READ_FILE|READ_PROFILE):[^\]]*\]/gi, '');
+}
+
+function consumeFollowUp(channelId) {
+  if (!activeFollowUpTrack.has(channelId)) return;
+  const remaining = activeFollowUpTrack.get(channelId);
+  const updatedRemaining = remaining - 1;
+  if (updatedRemaining <= 0) {
+    activeFollowUpTrack.delete(channelId);
+    console.log(`💬 [Follow-Up Track] Active follow-up expired for channel ${channelId}`);
+  } else {
+    activeFollowUpTrack.set(channelId, updatedRemaining);
+    console.log(`💬 [Follow-Up Track] Channel ${channelId} has ${updatedRemaining} follow-up chats remaining.`);
+  }
+}
+
 export async function handleMessageCreate(client, message) {
 
 
@@ -209,14 +249,9 @@ export async function handleMessageCreate(client, message) {
 
 
   const channelId = message.channel.id;
-  if (!channelRollingBuffer.has(channelId)) {
-    channelRollingBuffer.set(channelId, []);
-  }
-  const buffer = channelRollingBuffer.get(channelId);
-  buffer.push({ author: message.author.username, content: message.content });
-  if (buffer.length > 5) {
-    buffer.shift();
-  }
+  // The queue below may run this message later, after newer ones arrived.
+  const recentMessages = [...(channelRollingBuffer.get(channelId) || [])];
+  rememberInChannel(channelId, message.author.username, message.content);
 
 
   const isDm = !message.guild;
@@ -247,7 +282,9 @@ export async function handleMessageCreate(client, message) {
   const pendingList = getAllPendingConversations();
   const existingConvo = pendingList.find(c => c.channel_id === channelId);
   if (existingConvo) {
-    addPendingConversation(channelId, userId, existingConvo.username, existingConvo.guild_id);
+    // Restart the quiet timer but keep whose conversation it is. Swapping in
+    // the latest speaker's id stored one person's facts on another's record.
+    addPendingConversation(channelId, existingConvo.user_id, existingConvo.username, existingConvo.guild_id);
   }
 
 
@@ -276,7 +313,7 @@ export async function handleMessageCreate(client, message) {
     const isDm = !message.guild;
     const username = message.author.username;
 
-    const totalKeys = getAPIKeysPool().length;
+    const totalKeys = getAPIKeysPool(message.guild?.id || null).length;
 
 
     const isMentionedOrReply = await isBotMentioned(message, client);
@@ -295,28 +332,10 @@ export async function handleMessageCreate(client, message) {
     }
 
 
-    const BOT_KEYWORDS = ['clanker', 'moonstep', 'bot', 'moonstomper', 'stomper', 'robot', 'npc', 'machine', 'ai', 'assistant'];
-    const contentLower = message.content.toLowerCase();
-    const hasKeyword = BOT_KEYWORDS.some(kw => contentLower.includes(kw));
+    const hasKeyword = mentionsBotKeyword(message.content);
+    const silenceCommand = parseSilenceCommand(message.content, { direct: isDm || isMentionedOrReply });
 
-
-    const SILENCE_PHRASES = [
-      'no need to reply',
-      'stop replying',
-      'dont reply',
-      "don't reply",
-      'shut up',
-      'be quiet',
-      'stop talking',
-      'go silent',
-      'silence'
-    ];
-    const isBotAddressed = isDm || isMentionedOrReply || hasKeyword;
-
-
-    const UNSILENCE_PHRASES = ['unmute', 'speak', 'talk', 'unsilence', 'you can reply', 'can reply'];
-    const wantsUnsilence = (isMentioned || isDm) && UNSILENCE_PHRASES.some(phrase => contentLower.includes(phrase));
-    if (wantsUnsilence && isSilenced) {
+    if (silenceCommand === 'unsilence' && isSilenced && (isMentionedOrReply || isDm)) {
       channelSilenceEnd.delete(channelId);
       console.log(`🔊 [Silence Mode] Channel ${channelId} has been unsilenced.`);
       await message.reply("🗣️ **Understood.** I am ready to speak and reply normally again!").catch(() => null);
@@ -324,8 +343,7 @@ export async function handleMessageCreate(client, message) {
     }
 
 
-    const wantsSilence = isBotAddressed && SILENCE_PHRASES.some(phrase => contentLower.includes(phrase));
-    if (wantsSilence) {
+    if (silenceCommand === 'silence') {
 
       channelSilenceEnd.set(channelId, Date.now() + 10 * 60 * 1000);
       console.log(`🔇 [Silence Mode] Activated silence for 10 minutes in channel ${channelId}`);
@@ -334,19 +352,9 @@ export async function handleMessageCreate(client, message) {
     }
 
 
-    let isFollowUpMessage = false;
-    if (activeFollowUpTrack.has(channelId)) {
-      isFollowUpMessage = true;
-      const remaining = activeFollowUpTrack.get(channelId);
-      const updatedRemaining = remaining - 1;
-      if (updatedRemaining <= 0) {
-        activeFollowUpTrack.delete(channelId);
-        console.log(`💬 [Follow-Up Track] Active follow-up expired for channel ${channelId}`);
-      } else {
-        activeFollowUpTrack.set(channelId, updatedRemaining);
-        console.log(`💬 [Follow-Up Track] Channel ${channelId} has ${updatedRemaining} follow-up chats remaining.`);
-      }
-    }
+    // Only flag the follow-up here. The counter is spent below, once the message
+    // is really looked at: a message skipped for too few keys costs nothing.
+    const isFollowUpMessage = activeFollowUpTrack.has(channelId);
 
     const shouldProcess = isDm || isMentionedOrReply || hasKeyword || isFollowUpMessage;
 
@@ -368,15 +376,16 @@ export async function handleMessageCreate(client, message) {
 
 
 
-        if (!isDirectTriggerEarly) {
-          const keysPool = getAPIKeysPool();
-          if (keysPool.length > 0) {
-            const buffer = channelRollingBuffer.get(channelId) || [];
-            const recent = buffer.slice(0, -1);
+        // Spent before the judge decides. Otherwise a channel full of messages for
+        // other people would keep the window open and pay for a check each time.
+        if (isFollowUpMessage) consumeFollowUp(channelId);
 
+        if (!isDirectTriggerEarly) {
+          const keysPool = getAPIKeysPool(message.guild?.id || null);
+          if (keysPool.length > 0) {
             const decision = await judgeMessageTrigger(
               { author: message.author.username, content: message.content },
-              recent,
+              recentMessages,
               keysPool
             );
 
@@ -398,7 +407,7 @@ export async function handleMessageCreate(client, message) {
           cleanContent = "hello";
         }
 
-        if (!cleanContent) return;
+        if (!cleanContent && !hasMedia(message)) return;
 
 
         let replyContext = "";
@@ -408,7 +417,7 @@ export async function handleMessageCreate(client, message) {
             if (referencedMsg) {
               let refContent = await extractMessageText(referencedMsg, client);
               const refDispName = referencedMsg.member?.displayName || referencedMsg.author.displayName || referencedMsg.author.globalName || referencedMsg.author.username;
-              replyContext = `[Replying to ${refDispName} (@${referencedMsg.author.username})'s message: "${refContent || ''}"]\n`;
+              replyContext = `[Replying to ${refDispName} (@${referencedMsg.author.username})'s message: "${stripProfileLookupTags(refContent || '')}"]\n`;
             }
           } catch (refErr) {
             console.warn('⚠️ [Reply Context] Failed to fetch referenced message:', refErr.message);
@@ -457,7 +466,8 @@ export async function handleMessageCreate(client, message) {
             if (consecutiveMessages.length > 0) {
               const { pooledMap: _pm1 } = await import('../utils/bounded.js');
               const combinedParts = await _pm1(consecutiveMessages, async m => {
-                return await extractMessageText(m, client);
+                // History stays text-only: never OCR older screenshots here.
+                return await extractMessageText(m, client, { describeImages: false });
               }, 3);
 
               const filteredParts = combinedParts.filter(Boolean);
@@ -472,7 +482,7 @@ export async function handleMessageCreate(client, message) {
             const { pooledMap: _pm2 } = await import('../utils/bounded.js');
             history = await _pm2(historyMsgs, async m => {
               const role = m.author.id === client.user.id ? 'assistant' : 'user';
-              let cleanMsgContent = await extractMessageText(m, client);
+              let cleanMsgContent = await extractMessageText(m, client, { describeImages: false });
               const dispName = m.member?.displayName || m.author.displayName || m.author.globalName || m.author.username;
               return {
                 role: role,
@@ -480,13 +490,13 @@ export async function handleMessageCreate(client, message) {
                 user_id: m.author.id,
                 username: m.author.username,
                 displayName: dispName,
-                content: cleanMsgContent || ''
+                content: stripProfileLookupTags(cleanMsgContent || '')
               };
             }, 3);
           }
         } catch (historyErr) {
           console.warn('⚠️ [History Fetch] Failed to fetch channel messages from Discord API, falling back to database:', historyErr.message);
-          history = getRecentHistory(channelId, 10);
+          history = getRecentHistory(channelId, 10).map(h => ({ ...h, content: stripProfileLookupTags(h.content || '') }));
         }
 
 
@@ -529,7 +539,7 @@ export async function handleMessageCreate(client, message) {
           try {
             console.log(`🎙️ [Audio] Transcribing voice/audio attachment: ${audioAttachment.name}`);
             await message.channel.sendTyping().catch(() => null);
-            const transcription = await transcribeAudio(audioAttachment.url, audioAttachment.contentType || 'audio/ogg');
+            const transcription = await transcribeAudio(audioAttachment.url, audioAttachment.contentType || 'audio/ogg', message.guild?.id || null);
 
             if (transcription === null) {
               const blockedMsg = "👂 *A strange silence fills my ears... My listening arts are sealed at the moment. Enable the audio model in your Groq project settings to restore them!*";
@@ -548,6 +558,10 @@ export async function handleMessageCreate(client, message) {
               cleanContent = cleanContent && cleanContent !== "hello"
                 ? `${cleanContent} (Spoken Voice Note: "${transcribedText}")`
                 : transcribedText;
+            } else if (!cleanContent) {
+              const silentMsg = "👂 *I could not make out any words in that voice note.*";
+              await (statusMsg ? statusMsg.edit(silentMsg) : message.reply(silentMsg)).catch(() => null);
+              return;
             }
           } catch (audioErr) {
             console.error('❌ [Audio Error] Failed to transcribe audio:', audioErr.message);
@@ -577,7 +591,7 @@ export async function handleMessageCreate(client, message) {
 
 
         if (cleanContent) {
-          cleanContent = cleanContent.replace(/\[READ_FILE:\s*[^\]]+\s*\]/gi, '').trim();
+          cleanContent = stripProfileLookupTags(cleanContent).trim();
         }
 
 
@@ -603,7 +617,9 @@ export async function handleMessageCreate(client, message) {
           true,
           isFollowUpMessage && !isDirectTrigger,
           message.guild?.id || 'DM',
-          lastBotReply
+          lastBotReply,
+          false,
+          { canManageServerFacts: canManageServer(message) }
         );
 
         const replyText = botResponse.text;
@@ -635,16 +651,16 @@ export async function handleMessageCreate(client, message) {
         const replyChunks = splitDiscordMessage(replyText);
         let replyMsg;
         if (statusMsg) {
-          replyMsg = await statusMsg.edit({ content: replyChunks[0], components: [row] }).catch(() => null);
+          replyMsg = await statusMsg.edit({ content: replyChunks[0], components: [row], allowedMentions: MODEL_TEXT_MENTIONS }).catch(() => null);
         } else {
           if (isDm) {
-            replyMsg = await message.channel.send({ content: replyChunks[0], components: [row] }).catch(() => null);
+            replyMsg = await message.channel.send({ content: replyChunks[0], components: [row], allowedMentions: MODEL_TEXT_MENTIONS }).catch(() => null);
           } else {
-            replyMsg = await message.reply({ content: replyChunks[0], components: [row] }).catch(() => null);
+            replyMsg = await message.reply({ content: replyChunks[0], components: [row], allowedMentions: MODEL_TEXT_MENTIONS }).catch(() => null);
           }
         }
         for (let i = 1; i < replyChunks.length && replyMsg; i++) {
-          await message.channel.send({ content: replyChunks[i] }).catch(() => null);
+          await message.channel.send({ content: replyChunks[i], allowedMentions: MODEL_TEXT_MENTIONS }).catch(() => null);
         }
 
         if (replyMsg) {
@@ -655,6 +671,7 @@ export async function handleMessageCreate(client, message) {
 
 
           lastBotReplies.set(userId, { text: replyText, timestamp: Date.now() });
+          rememberInChannel(channelId, 'MoonStomper', replyText);
 
 
           try {
@@ -688,7 +705,8 @@ export async function handleMessageCreate(client, message) {
                     entityName: 'Where Winds Meet Gear',
                     fieldName: parts[0]?.trim() || 'Stat',
                     observedValue: parts[1]?.trim() || f.trim(),
-                    confidence: 0.94,
+                    // Read by an AI from a picture: needs a second person to agree.
+                    confidence: 0.8,
                     rawReason: `Extracted from screenshot uploaded by @${username}`
                   };
                 });
@@ -725,9 +743,9 @@ export async function handleMessageCreate(client, message) {
                   const followUpText = `🎨 *A vision of:* **"${imagePrompt.slice(0, 150)}${imagePrompt.length > 150 ? '...' : ''}"**`;
 
                   if (replyMsg) {
-                    await replyMsg.reply({ content: followUpText, files: [attachment] }).catch(() => null);
+                    await replyMsg.reply({ content: followUpText, files: [attachment], allowedMentions: MODEL_TEXT_MENTIONS }).catch(() => null);
                   } else {
-                    await message.reply({ content: followUpText, files: [attachment] }).catch(() => null);
+                    await message.reply({ content: followUpText, files: [attachment], allowedMentions: MODEL_TEXT_MENTIONS }).catch(() => null);
                   }
                   console.log(`🎨 [Image Gen] Image successfully generated and sent.`);
                 } else {

@@ -2,41 +2,15 @@
 
 
 
-
-
-
-
-
-
-
-
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 
-const args = process.argv.slice(2);
-let bumpType = 'patch';
-let scope = 'pc';
-
-for (const arg of args) {
-  if (arg.startsWith('--scope=')) {
-    scope = arg.split('=')[1];
-  } else if (arg === '--pc') {
-    scope = 'pc';
-  } else if (arg === '--mobile') {
-    scope = 'mobile';
-  } else if (arg === '--all') {
-    scope = 'all';
-  } else if (!arg.startsWith('--')) {
-    bumpType = arg;
-  }
-}
-
-function bumpSemver(version, type = 'patch') {
+export function bumpSemver(version, type = 'patch') {
   if (/^\d+\.\d+\.\d+/.test(type)) {
     return type.replace(/^v/, '');
   }
@@ -58,102 +32,118 @@ function bumpSemver(version, type = 'patch') {
   return parts.join('.');
 }
 
-
-const versionJsonPath = path.join(ROOT, 'beta/version.json');
-let versionJson = { pc: '1.0.0', mobile: '0.1.34' };
-try {
-  versionJson = JSON.parse(fs.readFileSync(versionJsonPath, 'utf8'));
-} catch {
-  console.warn('[Version] Could not read beta/version.json, using defaults.');
+// The Windows and Android apps are built from the same app_version.dart, and the
+// Windows app compares it with the newest PC release. Different versions would
+// make one of them ask for the same update forever, so both always move together.
+export function planVersionBump({ oldPcVersion, oldMobileVersion, currentBuildNumber = 1, bumpType = 'patch' } = {}) {
+  const parts = (v) => String(v || '0.0.0').split('.').map(Number);
+  const [a, b] = [parts(oldPcVersion), parts(oldMobileVersion)];
+  const diff = [0, 1, 2].map((i) => a[i] - b[i]).find((d) => d !== 0) || 0;
+  const newVersion = bumpSemver(diff >= 0 ? oldPcVersion : oldMobileVersion, bumpType);
+  return { newPcVersion: newVersion, newMobileVersion: newVersion, newBuildNumber: currentBuildNumber + 1 };
 }
 
-const packageJsonPath = path.join(ROOT, 'package.json');
-let packageJson = { version: '1.0.0' };
-try {
-  packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
-} catch {
-  console.warn('[Version] Could not read package.json, using defaults.');
+// --pc, --mobile, --all and --scope= are still accepted; they all mean both apps.
+function parseArgs(argv) {
+  return { bumpType: argv.find((arg) => !arg.startsWith('--')) || 'patch' };
 }
 
-const pubspecPath = path.join(ROOT, 'moonstomper_app/pubspec.yaml');
-let pubspecContent = '';
-let currentBuildNumber = 1;
-try {
-  pubspecContent = fs.readFileSync(pubspecPath, 'utf8');
-  const match = pubspecContent.match(/version:\s*([0-9.]+)\+(\d+)/);
-  if (match) {
-    currentBuildNumber = parseInt(match[2], 10) || 1;
+function main() {
+  const { bumpType } = parseArgs(process.argv.slice(2));
+
+  const versionJsonPath = path.join(ROOT, 'beta/version.json');
+  let versionJson = { pc: '1.0.0', mobile: '0.1.34' };
+  try {
+    versionJson = JSON.parse(fs.readFileSync(versionJsonPath, 'utf8'));
+  } catch {
+    console.warn('[Version] Could not read beta/version.json, using defaults.');
   }
-} catch {
-  console.warn('[Version] Could not read moonstomper_app/pubspec.yaml');
-}
 
+  const packageJsonPath = path.join(ROOT, 'package.json');
+  let packageJson = { version: '1.0.0' };
+  try {
+    packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
+  } catch {
+    console.warn('[Version] Could not read package.json, using defaults.');
+  }
 
-const oldPcVersion = versionJson.pc || packageJson.version || '1.0.0';
-const newPcVersion = (scope === 'mobile') ? oldPcVersion : bumpSemver(oldPcVersion, bumpType);
-const newBuildNumber = currentBuildNumber + 1;
+  const pubspecPath = path.join(ROOT, 'moonstomper_app/pubspec.yaml');
+  let pubspecContent = '';
+  let currentBuildNumber = 1;
+  try {
+    pubspecContent = fs.readFileSync(pubspecPath, 'utf8');
+    const match = pubspecContent.match(/version:\s*([0-9.]+)\+(\d+)/);
+    if (match) {
+      currentBuildNumber = parseInt(match[2], 10) || 1;
+    }
+  } catch {
+    console.warn('[Version] Could not read moonstomper_app/pubspec.yaml');
+  }
 
-if (scope === 'mobile' || scope === 'all') {
-
-
-  versionJson.mobile = bumpSemver(
-    versionJson.mobile || '0.1.34',
+  const oldPcVersion = versionJson.pc || packageJson.version || '1.0.0';
+  const oldMobileVersion = versionJson.mobile || '0.1.34';
+  const { newPcVersion, newMobileVersion, newBuildNumber } = planVersionBump({
+    oldPcVersion,
+    oldMobileVersion,
+    currentBuildNumber,
     bumpType,
-  );
-}
+  });
 
-versionJson.pc = newPcVersion;
-packageJson.version = newPcVersion;
+  versionJson.pc = newPcVersion;
+  versionJson.mobile = newMobileVersion;
+  packageJson.version = newPcVersion;
 
-console.log(`[Version] Incrementing version: ${oldPcVersion} -> ${newPcVersion} (Build #${newBuildNumber})`);
+  console.log(`[Version] Incrementing PC version: ${oldPcVersion} -> ${newPcVersion}; mobile: ${oldMobileVersion} -> ${newMobileVersion} (Build #${currentBuildNumber} -> #${newBuildNumber})`);
 
+  fs.writeFileSync(versionJsonPath, JSON.stringify(versionJson, null, 2) + '\n', 'utf8');
+  console.log(`[Version] Updated ${path.relative(ROOT, versionJsonPath)}: pc="${newPcVersion}", mobile="${newMobileVersion}"`);
 
-fs.writeFileSync(versionJsonPath, JSON.stringify(versionJson, null, 2) + '\n', 'utf8');
-console.log(`[Version] Updated ${path.relative(ROOT, versionJsonPath)}: pc="${newPcVersion}", mobile="${versionJson.mobile}"`);
+  fs.writeFileSync(packageJsonPath, JSON.stringify(packageJson, null, 2) + '\n', 'utf8');
+  console.log(`[Version] Updated ${path.relative(ROOT, packageJsonPath)}: version="${newPcVersion}"`);
 
+  if (pubspecContent) {
+    const updatedPubspec = pubspecContent.replace(/version:\s*[^\r\n]+/, `version: ${newMobileVersion}+${newBuildNumber}`);
+    fs.writeFileSync(pubspecPath, updatedPubspec, 'utf8');
+    console.log(`[Version] Updated ${path.relative(ROOT, pubspecPath)}: version="${newMobileVersion}+${newBuildNumber}"`);
+  }
 
-fs.writeFileSync(packageJsonPath, JSON.stringify(packageJson, null, 2) + '\n', 'utf8');
-console.log(`[Version] Updated ${path.relative(ROOT, packageJsonPath)}: version="${newPcVersion}"`);
-
-
-if (pubspecContent) {
-  const updatedPubspec = pubspecContent.replace(/version:\s*[^\r\n]+/, `version: ${newPcVersion}+${newBuildNumber}`);
-  fs.writeFileSync(pubspecPath, updatedPubspec, 'utf8');
-  console.log(`[Version] Updated ${path.relative(ROOT, pubspecPath)}: version="${newPcVersion}+${newBuildNumber}"`);
-}
-
-
-const appVersionDartPath = path.join(ROOT, 'moonstomper_app/lib/core/constants/app_version.dart');
-const appVersionDartContent = `/// Application version configuration.
+  {
+    const appVersionDartPath = path.join(ROOT, 'moonstomper_app/lib/core/constants/app_version.dart');
+    const appVersionDartContent = `/// Application version configuration.
 /// Single source of truth synchronized with package.json and beta/version.json.
 /// Auto-generated by scripts/bump-version.mjs.
 class AppVersion {
-  static const String version = '${newPcVersion}';
+  static const String version = '${newMobileVersion}';
   static const int buildNumber = ${newBuildNumber};
   static const String displayVersion = 'v$version';
   static const String fullVersion = '$version+$buildNumber';
 }
 `;
-fs.mkdirSync(path.dirname(appVersionDartPath), { recursive: true });
-fs.writeFileSync(appVersionDartPath, appVersionDartContent, 'utf8');
-console.log(`[Version] Generated ${path.relative(ROOT, appVersionDartPath)}`);
+    fs.mkdirSync(path.dirname(appVersionDartPath), { recursive: true });
+    fs.writeFileSync(appVersionDartPath, appVersionDartContent, 'utf8');
+    console.log(`[Version] Generated ${path.relative(ROOT, appVersionDartPath)}`);
 
+    const gradlePath = path.join(ROOT, 'moonstomper_app/android/app/build.gradle.kts');
+    if (fs.existsSync(gradlePath)) {
+      let gradle = fs.readFileSync(gradlePath, 'utf8');
+      gradle = gradle.replace(/versionCode\s*=\s*\d+/, `versionCode = ${newBuildNumber}`);
+      fs.writeFileSync(gradlePath, gradle, 'utf8');
+      console.log(`[Version] Updated ${path.relative(ROOT, gradlePath)}: versionCode=${newBuildNumber}`);
+    }
+  }
 
-const gradlePath = path.join(ROOT, 'moonstomper_app/android/app/build.gradle.kts');
-if (fs.existsSync(gradlePath)) {
-  let gradle = fs.readFileSync(gradlePath, 'utf8');
-  gradle = gradle.replace(/versionCode\s*=\s*\d+/, `versionCode = ${newBuildNumber}`);
-  fs.writeFileSync(gradlePath, gradle, 'utf8');
-  console.log(`[Version] Updated ${path.relative(ROOT, gradlePath)}: versionCode=${newBuildNumber}`);
+  const nsiPath = path.join(ROOT, 'moonstomper_app/installer.nsi');
+  if (fs.existsSync(nsiPath)) {
+    let nsiContent = fs.readFileSync(nsiPath, 'utf8');
+    nsiContent = nsiContent.replace(/!define APPVER "[^"]+"/, `!define APPVER "${newPcVersion}"`);
+    fs.writeFileSync(nsiPath, nsiContent, 'utf8');
+    console.log(`[Version] Updated ${path.relative(ROOT, nsiPath)}: APPVER="${newPcVersion}"`);
+  }
+
+  console.log(`\n[Version] PC version is now ${newPcVersion}; mobile version is now ${newMobileVersion}.`);
 }
 
+const invokedDirectly = process.argv[1]
+  && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 
-const nsiPath = path.join(ROOT, 'moonstomper_app/installer.nsi');
-if (fs.existsSync(nsiPath)) {
-  let nsiContent = fs.readFileSync(nsiPath, 'utf8');
-  nsiContent = nsiContent.replace(/!define APPVER "[^"]+"/, `!define APPVER "${newPcVersion}"`);
-  fs.writeFileSync(nsiPath, nsiContent, 'utf8');
-  console.log(`[Version] Updated ${path.relative(ROOT, nsiPath)}: APPVER="${newPcVersion}"`);
-}
-
-console.log('\n[Version] Version synchronization complete! All components are at ' + newPcVersion);
+if (invokedDirectly) main();

@@ -1,12 +1,13 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import { verifyAuthToken } from '../dashboard/authTokens.js';
-import { appAll } from '../database/appChatDb.js';
+import { appAll, isSessionRevoked, sessionTokenHash } from '../database/appChatDb.js';
 import { ensureAccountForSession, touchAppUserPresence } from './appAccounts.js';
-import { markConversationRead, markDelivered, getConversationDetails } from './messaging.js';
+import { markConversationRead, markDelivered, getMembership } from './messaging.js';
 
 const MAX_CONNECTIONS_PER_USER = 10;
 const IDLE_AFTER_MS = 5 * 60 * 1000;
 const TYPING_THROTTLE_MS = 1500;
+const MAX_TYPING_CHATS = 5;
 
 function parseCookies(header) {
   const out = {};
@@ -75,12 +76,16 @@ export function createMessagingHub({ JWT_SECRET, OWNER_ID } = {}) {
     for (const contact of contacts) emitToUser(contact, payload);
   }
 
+  /** payload may be a function (userId) => event, for events that differ per person. */
   async function emitToConversation(conversationId, payload) {
     const rows = await appAll(
       'SELECT user_id FROM conversation_members WHERE conversation_id = ?',
       [String(conversationId)]
     );
-    for (const row of rows) emitToUser(row.user_id, payload);
+    for (const row of rows) {
+      if (typeof payload !== 'function') emitToUser(row.user_id, payload);
+      else if (connections.has(String(row.user_id))) emitToUser(row.user_id, await payload(String(row.user_id)));
+    }
   }
 
   function touch(userId) {
@@ -104,9 +109,12 @@ export function createMessagingHub({ JWT_SECRET, OWNER_ID } = {}) {
       const now = Date.now();
       const key = `${ws.userId}:${conversationId}`;
       if (ws.typingKeys.get(key) && now - ws.typingKeys.get(key) < TYPING_THROTTLE_MS) return;
+      // The IDs come from the client. Someone types in a few chats at most.
+      for (const [known, at] of ws.typingKeys) if (now - at >= TYPING_THROTTLE_MS) ws.typingKeys.delete(known);
+      if (ws.typingKeys.size >= MAX_TYPING_CHATS) return;
       ws.typingKeys.set(key, now);
 
-      const member = await getConversationDetails(conversationId, ws.userId).catch(() => null);
+      const member = await getMembership(conversationId, ws.userId).catch(() => null);
       if (!member) return;
       const payload = {
         type: 'typing',
@@ -118,7 +126,7 @@ export function createMessagingHub({ JWT_SECRET, OWNER_ID } = {}) {
         },
         isTyping: Boolean(data.isTyping)
       };
-      emitToConversation(conversationId, payload);
+      emitToConversation(conversationId, payload).catch(() => null);
       return;
     }
 
@@ -134,14 +142,43 @@ export function createMessagingHub({ JWT_SECRET, OWNER_ID } = {}) {
     }
 
     if (data.type === 'delivered') {
-      await markDelivered(ws.userId).catch(() => null);
+      await announceDelivered(ws.userId);
       send(ws, { type: 'delivered.updated', ts: Date.now() });
     }
   }
 
-  function attach(ws, userId, claims) {
+  // Tells the senders, whose apps show the delivered mark.
+  async function announceDelivered(userId) {
+    const delivered = await markDelivered(userId).catch(() => []);
+    const bySender = new Map();
+    for (const { senderId, conversationId, messageId } of delivered) {
+      const key = `${senderId}:${conversationId}`;
+      if (!bySender.has(key)) bySender.set(key, { senderId, conversationId, messageIds: [] });
+      bySender.get(key).messageIds.push(messageId);
+    }
+    for (const { senderId, conversationId, messageIds } of bySender.values()) {
+      emitToUser(senderId, { type: 'delivered.updated', conversationId, messageIds, readerId: String(userId), ts: Date.now() });
+    }
+  }
+
+  async function sendHello(ws) {
+    const contacts = new Set((await contactIds(ws.userId).catch(() => [])).map(String));
+    const snapshot = {};
+    for (const [otherId, sockets] of connections) {
+      if (sockets.size > 0 && contacts.has(otherId)) snapshot[otherId] = presenceOf(otherId).status;
+    }
+    send(ws, {
+      type: 'hello',
+      user: { id: ws.userId, username: ws.claims.username, displayName: ws.claims.displayName || ws.claims.username },
+      presence: snapshot
+    });
+  }
+
+  function attach(ws, userId, claims, tokenHash) {
     ws.userId = String(userId);
     ws.claims = claims;
+    ws.sessionJti = claims?.jti ? String(claims.jti) : null;
+    ws.tokenHash = tokenHash;
     ws.isAlive = true;
     ws.typingKeys = new Map();
 
@@ -149,6 +186,7 @@ export function createMessagingHub({ JWT_SECRET, OWNER_ID } = {}) {
     const set = connections.get(ws.userId);
     if (set.size >= MAX_CONNECTIONS_PER_USER) {
       const oldest = set.values().next().value;
+      set.delete(oldest);
       try { oldest.close(4001, 'Too many connections'); } catch {}
     }
     set.add(ws);
@@ -162,7 +200,7 @@ export function createMessagingHub({ JWT_SECRET, OWNER_ID } = {}) {
       const sockets = connections.get(ws.userId);
       if (sockets) {
         sockets.delete(ws);
-        if (sockets.size === 0) {
+        if (sockets.size === 0 && connections.get(ws.userId) === sockets) {
           connections.delete(ws.userId);
           presence.delete(ws.userId);
           touchAppUserPresence(ws.userId).catch(() => null);
@@ -171,24 +209,16 @@ export function createMessagingHub({ JWT_SECRET, OWNER_ID } = {}) {
       }
     });
 
-    const snapshot = {};
-    for (const [otherId, sockets] of connections) {
-      if (otherId === ws.userId || sockets.size === 0) continue;
-      snapshot[otherId] = presenceOf(otherId).status;
-    }
-
-    send(ws, {
-      type: 'hello',
-      user: { id: ws.userId, username: claims.username, displayName: claims.displayName || claims.username },
-      presence: snapshot
-    });
+    sendHello(ws).catch(() => null);
     broadcastPresence(ws.userId, 'online', Date.now()).catch(() => null);
-    markDelivered(ws.userId).catch(() => null);
+    announceDelivered(ws.userId).catch(() => null);
   }
 
   async function handleUpgrade(request, socket, head) {
     const cookies = parseCookies(request.headers.cookie);
-    const token = cookies.jwt_token;
+    const authHeader = String(request.headers.authorization || '');
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const token = bearer || cookies.jwt_token;
     if (!token) return rejectUpgrade(socket, 401, 'Unauthorized');
 
     let claims;
@@ -197,13 +227,15 @@ export function createMessagingHub({ JWT_SECRET, OWNER_ID } = {}) {
     } catch {
       return rejectUpgrade(socket, 401, 'Unauthorized');
     }
+    if (isSessionRevoked(claims, token)) return rejectUpgrade(socket, 401, 'Unauthorized');
     if (claims?.isTestUser) return rejectUpgrade(socket, 403, 'Forbidden');
 
     const user = await ensureAccountForSession(claims).catch(() => null);
     if (!user) return rejectUpgrade(socket, 401, 'Unauthorized');
 
+    const tokenHash = sessionTokenHash(token);
     wss.handleUpgrade(request, socket, head, (ws) => {
-      attach(ws, user.discord_user_id, claims);
+      attach(ws, user.discord_user_id, claims, tokenHash);
     });
   }
 
@@ -240,6 +272,25 @@ export function createMessagingHub({ JWT_SECRET, OWNER_ID } = {}) {
     emitToConversation,
     getPresence: presenceOf,
     connectionCount: () => wss.clients.size,
+    closeUser(userId) {
+      for (const ws of [...(connections.get(String(userId)) || [])]) {
+        try { ws.close(4003, 'Signed out'); } catch {}
+      }
+    },
+    closeSession(claims, token) {
+      const jti = claims?.jti ? String(claims.jti) : null;
+      const hash = token ? sessionTokenHash(token) : null;
+      let closed = 0;
+      for (const sockets of connections.values()) {
+        for (const ws of [...sockets]) {
+          if ((jti && ws.sessionJti === jti) || (hash && ws.tokenHash === hash)) {
+            try { ws.close(4003, 'Signed out'); } catch {}
+            closed++;
+          }
+        }
+      }
+      return closed;
+    },
     close() {
       clearInterval(heartbeat);
       clearInterval(idleSweep);
@@ -270,4 +321,14 @@ export function closeMessagingHub() {
     hub.close();
     hub = null;
   }
+}
+
+/** Closes every open chat connection of a user, used after a password change. */
+export function closeUserConnections(userId) {
+  hub?.closeUser(userId);
+}
+
+/** Closes only the sockets opened with this login token, used on logout. */
+export function closeSessionConnections(claims, token) {
+  return hub?.closeSession(claims, token) || 0;
 }

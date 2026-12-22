@@ -70,9 +70,45 @@ describe('code embed', () => {
       }
     };
     const res = await ensurePostedCodeComponents({ client, db });
-    expect(res).toEqual({ updated: 1, failed: 0 });
+    expect(res).toEqual({ updated: 1, failed: 0, processed: 1, truncated: false });
     expect(edits[0].components).toHaveLength(1);
     expect(edits[0].components[0].toJSON().components.map((c) => c.custom_id))
       .toEqual(['code_used:AAA111', 'code_used:BBB222']);
+  });
+
+  it('caps rows processed per run and reports truncation', async () => {
+    const allRows = [1, 2, 3].map((i) => ({ guild_id: 'g1', message_id: `m${i}`, channel_id: 'c1' }));
+    let seenLimit = null;
+    const db = {
+      prepare: (sql) => ({
+        all: (n) => {
+          if (sql.includes('posted_codes p JOIN')) {
+            seenLimit = n;
+            return allRows.slice(0, n);
+          }
+          return [{ code: 'AAA111' }];
+        },
+      }),
+    };
+    let fetches = 0;
+    const client = {
+      isDummy: false,
+      channels: {
+        fetch: async () => ({
+          messages: {
+            fetch: async () => {
+              fetches++;
+              return { components: [], edit: async () => {} };
+            },
+          },
+        }),
+      },
+    };
+    const res = await ensurePostedCodeComponents({ client, db, limit: 1 });
+    expect(seenLimit).toBe(1);
+    expect(fetches).toBe(1);
+    expect(res.processed).toBe(1);
+    expect(res.updated).toBe(1);
+    expect(res.truncated).toBe(true);
   });
 });

@@ -331,4 +331,26 @@ describe('codes REST routes', () => {
     expect(ownerSync.status).toBe(200);
     expect(ownerSync.data).toMatchObject({ ok: true, added: 1 });
   });
+
+  it('paginates with limit/offset and reports total + hasMore', async () => {
+    const page1 = await reqJson(null, '/api/codes?status=all&limit=2&offset=0');
+    expect(page1.status).toBe(200);
+    expect(page1.data.codes).toHaveLength(2);
+    expect(page1.data.total).toBeGreaterThan(2);
+    expect(page1.data.hasMore).toBe(true);
+    expect(page1.data.limit).toBe(2);
+
+    const page2 = await reqJson(null, '/api/codes?status=all&limit=2&offset=2');
+    expect(page2.data.codes.length).toBeGreaterThan(0);
+    expect(page2.data.hasMore).toBe(false);
+    const codes1 = new Set(page1.data.codes.map((c) => c.code));
+    expect(page2.data.codes.some((c) => codes1.has(c.code))).toBe(false);
+
+    // ETag still round-trips to 304 without hashing the body.
+    expect(page1.headers.get('etag')).toBeTruthy();
+    const res304 = await fetch(baseUrl + '/api/codes?status=all&limit=2&offset=0', {
+      headers: { 'if-none-match': page1.headers.get('etag') }
+    });
+    expect(res304.status).toBe(304);
+  });
 });

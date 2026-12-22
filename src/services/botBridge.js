@@ -52,8 +52,11 @@ export const botBridge = {
 
   reloadConfig: async () => {
     const { config: reloadDotenv } = await import('dotenv');
-    reloadDotenv();
-    return true;
+    const before = { ...process.env };
+    const result = reloadDotenv({ override: true });
+    if (result?.error) return { success: false, error: result.error.message };
+    const changedKeys = Object.keys(result.parsed || {}).filter((k) => before[k] !== process.env[k]);
+    return { success: true, changedKeys };
   },
 
   sendAnnouncement: async (messageText, approvedGuildIds) => {
@@ -67,7 +70,11 @@ export const botBridge = {
         if (guild) {
           const channel = guild.systemChannel || guild.channels.cache.find(c => c.type === ChannelType.GuildText);
           if (channel) {
-            await channel.send(`**Announcement:**\n${messageText}`);
+            // The owner may ping everyone by typing it in the announcement.
+            await channel.send({
+              content: `**Announcement:**\n${messageText}`,
+              allowedMentions: { parse: ['everyone', 'users', 'roles'], repliedUser: false },
+            });
             successCount++;
           }
         }

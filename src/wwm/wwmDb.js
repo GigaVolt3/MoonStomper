@@ -71,6 +71,18 @@ export function createWwmDb(helpers = {}) {
     return (await get('SELECT * FROM wwm_link WHERE user_id = ?', [userId])) || null;
   }
 
+  let reportersTable = null;
+  function ensureReportersTable() {
+    reportersTable ||= Promise.resolve(run(
+      `CREATE TABLE IF NOT EXISTS wwm_catalogue_reporters (
+         type TEXT NOT NULL, name_key TEXT NOT NULL, official_id TEXT NOT NULL DEFAULT '',
+         user_id TEXT NOT NULL, reported_at INTEGER NOT NULL,
+         PRIMARY KEY (type, name_key, official_id, user_id)
+       )`, []
+    )).catch((err) => { reportersTable = null; throw err; });
+    return reportersTable;
+  }
+
   return {
     // ── wwm_link ────────────────────────────────────────────────────────────
     getLink,
@@ -233,28 +245,65 @@ export function createWwmDb(helpers = {}) {
       return toNumber(res?.rowsAffected);
     },
 
+    async countBuilds(userId) {
+      const row = await get('SELECT COUNT(*) AS c FROM wwm_build WHERE user_id = ?', [userId]);
+      return toNumber(row?.c);
+    },
+
     // ── wwm_catalogue ───────────────────────────────────────────────────────
     // Names and ids learned from scans (the official dictionary tables are
     // cached separately by officialDict.js).
     async listCatalogue() {
-      return (await all('SELECT * FROM wwm_catalogue ORDER BY type, name', [])) || [];
+      await ensureReportersTable();
+      // Bounded: scan-sourced rows are capped so a flood cannot grow the
+      // shared catalogue (and every rebuild) without limit. Highest
+      // seen_count first keeps the most-corroborated names.
+      // For scan names the count is the number of accounts that reported this
+      // very id and name; older rows counted repeated scans of one person.
+      return (await all(
+        `SELECT c.type, c.name_key, c.name, c.official_id, c.icon_url, c.source, c.aliases_json, c.first_seen, c.last_seen,
+                CASE WHEN c.source = 'scan' THEN (
+                  SELECT COUNT(*) FROM wwm_catalogue_reporters r
+                  WHERE r.type = c.type AND r.name_key = c.name_key AND r.official_id = COALESCE(c.official_id, '')
+                ) ELSE c.seen_count END AS seen_count
+         FROM wwm_catalogue c ORDER BY seen_count DESC, c.type, c.name LIMIT 10000`, []
+      )) || [];
     },
 
     async upsertCatalogue(entry = {}) {
       const now = toNumber(entry.seenAt) || Date.now();
+      // Distinct reporters: a scan name only becomes public once enough
+      // different accounts reported it, so track who reported each name.
+      let seenCount = null;
+      if (entry.reporterId) {
+        try {
+          await ensureReportersTable();
+          await run(
+            `INSERT INTO wwm_catalogue_reporters (type, name_key, official_id, user_id, reported_at)
+             VALUES (?, ?, ?, ?, ?) ON CONFLICT(type, name_key, official_id, user_id) DO NOTHING`,
+            [entry.type, entry.nameKey, String(entry.officialId ?? ''), String(entry.reporterId), now]
+          );
+          const row = await get(
+            'SELECT COUNT(*) AS c FROM wwm_catalogue_reporters WHERE type = ? AND name_key = ? AND official_id = ?',
+            [entry.type, entry.nameKey, String(entry.officialId ?? '')]
+          );
+          seenCount = toNumber(row?.c) || 1;
+        } catch { seenCount = null; }
+      }
       await run(
         `INSERT INTO wwm_catalogue (type, name_key, name, official_id, icon_url, source, aliases_json, first_seen, last_seen, seen_count)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(type, name_key) DO UPDATE SET
            name = excluded.name,
            official_id = COALESCE(excluded.official_id, wwm_catalogue.official_id),
            icon_url = COALESCE(excluded.icon_url, wwm_catalogue.icon_url),
            aliases_json = COALESCE(excluded.aliases_json, wwm_catalogue.aliases_json),
            last_seen = excluded.last_seen,
-           seen_count = wwm_catalogue.seen_count + 1`,
+           seen_count = CASE WHEN ? IS NOT NULL THEN excluded.seen_count
+                             ELSE wwm_catalogue.seen_count + 1 END`,
         [
           entry.type, entry.nameKey, entry.name, entry.officialId ?? null, entry.iconUrl ?? null,
-          entry.source || 'scan', entry.aliasesJson ?? null, now, now,
+          entry.source || 'scan', entry.aliasesJson ?? null, now, now, seenCount ?? 1, seenCount,
         ],
       );
     },

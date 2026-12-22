@@ -136,8 +136,8 @@ const fakeClient = {
   user: { id: 'bot-1' },
   guilds: {
     cache: new Map([
-      ['guild-123', {
-        id: 'guild-123',
+      ['123456789012345678', {
+        id: '123456789012345678',
         members: {
           fetch: async (userId) => ({
             id: userId,
@@ -158,8 +158,8 @@ beforeAll(async () => {
 
   ownerToken = jwt.sign({ userId: 'owner-1', role: 'owner', managedGuilds: [] }, JWT_SECRET);
   adminToken = jwt.sign({ userId: 'admin-1', role: 'server_admin', managedGuilds: ['other-guild'] }, JWT_SECRET);
-  strangerToken = jwt.sign({ userId: 'admin-2', role: 'server_admin', managedGuilds: ['guild-123'] }, JWT_SECRET);
-  demotedToken = jwt.sign({ userId: 'demoted-1', role: 'server_admin', managedGuilds: ['guild-123'] }, JWT_SECRET);
+  strangerToken = jwt.sign({ userId: 'admin-2', role: 'server_admin', managedGuilds: ['123456789012345678'] }, JWT_SECRET);
+  demotedToken = jwt.sign({ userId: 'demoted-1', role: 'server_admin', managedGuilds: ['123456789012345678'] }, JWT_SECRET);
 });
 
 beforeEach(() => {
@@ -194,7 +194,7 @@ describe('POST /api/emoji/upload', () => {
     h.rest.get.mockResolvedValue([]);
     h.rest.post.mockResolvedValue({ id: '123', name: 'ms_tank', animated: false });
 
-    const res = await uploadEmoji('guild-123', 'tank');
+    const res = await uploadEmoji('123456789012345678', 'tank');
     const body = await res.json();
 
     expect(res.status).toBe(200);
@@ -205,10 +205,10 @@ describe('POST /api/emoji/upload', () => {
     });
 
 
-    expect(h.rest.get).toHaveBeenCalledWith('/guilds/guild-123/emojis');
+    expect(h.rest.get).toHaveBeenCalledWith('/guilds/123456789012345678/emojis');
     expect(h.rest.post).toHaveBeenCalledTimes(1);
     const [postRoute, postOpts] = h.rest.post.mock.calls[0];
-    expect(postRoute).toBe('/guilds/guild-123/emojis');
+    expect(postRoute).toBe('/guilds/123456789012345678/emojis');
     expect(postOpts.body.name).toBe('ms_tank');
     expect(postOpts.body.image).toMatch(/^data:image\/png;base64,/);
 
@@ -222,7 +222,7 @@ describe('POST /api/emoji/upload', () => {
     expect(insert).toBeTruthy();
     expect(insert[0]).toContain('kind');
     expect(insert[1]).toEqual(expect.arrayContaining([
-      'guild-123', 'ms_tank', 'https://cdn.discordapp.com/emojis/123.png', 'emoji', '123'
+      '123456789012345678', 'ms_tank', 'https://cdn.discordapp.com/emojis/123.png', 'emoji', '123'
     ]));
     expect(h.turso.triggerAsyncTursoSync).toHaveBeenCalled();
   });
@@ -230,9 +230,9 @@ describe('POST /api/emoji/upload', () => {
   it('reuses an existing ms_ emoji instead of uploading a duplicate', async () => {
     h.rest.get.mockResolvedValue([{ id: '999', name: 'ms_tank', animated: false }]);
 
-    h.turso.memoryGet.mockResolvedValue({ id: 'row-999', guild_id: 'guild-123', name: 'ms_tank' });
+    h.turso.memoryGet.mockResolvedValue({ id: 'row-999', guild_id: '123456789012345678', name: 'ms_tank' });
 
-    const res = await uploadEmoji('guild-123', 'tank');
+    const res = await uploadEmoji('123456789012345678', 'tank');
     const body = await res.json();
 
     expect(res.status).toBe(200);
@@ -252,9 +252,9 @@ describe('POST /api/emoji/upload', () => {
 
 
     h.rest.get.mockResolvedValue([]);
-    h.turso.memoryGet.mockResolvedValue({ id: 'row-999', guild_id: 'guild-123', name: 'ms_tank' });
+    h.turso.memoryGet.mockResolvedValue({ id: 'row-999', guild_id: '123456789012345678', name: 'ms_tank' });
 
-    const res = await uploadEmoji('guild-123', 'tank');
+    const res = await uploadEmoji('123456789012345678', 'tank');
     const body = await res.json();
 
     expect(res.status).toBe(200);
@@ -263,7 +263,7 @@ describe('POST /api/emoji/upload', () => {
 
     expect(h.turso.memoryGet).toHaveBeenCalledWith(
       expect.stringContaining("kind = 'emoji'"),
-      ['guild-123', '123', 'ms_tank'], { cacheable: false }
+      ['123456789012345678', '123', 'ms_tank'], { cacheable: false }
     );
     const insert = h.turso.memoryRun.mock.calls.find(c => String(c[0]).includes('INSERT INTO custom_stickers'));
     expect(insert).toBeUndefined();
@@ -280,14 +280,14 @@ describe('POST /api/emoji/upload', () => {
   });
 
   it('rejects server admins who do not manage the guild', async () => {
-    const res = await uploadEmoji('guild-123', 'tank', adminToken);
+    const res = await uploadEmoji('123456789012345678', 'tank', adminToken);
 
     expect(res.status).toBe(403);
     expect(h.rest.post).not.toHaveBeenCalled();
   });
 
   it('rejects a demoted admin whose token still lists the guild', async () => {
-    const res = await uploadEmoji('guild-123', 'tank', demotedToken);
+    const res = await uploadEmoji('123456789012345678', 'tank', demotedToken);
 
     expect(res.status).toBe(403);
     expect(h.rest.post).not.toHaveBeenCalled();
@@ -300,7 +300,7 @@ describe('POST /api/emoji/upload', () => {
 describe('DELETE /api/stickers/:stickerId', () => {
   it('deletes the Discord emoji and the stored row for kind=emoji', async () => {
     h.turso.memoryGet.mockResolvedValue({
-      id: 'st1', guild_id: 'guild-123', uploaded_by: 'owner-1', name: 'ms_tank',
+      id: 'st1', guild_id: '123456789012345678', uploaded_by: 'owner-1', name: 'ms_tank',
       image_url: 'https://cdn.discordapp.com/emojis/123.png',
       storage: 'remote', kind: 'emoji', discord_sticker_id: '123'
     });
@@ -315,13 +315,13 @@ describe('DELETE /api/stickers/:stickerId', () => {
       'SELECT * FROM custom_stickers WHERE id = ?', ['st1'], { cacheable: false }
     );
 
-    expect(h.rest.delete).toHaveBeenCalledWith('/guilds/guild-123/emojis/123');
+    expect(h.rest.delete).toHaveBeenCalledWith('/guilds/123456789012345678/emojis/123');
     expect(h.turso.memoryRun).toHaveBeenCalledWith('DELETE FROM custom_stickers WHERE id = ?', ['st1']);
   });
 
   it('deletes the Discord sticker for kind=sticker rows', async () => {
     h.turso.memoryGet.mockResolvedValue({
-      id: 'st2', guild_id: 'guild-123', uploaded_by: 'owner-1', name: 'RoleIcon',
+      id: 'st2', guild_id: '123456789012345678', uploaded_by: 'owner-1', name: 'RoleIcon',
       image_url: '/uploads/x.png', storage: 'disk', kind: 'sticker', discord_sticker_id: 'st9'
     });
 
@@ -330,18 +330,18 @@ describe('DELETE /api/stickers/:stickerId', () => {
     });
 
     expect(res.status).toBe(200);
-    expect(h.rest.delete).toHaveBeenCalledWith('/guilds/guild-123/stickers/st9');
+    expect(h.rest.delete).toHaveBeenCalledWith('/guilds/123456789012345678/stickers/st9');
   });
 
-  it('forbids deleting a row uploaded by someone else (non-owner)', async () => {
+  it('forbids deleting a row uploaded by someone else when no longer an admin', async () => {
     h.turso.memoryGet.mockResolvedValue({
-      id: 'st3', guild_id: 'guild-123', uploaded_by: 'someone-else', name: 'ms_tank',
+      id: 'st3', guild_id: '123456789012345678', uploaded_by: 'someone-else', name: 'ms_tank',
       image_url: 'https://cdn.discordapp.com/emojis/x.png',
       storage: 'remote', kind: 'emoji', discord_sticker_id: 'x'
     });
 
     const res = await fetch(`${baseUrl}/api/stickers/st3`, {
-      method: 'DELETE', headers: { authorization: `Bearer ${strangerToken}` }
+      method: 'DELETE', headers: { authorization: `Bearer ${demotedToken}` }
     });
 
     expect(res.status).toBe(403);
@@ -361,7 +361,7 @@ describe('GET /api/emoji/list', () => {
     ]);
     h.turso.memoryAll.mockResolvedValue([{ discord_sticker_id: '222' }]);
 
-    const res = await fetch(`${baseUrl}/api/emoji/list?guild_id=guild-123`, {
+    const res = await fetch(`${baseUrl}/api/emoji/list?guild_id=123456789012345678`, {
       headers: { authorization: `Bearer ${ownerToken}` }
     });
     const body = await res.json();
@@ -373,9 +373,9 @@ describe('GET /api/emoji/list', () => {
     }]);
 
 
-    expect(h.rest.get).toHaveBeenCalledWith('/guilds/guild-123/emojis');
+    expect(h.rest.get).toHaveBeenCalledWith('/guilds/123456789012345678/emojis');
     expect(h.turso.memoryAll).toHaveBeenCalledWith(
-      expect.stringContaining("kind = 'emoji'"), ['guild-123'], { cacheable: false }
+      expect.stringContaining("kind = 'emoji'"), ['123456789012345678'], { cacheable: false }
     );
   });
 
@@ -389,7 +389,7 @@ describe('GET /api/emoji/list', () => {
   });
 
   it('requires authentication', async () => {
-    const res = await fetch(`${baseUrl}/api/emoji/list?guild_id=guild-123`);
+    const res = await fetch(`${baseUrl}/api/emoji/list?guild_id=123456789012345678`);
     expect(res.status).toBe(401);
     expect(h.rest.get).not.toHaveBeenCalled();
   });
@@ -401,13 +401,13 @@ describe('DELETE /api/emoji/:emojiId', () => {
   it('deletes a bot-managed ms_ emoji straight from Discord', async () => {
     h.rest.get.mockResolvedValue([{ id: '111', name: 'ms_warrior', animated: false }]);
 
-    const res = await fetch(`${baseUrl}/api/emoji/111?guild_id=guild-123`, {
+    const res = await fetch(`${baseUrl}/api/emoji/111?guild_id=123456789012345678`, {
       method: 'DELETE', headers: { authorization: `Bearer ${ownerToken}` }
     });
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true });
-    expect(h.rest.delete).toHaveBeenCalledWith('/guilds/guild-123/emojis/111');
+    expect(h.rest.delete).toHaveBeenCalledWith('/guilds/123456789012345678/emojis/111');
 
     expect(h.turso.memoryRun).toHaveBeenCalledWith(
       expect.stringContaining('discord_sticker_id = ?'), ['111']
@@ -417,7 +417,7 @@ describe('DELETE /api/emoji/:emojiId', () => {
   it('404s when the emoji does not exist in the guild', async () => {
     h.rest.get.mockResolvedValue([{ id: '999', name: 'ms_other', animated: false }]);
 
-    const res = await fetch(`${baseUrl}/api/emoji/111?guild_id=guild-123`, {
+    const res = await fetch(`${baseUrl}/api/emoji/111?guild_id=123456789012345678`, {
       method: 'DELETE', headers: { authorization: `Bearer ${ownerToken}` }
     });
 
@@ -428,7 +428,7 @@ describe('DELETE /api/emoji/:emojiId', () => {
   it('refuses to delete emojis that are not bot-managed (no ms_ prefix)', async () => {
     h.rest.get.mockResolvedValue([{ id: '111', name: 'human_emoji', animated: false }]);
 
-    const res = await fetch(`${baseUrl}/api/emoji/111?guild_id=guild-123`, {
+    const res = await fetch(`${baseUrl}/api/emoji/111?guild_id=123456789012345678`, {
       method: 'DELETE', headers: { authorization: `Bearer ${ownerToken}` }
     });
 
@@ -439,7 +439,7 @@ describe('DELETE /api/emoji/:emojiId', () => {
   it('forbids admins who do not manage the guild', async () => {
     h.rest.get.mockResolvedValue([{ id: '111', name: 'ms_warrior', animated: false }]);
 
-    const res = await fetch(`${baseUrl}/api/emoji/111?guild_id=guild-123`, {
+    const res = await fetch(`${baseUrl}/api/emoji/111?guild_id=123456789012345678`, {
       method: 'DELETE', headers: { authorization: `Bearer ${adminToken}` }
     });
 
@@ -451,7 +451,7 @@ describe('DELETE /api/emoji/:emojiId', () => {
   it('forbids a demoted admin whose token still lists the guild', async () => {
     h.rest.get.mockResolvedValue([{ id: '111', name: 'ms_warrior', animated: false }]);
 
-    const res = await fetch(`${baseUrl}/api/emoji/111?guild_id=guild-123`, {
+    const res = await fetch(`${baseUrl}/api/emoji/111?guild_id=123456789012345678`, {
       method: 'DELETE', headers: { authorization: `Bearer ${demotedToken}` }
     });
 

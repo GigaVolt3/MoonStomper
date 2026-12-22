@@ -1,5 +1,6 @@
 import _discordPkg from 'discord.js';
 const { SlashCommandBuilder, PermissionFlagsBits, ActionRowBuilder, UserSelectMenuBuilder, ButtonBuilder, ButtonStyle , MessageFlags } = _discordPkg;
+import { findGuildMember } from '../utils/guildMembers.js';
 import { getVacationProfiles, saveProfile, getGuildConfig, saveGuildConfig, getProfile, clearVacationStatus } from '../database/db.js';
 import { syncActiveMemberThreads } from '../utils/activeMemberSync.js';
 import { getBotOwnerId } from '../utils/constants.js';
@@ -108,12 +109,17 @@ async function confirmOverwrite(interaction, actionLabel, consequence) {
     new ButtonBuilder().setCustomId('owner_db_confirm').setLabel(actionLabel).setStyle(ButtonStyle.Danger),
     new ButtonBuilder().setCustomId('owner_db_cancel').setLabel('Cancel').setStyle(ButtonStyle.Secondary)
   );
-  const response = await interaction.reply({
-    content: `${consequence}\n\nSelect "${actionLabel}" to continue.`,
-    components: [row],
-    flags: MessageFlags.Ephemeral,
-    fetchReply: true
-  });
+  const response = interaction.deferred
+    ? await interaction.editReply({
+      content: `${consequence}\n\nSelect "${actionLabel}" to continue.`,
+      components: [row]
+    })
+    : await interaction.reply({
+      content: `${consequence}\n\nSelect "${actionLabel}" to continue.`,
+      components: [row],
+      flags: MessageFlags.Ephemeral,
+      fetchReply: true
+    });
   const collected = await response.awaitMessageComponent({
     filter: (i) => i.user.id === interaction.user.id,
     time: 60000
@@ -154,21 +160,21 @@ export async function execute(interaction) {
       return interaction.reply({ content: 'Only the bot owner can use this command.', flags: MessageFlags.Ephemeral });
     }
 
+    await interaction.deferReply();
     try {
       const { bumpAppCacheVersion } = await import('../dashboard/server.js');
       const newVersion = bumpAppCacheVersion();
-      return interaction.reply({
+      return interaction.editReply({
         embeds: [{
           color: 0x9b59b6,
           title: 'Web cache updated',
           description: `Version \`${newVersion}\` is now active. Open pages will reload.`,
           timestamp: new Date().toISOString()
-        }],
-        flags: 0
+        }]
       });
     } catch (err) {
       console.error('Failed to bump web cache version:', err);
-      return interaction.reply({ content: 'Could not update the web cache. Try again. The error has been logged.', flags: MessageFlags.Ephemeral });
+      return interaction.editReply({ content: 'Could not update the web cache. Try again. The error has been logged.' });
     }
   }
 
@@ -203,9 +209,10 @@ export async function execute(interaction) {
     for (const [userId, profile] of Object.entries(dbProfiles)) {
       if (profile.vacation?.on_vacation === true) {
 
-        const member = await interaction.guild.members.fetch(userId).catch(() => null);
-        const displayName = member?.displayName || profile.username || `<@${userId}>`;
-        vacationers.push({ userId, profile, displayName });
+        // Profiles cover every server. Leave and its reason are shown only for members of this one.
+        const { member } = await findGuildMember(interaction.guild, userId);
+        if (!member) continue;
+        vacationers.push({ userId, profile, displayName: member.displayName || profile.username || userId });
       }
     }
 
@@ -220,10 +227,12 @@ export async function execute(interaction) {
       });
     }
 
-    const fields = vacationers.map(({ userId, profile, displayName }) => {
+    // Discord allows 25 fields and 6000 characters per message.
+    const shown = vacationers.slice(0, 20);
+    const fields = shown.map(({ profile, displayName }) => {
       const v = profile.vacation;
 
-      const reason = v.reason?.trim() || 'No reason provided';
+      const reason = (v.reason?.trim() || 'No reason provided').slice(0, 100);
       const privacy = v.is_private ? '🔒 Private' : '🔓 Public';
       return {
         name: `${displayName}`,
@@ -243,7 +252,7 @@ export async function execute(interaction) {
         title: `Leave registry — ${vacationers.length} on leave`,
         fields,
         timestamp: new Date().toISOString(),
-        footer: { text: 'Private reasons are visible only in this Leader panel' }
+        footer: { text: `Private reasons are visible only in this Leader panel${vacationers.length > shown.length ? `. ${vacationers.length - shown.length} more not shown.` : ''}` }
       }]
     });
   }
@@ -350,7 +359,8 @@ export async function execute(interaction) {
       if (channel && channel.isTextBased()) {
         const publicReason = isPrivate ? "Private reason" : reason;
         await channel.send({
-          content: `**Leave recorded:** <@${targetUser.id}> is on leave. Recorded by <@${interaction.user.id}>.\n• **Expected return:** ${duration} (approx. ${endDate.toLocaleDateString()})\n• **Reason:** ${publicReason}`
+          content: `**Leave recorded:** <@${targetUser.id}> is on leave. Recorded by <@${interaction.user.id}>.\n• **Expected return:** ${duration} (approx. ${endDate.toLocaleDateString()})\n• **Reason:** ${publicReason}`,
+          allowedMentions: { parse: ['users'] }
         }).catch(err => console.error("Failed to send admin file-leave notice to LOA channel:", err));
       }
     }
@@ -421,11 +431,12 @@ export async function execute(interaction) {
     if (!isBotOwner(interaction)) {
       return interaction.reply({ content: 'Only the bot owner can use this command.', flags: MessageFlags.Ephemeral });
     }
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const { getGithubSyncStatus, isGithubDbConfigured } = await import('../database/githubDbSync.js');
     const status = getGithubSyncStatus();
     const isConfigured = isGithubDbConfigured();
 
-    return interaction.reply({
+    return interaction.editReply({
       embeds: [{
         color: isConfigured ? 0x2ecc71 : 0xf1c40f,
         title: 'Database backup status',
@@ -439,22 +450,20 @@ export async function execute(interaction) {
           { name: 'Tables Synced', value: `${status.tablesCount} tables (${status.rowsCount} rows)`, inline: true }
         ],
         timestamp: new Date().toISOString()
-      }],
-      flags: MessageFlags.Ephemeral
+      }]
     });
   }
-
 
   if (sub === 'db-sync') {
     if (!isBotOwner(interaction)) {
       return interaction.reply({ content: 'Only the bot owner can use this command.', flags: MessageFlags.Ephemeral });
     }
 
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const { syncGithubDatabaseBidirectional, isGithubDbConfigured } = await import('../database/githubDbSync.js');
     if (!isGithubDbConfigured()) {
-      return interaction.reply({
-        content: 'Database sync is not configured on this bot.',
-        flags: MessageFlags.Ephemeral
+      return interaction.editReply({
+        content: 'Database sync is not configured on this bot.'
       });
     }
 
@@ -508,11 +517,11 @@ export async function execute(interaction) {
       return interaction.reply({ content: 'Only the bot owner can use this command.', flags: MessageFlags.Ephemeral });
     }
 
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const { restoreFromGithubStructured, isGithubDbConfigured } = await import('../database/githubDbSync.js');
     if (!isGithubDbConfigured()) {
-      return interaction.reply({
-        content: 'Database restore is not configured on this bot.',
-        flags: MessageFlags.Ephemeral
+      return interaction.editReply({
+        content: 'Database restore is not configured on this bot.'
       });
     }
 

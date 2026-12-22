@@ -118,6 +118,7 @@ export function applyPersonalityPatch(db, userId, patch) {
   }
   if (Array.isArray(patch.topics_add)) {
     for (const t of patch.topics_add) {
+      if (typeof t !== 'string') continue;
       const clean = t.trim().toLowerCase().slice(0, 30);
       if (clean && !p.communication.topics.includes(clean) && p.communication.topics.length < 5) {
         p.communication.topics.push(clean); changed = true;
@@ -126,6 +127,7 @@ export function applyPersonalityPatch(db, userId, patch) {
   }
   if (Array.isArray(patch.knowledge_add)) {
     for (const k of patch.knowledge_add) {
+      if (typeof k !== 'string') continue;
       const clean = k.trim().slice(0, 60);
       if (clean && !p.knowledge.some(x => x.toLowerCase() === clean.toLowerCase()) && p.knowledge.length < 5) {
         p.knowledge.push(clean); changed = true;
@@ -134,6 +136,7 @@ export function applyPersonalityPatch(db, userId, patch) {
   }
   if (Array.isArray(patch.avoidances_add)) {
     for (const a of patch.avoidances_add) {
+      if (typeof a !== 'string') continue;
       const clean = a.trim().slice(0, 60);
       if (clean && !p.avoidances.some(x => x.toLowerCase() === clean.toLowerCase()) && p.avoidances.length < 2) {
         p.avoidances.push(clean); changed = true;

@@ -72,8 +72,14 @@ let _memorySyncDb = null;
 let _gameSyncDb = null;
 
 export function registerSyncDbs(memDb, gameDb) {
-  if (memDb) { _memorySyncDb = memDb; localMemoryDb = memDb; }
-  if (gameDb) { _gameSyncDb = gameDb; localGameDb = gameDb; }
+  if (memDb) {
+    _memorySyncDb = memDb;
+    if (!localMemoryDb) localMemoryDb = memDb;
+  }
+  if (gameDb) {
+    _gameSyncDb = gameDb;
+    if (!localGameDb) localGameDb = gameDb;
+  }
 }
 
 const syncStatus = {
@@ -105,7 +111,12 @@ export async function syncDatabases() {
     const { isGithubDbConfigured, pullFromGithub, restoreFromGithubStructured, saveAllGithubTables, getGithubDbSyncStatus } = await import('./githubDbSync.js');
     if (isGithubDbConfigured()) {
       const status = getGithubDbSyncStatus();
-      if (status && status.lastSyncTime && (Date.now() - status.lastSyncTime < 45000)) {
+      if (
+        status &&
+        status.lastSyncStatus === 'success' &&
+        status.lastSyncTime &&
+        (Date.now() - status.lastSyncTime < 45000)
+      ) {
         recordMemorySync('success');
         return;
       }
@@ -137,6 +148,17 @@ export async function syncDatabases() {
         }
       }
 
+      let canPush = true;
+      try {
+        const { isBotActive } = await import('../utils/syncManager.js');
+        const { isSelfPrimary } = await import('../utils/instanceRegistry.js');
+        canPush = isBotActive() || isSelfPrimary();
+      } catch {}
+      if (!canPush) {
+        console.log('[GithubDbSync] Standby node: skipping boot push to GitHub (pull-only).');
+        recordMemorySync('success');
+        return;
+      }
       const res = await saveAllGithubTables(localDb);
       if (res && (res.success || res.reason === 'empty_db')) {
         recordMemorySync('success');
@@ -164,11 +186,16 @@ export async function memoryAll(sql, args = [], opts = {}) {
 }
 
 export function parseMutatedTable(sql) {
-  const s = String(sql || '');
-  const m =
-    s.match(/\binto\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i) ||
-    s.match(/\bupdate\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i) ||
-    s.match(/\bdelete\s+from\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i);
+  const s = String(sql || '').trim();
+  // Match the statement verb at the start so values inside string literals
+  // cannot be mistaken for the mutated table.
+  const lead = s.match(/^(?:insert(?:\s+or\s+[a-z]+)?\s+into|replace\s+into|update(?:\s+or\s+[a-z]+)?|delete\s+from|create\s+(?:temp\s+|temporary\s+)?table\s+(?:if\s+not\s+exists\s+)?|alter\s+table|drop\s+table(?:\s+if\s+exists\s+)?)\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i);
+  if (lead) return lead[1];
+  // "WITH ... INSERT" and statements that start with a comment.
+  if (!/^(?:with\b|--|\/\*)/i.test(s)) return null;
+  const m = s.match(/\binto\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i)
+    || s.match(/\bupdate\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i)
+    || s.match(/\bdelete\s+from\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i);
   return m ? m[1] : null;
 }
 
@@ -205,6 +232,10 @@ export async function gameRun(sql, args = [], opts = {}) {
   const db = localGameDb || localMemoryDb || (await import('./memoryDb.js')).rawDb;
   if (!db) throw new Error('Game database not initialized');
   const res = db.prepare(sql).run(...args);
+  if (res && res.changes > 0) {
+    triggerMemorySync().catch(() => null);
+    markDirtyForSql(sql);
+  }
   return { rowsAffected: res.changes, lastInsertRowid: BigInt(res.lastInsertRowid || 0) };
 }
 
@@ -217,7 +248,11 @@ export async function memoryBatch(statements, opts = {}) {
       if (typeof stmt === 'string') {
         db.prepare(stmt).run();
       } else if (stmt && stmt.sql) {
-        db.prepare(stmt.sql).run(...(stmt.args || []));
+        const info = db.prepare(stmt.sql).run(...(stmt.args || []));
+        // mustChange undoes the whole batch when the row was not in the expected state.
+        if (stmt.mustChange && info.changes === 0) {
+          throw Object.assign(new Error('The record changed in the meantime'), { code: 'NOTHING_CHANGED' });
+        }
       }
     }
   });

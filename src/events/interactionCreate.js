@@ -14,6 +14,14 @@ import { getBotOwnerId } from '../utils/constants.js';
 
 
 
+// Buttons, menus and forms that belong to profiles. They stop working together
+// with the profile commands when a server turns the profile module off.
+const PROFILE_COMPONENT = new RegExp('^(?:' + [
+  'btn_(?:loadout|inner_ways|inner|inner_tiers|arttiers|manage_profile|edit_game_username|edit_game_uid|edit_bio|game_username|setloadout|vacation|leave|return|confirm_remove|cancel_remove|remove_relations|removerelations|addprofile|send_addprofile|send_addprofilemanual)_',
+  'select_(?:vacation|weapons|primary|secondary|sect|inner_way|inner|relationship|remove|addprofile|addprofilemanual|lookup_result|partner|disciple)_',
+  'modal_(?:game_username|game_uid|tiers|profile_bio|bio|vacation|leave)_'
+].join('|') + ')');
+
 export async function handleInteractionCreate(client, interaction) {
   if (!isBotActive()) {
 
@@ -22,7 +30,18 @@ export async function handleInteractionCreate(client, interaction) {
   }
 
 
-  await waitForDb();
+  // Discord drops an interaction that gets no answer within 3 seconds, so a
+  // longer database pause is reported instead of waited out.
+  const ready = await Promise.race([
+    waitForDb().then(() => true, () => false),
+    new Promise(resolve => { setTimeout(() => resolve(false), 2000).unref?.(); })
+  ]);
+  if (!ready) {
+    if (interaction.isRepliable?.()) {
+      await interaction.reply({ content: 'The bot is busy saving data. Try again in a few seconds.', flags: MessageFlags.Ephemeral }).catch(() => null);
+    }
+    return;
+  }
 
   if (!isBotActive()) {
     return;
@@ -70,42 +89,8 @@ export async function handleInteractionCreate(client, interaction) {
       } else {
 
         const PROFILE_COMMANDS = ['profile', 'vacation', 'lookup', 'stats', 'admin', 'playercard'];
-        const isProfileInteraction = (interaction.isChatInputCommand() && PROFILE_COMMANDS.includes(interaction.commandName)) ||
-                                     (interaction.isButton() && (
-                                       interaction.customId && (
-                                         interaction.customId.startsWith('btn_loadout_') ||
-                                         interaction.customId.startsWith('btn_inner_ways_') ||
-                                         interaction.customId.startsWith('btn_manage_profile_') ||
-                                         interaction.customId.startsWith('btn_edit_game_username_') ||
-                                         interaction.customId.startsWith('btn_setloadout_') ||
-                                         interaction.customId.startsWith('btn_vacation_') ||
-                                         interaction.customId.startsWith('btn_return_leave_') ||
-                                         interaction.customId.startsWith('btn_confirm_remove_') ||
-                                         interaction.customId.startsWith('btn_cancel_remove_')
-                                       )
-                                     )) ||
-                                     (interaction.isAnySelectMenu() && (
-                                       interaction.customId && (
-                                         interaction.customId.startsWith('select_vacation_') ||
-                                         interaction.customId.startsWith('select_weapons_') ||
-                                         interaction.customId.startsWith('select_primary_') ||
-                                         interaction.customId.startsWith('select_secondary_') ||
-                                         interaction.customId.startsWith('select_sect_') ||
-                                         interaction.customId.startsWith('select_inner_way_') ||
-                                         interaction.customId.startsWith('select_inner_') ||
-                                         interaction.customId.startsWith('select_relationship_') ||
-                                         interaction.customId.startsWith('select_remove_')
-                                       )
-                                     )) ||
-                                     (interaction.isModalSubmit() && (
-                                       interaction.customId && (
-                                         interaction.customId.startsWith('modal_game_username_') ||
-                                         interaction.customId.startsWith('modal_profile_bio_') ||
-                                         interaction.customId.startsWith('modal_bio_') ||
-                                         interaction.customId.startsWith('modal_vacation_') ||
-                                         interaction.customId.startsWith('modal_leave_')
-                                       )
-                                     ));
+        const isProfileInteraction = (interaction.isChatInputCommand() && PROFILE_COMMANDS.includes(interaction.commandName))
+          || ((interaction.isButton() || interaction.isAnySelectMenu() || interaction.isModalSubmit()) && PROFILE_COMPONENT.test(interaction.customId || ''));
 
         const modules = approval?.modules || {};
         if (isProfileInteraction && !modules.nameplate) {

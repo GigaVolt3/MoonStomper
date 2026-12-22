@@ -6,10 +6,11 @@ async function getBuilders() {
   }
   return _builders;
 }
-import { getGuildConfig, saveGuildConfig, getVacationProfiles, saveProfile, getProfilesForUsers } from '../database/db.js';
+import { getGuildConfig, saveGuildConfig, getVacationProfiles, saveProfile, getProfilesForUsers, getRegisteredUserIds } from '../database/db.js';
 import { createNameplateEmbed } from './nameplate.js';
 import { getOrCreateVacationChannel, getOrCreateSetProfileChannel } from './channelSetup.js';
 import { embedEquals, bulkDeleteMessages } from './discordUtils.js';
+import { findGuildMember, fetchMembersByIds } from './guildMembers.js';
 
 const REGISTRY_BUTTON_IDS = ['btn_setloadout_leave', 'btn_setloadout_return'];
 
@@ -45,8 +46,13 @@ export async function syncVacationChannel(guild) {
       const savedMsgId = p.vacation?.channel_message_ids?.[guild.id] || p.vacation?.channel_message_id || '';
 
       if (onVacation || savedMsgId) {
-        const member = guild.members.cache.get(userId)
-          || await guild.members.fetch(userId).catch(() => null);
+        const { member, left } = await findGuildMember(guild, userId);
+
+        // Discord could not answer. Keep the card and try again next time.
+        if (!member && !left) {
+          if (savedMsgId) validVacationMsgIds.add(savedMsgId);
+          continue;
+        }
 
         if (!member) {
           if (savedMsgId) {
@@ -81,15 +87,17 @@ export async function syncVacationChannel(guild) {
     const fetchedMessages = await channel.messages.fetch({ limit: 100 }).catch(() => new Map());
     const allFetchedArr = Array.from(fetchedMessages.values());
 
-    const orphanedBotMsgs = allFetchedArr.filter(
+    const isDedicatedVacationChannel = channel.name.toLowerCase() === 'vacation';
+    // Only prune bot embeds in the dedicated #vacation channel. A shared
+    // channel bound as the leave channel may hold other bot embeds.
+    const orphanedBotMsgs = isDedicatedVacationChannel ? allFetchedArr.filter(
       m => m.author.id === guild.client.user.id &&
            !m.system &&
            m.embeds.length > 0 &&
            !validVacationMsgIds.has(m.id) &&
            m.id !== introMsgId &&
            !isVacationRegistryMessage(m)
-    );
-    const isDedicatedVacationChannel = channel.name.toLowerCase() === 'vacation';
+    ) : [];
     const nonBotMsgs = isDedicatedVacationChannel
       ? allFetchedArr.filter(m => m.author.id !== guild.client.user.id || m.system)
       : [];
@@ -263,8 +271,8 @@ export async function setupSetProfileChannel(guild) {
   if (!setProfileChannel || !setProfileChannel.isTextBased()) return;
 
   try {
-    const allMembers = guild.members.cache;
-    const members = allMembers.filter(m => !m.user.bot);
+    const allMembers = await fetchMembersByIds(guild, getRegisteredUserIds());
+    const members = new Map([...allMembers].filter(([, m]) => !m.user.bot));
     const memberIds = Array.from(members.keys());
     const dbProfiles = getProfilesForUsers(memberIds);
 

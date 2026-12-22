@@ -7,6 +7,7 @@ import {
   getMediaConfig
 } from '../../services/githubMediaStore.js';
 import { storageQuota } from '../../services/storageQuota.js';
+import { writeOwnerAuditLog } from './owner.js';
 
 export function registerOwnerStorageRoutes(app, deps) {
   const requireOwner = (req, res, next) => {
@@ -139,6 +140,10 @@ export function registerOwnerStorageRoutes(app, deps) {
 
   app.delete('/api/owner/storage/files/:id', requireOwner, async (req, res) => {
     try {
+      await writeOwnerAuditLog(deps.memoryRun, {
+        actor: req.user?.userId || req.user?.id || 'owner',
+        action: 'storage_delete', target: req.params.id,
+      });
       const result = await deleteMediaAsset(req.params.id, { user: req.user }, deps);
       if (result.notFound) return res.status(404).json({ error: 'Media file not found' });
       res.json({ success: true, ...result });
@@ -152,10 +157,22 @@ export function registerOwnerStorageRoutes(app, deps) {
 
 
 
+  const MAX_BULK_DELETE_IDS = 100;
+
   app.post('/api/owner/storage/bulk-delete', requireOwner, async (req, res) => {
     try {
-      const ids = Array.isArray(req.body.ids) ? req.body.ids : [];
+      const rawIds = Array.isArray(req.body.ids) ? req.body.ids
+        : (Array.isArray(req.body.assetIds) ? req.body.assetIds : []);
+      const ids = rawIds.map((v) => String(v)).filter(Boolean);
       if (!ids.length) return res.status(400).json({ error: 'No media IDs provided for bulk deletion' });
+      if (ids.length > MAX_BULK_DELETE_IDS) {
+        return res.status(400).json({ error: `Too many ids: bulk delete is capped at ${MAX_BULK_DELETE_IDS}.` });
+      }
+      await writeOwnerAuditLog(deps.memoryRun, {
+        actor: req.user?.userId || req.user?.id || 'owner',
+        action: 'storage_bulk_delete', target: `${ids.length} files`,
+        detail: ids.slice(0, 20).join(','),
+      });
 
       const deleted = [];
       const skippedReferenced = [];

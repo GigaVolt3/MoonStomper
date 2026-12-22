@@ -9,6 +9,8 @@ const CONTROL_FILE = path.join(process.cwd(), 'src', 'database', '.bot_control.j
 let silent = false;
 let watcherStarted = false;
 let guardInstalled = false;
+let silenceIntervals = [];
+let silenceRefreshFile = null;
 const stateListeners = new Set();
 
 
@@ -86,17 +88,28 @@ export function startSilenceWatcher() {
     }
   };
 
+  silenceRefreshFile = refreshFile;
   refreshFile();
   try {
     fs.watchFile(CONTROL_FILE, { interval: 3000 }, refreshFile);
   } catch (e) {
     console.warn('[BotSilence] watchFile failed, falling back to interval poll:', e.message);
-    setInterval(refreshFile, 5000);
+    silenceIntervals.push(setInterval(refreshFile, 5000).unref?.());
   }
 
-  setInterval(() => {
+  silenceIntervals.push(setInterval(() => {
     applySilent(readDbSilence(), 'system_stats');
-  }, 30000);
+  }, 30000).unref?.());
+}
+
+export function stopSilenceWatcher() {
+  for (const timer of silenceIntervals) clearInterval(timer);
+  silenceIntervals = [];
+  try {
+    fs.unwatchFile(CONTROL_FILE, silenceRefreshFile || undefined);
+  } catch {}
+  silenceRefreshFile = null;
+  watcherStarted = false;
 }
 
 function stubMessage(channel) {
@@ -153,7 +166,6 @@ export function installBotSilenceGuard() {
   wrapSendMethod(_discordPkg.GuildMember, 'send', () => stubMessage(null));
   wrapSendMethod(_discordPkg.Message, 'reply', (self) => stubMessage(self && self.channel));
   wrapSendMethod(_discordPkg.Message, 'edit', () => undefined);
-  wrapSendMethod(_discordPkg.Message, 'followUp', (self) => stubMessage(self && self.channel));
   for (const name of ['CommandInteraction', 'MessageComponentInteraction', 'ModalSubmitInteraction']) {
     const cls = _discordPkg[name];
     for (const m of ['reply', 'followUp', 'editReply', 'update', 'deferReply', 'deferUpdate', 'fetchReply']) {

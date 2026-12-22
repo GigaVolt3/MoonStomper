@@ -235,9 +235,9 @@ const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 function normalizeDeadlineConfig(input = {}) {
   const errors = [];
-  const weekday = input.submission_deadline_weekday ?? 1;
-  const time = input.submission_deadline_time ?? '15:00';
-  const timezone = input.submission_deadline_timezone ?? 'UTC';
+  const weekday = input.submission_deadline_weekday ?? input.weekday ?? 1;
+  const time = input.submission_deadline_time ?? input.time ?? '15:00';
+  const timezone = input.submission_deadline_timezone ?? input.timezone ?? 'UTC';
   if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
     errors.push('submission_deadline_weekday must be an integer 0-6 (0=Sunday)');
   }

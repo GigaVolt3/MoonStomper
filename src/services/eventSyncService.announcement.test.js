@@ -47,6 +47,7 @@ function makeClient({ existingMessage = null } = {}) {
   const edit = vi.fn(async () => ({}));
   const fetchMessage = vi.fn(async () => existingMessage);
   const channel = {
+    guildId: 'g1',
     isTextBased: () => true,
     send,
     messages: { fetch: fetchMessage },
@@ -95,6 +96,7 @@ describe('sendRecurringEventNotifications idempotency', () => {
 
 
     expect(send.mock.calls[0][0].content.startsWith('@everyone ')).toBe(true);
+    expect(send.mock.calls[0][0].allowedMentions).toEqual({ parse: ['everyone'] });
   });
 
   it('edits the existing announcement instead of posting a second copy', async () => {
@@ -131,6 +133,7 @@ describe('sendRecurringEventNotifications idempotency', () => {
     expect(fetchMessage).not.toHaveBeenCalled();
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0][0].content).toBe('@everyone');
+    expect(send.mock.calls[0][0].allowedMentions).toEqual({ parse: ['everyone'] });
     expect(send.mock.calls[0][0].embeds.length).toBe(1);
     expect(h.state.updated).toContainEqual(['evt-1', { message_id: 'new-message' }]);
   });
@@ -153,6 +156,23 @@ describe('sendRecurringEventNotifications idempotency', () => {
     expect(labels).toEqual(['Register Tournament', 'Leave Tournament', 'Match History / Bracket']);
     const customIds = rows.flatMap((row) => row.components.map((c) => c.custom_id || ''));
     expect(customIds.some((id) => id.includes('event_tournament_'))).toBe(false);
+  });
+
+  it('excludes pending-approval entries from a gated giveaway embed', async () => {
+    const eventsDb = await import('../database/eventsDb.js');
+    eventsDb.getParticipants.mockReturnValue([
+      { user_id: '11111111111111111', status: 'accepted', approval_status: 'approved' },
+      { user_id: '22222222222222222', status: 'accepted', approval_status: 'pending' },
+    ]);
+    try {
+      h.state.event = baseEvent({ event_type: 'giveaway', require_approval: 1 });
+      const embed = await mod.buildEventEmbed('evt-1', null);
+      const field = embed.data.fields.find((f) => f.name.startsWith('Registered Entries'));
+      expect(field.name).toBe('Registered Entries (1)');
+      expect(field.value).not.toContain('22222222222222222');
+    } finally {
+      eventsDb.getParticipants.mockReturnValue([]);
+    }
   });
 
   it('uses the durable DB marker when the caller has a stale null snapshot', async () => {

@@ -1,5 +1,15 @@
 import { db, triggerAsyncTursoSync } from './memoryDb.js';
 import { markTableDirty } from './githubDbSync.js';
+import { isHealerRoleName } from '../utils/healerRole.js';
+
+function safeJsonParse(raw, fallback) {
+  if (raw === null || raw === undefined || raw === '') return fallback;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
 
 export function createEvent(eventData) {
   markTableDirty('events');
@@ -105,7 +115,8 @@ const EVENT_UPDATABLE_COLUMNS = new Set([
 
 ]);
 
-export function updateEvent(eventId, updates) {
+export function updateEvent(eventId, rawUpdates) {
+  const updates = { ...(rawUpdates || {}) };
   markTableDirty('events');
   updates.updated_at = Date.now();
 
@@ -122,13 +133,16 @@ export function updateEvent(eventId, updates) {
     if (k === 'custom_messages_json' && updates[k] && typeof updates[k] === 'object') {
       updates[k] = JSON.stringify(updates[k]);
     }
-    if (k === 'recurrence_days' && typeof updates[k] === 'object') {
+    if (k === 'recurrence_days' && updates[k] && typeof updates[k] === 'object') {
       updates[k] = JSON.stringify(updates[k]);
     }
-    if (k === 'winners_json' && typeof updates[k] === 'object') {
+    if (k === 'channel_config' && updates[k] && typeof updates[k] === 'object') {
       updates[k] = JSON.stringify(updates[k]);
     }
-    if (k === 'podium_json' && typeof updates[k] === 'object') {
+    if (k === 'winners_json' && updates[k] && typeof updates[k] === 'object') {
+      updates[k] = JSON.stringify(updates[k]);
+    }
+    if (k === 'podium_json' && updates[k] && typeof updates[k] === 'object') {
       updates[k] = JSON.stringify(updates[k]);
     }
     return `${k} = ?`;
@@ -223,7 +237,7 @@ export function getPublishedEvents() {
 export function getEndedEventsWithTempChannels(now) {
   const stmt = db.prepare(`
     SELECT * FROM events
-    WHERE end_time IS NOT NULL AND end_time <= ?
+    WHERE COALESCE(NULLIF(end_time, 0), COALESCE(NULLIF(start_time, 0), timestamp) + 7200000) <= ?
       AND (
         (temp_text_channel_id IS NOT NULL AND temp_text_channel_id != '')
         OR (temp_voice_channel_id IS NOT NULL AND temp_voice_channel_id != '')
@@ -384,8 +398,277 @@ export function upsertParticipant(participantData) {
   }
 
 
-  upsertDiscordUser(participantData.user_id, participantData.username, participantData.ign || '', participantData.game_uid || '');
+  const discordName = participantData.discord_username !== undefined
+    ? participantData.discord_username
+    : participantData.username;
+  upsertDiscordUser(participantData.user_id, discordName, participantData.ign || '', participantData.game_uid || '');
   triggerAsyncTursoSync();
+}
+
+export function completeGiveawayEvent(eventId, winners) {
+  const winnersJson = typeof winners === 'string' ? winners : JSON.stringify(winners || []);
+  const stmt = db.prepare(`
+    UPDATE events
+    SET winners_json = ?, status = 'completed', updated_at = ?
+    WHERE id = ? AND status NOT IN ('completed', 'cancelled', 'deleted')
+  `);
+  const info = stmt.run(winnersJson, Date.now(), eventId);
+  if (info.changes > 0) {
+    markTableDirty('events');
+    triggerAsyncTursoSync();
+    return true;
+  }
+  return false;
+}
+
+function isBracketStartedInTx(eventId) {
+  try {
+    const rows = db.prepare(`SELECT player_ids_json FROM tournament_matches WHERE event_id = ?`).all(eventId);
+    return rows.some(r => {
+      const players = safeJsonParse(r.player_ids_json, []);
+      return !Array.isArray(players) || !players.every(p => String(p).toUpperCase().includes('BYE'));
+    });
+  } catch {
+    return false;
+  }
+}
+
+function promoteFromWaitlistInTx(eventId) {
+  const event = db.prepare(`SELECT * FROM events WHERE id = ?`).get(eventId);
+  if (!event || ['completed', 'cancelled', 'deleted', 'paused'].includes(event.status)) {
+    return null;
+  }
+
+  const acceptedRow = db.prepare(`
+    SELECT COUNT(*) AS cnt FROM event_participants
+    WHERE event_id = ? AND status = 'accepted' AND (approval_status IS NULL OR approval_status = 'approved')
+  `).get(eventId);
+  const acceptedCount = acceptedRow ? Number(acceptedRow.cnt) : 0;
+  if (event.max_participants > 0 && acceptedCount >= event.max_participants) {
+    return null;
+  }
+
+  const roleCapMap = new Map();
+  try {
+    const roles = db.prepare(`SELECT name, max_slots FROM event_event_roles WHERE event_id = ?`).all(eventId);
+    for (const r of roles) {
+      roleCapMap.set(r.name, parseInt(r.max_slots, 10) || 0);
+    }
+  } catch {}
+
+  const candidates = db.prepare(`
+    SELECT * FROM event_participants
+    WHERE event_id = ? AND status = 'waitlist'
+    ORDER BY timestamp ASC
+  `).all(eventId);
+
+  const countRoleStmt = db.prepare(`
+    SELECT COUNT(*) AS cnt FROM event_participants
+    WHERE event_id = ? AND role_selected = ? AND status = 'accepted' AND (approval_status IS NULL OR approval_status = 'approved')
+  `);
+
+  for (const candidate of candidates) {
+    if (candidate.approval_status === 'rejected') continue;
+    if (candidate.role_selected && roleCapMap.has(candidate.role_selected)) {
+      const cap = roleCapMap.get(candidate.role_selected);
+      if (cap > 0) {
+        const takenRow = countRoleStmt.get(eventId, candidate.role_selected);
+        if ((takenRow ? Number(takenRow.cnt) : 0) >= cap) continue;
+      }
+    }
+    const newApproval = event.require_approval
+      ? (candidate.approval_status === 'approved' ? 'approved' : 'pending')
+      : 'approved';
+    db.prepare(`
+      UPDATE event_participants
+      SET status = 'accepted', approval_status = ?, timestamp = ?
+      WHERE id = ?
+    `).run(newApproval, Date.now(), candidate.id);
+    return { ...candidate, status: 'accepted', approval_status: newApproval };
+  }
+  return null;
+}
+
+export function registerParticipantTx(eventId, userId, options = {}) {
+  const now = options.now ?? Date.now();
+  const status = options.status || 'accepted';
+  const roleSelected = options.role_selected || null;
+
+  const outcome = db.transaction(() => {
+    const event = db.prepare(`SELECT * FROM events WHERE id = ?`).get(eventId);
+    if (!event) return { ok: false, code: 'not_found', statusCode: 404, error: 'Event not found' };
+
+    if (event.status === 'completed' || event.status === 'cancelled' || event.status === 'deleted') {
+      return { ok: false, code: 'closed', statusCode: 400, error: `This event is ${event.status}. Registration is closed.` };
+    }
+    if (event.status === 'paused') {
+      return { ok: false, code: 'paused', statusCode: 400, error: 'This event is paused. Registration is temporarily closed.' };
+    }
+
+    const isWithdrawing = status === 'absent' || status === 'declined';
+    if (!isWithdrawing) {
+      if (event.reg_open_time && now < event.reg_open_time) {
+        return { ok: false, code: 'not_open', statusCode: 400, error: 'Registration has not opened yet.' };
+      }
+      if (event.reg_close_time && now > event.reg_close_time) {
+        return { ok: false, code: 'closed', statusCode: 400, error: 'Registration has closed.' };
+      }
+    }
+
+    const rowId = `${eventId}_${userId}`;
+    const existing = db.prepare(`SELECT * FROM event_participants WHERE id = ?`).get(rowId) || null;
+    const bracketStarted = event.event_type === 'tournament' ? isBracketStartedInTx(eventId) : false;
+
+    let finalStatus = status;
+    let approvalStatus = existing?.approval_status === 'approved'
+      ? 'approved'
+      : (event.require_approval ? 'pending' : 'approved');
+
+    if (status === 'accepted') {
+      if (event.event_type === 'tournament' && !(existing && existing.status === 'accepted') && bracketStarted) {
+        return {
+          ok: false,
+          code: 'bracket_started',
+          statusCode: 400,
+          error: 'Tournament has already started — the bracket is generated. New competitors can no longer join.'
+        };
+      }
+
+      const acceptedRow = db.prepare(`
+        SELECT COUNT(*) AS cnt FROM event_participants
+        WHERE event_id = ? AND user_id != ? AND status = 'accepted' AND (approval_status IS NULL OR approval_status = 'approved')
+      `).get(eventId, String(userId));
+      const acceptedCount = acceptedRow ? Number(acceptedRow.cnt) : 0;
+      let isFull = event.max_participants > 0 && acceptedCount >= event.max_participants;
+
+      if (roleSelected) {
+        const targetRole = db.prepare(`SELECT max_slots FROM event_event_roles WHERE event_id = ? AND name = ?`).get(eventId, roleSelected);
+        if (targetRole && parseInt(targetRole.max_slots, 10) > 0) {
+          const roleRow = db.prepare(`
+            SELECT COUNT(*) AS cnt FROM event_participants
+            WHERE event_id = ? AND user_id != ? AND role_selected = ? AND status = 'accepted' AND (approval_status IS NULL OR approval_status = 'approved')
+          `).get(eventId, String(userId), roleSelected);
+          if ((roleRow ? Number(roleRow.cnt) : 0) >= parseInt(targetRole.max_slots, 10)) {
+            isFull = true;
+          }
+        }
+      }
+
+      if (isFull) {
+        if (event.allow_waitlist) {
+          finalStatus = 'waitlist';
+        } else {
+          return { ok: false, code: 'full', statusCode: 400, error: 'Event capacity reached.' };
+        }
+      }
+    }
+
+    const is3v3 = event.event_type === 'tournament' && (event.tournament_format || '') === '3v3';
+    const resolvedTeamId = !is3v3
+      ? (existing?.team_id || null)
+      : (options.team_id !== undefined ? (String(options.team_id || '').trim().replace(/\s+/g, ' ').slice(0, 30) || null) : (existing?.team_id || null));
+
+    const canSetHealer = Boolean(options.allowHealerOverride) || (!existing?.role_confirmed && !bracketStarted);
+    let resolvedIsHealer;
+    if (!is3v3 || !canSetHealer) {
+      resolvedIsHealer = undefined;
+    } else if (options.is_healer !== undefined) {
+      resolvedIsHealer = (options.is_healer === true || options.is_healer === 1 || options.is_healer === '1') ? 1 : 0;
+    } else if (roleSelected) {
+      resolvedIsHealer = isHealerRoleName(roleSelected) ? 1 : 0;
+    } else {
+      resolvedIsHealer = undefined;
+    }
+
+    const isHealerVal = resolvedIsHealer !== undefined ? resolvedIsHealer : null;
+    const roleConfirmedVal = options.role_confirmed !== undefined ? (options.role_confirmed ? 1 : 0) : null;
+    const checkedInVal = options.checked_in !== undefined ? (options.checked_in ? 1 : 0) : null;
+    const noteVal = options.note !== undefined ? String(options.note ?? '') : null;
+
+    db.prepare(`
+      INSERT INTO event_participants (id, event_id, user_id, username, status, role_selected, timestamp, approval_status, check_in_time, team_id, is_healer, role_confirmed, checked_in, note)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 0), COALESCE(?, 0), COALESCE(?, 1), COALESCE(?, ''))
+      ON CONFLICT(id) DO UPDATE SET
+        status = excluded.status,
+        role_selected = excluded.role_selected,
+        timestamp = excluded.timestamp,
+        username = excluded.username,
+        approval_status = excluded.approval_status,
+        check_in_time = COALESCE(excluded.check_in_time, event_participants.check_in_time),
+        team_id = excluded.team_id,
+        is_healer = CASE WHEN ? IS NOT NULL THEN ? ELSE event_participants.is_healer END,
+        role_confirmed = CASE WHEN ? IS NOT NULL THEN ? ELSE event_participants.role_confirmed END,
+        checked_in = CASE WHEN ? IS NOT NULL THEN ? ELSE event_participants.checked_in END,
+        note = CASE WHEN ? IS NOT NULL THEN ? ELSE event_participants.note END
+    `).run(
+      rowId,
+      eventId,
+      String(userId),
+      options.username || 'Member',
+      finalStatus,
+      roleSelected,
+      now,
+      approvalStatus,
+      options.check_in_time || null,
+      resolvedTeamId,
+      isHealerVal,
+      roleConfirmedVal,
+      checkedInVal,
+      noteVal,
+      isHealerVal, isHealerVal,
+      roleConfirmedVal, roleConfirmedVal,
+      checkedInVal, checkedInVal,
+      noteVal, noteVal
+    );
+
+    const freedApprovedSeat = Boolean(
+      existing &&
+      existing.status === 'accepted' &&
+      (existing.approval_status || 'approved') === 'approved' &&
+      finalStatus !== 'accepted'
+    );
+    const promoted = freedApprovedSeat ? promoteFromWaitlistInTx(eventId) : null;
+
+    return { ok: true, status: finalStatus, approval_status: approvalStatus, promoted, existing, event };
+  })();
+
+  if (outcome.ok) {
+    markTableDirty('event_participants');
+    const discordName = options.discord_username !== undefined ? options.discord_username : (options.username || '');
+    upsertDiscordUser(String(userId), discordName, options.ign || '', options.game_uid || '');
+    triggerAsyncTursoSync();
+  }
+  return outcome;
+}
+
+export function cancelParticipantTx(eventId, userId) {
+  const outcome = db.transaction(() => {
+    const event = db.prepare(`SELECT * FROM events WHERE id = ?`).get(eventId);
+    if (!event) return { ok: false, code: 'not_found', statusCode: 404, error: 'Event not found' };
+    if (event.status === 'completed' || event.status === 'cancelled' || event.status === 'deleted') {
+      return { ok: false, code: 'closed', statusCode: 400, error: `This event is ${event.status}. Registration cannot be cancelled.` };
+    }
+
+    const rowId = `${eventId}_${userId}`;
+    const existing = db.prepare(`SELECT * FROM event_participants WHERE id = ?`).get(rowId) || null;
+    if (existing) {
+      db.prepare(`DELETE FROM event_participants WHERE id = ?`).run(rowId);
+    }
+
+    const freedApprovedSeat = Boolean(
+      existing &&
+      existing.status === 'accepted' &&
+      (existing.approval_status || 'approved') === 'approved'
+    );
+    const promoted = freedApprovedSeat ? promoteFromWaitlistInTx(eventId) : null;
+    return { ok: true, removed: existing, promoted, event };
+  })();
+
+  if (outcome.ok && (outcome.removed || outcome.promoted)) {
+    markTableDirty('event_participants');
+    triggerAsyncTursoSync();
+  }
+  return outcome;
 }
 
 const ensureRoleAuditTable = () => {
@@ -413,6 +696,7 @@ export function logRoleChange(eventId, userId, originalRole, finalRole, changedB
       INSERT INTO event_role_audit_logs (id, event_id, user_id, original_role, final_role, changed_by, changed_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(id, eventId, userId, String(originalRole), String(finalRole), changedBy, Date.now());
+    markTableDirty('event_role_audit_logs');
   } catch (err) {
     console.error('❌ Failed to log role change audit:', err);
   }
@@ -463,6 +747,7 @@ export function logEventAction(eventId, actor, action, detail = '') {
       String(detail || ''),
       Date.now()
     );
+    markTableDirty('event_audit_logs');
   } catch (err) {
     console.error('❌ Failed to log event action:', err.message);
   }
@@ -517,24 +802,12 @@ export function updateParticipantApproval(eventId, userId, approvalStatus, check
 }
 
 export function promoteFromWaitlist(eventId) {
-  markTableDirty('event_participants');
-  return db.transaction(() => {
-    const nextWaitlisted = db.prepare(`
-      SELECT * FROM event_participants
-      WHERE event_id = ? AND status = 'waitlist'
-      ORDER BY timestamp ASC LIMIT 1
-    `).get(eventId);
-
-    if (nextWaitlisted) {
-      db.prepare(`
-        UPDATE event_participants
-        SET status = 'accepted', approval_status = 'approved', timestamp = ?
-        WHERE id = ?
-      `).run(Date.now(), nextWaitlisted.id);
-      return nextWaitlisted;
-    }
-    return null;
-  })();
+  const promoted = db.transaction(() => promoteFromWaitlistInTx(eventId))();
+  if (promoted) {
+    markTableDirty('event_participants');
+    triggerAsyncTursoSync();
+  }
+  return promoted;
 }
 
 
@@ -571,8 +844,8 @@ export function getCustomFields(eventId) {
   const rows = stmt.all(eventId);
   return rows.map(r => ({
     ...r,
-    options: r.options_json ? JSON.parse(r.options_json) : [],
-    validation_rules: r.validation_rules_json ? JSON.parse(r.validation_rules_json) : {}
+    options: safeJsonParse(r.options_json, []),
+    validation_rules: safeJsonParse(r.validation_rules_json, {})
   }));
 }
 
@@ -710,6 +983,19 @@ export function getPendingReminders() {
   return stmt.all(Date.now());
 }
 
+/** Marks a pending reminder as sent. Returns false when another run already took it. */
+export function claimReminder(reminderId) {
+  const info = db.prepare(`UPDATE event_reminders SET status = 'sent' WHERE id = ? AND status = 'pending'`).run(reminderId);
+  if (info.changes > 0) markTableDirty('event_reminders');
+  return info.changes > 0;
+}
+
+/** Puts a claimed reminder back when it could not be delivered. */
+export function releaseReminder(reminderId) {
+  db.prepare(`UPDATE event_reminders SET status = 'pending' WHERE id = ?`).run(reminderId);
+  markTableDirty('event_reminders');
+}
+
 export function markReminderSent(reminderId) {
   markTableDirty('event_reminders');
   db.prepare(`UPDATE event_reminders SET status = 'sent' WHERE id = ?`).run(reminderId);
@@ -743,8 +1029,8 @@ export function getTemplates(guildId) {
   const rows = stmt.all(guildId);
   return rows.map(r => ({
     ...r,
-    roles: JSON.parse(r.roles_json),
-    layout_config: JSON.parse(r.layout_config)
+    roles: safeJsonParse(r.roles_json, []),
+    layout_config: safeJsonParse(r.layout_config, {})
   }));
 }
 
@@ -754,8 +1040,8 @@ export function getTemplate(templateId) {
   if (!row) return null;
   return {
     ...row,
-    roles: JSON.parse(row.roles_json),
-    layout_config: JSON.parse(row.layout_config)
+    roles: safeJsonParse(row.roles_json, []),
+    layout_config: safeJsonParse(row.layout_config, {})
   };
 }
 
@@ -775,7 +1061,7 @@ export function getGuildSettings(guildId) {
   const stmt = db.prepare(`SELECT * FROM event_settings WHERE guild_id = ?`);
   const row = stmt.get(guildId);
   if (!row) return {};
-  return JSON.parse(row.settings_json);
+  return safeJsonParse(row.settings_json, {});
 }
 
 
@@ -896,14 +1182,19 @@ export function updateParticipantStatus(eventId, userId, status) {
   }
 }
 
-export function updateMatchCooldown(matchId, cooldownUntil = 0) {
-  markTableDirty('tournament_matches');
+export function updateMatchCooldown(matchId, cooldownUntil = 0, eventId = null) {
   try {
-    const stmt = db.prepare(`UPDATE tournament_matches SET cooldown_until = ?, updated_at = ? WHERE id = ?`);
-    stmt.run(cooldownUntil, Date.now(), matchId);
-    triggerAsyncTursoSync();
+    const info = eventId !== null && eventId !== undefined
+      ? db.prepare(`UPDATE tournament_matches SET cooldown_until = ?, updated_at = ? WHERE id = ? AND event_id = ?`).run(cooldownUntil, Date.now(), matchId, eventId)
+      : db.prepare(`UPDATE tournament_matches SET cooldown_until = ?, updated_at = ? WHERE id = ?`).run(cooldownUntil, Date.now(), matchId);
+    if (info.changes > 0) {
+      markTableDirty('tournament_matches');
+      triggerAsyncTursoSync();
+    }
+    return info.changes;
   } catch (err) {
     console.error('❌ Failed to update match cooldown:', err);
+    return 0;
   }
 }
 
@@ -912,26 +1203,32 @@ export function getTournamentMatches(eventId) {
   const rows = stmt.all(eventId);
   return rows.map(r => ({
     ...r,
-    player_ids: JSON.parse(r.player_ids_json || '[]')
+    player_ids: safeJsonParse(r.player_ids_json || '[]', [])
   }));
 }
 
 export function updateMatchWinner(matchId, winnerId, declaredBy) {
-  markTableDirty('tournament_matches');
   const stmt = db.prepare(`
-    UPDATE tournament_matches SET winner_id = ?, status = 'completed', declared_by = ?, updated_at = ? WHERE id = ?
+    UPDATE tournament_matches SET winner_id = ?, status = 'completed', declared_by = ?, updated_at = ? WHERE id = ? AND status = 'pending'
   `);
-  stmt.run(winnerId, declaredBy, Date.now(), matchId);
-  triggerAsyncTursoSync();
+  const info = stmt.run(winnerId, declaredBy, Date.now(), matchId);
+  if (info.changes > 0) {
+    markTableDirty('tournament_matches');
+    triggerAsyncTursoSync();
+  }
+  return info.changes;
 }
 
 export function cancelTournamentMatch(matchId, declaredBy) {
-  markTableDirty('tournament_matches');
   const stmt = db.prepare(`
-    UPDATE tournament_matches SET winner_id = NULL, status = 'cancelled', declared_by = ?, updated_at = ? WHERE id = ?
+    UPDATE tournament_matches SET winner_id = NULL, status = 'cancelled', declared_by = ?, updated_at = ? WHERE id = ? AND status = 'pending'
   `);
-  stmt.run(declaredBy, Date.now(), matchId);
-  triggerAsyncTursoSync();
+  const info = stmt.run(declaredBy, Date.now(), matchId);
+  if (info.changes > 0) {
+    markTableDirty('tournament_matches');
+    triggerAsyncTursoSync();
+  }
+  return info.changes;
 }
 
 export function resetMatchWinner(matchId) {
@@ -1018,6 +1315,9 @@ export function upsertDiscordUsers(entries = []) {
         changed++;
       }
     })();
+    if (changed > 0) {
+      markTableDirty('discord_users');
+    }
     return changed;
   } catch (e) {
     if (!e.message.includes('no such table')) {
@@ -1079,9 +1379,11 @@ export function backfillDiscordUsersFromProfiles() {
     `);
 
     const now = Date.now();
+    let changed = 0;
     for (const p of profiles) {
       try {
-        upsertStmt.run(p.user_id, p.username || '', p.ign || '', p.uid || '', now);
+        const info = upsertStmt.run(p.user_id, p.username || '', p.ign || '', p.uid || '', now);
+        if (info?.changes > 0) changed++;
       } catch {}
     }
 
@@ -1093,10 +1395,14 @@ export function backfillDiscordUsersFromProfiles() {
 
     for (const p of participants) {
       try {
-        upsertStmt.run(p.user_id, p.username || '', '', '', now);
+        const info = upsertStmt.run(p.user_id, p.username || '', '', '', now);
+        if (info?.changes > 0) changed++;
       } catch {}
     }
 
+    if (changed > 0) {
+      markTableDirty('discord_users');
+    }
     console.log(`[discord_users] Backfill complete: ${profiles.length} profiles, ${participants.length} new participants indexed.`);
   } catch (e) {
     if (!e.message.includes('no such table')) {
@@ -1240,28 +1546,32 @@ export async function repairSeriesEventRoles() {
 
 export async function cloneEventMetadata(oldEventId, newEventId) {
   try {
-
-
-
-
     const customFields = getCustomFields(oldEventId);
-    for (const field of customFields) {
+    for (let i = 0; i < customFields.length; i++) {
+      const field = customFields[i];
       saveCustomField({
         id: `${newEventId}_cf_${Math.random().toString(36).substring(2, 7)}`,
         event_id: newEventId,
+        field_key: field.field_key || `field_${i}`,
         label: field.label,
         field_type: field.field_type,
         options: field.options,
-        required: field.required
+        required: field.required,
+        validation_rules: field.validation_rules || {},
+        order_index: field.order_index ?? i
       });
     }
+  } catch (err) {
+    console.error(`⚠️ [eventsDb] Failed to clone custom fields from ${oldEventId} to ${newEventId}:`, err.message);
+  }
 
+  try {
     const { getEventRoles, saveEventRolesBatch } = await import('./eventRolesDb.js');
     const roles = getEventRoles(oldEventId);
     if (roles && roles.length > 0) {
       saveEventRolesBatch(newEventId, roles);
     }
   } catch (err) {
-    console.error(`⚠️ [eventsDb] Failed to clone metadata from ${oldEventId} to ${newEventId}:`, err.message);
+    console.error(`⚠️ [eventsDb] Failed to clone roles from ${oldEventId} to ${newEventId}:`, err.message);
   }
 }

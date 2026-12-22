@@ -22,6 +22,14 @@ export class GithubRatePausedError extends Error {
 const SAFETY_REMAINING_THRESHOLD = parseInt(process.env.GITHUB_RATE_LIMIT_SAFETY_REMAINING || '200', 10) || 200;
 const MAX_PAUSE_WAIT_MS = parseInt(process.env.GITHUB_RATE_LIMIT_MAX_PAUSE_WAIT_MS || '5000', 10) || 5000;
 const BACKOFF_SCHEDULE_MS = [250, 2000, 5000];
+const WINDOW_MS = 60 * 60 * 1000;
+
+function rollWindowIfExpired(nowMs) {
+  if (nowMs - state.windowStart >= WINDOW_MS) {
+    state.windowStart = nowMs;
+    state.windowRequests = 0;
+  }
+}
 
 const state = {
   remaining: null,
@@ -120,13 +128,14 @@ export function isGithubSyncPaused(now = Date.now()) {
   return state.pausedUntil > now;
 }
 
-export function getGithubRateState() {
+export function getGithubRateState(now = Date.now()) {
+  rollWindowIfExpired(now);
   return {
     remaining: state.remaining,
     limit: state.limit,
     resetAt: state.resetAt,
     pausedUntil: state.pausedUntil || null,
-    paused: isGithubSyncPaused(),
+    paused: isGithubSyncPaused(now),
     totalRequests: state.totalRequests,
     retriedRequests: state.retriedRequests,
     pausedCount: state.pausedCount,
@@ -196,6 +205,7 @@ export async function githubFetchWithRetry(fetchImpl, url, init = {}, opts = {})
       }
       let res;
       try {
+        rollWindowIfExpired(now());
         state.totalRequests++;
         state.windowRequests++;
         res = await doFetch(url, init);

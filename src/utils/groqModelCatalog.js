@@ -6,6 +6,8 @@
   selectBestKey,
   fetchWithTimeout,
   readJsonWithDeadline,
+  readTextWithDeadline,
+  requestSemaphore,
 } from './modelRouter.js';
 import { memoryAll, memoryRun } from '../database/turso.js';
 import { incrementDailyModelUsage } from '../database/memoryDb.js';
@@ -141,7 +143,9 @@ export function parseGroqDocsHtml(html) {
   let rowMatch;
   while ((rowMatch = rowPattern.exec(current)) !== null) {
     const rowHtml = rowMatch[1];
-    const idMatch = rowHtml.match(/<div id="([^"]+)"[^>]*class="[^"]*flex flex-col/i);
+    // Match any div id in the row, not one exact CSS class: a docs restyle
+    // must not silently turn this parser into an empty result.
+    const idMatch = rowHtml.match(/<div[^>]*\bid="([^"]+)"/i);
     if (!idMatch) continue;
 
     const cells = [...rowHtml.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map((match) => stripHtml(match[1]));
@@ -542,7 +546,11 @@ async function fetchGroqDocs() {
     cache: 'no-store',
   }, 25000);
   if (!response.ok) throw new Error(`Groq models docs returned HTTP ${response.status}`);
-  return parseGroqDocsHtml(await response.text());
+  const models = parseGroqDocsHtml(await readTextWithDeadline(response));
+  if (models.length === 0) {
+    console.warn('[GroqCatalog] Models docs page parsed to 0 models — page markup may have changed.');
+  }
+  return models;
 }
 
 async function fetchGroqModelList(apiKey) {
@@ -565,6 +573,8 @@ function getCatalogKey() {
 }
 
 async function callCatalogModel(modelId, messages, apiKey, maxTokens) {
+  await requestSemaphore.acquire();
+  try {
   const response = await fetchWithTimeout(`${GROQ_BASE_URL}/chat/completions`, {
     method: 'POST',
     headers: {
@@ -580,10 +590,16 @@ async function callCatalogModel(modelId, messages, apiKey, maxTokens) {
       response_format: { type: 'json_object' },
     }),
   }, 30000);
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.ok) {
+    try { await response.body?.cancel?.(); } catch {}
+    throw new Error(`HTTP ${response.status}`);
+  }
   const payload = await readJsonWithDeadline(response);
   try { incrementDailyModelUsage(modelId); } catch (usageErr) { console.error(`⚠️ [Daily Model Usage Error] Failed to log usage for ${modelId}:`, usageErr.message); }
   return payload?.choices?.[0]?.message?.content || '';
+  } finally {
+    requestSemaphore.release();
+  }
 }
 
 async function evaluateWithModels(candidates, evaluatorModels, allModels, apiKey) {
@@ -610,8 +626,10 @@ async function evaluateWithModels(candidates, evaluatorModels, allModels, apiKey
 }
 
 async function smokeTestModel(modelId, apiKey) {
+  await requestSemaphore.acquire();
+  let response = null;
   try {
-    const response = await fetchWithTimeout(`${GROQ_BASE_URL}/chat/completions`, {
+    response = await fetchWithTimeout(`${GROQ_BASE_URL}/chat/completions`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -630,6 +648,10 @@ async function smokeTestModel(modelId, apiKey) {
     return true;
   } catch {
     return false;
+  } finally {
+    // Cancel the body so the connection is not left hanging open.
+    try { await response?.body?.cancel?.(); } catch {}
+    requestSemaphore.release();
   }
 }
 

@@ -32,8 +32,9 @@ export function isBetaOriginAllowed(origin) {
   const value = normalise(origin);
   if (!value) return false;
   if (APP_SCHEME_ORIGINS.has(value)) return true;
-  if (LOCAL_ORIGIN_RE.test(value)) return true;
-  return betaAllowedOrigins().has(value);
+  if (betaAllowedOrigins().has(value)) return true;
+  if (LOCAL_ORIGIN_RE.test(value)) return process.env.DEV_MODE === 'true';
+  return false;
 }
 
 
@@ -49,7 +50,7 @@ export function isBetaOriginAllowed(origin) {
 
 
 
-export function applyBetaCors(req, res, { allowMethods = 'GET, POST, OPTIONS' } = {}) {
+export function applyBetaCors(req, res, { allowMethods = 'GET, POST, PATCH, DELETE, OPTIONS' } = {}) {
   const origin = req?.headers?.origin;
   if (!isBetaOriginAllowed(origin)) return false;
 
@@ -58,7 +59,10 @@ export function applyBetaCors(req, res, { allowMethods = 'GET, POST, OPTIONS' } 
   const requestedHeaders = String(req.headers['access-control-request-headers'] || '');
   const bearer = /^Bearer\s+/i.test(String(req.headers.authorization || ''))
     || /\bauthorization\b/i.test(requestedHeaders);
-  if (!bearer) res.setHeader('Access-Control-Allow-Credentials', 'true');
+  const isLocal = LOCAL_ORIGIN_RE.test(normalise(origin));
+  if (!bearer && (!isLocal || process.env.DEV_MODE === 'true')) {
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+  }
 
   if (req.method === 'OPTIONS') {
     res.setHeader('Access-Control-Allow-Methods', allowMethods);

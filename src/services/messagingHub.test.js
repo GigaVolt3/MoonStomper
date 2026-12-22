@@ -117,4 +117,43 @@ describe('messagingHub', () => {
     expect(hub.connectionCount()).toBe(0);
     expect(hub.getPresence(userId).status).toBe('offline');
   });
+
+  it('accepts an Authorization Bearer token without a cookie', async () => {
+    const socket = new WebSocket(baseUrl, { headers: { Authorization: 'Bearer ' + token } });
+    const hello = await waitForMessage(socket, 'hello');
+    expect(hello.user).toMatchObject({ id: userId, username: 'hub_user' });
+    const closed = new Promise(resolve => socket.once('close', resolve));
+    socket.close();
+    await closed;
+    await new Promise(resolve => setTimeout(resolve, 30));
+  });
+
+  it('closes only sockets opened with the logged-out session token', async () => {
+    const { signAuthToken } = await import('../dashboard/authTokens.js');
+    const accounts = await import('./appAccounts.js');
+    const { closeSessionConnections } = await import('./messagingHub.js');
+    const user = await accounts.getAppUser(userId);
+    const payload = accounts.sessionPayload(user);
+    const tokenA = signAuthToken({ ...payload, jti: 'sess-a' }, { expiresIn: '1h', secret: 'hub-test-secret' });
+    const tokenB = signAuthToken({ ...payload, jti: 'sess-b' }, { expiresIn: '1h', secret: 'hub-test-secret' });
+    const sockA = new WebSocket(baseUrl, { headers: { Cookie: 'jwt_token=' + tokenA } });
+    await waitForMessage(sockA, 'hello');
+    const sockB = new WebSocket(baseUrl, { headers: { Cookie: 'jwt_token=' + tokenB } });
+    await waitForMessage(sockB, 'hello');
+    expect(hub.connectionCount()).toBe(2);
+
+    const closedA = new Promise(resolve => sockA.once('close', resolve));
+    closeSessionConnections({ jti: 'sess-a' }, tokenA);
+    await closedA;
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(hub.connectionCount()).toBe(1);
+
+    sockB.send(JSON.stringify({ type: 'ping' }));
+    const pong = await waitForMessage(sockB, 'pong');
+    expect(typeof pong.ts).toBe('number');
+    const closedB = new Promise(resolve => sockB.once('close', resolve));
+    sockB.close();
+    await closedB;
+    await new Promise(resolve => setTimeout(resolve, 30));
+  });
 });

@@ -12,6 +12,7 @@ import {
   sanitizeName,
   imageMimeFromFormat,
   isAnimatedPng,
+  magicProbe,
   sniffContentType,
   safeServingType,
   safeMediaHeaders,
@@ -310,6 +311,20 @@ describe('helper units', () => {
     });
     expect(resolved.mimeType).toBe('image/webp');
     expect(resolved.meta.format).toBe('webp');
+    // Stored name/path follow the compressed bytes, not the upload name.
+    expect(resolved.ext).toBe('.webp');
+    expect(resolved.originalName).toBe('photo.webp');
+    expect(resolved.diskPath.endsWith('.webp')).toBe(true);
+    expect(fs.existsSync(resolved.diskPath)).toBe(true);
+    if (fs.existsSync(resolved.diskPath)) fs.unlinkSync(resolved.diskPath);
+  });
+
+  it('jpegDimensions skips stuffing/fill bytes before SOF', () => {
+    const jpg = Buffer.from([
+      0xff, 0xd8, 0xff, 0x00, 0xff, 0xff, 0xff, 0xc0, 0x00, 0x11, 0x08,
+      0x00, 0x40, 0x01, 0x00, 0x01, 0x01, 0x11, 0x00
+    ]);
+    expect(magicProbe(jpg)).toMatchObject({ format: 'jpeg', width: 256, height: 64 });
   });
 });
 
@@ -337,12 +352,45 @@ describe('sniffContentType — bytes decide the type', () => {
     expect(sniffContentType(Buffer.from('ID3\x04\x00\x00\x00\x00\x00\x00'))).toBe('audio/mpeg');
   });
 
+  const makeZip = (entries) => {
+    const locals = [];
+    const centrals = [];
+    let offset = 0;
+    for (const { name, data } of entries) {
+      const nameBuf = Buffer.from(name);
+      const dataBuf = Buffer.from(data || '');
+      const local = Buffer.alloc(30);
+      local.writeUInt32LE(0x04034b50, 0);
+      local.writeUInt32LE(dataBuf.length, 18);
+      local.writeUInt32LE(dataBuf.length, 22);
+      local.writeUInt16LE(nameBuf.length, 26);
+      locals.push(local, nameBuf, dataBuf);
+      const central = Buffer.alloc(46);
+      central.writeUInt32LE(0x02014b50, 0);
+      central.writeUInt32LE(offset, 42);
+      central.writeUInt16LE(nameBuf.length, 28);
+      centrals.push(Buffer.concat([central, nameBuf]));
+      offset += 30 + nameBuf.length + dataBuf.length;
+    }
+    const cd = Buffer.concat(centrals);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0);
+    eocd.writeUInt16LE(entries.length, 10);
+    eocd.writeUInt32LE(cd.length, 12);
+    eocd.writeUInt32LE(offset, 16);
+    return Buffer.concat([...locals, cd, eocd]);
+  };
+
   it('unwraps the zipped OOXML family and OLE by extension', () => {
-    expect(sniffContentType(Buffer.from('PK\x03\x04[Content_Types].xmlword/document.xml'))).toBe(
+    expect(sniffContentType(makeZip([{ name: 'word/document.xml' }]))).toBe(
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
     );
-    expect(sniffContentType(Buffer.from('PK\x03\x04[Content_Types].xmlxl/workbook.xml'))).toBe(
+    expect(sniffContentType(makeZip([{ name: 'xl/workbook.xml' }]))).toBe(
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    // Entry contents mentioning word/ do not reclassify a plain zip.
+    expect(sniffContentType(makeZip([{ name: 'hello.txt', data: 'see word/document.xml inside' }]))).toBe(
+      'application/zip'
     );
     const ole = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]);
     expect(sniffContentType(ole, '.doc')).toBe('application/msword');

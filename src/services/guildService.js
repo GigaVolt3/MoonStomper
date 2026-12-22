@@ -1,5 +1,37 @@
-import { getGuildConfig, saveGuildConfig } from '../database/db.js';
+import { getGuildConfig, saveGuildConfig, getAllGuildApprovals } from '../database/db.js';
 import { eventBus, Events } from './eventBus.js';
+import { encryptApiKey, isEncryptionConfigured } from '../utils/crypto.js';
+
+// Values written by encryptApiKey look like ivHex:authTagHex:ciphertextHex.
+const ENCRYPTED_KEY_RE = /^[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/i;
+
+export function isEncryptedApiKey(value) {
+  return typeof value === 'string' && ENCRYPTED_KEY_RE.test(value);
+}
+
+// Older rows stored groq_api_key in plaintext. Encrypt those once, at
+// startup; already-encrypted values are left alone, so this is idempotent.
+// Readers accept both forms, so a missed row still works.
+export function migratePlaintextGroqKeys(guildIds) {
+  if (!isEncryptionConfigured()) return { migrated: 0, skipped: true };
+  let ids = guildIds;
+  if (!ids) {
+    try { ids = (getAllGuildApprovals() || []).map((row) => row.guild_id); } catch { ids = []; }
+  }
+  let migrated = 0;
+  for (const guildId of new Set((ids || []).map(String))) {
+    if (!guildId) continue;
+    const current = getGuildConfig(guildId);
+    const stored = current?.groq_api_key;
+    if (!stored || typeof stored !== 'string') continue;
+    if (isEncryptedApiKey(stored)) continue;
+    const plaintext = stored.startsWith('PLAIN:') ? stored.slice(6) : stored;
+    if (!plaintext) continue;
+    saveGuildConfig(guildId, { ...current, groq_api_key: encryptApiKey(plaintext) });
+    migrated += 1;
+  }
+  return { migrated, skipped: false };
+}
 
 export function updateGuildSettings(guildId, updates) {
   const current = getGuildConfig(guildId) || { id: guildId };
@@ -15,7 +47,7 @@ export function updateGuildSettings(guildId, updates) {
 
 
   if (updates.welcomeMessage !== undefined) current.welcomeMessage = updates.welcomeMessage;
-  if (updates.groq_api_key !== undefined) current.groq_api_key = updates.groq_api_key;
+  if (updates.groq_api_key !== undefined) current.groq_api_key = updates.groq_api_key ? encryptApiKey(updates.groq_api_key) : '';
   if (updates.logChannel !== undefined) current.logChannel = updates.logChannel;
   if (updates.welcomeChannel !== undefined) current.welcomeChannel = updates.welcomeChannel;
 
