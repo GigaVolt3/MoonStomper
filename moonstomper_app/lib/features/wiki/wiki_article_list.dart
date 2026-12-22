@@ -4,6 +4,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/wiki_model.dart';
 import '../../widgets/app_badge.dart';
+import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import 'wiki_media_dialog.dart';
 import '../../core/theme/app_typography.dart';
@@ -46,8 +47,6 @@ class WikiArticleList extends StatelessWidget {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
     final bool canAuthor = AuthController.instance.user != null;
     final Color accent = isDark ? AppColors.goldLight : AppColors.goldOnLight;
-    final Color authorBg = isDark ? AppColors.gold : AppColors.goldOnLight;
-    final Color authorFg = isDark ? Colors.black : Colors.white;
     final Color borderLight =
         isDark ? AppColors.darkBorderLight : AppColors.lightBorderLight;
     final Color textSecondary =
@@ -63,61 +62,33 @@ class WikiArticleList extends StatelessWidget {
     return Column(
       children: [
 
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-          child: Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Game Wiki',
-                  style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.3),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (canAuthor) ...[
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: accent,
-                    side: BorderSide(color: borderLight),
-                    padding:
-                        AppSpacing.h10v4,
-                    minimumSize: const Size(0, 30),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  icon: const Icon(Icons.perm_media_outlined, size: 14),
-                  label: const Text('Media',
-                      style:
-                          TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+        if (canAuthor)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.end,
+              children: [
+                AppButton(
+                  label: 'Media',
+                  icon: Icons.perm_media_outlined,
+                  variant: AppButtonVariant.secondary,
                   onPressed: isOffline
                       ? null
                       : () => showDialog(
                           context: context,
                           builder: (_) => const WikiMediaDialog()),
                 ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: authorBg,
-                    foregroundColor: authorFg,
-                    padding:
-                        AppSpacing.h10v4,
-                    minimumSize: const Size(0, 30),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  icon: const Icon(Icons.add, size: 14),
-                  label: const Text('Author',
-                      style:
-                          TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                AppButton(
+                  label: 'Write a guide',
+                  icon: Icons.add,
+                  variant: AppButtonVariant.primary,
                   onPressed: isOffline ? null : onAuthor,
                 ),
               ],
-            ],
+            ),
           ),
-        ),
 
 
         Padding(
@@ -179,25 +150,16 @@ class WikiArticleList extends StatelessWidget {
                     );
                   }),
                   if (canAuthor)
-                    InkWell(
-                      onTap: onAddCategory,
-                      borderRadius: BorderRadius.circular(16),
-                      child: Container(
-                        padding: AppSpacing.h8v4,
-                        decoration: BoxDecoration(
-                          border: Border.all(color: borderLight),
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.add, size: 12, color: accent),
-                            const SizedBox(width: 4),
-                            Text('New Cat',
-                                style: TextStyle(fontSize: 12, color: accent)),
-                          ],
-                        ),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: accent,
+                        side: BorderSide(color: borderLight),
+                        minimumSize: const Size(0, 48),
                       ),
+                      icon: const Icon(Icons.add, size: 16),
+                      label: const Text('New category',
+                          style: TextStyle(fontSize: 14)),
+                      onPressed: onAddCategory,
                     ),
                 ],
               ),

@@ -259,7 +259,7 @@ void main() {
 
       expect(find.byType(WikiBlockRenderer), findsOneWidget);
       expect(find.text('Boss Overview & Encounter Strategy'), findsOneWidget);
-      expect(find.text('Threat Level'.toUpperCase()), findsOneWidget);
+      expect(find.text('Threat Level'), findsOneWidget);
     });
   });
 

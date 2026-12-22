@@ -1,3 +1,4 @@
+import '../../core/utils/formatters.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,8 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/storage/local_storage.dart';
 import '../../models/wiki_model.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/app_error_state.dart';
+import '../../widgets/app_overlay.dart';
 import '../../widgets/app_text_field.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/skeleton_loader.dart';
@@ -48,6 +51,11 @@ class _WikiScreenState extends State<WikiScreen> {
   List<WikiCommentModel> _comments = <WikiCommentModel>[];
   String? _selectedCategory;
   WikiPageModel? _selectedPage;
+  bool _isPhone = false;
+  String? _missingSlug;
+  String? _pendingSlug;
+  String? _resolvedSlug;
+  String? _slugLoadError;
 
   bool _isLoading = true;
   bool _isLoadingComments = false;
@@ -58,6 +66,8 @@ class _WikiScreenState extends State<WikiScreen> {
   @override
   void initState() {
     super.initState();
+    final String? slug = widget.initialSlug;
+    if (slug != null && slug.isNotEmpty) _pendingSlug = slug;
     _loadBookmarks();
     _fetchWikiData();
   }
@@ -67,20 +77,89 @@ class _WikiScreenState extends State<WikiScreen> {
     super.didUpdateWidget(oldWidget);
     final String? slug = widget.initialSlug;
     if (slug == null || slug.isEmpty || slug == oldWidget.initialSlug) return;
+    _missingSlug = null;
+    _slugLoadError = null;
     _selectPageBySlug(slug);
   }
 
-  // Opens [slug] when the router hands one in (global search hit). Falls
-  // back to a stub page so the slug endpoint still loads it before the
-  // page list has arrived.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _isPhone = MediaQuery.sizeOf(context).width < 600;
+  }
+
+  // Opens [slug] when the router hands one in (global search hit). The
+  // slug is consumed once: later refreshes do not reopen it. A slug that
+  // is not in the loaded list is asked from the server when online.
   void _selectPageBySlug(String slug) {
-    for (final WikiPageModel page in _pages) {
-      if (page.slug == slug) {
-        _openPage(page);
-        return;
-      }
+    _pendingSlug = slug;
+    final WikiPageModel? page = findWikiPageBySlug(_pages, slug);
+    if (page != null) {
+      _consumeSlug(slug);
+      _openPage(page);
+      return;
     }
-    _openPage(WikiPageModel(slug: slug, title: slug, category: ''));
+    if (_pages.isEmpty || !mounted) return;
+    if (_isOffline) {
+      setState(() => _markSlugMissing(slug));
+    } else {
+      _resolveSlugFromServer(slug);
+    }
+  }
+
+  void _consumeSlug(String slug) {
+    _pendingSlug = null;
+    _resolvedSlug = slug;
+    _slugLoadError = null;
+  }
+
+  void _markSlugMissing(String slug) {
+    _missingSlug = slug;
+    _consumeSlug(slug);
+  }
+
+  Future<void> _resolveSlugFromServer(String slug) async {
+    if (slug.isEmpty) return;
+    _pendingSlug = slug;
+    if (_isOffline) {
+      if (mounted) setState(() => _markSlugMissing(slug));
+      return;
+    }
+    try {
+      final dynamic res =
+          await ApiClient.instance.get(ApiEndpoints.wikiPage(slug));
+      if (!mounted) return;
+      if (res is Map && res.isNotEmpty) {
+        final Map<String, dynamic> map = Map<String, dynamic>.from(res);
+        final WikiPageModel page = WikiPageModel.fromJson(map);
+        if (page.slug.isNotEmpty || page.title.isNotEmpty) {
+          try {
+            await WikiOfflineCache.saveArticle(
+                page.slug.isNotEmpty ? page.slug : slug, map);
+          } catch (_) {}
+          if (!mounted) return;
+          setState(() {
+            _consumeSlug(slug);
+            _missingSlug = null;
+          });
+          await _openPage(page);
+          return;
+        }
+      }
+      setState(() => _markSlugMissing(slug));
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.statusCode == 404) {
+        setState(() => _markSlugMissing(slug));
+      } else {
+        setState(() => _slugLoadError =
+            'Could not load this guide. Check your connection and try again.');
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _slugLoadError =
+          'Could not load this guide. Check your connection and try again.');
+    }
   }
 
   @override
@@ -248,14 +327,27 @@ class _WikiScreenState extends State<WikiScreen> {
     }
   }
 
-  WikiPageModel _pickInitial(List<WikiPageModel> pages) {
-    final String? requested = widget.initialSlug;
-    if (requested != null && requested.isNotEmpty) {
-      for (final WikiPageModel page in pages) {
-        if (page.slug == requested) return page;
+  // Runs inside setState. A pending slug is consumed at most once; with
+  // no pending slug, phones open nothing and wide screens the first guide.
+  void _applyInitialSelection(List<WikiPageModel> pages) {
+    if (_selectedPage != null) return;
+    final String? pending = _pendingSlug;
+    if (pending != null && pending.isNotEmpty) {
+      final WikiPageModel? found = findWikiPageBySlug(pages, pending);
+      if (found != null) {
+        _selectedPage = found;
+        _missingSlug = null;
+        _consumeSlug(pending);
       }
+      // Not in this list: left pending for server/offline resolution.
+      return;
     }
-    return pages.first;
+    _selectedPage = pickInitialWikiPage(
+      pages: pages,
+      initialSlug: null,
+      isPhone: _isPhone,
+    );
+    if (_selectedPage != null) _missingSlug = null;
   }
 
   Future<void> _fetchWikiData() async {
@@ -283,9 +375,7 @@ class _WikiScreenState extends State<WikiScreen> {
         _offlineSavedAt = cached?.savedAt;
         _errorMessage = null;
         _isLoading = false;
-        if (_selectedPage == null && cachedModels.isNotEmpty) {
-          _selectedPage = _pickInitial(cachedModels);
-        }
+        _applyInitialSelection(cachedModels);
       });
       if (_selectedPage != null) {
         await _loadCachedArticle(_selectedPage!);
@@ -332,12 +422,12 @@ class _WikiScreenState extends State<WikiScreen> {
         _offlineSavedAt = null;
         _errorMessage = null;
         _isLoading = false;
-        if (_selectedPage == null && pages.isNotEmpty) {
-          _selectedPage = _pickInitial(pages);
-        }
+        _applyInitialSelection(pages);
       });
       if (_selectedPage != null) {
         await _openPage(_selectedPage!);
+      } else if (_pendingSlug != null) {
+        await _resolveSlugFromServer(_pendingSlug!);
       }
     } catch (e) {
       if (!mounted) return;
@@ -352,12 +442,12 @@ class _WikiScreenState extends State<WikiScreen> {
           _offlineSavedAt = cached?.savedAt;
           _errorMessage = null;
           _isLoading = false;
-          if (_selectedPage == null && pages.isNotEmpty) {
-            _selectedPage = _pickInitial(pages);
-          }
+          _applyInitialSelection(pages);
         });
         if (_selectedPage != null) {
           await _loadCachedArticle(_selectedPage!);
+        } else if (_pendingSlug != null) {
+          setState(() => _markSlugMissing(_pendingSlug!));
         }
       } else {
         setState(() {
@@ -367,6 +457,7 @@ class _WikiScreenState extends State<WikiScreen> {
           _offlineSavedAt = null;
           _errorMessage = e.toString();
           _isLoading = false;
+          if (_pendingSlug != null) _markSlugMissing(_pendingSlug!);
         });
       }
     }
@@ -406,6 +497,9 @@ class _WikiScreenState extends State<WikiScreen> {
   Future<void> _openPage(WikiPageModel page) async {
     setState(() {
       _selectedPage = page;
+      _missingSlug = null;
+      _slugLoadError = null;
+      _pendingSlug = null;
       _comments = <WikiCommentModel>[];
     });
 
@@ -499,6 +593,13 @@ class _WikiScreenState extends State<WikiScreen> {
   Future<void> _deleteComment(String commentId) async {
     if (_blockedOffline()) return;
     if (_selectedPage == null) return;
+    final bool confirmed = await showDestructiveConfirm(
+      context,
+      title: 'Delete comment',
+      message: 'Delete this comment? This cannot be undone.',
+      confirmLabel: 'Delete',
+    );
+    if (!confirmed || !mounted) return;
     try {
       await ApiClient.instance
           .delete(ApiEndpoints.wikiDeleteComment(commentId));
@@ -574,7 +675,7 @@ class _WikiScreenState extends State<WikiScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
               content:
-                  Text('Guide status changed to ${nextStatus.toUpperCase()}')),
+                  Text('Guide status changed to ${Formatters.sentence(nextStatus)}')),
         );
       }
       await _fetchWikiData();
@@ -831,15 +932,32 @@ class _WikiScreenState extends State<WikiScreen> {
       );
     }
 
+    if (_slugLoadError != null) {
+      return AppErrorState(
+        title: 'Could not load guide',
+        message: _slugLoadError!,
+        onRetry: () {
+          final String slug = _pendingSlug ?? _resolvedSlug ?? '';
+          if (slug.isNotEmpty) _resolveSlugFromServer(slug);
+        },
+      );
+    }
+
+    if (_missingSlug != null) {
+      return EmptyState(
+        icon: Icons.search_off,
+        title: 'Guide not found',
+        message: 'No guide with that link exists. It may have been moved or deleted.',
+        actionLabel: 'Back to list',
+        onAction: () => setState(() => _missingSlug = null),
+      );
+    }
+
     if (_errorMessage != null && _pages.isEmpty) {
-      return Center(
-        child: EmptyState(
-          icon: Icons.error_outline,
-          title: 'Unable to Load Wiki',
-          message: _errorMessage!,
-          actionLabel: 'Retry',
-          onAction: _fetchWikiData,
-        ),
+      return AppErrorState(
+        title: 'Could not load wiki',
+        message: _errorMessage!,
+        onRetry: _fetchWikiData,
       );
     }
 
@@ -885,19 +1003,32 @@ class _WikiScreenState extends State<WikiScreen> {
                     showBackButton: false)
                 : const EmptyState(
                     icon: Icons.menu_book,
-                    title: 'Select a Wiki Article',
-                    message:
-                        'Browse Where Winds Meet lore, combat guides, and weapon tiers.',
+                    title: 'Select a guide',
+                    message: 'Pick a guide from the list.',
                   ),
           ),
         ],
       );
     }
 
+    final bool phoneGuideOpen =
+        MediaQuery.sizeOf(context).width < 600 && _selectedPage != null;
+
+    Widget wrapWithBackHandling(Widget child) {
+      if (!phoneGuideOpen) return child;
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (bool didPop, Object? result) {
+          if (!didPop) setState(() => _selectedPage = null);
+        },
+        child: child,
+      );
+    }
+
     if (_isOffline) {
       final String savedTime =
           WikiOfflineCache.formatSavedTime(_offlineSavedAt);
-      return Column(
+      return wrapWithBackHandling(Column(
         children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -931,9 +1062,9 @@ class _WikiScreenState extends State<WikiScreen> {
           ),
           Expanded(child: content),
         ],
-      );
+      ));
     }
 
-    return content;
+    return wrapWithBackHandling(content);
   }
 }

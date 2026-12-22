@@ -305,13 +305,13 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
                                       Row(
                                         children: [
                                           if (p.vacation.isOnVacation) ...[
-                                            const AppBadge(label: 'ON VACATION', variant: AppBadgeVariant.crimson),
+                                            const AppBadge(label: 'On vacation', variant: AppBadgeVariant.crimson),
                                             const SizedBox(width: 6),
                                           ] else if (p.leave.isOnLeave) ...[
-                                            const AppBadge(label: 'ON LEAVE', variant: AppBadgeVariant.azure),
+                                            const AppBadge(label: 'On leave', variant: AppBadgeVariant.azure),
                                             const SizedBox(width: 6),
                                           ] else ...[
-                                            const AppBadge(label: 'ACTIVE', variant: AppBadgeVariant.jade),
+                                            const AppBadge(label: 'Active', variant: AppBadgeVariant.jade),
                                             const SizedBox(width: 6),
                                           ],
                                           Text(

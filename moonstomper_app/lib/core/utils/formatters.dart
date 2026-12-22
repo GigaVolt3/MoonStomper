@@ -3,6 +3,14 @@ import 'package:intl/intl.dart';
 class Formatters {
   Formatters._();
 
+  /// Server values such as `in_progress` or `TRUSTED_EDITOR` as plain words.
+  static String sentence(String value) {
+    final String s = value.replaceAll('_', ' ').trim();
+    if (s.isEmpty) return s;
+    final String rest = s == s.toUpperCase() ? s.substring(1).toLowerCase() : s.substring(1);
+    return s[0].toUpperCase() + rest;
+  }
+
   static String timeAgo(DateTime? dateTime) {
     if (dateTime == null) return '—';
     final Duration diff = DateTime.now().difference(dateTime);

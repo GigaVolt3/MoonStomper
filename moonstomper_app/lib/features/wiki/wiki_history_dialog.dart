@@ -527,7 +527,7 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
                   onPressed: () => _showChanges(index),
                 ),
               if (isCurrent)
-                const AppBadge(label: 'ACTIVE', variant: AppBadgeVariant.jade)
+                const AppBadge(label: 'Active', variant: AppBadgeVariant.jade)
               else
                 AppButton(
                   label: 'Rollback',

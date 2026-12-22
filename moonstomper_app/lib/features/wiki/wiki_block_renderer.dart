@@ -1,3 +1,4 @@
+import '../../core/utils/formatters.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -379,7 +380,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                 Icon(Icons.code, size: 14, color: _textSecondary),
                 SizedBox(width: 6),
                 Text(
-                  filename.isNotEmpty ? filename : language.toUpperCase(),
+                  filename.isNotEmpty ? filename : Formatters.sentence(language),
                   style: TextStyle(
                     fontSize: 12,
                     fontFamily: 'Courier',
@@ -564,7 +565,8 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('✓ ', style: TextStyle(color: _jade, fontWeight: FontWeight.bold)),
+                      Icon(Icons.check, size: 16, color: _jade),
+                      const SizedBox(width: 4),
                       Expanded(child: Text(p.toString(), style: TextStyle(fontSize: 14, color: _textPrimary))),
                     ],
                   ),
@@ -596,7 +598,8 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('✗ ', style: TextStyle(color: _crimson, fontWeight: FontWeight.bold)),
+                      Icon(Icons.close, size: 16, color: _crimson),
+                      const SizedBox(width: 4),
                       Expanded(child: Text(c.toString(), style: TextStyle(fontSize: 14, color: _textPrimary))),
                     ],
                   ),
@@ -711,7 +714,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                label.toUpperCase(),
+                Formatters.sentence(label),
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -832,7 +835,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _accent),
                 ),
               ),
-              AppBadge(label: role.toUpperCase(), variant: AppBadgeVariant.gold),
+              AppBadge(label: Formatters.sentence(role), variant: AppBadgeVariant.gold),
             ],
           ),
           SizedBox(height: 8),
@@ -864,7 +867,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('COMBO ROTATION SEQUENCE', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _accent)),
+                  Text('Combo rotation sequence', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _accent)),
                   SizedBox(height: 4),
                   Text(
                     rotation,

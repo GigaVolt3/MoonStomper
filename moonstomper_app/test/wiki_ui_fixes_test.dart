@@ -151,16 +151,24 @@ void main() {
 
     await tester.pumpWidget(detail());
     expect(tester.takeException(), isNull);
-    expect(find.text('Edit Guide'), findsNothing);
-    expect(find.text('Suggest Edit'), findsNothing);
-    expect(find.text('History (v3)'), findsOneWidget);
+    expect(find.text('Edit'), findsNothing);
+    expect(find.text('Suggest an edit'), findsNothing);
+    expect(find.text('More'), findsOneWidget);
     expect(_selectable(tester, 'English summary line').data, 'English summary line');
+
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    expect(find.text('History (v3)'), findsOneWidget);
+    expect(find.text('Delete'), findsNothing);
+    expect(find.text('Verify'), findsNothing);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
 
     AuthController.instance.setUserForTesting(_user);
     await tester.pumpWidget(detail());
     expect(tester.takeException(), isNull);
-    expect(find.text('Edit Guide'), findsOneWidget);
-    expect(find.text('Suggest Edit'), findsOneWidget);
+    expect(find.text('Edit'), findsOneWidget);
+    expect(find.text('Suggest an edit'), findsNothing);
   });
 
   testWidgets('WikiArticleList hides authoring controls for guests and shows them when signed in',
@@ -190,15 +198,16 @@ void main() {
 
     await tester.pumpWidget(list());
     expect(tester.takeException(), isNull);
-    expect(find.text('Author'), findsNothing);
+    expect(find.text('Game Wiki'), findsNothing);
+    expect(find.text('Write a guide'), findsNothing);
     expect(find.text('Media'), findsNothing);
-    expect(find.text('New Cat'), findsNothing);
+    expect(find.text('New category'), findsNothing);
 
     AuthController.instance.setUserForTesting(_user);
     await tester.pumpWidget(list());
     expect(tester.takeException(), isNull);
-    expect(find.text('Author'), findsOneWidget);
+    expect(find.text('Write a guide'), findsOneWidget);
     expect(find.text('Media'), findsOneWidget);
-    expect(find.text('New Cat'), findsOneWidget);
+    expect(find.text('New category'), findsOneWidget);
   });
 }

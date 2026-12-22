@@ -174,8 +174,8 @@ void main() {
       expect(find.text('Cached Guide'), findsWidgets);
       expect(
           find.textContaining('You are reading a saved copy.'), findsOneWidget);
-      final FilledButton authorButton =
-          tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Author'));
+      final ElevatedButton authorButton = tester.widget<ElevatedButton>(
+          find.widgetWithText(ElevatedButton, 'Write a guide'));
       expect(authorButton.onPressed, isNull);
 
       ApiClient.instance.useHttpClientForTesting(MockClient(

@@ -1,3 +1,4 @@
+import '../../core/utils/formatters.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
@@ -87,7 +88,7 @@ class WikiEditorActiveTabBody extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text('ADD CONTENT BLOCK',
+                        Text('Add content block',
                             style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
@@ -257,7 +258,7 @@ class _EditorBlockCard extends StatelessWidget {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      block.type.replaceAll('_', ' ').toUpperCase(),
+                      Formatters.sentence(block.type.replaceAll('_', ' ')),
                       style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
