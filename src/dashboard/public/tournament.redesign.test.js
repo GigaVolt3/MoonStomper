@@ -51,8 +51,8 @@ describe('TOUR-1 tournaments live under Events', () => {
 });
 
 describe('TOUR-2 bracket, rounds, standings and rules tabs', () => {
-  it('offers the four tournament sub-pages plus the directory', () => {
-    for (const tab of ['bracket-map', 'rounds', 'standings', 'rules']) {
+  it('offers the five tournament sub-pages plus the directory', () => {
+    for (const tab of ['bracket-map', 'rounds', 'players', 'standings', 'rules']) {
       expect(page).toContain(`data-tab="${tab}"`);
       expect(page).toContain(`data-tab-panel="${tab}"`);
     }
@@ -74,7 +74,7 @@ describe('TOUR-2 bracket, rounds, standings and rules tabs', () => {
   it('renders a round-by-round list and switches tabs from JS', () => {
     expect(bracket).toContain('function activateTournamentTab(');
     expect(bracket).toContain('function renderRounds(matches)');
-    expect(bracket).toContain("const TOURNAMENT_TABS = ['bracket-map', 'rounds', 'standings', 'rules'];");
+    expect(bracket).toContain("const TOURNAMENT_TABS = ['bracket-map', 'rounds', 'players', 'standings', 'rules'];");
     expect(bracket).toContain('renderRounds(data.matches);');
     expect(page).toContain('id="rounds-list"');
     expect(page).toContain('id="rounds-tabs"');

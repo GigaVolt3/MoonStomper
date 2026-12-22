@@ -21,6 +21,7 @@ import 'organizer_tools_sheet.dart';
 import 'tournament_bracket_widgets.dart';
 import 'tournament_directory_widgets.dart';
 import 'tournament_header_widgets.dart';
+import 'tournament_logic.dart';
 
 class TournamentScreen extends StatefulWidget {
   final String? initialEventId;
@@ -32,7 +33,7 @@ class TournamentScreen extends StatefulWidget {
 }
 
 class _TournamentScreenState extends State<TournamentScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late TabController _tabController;
   final AuthController _auth = AuthController.instance;
 
@@ -48,7 +49,7 @@ class _TournamentScreenState extends State<TournamentScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
     _fetchTournamentData(specificEventId: widget.initialEventId);
   }
 
@@ -286,6 +287,12 @@ class _TournamentScreenState extends State<TournamentScreen>
     }
 
     final TournamentModel tourney = _currentTournament!;
+    final bool started = tournamentHasStarted(tourney);
+    final int tabCount = started ? 5 : 2;
+    if (_tabController.length != tabCount) {
+      _tabController.dispose();
+      _tabController = TabController(length: tabCount, vsync: this);
+    }
 
     return RefreshIndicator(
       onRefresh: () => _fetchTournamentData(specificEventId: tourney.eventId),
@@ -323,28 +330,32 @@ class _TournamentScreenState extends State<TournamentScreen>
                 ],
                 TournamentTabsBar(
                   controller: _tabController,
+                  started: started,
                   onTabChanged: () => setState(() {}),
                 ),
                 const SizedBox(height: 16),
                 IndexedStack(
                   index: _tabController.index,
                   children: [
-                    TournamentBracketView(
-                      tourney: tourney,
-                      canDeclare:
-                          tourney.canManage || (_auth.user?.isAdmin ?? false),
-                      onDeclareWinner: _declareWinner,
-                    ),
-                    TournamentMatchesView(
-                      tourney: tourney,
-                      selectedRound: _selectedRound,
-                      canDeclare:
-                          tourney.canManage || (_auth.user?.isAdmin ?? false),
-                      onRoundSelected: (r) =>
-                          setState(() => _selectedRound = r),
-                      onDeclareWinner: _declareWinner,
-                    ),
-                    TournamentStandingsView(tourney: tourney),
+                    if (started) ...[
+                      TournamentBracketView(
+                        tourney: tourney,
+                        canDeclare:
+                            tourney.canManage || (_auth.user?.isAdmin ?? false),
+                        onDeclareWinner: _declareWinner,
+                      ),
+                      TournamentMatchesView(
+                        tourney: tourney,
+                        selectedRound: _selectedRound,
+                        canDeclare:
+                            tourney.canManage || (_auth.user?.isAdmin ?? false),
+                        onRoundSelected: (r) =>
+                            setState(() => _selectedRound = r),
+                        onDeclareWinner: _declareWinner,
+                      ),
+                    ],
+                    TournamentPlayersView(tourney: tourney),
+                    if (started) TournamentStandingsView(tourney: tourney),
                     const TournamentRulesView(),
                   ],
                 ),
@@ -1001,11 +1012,11 @@ class _TournamentScreenState extends State<TournamentScreen>
     bool numericOnly = false,
   }) async {
     final TextEditingController controller = TextEditingController();
-      return await showDialog<String>(
-        context: context,
-        builder: (BuildContext ctx) => OwnedControllers(
-          controllers: <TextEditingController>[controller],
-          child: AlertDialog(
+    return await showDialog<String>(
+      context: context,
+      builder: (BuildContext ctx) => OwnedControllers(
+        controllers: <TextEditingController>[controller],
+        child: AlertDialog(
           title: Text(title),
           content: TextField(
             controller: controller,
@@ -1025,8 +1036,8 @@ class _TournamentScreenState extends State<TournamentScreen>
             ),
           ],
         ),
-        ),
-      );
+      ),
+    );
   }
 
   Future<bool> _confirm(String title, String message) async {

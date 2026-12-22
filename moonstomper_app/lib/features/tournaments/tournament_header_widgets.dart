@@ -63,7 +63,7 @@ class TournamentSwitcherBar extends StatelessWidget {
                       Icon(Icons.arrow_back, size: 15, color: AppColors.gold),
                       SizedBox(width: 6),
                       Flexible(
-                        child: Text(
+                          child: Text(
                         'All tournaments',
                         style: TextStyle(
                           fontSize: 12,
@@ -79,32 +79,32 @@ class TournamentSwitcherBar extends StatelessWidget {
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 360),
                   child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    isExpanded: true,
-                    value: availableTournaments
-                            .any((t) => t.eventId == current.eventId)
-                        ? current.eventId
-                        : availableTournaments.first.eventId,
-                    dropdownColor: AppColors.card,
-                    icon: Icon(Icons.arrow_drop_down, color: AppColors.gold),
-                    style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.text),
-                    items: availableTournaments.map((t) {
-                      return DropdownMenuItem<String>(
-                        value: t.eventId,
-                        child: Text(
-                            '${t.title} (${tournamentStatusLabel(t.status)})',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis),
-                      );
-                    }).toList(),
-                    onChanged: (val) {
-                      if (val != null) onSwitch(val);
-                    },
+                    child: DropdownButton<String>(
+                      isExpanded: true,
+                      value: availableTournaments
+                              .any((t) => t.eventId == current.eventId)
+                          ? current.eventId
+                          : availableTournaments.first.eventId,
+                      dropdownColor: AppColors.card,
+                      icon: Icon(Icons.arrow_drop_down, color: AppColors.gold),
+                      style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.text),
+                      items: availableTournaments.map((t) {
+                        return DropdownMenuItem<String>(
+                          value: t.eventId,
+                          child: Text(
+                              '${t.title} (${tournamentStatusLabel(t.status)})',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis),
+                        );
+                      }).toList(),
+                      onChanged: (val) {
+                        if (val != null) onSwitch(val);
+                      },
+                    ),
                   ),
-                ),
                 )
               else
                 Text(
@@ -291,7 +291,8 @@ class TournamentHeroHeader extends StatelessWidget {
                             AppColors.azure),
                         _buildMetaItem(
                             'Registered',
-                            Formatters.count(tourney.participants.length, 'player'),
+                            Formatters.count(
+                                tourney.participants.length, 'player'),
                             AppColors.jade),
                         _buildMetaItem(
                             'Reward',
@@ -464,10 +465,14 @@ class TournamentTabsBar extends StatelessWidget {
     super.key,
     required this.controller,
     required this.onTabChanged,
+    this.started = true,
   });
 
   final TabController controller;
   final VoidCallback onTabChanged;
+
+  /// Before the start only Players and Rules are offered.
+  final bool started;
 
   @override
   Widget build(BuildContext context) {
@@ -486,15 +491,22 @@ class TournamentTabsBar extends StatelessWidget {
         labelColor: AppColors.gold,
         unselectedLabelColor: AppColors.textSecondary,
         labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-        tabs: const [
-          Tab(
-              icon: Icon(Icons.account_tree_outlined, size: 18),
-              text: 'Bracket map'),
-          Tab(icon: Icon(Icons.format_list_numbered, size: 18), text: 'Rounds'),
-          Tab(
-              icon: Icon(Icons.leaderboard_outlined, size: 18),
-              text: 'Standings'),
-          Tab(icon: Icon(Icons.rule_outlined, size: 18), text: 'Rules'),
+        tabs: [
+          if (started) ...const [
+            Tab(
+                icon: Icon(Icons.account_tree_outlined, size: 18),
+                text: 'Bracket map'),
+            Tab(
+                icon: Icon(Icons.format_list_numbered, size: 18),
+                text: 'Rounds'),
+          ],
+          const Tab(
+              icon: Icon(Icons.group_outlined, size: 18), text: 'Players'),
+          if (started)
+            const Tab(
+                icon: Icon(Icons.leaderboard_outlined, size: 18),
+                text: 'Standings'),
+          const Tab(icon: Icon(Icons.rule_outlined, size: 18), text: 'Rules'),
         ],
         onTap: (index) => onTabChanged(),
       ),

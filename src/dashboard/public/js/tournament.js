@@ -844,7 +844,7 @@
     }
 
 
-    const TOURNAMENT_TABS = ['bracket-map', 'rounds', 'standings', 'rules'];
+    const TOURNAMENT_TABS = ['bracket-map', 'rounds', 'players', 'standings', 'rules'];
     let _roundsFilter = null;
 
     function desiredTabFromLocation() {
@@ -853,8 +853,30 @@
       return TOURNAMENT_TABS.includes(tab) ? tab : 'bracket-map';
     }
 
+    // Match pages stay hidden until the start time passes or a result exists.
+    const MATCH_TABS = ['bracket-map', 'rounds', 'standings'];
+    let _tournamentStarted = true;
+
+    function applyStartGate(event, matches) {
+      const start = event.start_time ? new Date(event.start_time).getTime() : NaN;
+      _tournamentStarted = String(event.status || '').toLowerCase() === 'completed'
+        || start <= Date.now()
+        || (matches || []).some(m => m.status === 'completed');
+      document.querySelectorAll('.tournament-tabs [data-tab]').forEach(btn => {
+        btn.hidden = !_tournamentStarted && MATCH_TABS.includes(btn.dataset.tab);
+      });
+      const open = document.querySelector('[data-tab-panel]:not([hidden])');
+      const wanted = desiredTabFromLocation();
+      if (!_tournamentStarted) {
+        if (open && MATCH_TABS.includes(open.dataset.tabPanel)) activateTournamentTab('players', { push: false });
+      } else if (_isFirstLoad) {
+        activateTournamentTab(wanted, { push: false });
+      }
+    }
+
     function activateTournamentTab(tab, opts = {}) {
-      const target = TOURNAMENT_TABS.includes(tab) ? tab : 'bracket-map';
+      let target = TOURNAMENT_TABS.includes(tab) ? tab : 'bracket-map';
+      if (!_tournamentStarted && MATCH_TABS.includes(target)) target = 'players';
       document.querySelectorAll('[data-tab-panel]').forEach(panel => {
         panel.hidden = panel.dataset.tabPanel !== target;
       });
@@ -1920,7 +1942,7 @@
 
         if (tool === 'role3') {
           parentClose();
-          activateTournamentTab('bracket-map');
+          activateTournamentTab('players');
           const panel = document.getElementById('panel-3v3-roles-container');
           if (panel && typeof panel.scrollIntoView === 'function') panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
           return;
@@ -2269,6 +2291,7 @@
           if (changed && !_isFirstLoad && !skipToast) {
             showToast('Live tournament update received');
           }
+          applyStartGate(data.event, data.matches);
           renderHeader(data.event, data.my_registration || null);
           render3v3RolePanel(data);
           renderPodium(data.event.podium, data.participants);

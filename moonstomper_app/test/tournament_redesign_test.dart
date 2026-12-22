@@ -154,11 +154,11 @@ void main() {
   });
 
   group('TOUR-3 widgets', () {
-    testWidgets('tabs are Bracket map, Rounds, Standings and Rules',
+    testWidgets('tabs are Bracket map, Rounds, Players, Standings and Rules',
         (WidgetTester tester) async {
       await tester.pumpWidget(MaterialApp(
         home: DefaultTabController(
-          length: 4,
+          length: 5,
           child: Scaffold(
             body: Builder(
               builder: (BuildContext ctx) => TournamentTabsBar(
@@ -171,6 +171,7 @@ void main() {
       ));
       expect(find.text('Bracket map'), findsOneWidget);
       expect(find.text('Rounds'), findsOneWidget);
+      expect(find.text('Players'), findsOneWidget);
       expect(find.text('Standings'), findsOneWidget);
       expect(find.text('Rules'), findsOneWidget);
       expect(find.text('Championship Archive'), findsNothing);
@@ -223,6 +224,19 @@ void main() {
       expect(find.text('Unavailable'), findsOneWidget);
       expect(find.text('Why'), findsNWidgets(2));
       expect(find.text('History'), findsNWidgets(2));
+    });
+
+    testWidgets('players view lists participants without standings',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: TournamentPlayersView(tourney: _tourney()),
+          ),
+        ),
+      ));
+      expect(find.textContaining('Players ('), findsOneWidget);
+      expect(find.text('Why'), findsNothing);
     });
 
     testWidgets('bracket map exposes zoom and trace controls',

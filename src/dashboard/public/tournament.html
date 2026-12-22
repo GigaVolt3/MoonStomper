@@ -47,21 +47,22 @@
       <a role="tab" href="/user-events?segment=tournaments" data-tab-link="directory">Tournaments</a>
       <button type="button" role="tab" data-tab="bracket-map" aria-selected="true">Bracket map</button>
       <button type="button" role="tab" data-tab="rounds" aria-selected="false">Rounds</button>
+      <button type="button" role="tab" data-tab="players" aria-selected="false">Players</button>
       <button type="button" role="tab" data-tab="standings" aria-selected="false">Standings</button>
       <button type="button" role="tab" data-tab="rules" aria-selected="false">Rules</button>
     </nav>
 
+    <div id="organizer-tools-slot" style="min-width:132px; display:flex; justify-content:flex-end;">
+      <button type="button" id="btn-organizer-tools" class="btn-restart" style="display:none;">Organizer tools</button>
+    </div>
+
     <div class="tournament-tab-panel" data-tab-panel="bracket-map">
-    <div id="panel-3v3-roles-container" style="display:none;"></div>
 
     <section class="section">
       <div class="section-header">
         <div class="section-title">Live Match Brackets &amp; Progression</div>
         <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
           <span id="live-indicator"></span>
-          <div id="organizer-tools-slot" style="min-width:132px; display:flex; justify-content:flex-end;">
-            <button type="button" id="btn-organizer-tools" class="btn-restart" style="display:none;">Organizer tools</button>
-          </div>
         </div>
       </div>
       <div class="bracket-controls-bar google-anno-skip" id="bracket-controls-bar" style="display:none;">
@@ -89,21 +90,7 @@
       </div>
     </section>
 
-    <section class="section">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:8px;">
-        <div class="section-title" style="margin-bottom:0;">Assigned Tournament Judges</div>
-      </div>
-      <div class="pills-list" id="judges-grid">
-        <div class="tour-empty tour-empty-compact"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></svg><span>No judges assigned yet.</span></div>
-      </div>
-    </section>
 
-    <section class="section">
-      <div class="section-title" style="margin-bottom:14px;">Registered Competitors (<span id="player-count">0</span>)</div>
-      <div class="pills-list" id="players-grid">
-        <div class="tour-empty tour-empty-compact"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>No competitors registered yet.</span></div>
-      </div>
-    </section>
     </div>
 
     <div class="tournament-tab-panel" data-tab-panel="rounds" hidden>
@@ -117,6 +104,25 @@
           <div class="tour-empty tour-empty-compact"><span>No matches generated yet.</span></div>
         </div>
       </section>
+    </div>
+
+    <div class="tournament-tab-panel" data-tab-panel="players" hidden>
+    <div id="panel-3v3-roles-container" style="display:none;"></div>
+    <section class="section">
+      <div class="section-title" style="margin-bottom:14px;">Registered Competitors (<span id="player-count">0</span>)</div>
+      <div class="pills-list" id="players-grid">
+        <div class="tour-empty tour-empty-compact"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>No competitors registered yet.</span></div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:8px;">
+        <div class="section-title" style="margin-bottom:0;">Assigned Tournament Judges</div>
+      </div>
+      <div class="pills-list" id="judges-grid">
+        <div class="tour-empty tour-empty-compact"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></svg><span>No judges assigned yet.</span></div>
+      </div>
+    </section>
     </div>
 
     <div class="tournament-tab-panel" data-tab-panel="standings" hidden>

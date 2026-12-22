@@ -1,4 +1,5 @@
 import '../../core/utils/formatters.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
@@ -135,78 +136,105 @@ class _TournamentBracketViewState extends State<TournamentBracketView> {
             style: TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
           const SizedBox(height: 10),
-          ClipRect(
-            child: SizedBox(
-              height: 520,
-              child: InteractiveViewer(
-                transformationController: _controller,
-                constrained: false,
-                minScale: 0.5,
-                maxScale: 2.0,
-                boundaryMargin: const EdgeInsets.all(80),
-                child: Padding(
-                  padding: AppSpacing.v8,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: sortedRounds.map((round) {
-                      final List<TournamentMatchModel> matches =
-                          roundMap[round]!;
-                      Color roundColor = AppColors.azure;
-                      if (round == maxRound && maxRound > 1) {
-                        roundColor = AppColors.gold;
-                      } else if (round == maxRound - 1 && maxRound > 2) {
-                        roundColor = AppColors.coral;
-                      } else if (round == maxRound - 2 && maxRound > 3) {
-                        roundColor = AppColors.cyan;
-                      }
+          // Bordered map: gestures inside zoom and pan it, the margin around it
+          // scrolls the page.
+          Container(
+            key: const ValueKey<String>('bracket-map-box'),
+            height:
+                (MediaQuery.sizeOf(context).height * 0.6).clamp(320.0, 520.0),
+            margin: const EdgeInsets.symmetric(horizontal: 16),
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            foregroundDecoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.azure, width: 2),
+            ),
+            // Claim the mouse wheel so the page does not scroll with the zoom.
+            child: Listener(
+              onPointerSignal: (PointerSignalEvent event) {
+                if (event is PointerScrollEvent) {
+                  GestureBinding.instance.pointerSignalResolver
+                      .register(event, (_) {});
+                }
+              },
+              // A smaller touch slop lets the map win drags over the page scroll.
+              child: MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  gestureSettings: const DeviceGestureSettings(touchSlop: 4),
+                ),
+                child: InteractiveViewer(
+                  transformationController: _controller,
+                  constrained: false,
+                  minScale: 0.5,
+                  maxScale: 2.0,
+                  boundaryMargin: const EdgeInsets.all(80),
+                  child: Padding(
+                    padding: AppSpacing.v8,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: sortedRounds.map((round) {
+                        final List<TournamentMatchModel> matches =
+                            roundMap[round]!;
+                        Color roundColor = AppColors.azure;
+                        if (round == maxRound && maxRound > 1) {
+                          roundColor = AppColors.gold;
+                        } else if (round == maxRound - 1 && maxRound > 2) {
+                          roundColor = AppColors.coral;
+                        } else if (round == maxRound - 2 && maxRound > 3) {
+                          roundColor = AppColors.cyan;
+                        }
 
-                      return Container(
-                        width: 310,
-                        margin: const EdgeInsets.only(right: 28),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: <Widget>[
-                            Container(
-                              padding: AppSpacing.h14v8,
-                              decoration: BoxDecoration(
-                                color: roundColor.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                    color: roundColor.withValues(alpha: 0.4)),
-                              ),
-                              child: Text(
-                                Formatters.sentence(roundLabelFor(round, maxRound)),
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 1.5,
-                                  color: roundColor,
+                        return Container(
+                          width: 310,
+                          margin: const EdgeInsets.only(right: 28),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
+                              Container(
+                                padding: AppSpacing.h14v8,
+                                decoration: BoxDecoration(
+                                  color: roundColor.withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                      color: roundColor.withValues(alpha: 0.4)),
                                 ),
-                                textAlign: TextAlign.center,
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            ...matches.map((m) {
-                              final bool traced = _traceKey != null &&
-                                  m.players.any((p) => p.key == _traceKey);
-                              return Padding(
-                                padding: AppSpacing.bottom20,
-                                child: TournamentMatchCard(
-                                  match: m,
-                                  tourney: tourney,
-                                  canDeclare: widget.canDeclare,
-                                  onDeclareWinner: widget.onDeclareWinner,
-                                  traced: traced,
-                                  traceMode: _traceMode,
-                                  onTrace: (String key) =>
-                                      setState(() => _traceKey = key),
+                                child: Text(
+                                  Formatters.sentence(
+                                      roundLabelFor(round, maxRound)),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 1.5,
+                                    color: roundColor,
+                                  ),
+                                  textAlign: TextAlign.center,
                                 ),
-                              );
-                            }),
-                          ],
-                        ),
-                      );
-                    }).toList(),
+                              ),
+                              const SizedBox(height: 16),
+                              ...matches.map((m) {
+                                final bool traced = _traceKey != null &&
+                                    m.players.any((p) => p.key == _traceKey);
+                                return Padding(
+                                  padding: AppSpacing.bottom20,
+                                  child: TournamentMatchCard(
+                                    match: m,
+                                    tourney: tourney,
+                                    canDeclare: widget.canDeclare,
+                                    onDeclareWinner: widget.onDeclareWinner,
+                                    traced: traced,
+                                    traceMode: _traceMode,
+                                    onTrace: (String key) =>
+                                        setState(() => _traceKey = key),
+                                  ),
+                                );
+                              }),
+                            ],
+                          ),
+                        );
+                      }).toList(),
+                    ),
                   ),
                 ),
               ),
@@ -737,6 +765,57 @@ class TournamentMatchCard extends StatelessWidget {
       );
     }
     return row;
+  }
+}
+
+class TournamentPlayersView extends StatelessWidget {
+  const TournamentPlayersView({super.key, required this.tourney});
+
+  final TournamentModel tourney;
+
+  @override
+  Widget build(BuildContext context) {
+    final List<TournamentParticipantModel> players =
+        tourney.participants.where((p) => p.status == 'accepted').toList();
+    if (players.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.all(40),
+        child: EmptyState(
+          icon: Icons.group_outlined,
+          title: 'No players yet',
+          message: 'Players appear here once they register.',
+        ),
+      );
+    }
+    return Material(
+      color: AppColors.card,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Padding(
+            padding: AppSpacing.all16,
+            child: Text(
+              'Players (${players.length})',
+              style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.text),
+            ),
+          ),
+          for (final TournamentParticipantModel p in players)
+            ListTile(
+              leading: const Icon(Icons.person_outline),
+              title: Text(p.display),
+              subtitle: (p.uid ?? '').isEmpty ? null : Text('UID ${p.uid}'),
+            ),
+        ],
+      ),
+    );
   }
 }
 

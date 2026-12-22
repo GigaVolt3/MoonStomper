@@ -247,3 +247,9 @@ int winPercentFor(TournamentParticipantModel p) {
   if (total == 0) return 0;
   return ((p.wins / total) * 100).round();
 }
+
+/// Match pages stay hidden until the start time passes or a result exists.
+bool tournamentHasStarted(TournamentModel t) =>
+    t.status.toLowerCase() == 'completed' ||
+    (t.startTime != null && !t.startTime!.isAfter(DateTime.now())) ||
+    t.matches.any((m) => m.status == 'completed');
