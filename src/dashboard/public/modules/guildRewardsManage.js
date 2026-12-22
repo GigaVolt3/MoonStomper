@@ -715,9 +715,11 @@ export async function openManage(ctx) {
       </div>
       <div class="gr-pl-filters" id="gr-pl-filters"></div>
       <p class="gr-muted" id="gr-pl-summary">Loading…</p>
+      <div id="gr-pl-checks"></div>
       <div id="gr-pl-list"></div>
     </div>`;
     wireTabs();
+    void loadReportsToCheck();
     if (!pl.weeks.length) {
       const w = await api(`${base()}/activity/weeks`);
       if (!stillActive()) return;
@@ -736,6 +738,40 @@ export async function openManage(ctx) {
     search.value = pl.search;
     search.addEventListener('input', () => { pl.search = search.value.trim().toLowerCase(); paintPlayers(); });
     await loadPlayers();
+  }
+
+  // Screenshots that did not pass the automatic check wait here for a leader.
+  async function loadReportsToCheck() {
+    const data = await api(`${base()}/activity/reports?limit=100`);
+    const box = container.querySelector('#gr-pl-checks');
+    if (!stillActive() || !box) return;
+    const waiting = (data?.reports || []).filter((r) => ['flagged', 'awaiting_confirm'].includes(r.status));
+    if (!waiting.length) { box.innerHTML = ''; return; }
+    box.innerHTML = `<div class="card" style="margin-bottom:12px;">
+      <h4 class="gr-section" style="margin:0 0 6px;">Screenshots to check (${waiting.length})</h4>
+      ${waiting.map((r) => {
+        const v = r.verification || {};
+        const who = v.claimed_ign || r.submitted_by || 'Unknown player';
+        const why = Array.isArray(v.reasons) ? v.reasons.map((x) => String(x).replaceAll('_', ' ')).join(', ') : '';
+        const id = escapeHtml(r.id);
+        return `<div class="gr-pclaim"><span><b>${escapeHtml(who)}</b> · ${escapeHtml(r.week_key || '')}${why ? ` · ${escapeHtml(why)}` : ''}</span>
+          <span class="gr-btnrow"><button class="btn btn-secondary btn-sm" type="button" data-gr-check-shot="${id}">View</button>
+          <button class="btn btn-primary btn-sm" type="button" data-gr-check-accept="${id}">Accept</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-gr-check-withdraw="${id}">Withdraw</button></span></div>`;
+      }).join('')}
+    </div>`;
+    box.querySelectorAll('[data-gr-check-shot]').forEach((b) => b.addEventListener('click', () => openScreenshotLightbox(b.getAttribute('data-gr-check-shot'))));
+    box.querySelectorAll('[data-gr-check-withdraw]').forEach((b) => b.addEventListener('click', () => withdrawReport(b.getAttribute('data-gr-check-withdraw'), b)));
+    box.querySelectorAll('[data-gr-check-accept]').forEach((b) => b.addEventListener('click', async () => {
+      b.disabled = true;
+      const res = await api(`${base()}/activity/reports/${encodeURIComponent(b.getAttribute('data-gr-check-accept'))}/confirm`, { method: 'POST', body: JSON.stringify({}) });
+      if (!stillActive()) return;
+      if (res?.report) {
+        toast('Screenshot accepted. It counts for this week.', 'success');
+        await loadReportsToCheck();
+        await loadPlayers();
+      } else if (b.isConnected) b.disabled = false;
+    }));
   }
 
   async function loadPlayers() {

@@ -240,8 +240,10 @@ export function registerGuildRewardRoutes(app, ctx) {
           || await client.guilds?.fetch?.(String(guildId)).catch(() => null);
         if (!guild) return res.status(403).json({ error: 'You do not have permission to do that.' });
         const member = await guild.members.fetch(user.userId).catch(() => null);
-        if (!member?.permissions?.has?.('Administrator')) {
-          return res.status(403).json({ error: 'You do not have permission to do that.' });
+        if (!member) return res.status(403).json({ error: 'You do not have permission to do that.' });
+        // No longer an admin: carry on as a normal member of this server.
+        if (!member.permissions?.has?.('Administrator')) {
+          req.user = { ...user, role: 'user', managedGuilds: [] };
         }
         return next();
       } catch (err) {

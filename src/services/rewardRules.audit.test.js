@@ -58,13 +58,17 @@ R.requestGuildMembership(G, 'u2', 'Mei', 'u2'); R.reviewGuildMembership(G, 'u2',
   assert(threw, 106);
 }
 
-// Approving twice is a no-op (no transition, no status flip).
+// The same decision twice is a no-op; a changed decision still works.
 {
   R.requestGuildMembership(G, 'u9', 'Niner', 'u2');
   const first = R.reviewGuildMembership(G, 'u9', { approve: true }, 'admin1', 'admin');
   assert(first.status === 'approved' && first.transitioned === true, 107, JSON.stringify(first));
-  const second = R.reviewGuildMembership(G, 'u9', { approve: false }, 'admin1', 'admin');
+  const second = R.reviewGuildMembership(G, 'u9', { approve: true }, 'admin1', 'admin');
   assert(second.status === 'approved' && second.transitioned === false, 108, JSON.stringify(second));
+  const removed = R.reviewGuildMembership(G, 'u9', { approve: false }, 'admin1', 'admin');
+  assert(removed.status === 'rejected' && removed.transitioned === true, 118, JSON.stringify(removed));
+  const back = R.reviewGuildMembership(G, 'u9', { approve: true }, 'admin1', 'admin');
+  assert(back.status === 'approved' && back.transitioned === true, 119, JSON.stringify(back));
 }
 
 // Draft rebuild deletes absent players, never touches locked rows.
@@ -80,6 +84,21 @@ R.requestGuildMembership(G, 'u2', 'Mei', 'u2'); R.reviewGuildMembership(G, 'u2',
   R.saveWeeklyConsensusRows(G, WK, [{ user_id: 'u2', ign_registered: 'Mei', last_week_activity: 1 }], 'admin1');
   const lockedRows = R.listWeeklyRows(G, WK, { lockedOnly: true });
   assert(lockedRows.length === 1 && lockedRows[0].user_id === 'u1', 110, JSON.stringify(lockedRows));
+}
+
+// One activity week can be filled from two submission weeks. Building one of
+// them keeps drafts that rest on the other, and clears drafts of withdrawn reports.
+{
+  const mk = (id, week, user, status) => db.prepare("INSERT INTO guild_activity_reports (id, guild_id, week_key, submitted_by, status, created_at, source, processing_location, trust_level, image_sha256, raw_extraction_json) VALUES (?, ?, ?, ?, ?, ?, 'website', 'server', 'server', ?, '{}')").run(id, G, week, user, status, Date.now(), 'h-' + id);
+  mk('rep-own', '2026-W40', 'u1', 'accepted');
+  mk('rep-next', '2026-W41', 'u2', 'accepted');
+  R.saveWeeklyConsensusRows(G, '2026-W40', [{ user_id: 'u1', ign_registered: 'Volt-Z', last_week_activity: 10, source_report_ids: ['rep-own'] }], 'admin1', { submissionWeek: '2026-W40' });
+  R.saveWeeklyConsensusRows(G, '2026-W40', [{ user_id: 'u2', ign_registered: 'Mei', last_week_activity: 20, source_report_ids: ['rep-next'] }], 'admin1', { submissionWeek: '2026-W41' });
+  const users = () => R.listWeeklyRows(G, '2026-W40', { lockedOnly: false }).map((r) => r.user_id).sort().join();
+  assert(users() === 'u1,u2', 120, users());
+  db.prepare("UPDATE guild_activity_reports SET status = 'withdrawn' WHERE id = 'rep-next'").run();
+  A.buildWeeklySnapshot(G, '2026-W41');
+  assert(users() === 'u1', 121, users());
 }
 
 // Quantity increase promotes the next waitlisted claim.
@@ -106,15 +125,15 @@ R.requestGuildMembership(G, 'u2', 'Mei', 'u2'); R.reviewGuildMembership(G, 'u2',
   assert(copy.status === 'paused', 113, JSON.stringify(copy));
 }
 
-// Client reports: hash required, server rematch, forced week.
+// Client reports: a wrong hash is refused, server rematch, forced week.
 {
   const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#888888' } }).png().toBuffer();
   const hash = crypto.createHash('sha256').update(png).digest('hex');
   let threw = false;
   try {
-    A.saveClientReport({ guildId: G, weekKey: '2026-W31', submittedBy: 'u1', extraction: { rows: [{ row_index: 0, name_raw: 'Volt-Z', activity_value: 5 }] }, imageSha256: hash });
+    A.saveClientReport({ guildId: G, weekKey: '2026-W31', submittedBy: 'u1', extraction: { image_sha256: 'f'.repeat(64), rows: [{ row_index: 0, name_raw: 'Volt-Z', activity_value: 5 }] }, imageSha256: hash });
   } catch { threw = true; }
-  assert(threw, 114, 'missing extraction hash must throw');
+  assert(threw, 114, 'a hash of another image must throw');
   const saved = A.saveClientReport({ guildId: G, weekKey: '2026-W31', submittedBy: 'u1', extraction: {
     image_sha256: hash, week_key: '1999-W01', verification: { status: 'verified' },
     rows: [{ row_index: 0, name_raw: 'Volt-Z', matched_user_id: 'u2', activity_value: 5 }],

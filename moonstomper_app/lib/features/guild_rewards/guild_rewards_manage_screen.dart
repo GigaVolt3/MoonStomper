@@ -640,6 +640,23 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                     const SizedBox(height: AppSpacing.sm),
                     Text(reocrText, style: AppTypography.bodyMediumDark),
                   ],
+                  if (const ['flagged', 'awaiting_confirm']
+                      .contains('${report['status'] ?? ''}')) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    AppButton(
+                      label: 'Accept screenshot',
+                      onPressed: reocrBusy
+                          ? null
+                          : () {
+                              Navigator.of(ctx).pop();
+                              _busy(
+                                'report:$reportId',
+                                () => _svc.confirmReport(_guildId, reportId),
+                                'Screenshot accepted. It counts for this week.',
+                              );
+                            },
+                    ),
+                  ],
                   const SizedBox(height: AppSpacing.md),
                   AppButton(
                     label: 'Re-OCR',
@@ -1315,7 +1332,8 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                   _tabs(),
                   const SizedBox(height: AppSpacing.md),
                   if (_weeks.isNotEmpty)
-                    DropdownButtonFormField<String>(isExpanded: true, 
+                    DropdownButtonFormField<String>(
+                      isExpanded: true,
                       initialValue: _weekKey,
                       decoration: const InputDecoration(labelText: 'Week'),
                       items: _weeks
@@ -2790,126 +2808,133 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => OwnedControllers(
-          controllers: <TextEditingController>[nameCtrl, rewardCtrl, qtyCtrl, pointsCtrl],
-          child: AlertDialog(
-          title: const Text('Create schedule'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'Schedule name'),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                TextField(
-                  controller: rewardCtrl,
-                  decoration: const InputDecoration(labelText: 'Reward name'),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                TextField(
-                  controller: qtyCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'How many'),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                TextField(
-                  controller: pointsCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration:
-                      const InputDecoration(labelText: 'Minimum points'),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  'Runs every Tuesday 00:00 UTC and closes Monday 15:00 UTC. The schedule creates the campaign; announce it from This week.',
-                  style: AppTypography.bodyMediumDark,
-                ),
-                if (errorText.isNotEmpty) ...<Widget>[
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(errorText, style: AppTypography.bodyMediumDark),
-                ],
-              ],
-            ),
-          ),
-          actions: <Widget>[
-            TextButton(
-                onPressed: saving ? null : () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel')),
-            TextButton(
-                onPressed: saving
-                    ? null
-                    : () async {
-                        final name = nameCtrl.text.trim();
-                        final rewardName = rewardCtrl.text.trim();
-                        final qty = int.tryParse(qtyCtrl.text.trim());
-                        final points = int.tryParse(pointsCtrl.text.trim());
-                        if (name.isEmpty ||
-                            rewardName.isEmpty ||
-                            qty == null ||
-                            qty < 1 ||
-                            points == null ||
-                            points < 0) {
-                          setLocal(() => errorText =
-                              'Fill the schedule name, reward name, quantity (at least 1) and points (0 or more).');
-                          return;
-                        }
-                        setLocal(() {
-                          saving = true;
-                          errorText = '';
-                        });
-                        final item = <String, dynamic>{
-                          'name': rewardName,
-                          'quantity': qty,
-                          'criteria': <String, dynamic>{
-                            'logic': 'AND',
-                            'conditions': <Map<String, dynamic>>[
-                              <String, dynamic>{
-                                'field': 'last_week_activity',
-                                'op': '>=',
-                                'value': points
-                              },
-                            ],
-                          },
-                        };
-                        try {
-                          await _svc.createSchedule(_guildId, <String, dynamic>{
-                            'name': name,
-                            'recurrence_type': 'weekly',
-                            'recurrence_interval': 1,
-                            'timezone': 'UTC',
-                            'start_at': _defaultCycleStart()
-                                .add(const Duration(days: 7))
-                                .toIso8601String(),
-                            'run_time': '00:00',
-                            'duration_hours': 159.0,
-                            'auto_open': true,
-                            'allow_multiple_rewards': true,
-                            'dataset_week_offset_weeks': -1,
-                            'submission_deadline_weekday': 1,
-                            'submission_deadline_time': '15:00',
-                            'submission_deadline_timezone': 'UTC',
-                            'items': <Map<String, dynamic>>[item],
-                          });
-                        } catch (e) {
-                          if (!ctx.mounted) return;
-                          setLocal(() {
-                            saving = false;
-                            errorText = e is ApiException
-                                ? e.message
-                                : 'Could not create the schedule. Try again.';
-                          });
-                          return;
-                        }
-                        if (!ctx.mounted) return;
-                        Navigator.of(ctx).pop();
-                        if (mounted) {
-                          showAppSnackBar(context, 'Schedule created.');
-                          await _loadSchedules();
-                        }
-                      },
-                child: const Text('Create schedule')),
+          controllers: <TextEditingController>[
+            nameCtrl,
+            rewardCtrl,
+            qtyCtrl,
+            pointsCtrl
           ],
-        ),
+          child: AlertDialog(
+            title: const Text('Create schedule'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  TextField(
+                    controller: nameCtrl,
+                    decoration:
+                        const InputDecoration(labelText: 'Schedule name'),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  TextField(
+                    controller: rewardCtrl,
+                    decoration: const InputDecoration(labelText: 'Reward name'),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  TextField(
+                    controller: qtyCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'How many'),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  TextField(
+                    controller: pointsCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration:
+                        const InputDecoration(labelText: 'Minimum points'),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    'Runs every Tuesday 00:00 UTC and closes Monday 15:00 UTC. The schedule creates the campaign; announce it from This week.',
+                    style: AppTypography.bodyMediumDark,
+                  ),
+                  if (errorText.isNotEmpty) ...<Widget>[
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(errorText, style: AppTypography.bodyMediumDark),
+                  ],
+                ],
+              ),
+            ),
+            actions: <Widget>[
+              TextButton(
+                  onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+                  child: const Text('Cancel')),
+              TextButton(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          final name = nameCtrl.text.trim();
+                          final rewardName = rewardCtrl.text.trim();
+                          final qty = int.tryParse(qtyCtrl.text.trim());
+                          final points = int.tryParse(pointsCtrl.text.trim());
+                          if (name.isEmpty ||
+                              rewardName.isEmpty ||
+                              qty == null ||
+                              qty < 1 ||
+                              points == null ||
+                              points < 0) {
+                            setLocal(() => errorText =
+                                'Fill the schedule name, reward name, quantity (at least 1) and points (0 or more).');
+                            return;
+                          }
+                          setLocal(() {
+                            saving = true;
+                            errorText = '';
+                          });
+                          final item = <String, dynamic>{
+                            'name': rewardName,
+                            'quantity': qty,
+                            'criteria': <String, dynamic>{
+                              'logic': 'AND',
+                              'conditions': <Map<String, dynamic>>[
+                                <String, dynamic>{
+                                  'field': 'last_week_activity',
+                                  'op': '>=',
+                                  'value': points
+                                },
+                              ],
+                            },
+                          };
+                          try {
+                            await _svc
+                                .createSchedule(_guildId, <String, dynamic>{
+                              'name': name,
+                              'recurrence_type': 'weekly',
+                              'recurrence_interval': 1,
+                              'timezone': 'UTC',
+                              'start_at': _defaultCycleStart()
+                                  .add(const Duration(days: 7))
+                                  .toIso8601String(),
+                              'run_time': '00:00',
+                              'duration_hours': 159.0,
+                              'auto_open': true,
+                              'allow_multiple_rewards': true,
+                              'dataset_week_offset_weeks': -1,
+                              'submission_deadline_weekday': 1,
+                              'submission_deadline_time': '15:00',
+                              'submission_deadline_timezone': 'UTC',
+                              'items': <Map<String, dynamic>>[item],
+                            });
+                          } catch (e) {
+                            if (!ctx.mounted) return;
+                            setLocal(() {
+                              saving = false;
+                              errorText = e is ApiException
+                                  ? e.message
+                                  : 'Could not create the schedule. Try again.';
+                            });
+                            return;
+                          }
+                          if (!ctx.mounted) return;
+                          Navigator.of(ctx).pop();
+                          if (mounted) {
+                            showAppSnackBar(context, 'Schedule created.');
+                            await _loadSchedules();
+                          }
+                        },
+                  child: const Text('Create schedule')),
+            ],
+          ),
         ),
       ),
     );

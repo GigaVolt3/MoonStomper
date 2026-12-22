@@ -183,8 +183,9 @@ export function requestGuildMembership(guildId, userId, ign = null, actorId = nu
 export function reviewGuildMembership(guildId, userId, { approve, reason = null } = {}, actorId = null, actorRole = 'admin') {
   const existing = getGuildMembership(guildId, userId);
   if (!existing) throw fail('NOT_FOUND', 'membership request not found');
-  // A decided membership stays decided; repeat reviews are no-ops.
-  if (existing.status === 'approved' || existing.status === 'rejected') {
+  // Pressing the same decision twice changes nothing; a leader may still
+  // change a decision (accept someone who was rejected, or remove someone).
+  if (existing.status === (approve ? 'approved' : 'rejected')) {
     return { ...existing, transitioned: false };
   }
   const now = Date.now();
@@ -214,7 +215,7 @@ export function listGuildMemberships(guildId, { status = null } = {}) {
 // Weekly consensus snapshot helpers (consumed by rewards)
 // ---------------------------------------------------------------------------
 
-export function saveWeeklyConsensusRows(guildId, weekKey, rows, actorId = null, { inTransaction = false } = {}) {
+export function saveWeeklyConsensusRows(guildId, weekKey, rows, actorId = null, { inTransaction = false, submissionWeek = null } = {}) {
   const now = Date.now();
   let saved = 0;
   const run = () => {
@@ -249,9 +250,11 @@ export function saveWeeklyConsensusRows(guildId, weekKey, rows, actorId = null, 
             ign_registered = ?, position = ?, level = ?, online_status = ?,
             last_week_activity = ?, weekly_activity_table = ?, hero_realm_clears = ?,
             activity_rank = ?, card_json = ?, verification_status = ?, updated_at = ?,
-            consensus_flags_json = ?
+            consensus_flags_json = ?, distinct_submitters = ?, agreeing_reports = ?,
+            source_report_ids_json = ?
           WHERE id = ?
-        `).run(...values, existing.id);
+        `).run(...values, r.distinct_submitters ?? 0, r.agreeing_reports ?? 0,
+          JSON.stringify(r.source_report_ids || []), existing.id);
       } else {
         db.prepare(`
           INSERT INTO guild_activity_weekly (
@@ -271,14 +274,25 @@ export function saveWeeklyConsensusRows(guildId, weekKey, rows, actorId = null, 
       saved++;
     }
     // Draft rows for players absent from this rebuild are stale; drop them.
-    // Locked rows are never deleted here.
+    // Locked rows are never deleted here. One activity week can be filled from
+    // two submission weeks, so a draft that still rests on an accepted report
+    // of the other submission week stays.
+    const restsOnOtherWeek = (d) => {
+      if (!submissionWeek) return false;
+      let ids;
+      try { ids = JSON.parse(d.source_report_ids_json || '[]'); } catch { ids = []; }
+      return ids.some((id) => {
+        const report = db.prepare('SELECT status, week_key FROM guild_activity_reports WHERE id = ? AND guild_id = ?').get(String(id), guildId);
+        return report?.status === 'accepted' && report.week_key !== submissionWeek;
+      });
+    };
     const keepUsers = new Set((rows || []).map((r) => String(r.user_id || r.userId || '')).filter(Boolean));
     const keepIgns = new Set((rows || []).map((r) => String(r.ign_registered || r.ign || '').trim().toLowerCase()).filter(Boolean));
-    const drafts = db.prepare("SELECT id, user_id, ign_registered FROM guild_activity_weekly WHERE guild_id = ? AND week_key = ? AND consensus_status = 'draft'").all(guildId, weekKey) || [];
+    const drafts = db.prepare("SELECT id, user_id, ign_registered, source_report_ids_json FROM guild_activity_weekly WHERE guild_id = ? AND week_key = ? AND consensus_status = 'draft'").all(guildId, weekKey) || [];
     for (const d of drafts) {
       const keep = (d.user_id && keepUsers.has(String(d.user_id)))
         || (!d.user_id && keepIgns.has(String(d.ign_registered || '').trim().toLowerCase()));
-      if (!keep) db.prepare('DELETE FROM guild_activity_weekly WHERE id = ?').run(d.id);
+      if (!keep && !restsOnOtherWeek(d)) db.prepare('DELETE FROM guild_activity_weekly WHERE id = ?').run(d.id);
     }
     if (saved) {
       audit({ guildId, actorId, action: 'weekly_consensus_saved', afterStatus: 'draft', metadata: { week_key: weekKey, rows: saved } });

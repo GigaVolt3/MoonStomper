@@ -521,17 +521,26 @@ export function buildWeeklySnapshot(guildId, submissionWeekKey, options = {}) {
   }
 
   const summaries = [];
+  const saveOptions = { inTransaction: Boolean(options.inTransaction), submissionWeek: submissionWeekKey };
+  // Reports of this submission week can fill this week and the one before.
+  // Visit both, so drafts of a withdrawn report are cleared as well.
+  for (const week of [submissionWeekKey, shiftWeekKey(submissionWeekKey, -1)]) {
+    if (!itemsByTarget.has(week)) itemsByTarget.set(week, []);
+  }
   for (const [targetWeek, items] of itemsByTarget) {
     const consensusRows = computeWeeklyConsensus(items);
     if (!consensusRows.length) {
-      // Clear stale draft rows so a withdrawn report cannot stay locked in.
-      try { saveWeeklyConsensusRows(guildId, targetWeek, [], options.actorId || null, { inTransaction: Boolean(options.inTransaction) }); } catch {}
-      summaries.push({ week_key: targetWeek, rows: 0, locked_version: null });
+      try {
+        saveWeeklyConsensusRows(guildId, targetWeek, [], options.actorId || null, saveOptions);
+        if (items.length) summaries.push({ week_key: targetWeek, rows: 0, locked_version: null });
+      } catch (err) {
+        summaries.push({ week_key: targetWeek, rows: 0, locked_version: null, error: err.code || err.message });
+      }
       continue;
     }
     let saved = 0;
     try {
-      saved = saveWeeklyConsensusRows(guildId, targetWeek, consensusRows, options.actorId || null, { inTransaction: Boolean(options.inTransaction) });
+      saved = saveWeeklyConsensusRows(guildId, targetWeek, consensusRows, options.actorId || null, saveOptions);
     } catch (err) {
       summaries.push({ week_key: targetWeek, rows: 0, locked_version: null, error: err.code || err.message });
       continue;
@@ -543,10 +552,6 @@ export function buildWeeklySnapshot(guildId, submissionWeekKey, options = {}) {
       } catch {}
     }
     summaries.push({ week_key: targetWeek, rows: saved, locked_version: lockedVersion });
-  }
-  if (!itemsByTarget.size) {
-    // No accepted reports left for this submission week: clear its draft rows.
-    try { saveWeeklyConsensusRows(guildId, submissionWeekKey, [], options.actorId || null, { inTransaction: Boolean(options.inTransaction) }); } catch {}
   }
   return { submission_week: submissionWeekKey, reports: entries.length, excluded_late: excludedLate, targets: summaries };
 }
