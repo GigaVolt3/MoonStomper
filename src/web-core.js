@@ -23,7 +23,8 @@ async function fetchAndCacheAvatars() {
     for (const { guild_id } of guilds) {
       try {
         const resp = await fetch(`https://discord.com/api/v10/guilds/${guild_id}/members?limit=1000`, {
-          headers: { Authorization: `Bot ${token}` }
+          headers: { Authorization: `Bot ${token}` },
+          signal: AbortSignal.timeout(15000)
         });
         if (!resp.ok) continue;
         const members = await resp.json();
@@ -44,7 +45,8 @@ async function fetchAndCacheAvatars() {
     for (const { guild_id } of guilds) {
       try {
         const resp = await fetch(`https://discord.com/api/v10/guilds/${guild_id}?with_counts=false`, {
-          headers: { Authorization: `Bot ${token}` }
+          headers: { Authorization: `Bot ${token}` },
+          signal: AbortSignal.timeout(15000)
         });
         if (!resp.ok) continue;
         const g = await resp.json();

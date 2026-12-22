@@ -23,6 +23,7 @@ import * as tournamentCmd from './commands/tournament.js';
 import * as clusterCmd from './commands/cluster.js';
 import * as setCmd from './commands/set.js';
 import * as exchangeCodeCmd from './commands/exchangecode.js';
+import * as rewardCmd from './commands/reward.js';
 
 import { startHourlyLogger } from './utils/hourlyLogger.js';
 import { syncActiveMemberThreads, setStatusChannelOnline, setStatusChannelOffline } from './utils/activeMemberSync.js';
@@ -120,6 +121,7 @@ client.commands.set(tournamentCmd.data.name, tournamentCmd);
 client.commands.set(clusterCmd.data.name, clusterCmd);
 client.commands.set(setCmd.data.name, setCmd);
 client.commands.set(exchangeCodeCmd.data.name, exchangeCodeCmd);
+client.commands.set(rewardCmd.data.name, rewardCmd);
 
 
 client.on('messageCreate', async (message) => {
