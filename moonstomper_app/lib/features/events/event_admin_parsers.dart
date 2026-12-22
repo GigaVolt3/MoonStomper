@@ -57,6 +57,10 @@ class EventAdminParsers {
   static String text(dynamic row, String key, [String fallback = '—']) =>
       Formatters.text(row, key, fallback);
 
+  /// Inline validation error for a template name, or null when valid.
+  static String? templateNameError(String name) =>
+      name.trim().isEmpty ? 'Template name is required.' : null;
+
   static bool checkedIn(dynamic row) {
     if (row is! Map<dynamic, dynamic>) return false;
     final dynamic value = row['check_in_time'] ?? row['checkedIn'];

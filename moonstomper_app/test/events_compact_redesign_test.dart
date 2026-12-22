@@ -166,7 +166,7 @@ void main() {
         ),
       ));
       expect(find.text('+ Create event'), findsOneWidget);
-      expect(find.text('All (0)'), findsOneWidget);
+      expect(find.text('All types (0)'), findsOneWidget);
       expect(find.textContaining('Upcoming'), findsOneWidget);
     });
 

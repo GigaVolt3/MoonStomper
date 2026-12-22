@@ -139,7 +139,7 @@ void main() {
       expect(find.text('DECLINED'), findsOneWidget);
     });
 
-    testWidgets('type bar shows Standard/Giveaway/Tournament chips',
+    testWidgets('type list offers Standard/Giveaway/Tournament',
         (WidgetTester tester) async {
       String selected = 'all';
       await tester.pumpWidget(
@@ -159,11 +159,13 @@ void main() {
           ),
         ),
       );
+      await tester.tap(find.text('All types (3)'));
+      await tester.pumpAndSettle();
       expect(find.text('Standard (1)'), findsOneWidget);
       expect(find.text('Giveaway (1)'), findsOneWidget);
       expect(find.text('Tournament (1)'), findsOneWidget);
       await tester.tap(find.text('Giveaway (1)'));
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(selected, 'giveaway');
     });
   });

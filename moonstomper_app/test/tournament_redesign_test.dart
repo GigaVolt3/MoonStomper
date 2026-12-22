@@ -195,7 +195,7 @@ void main() {
       expect(find.text('Register'), findsOneWidget);
       expect(find.text('View bracket'), findsOneWidget);
       expect(find.text('Copy link'), findsOneWidget);
-      expect(find.textContaining('Active-Upcoming'), findsOneWidget);
+      expect(find.textContaining('Open and upcoming'), findsOneWidget);
     });
 
     testWidgets('rules view explains tie-breaks',

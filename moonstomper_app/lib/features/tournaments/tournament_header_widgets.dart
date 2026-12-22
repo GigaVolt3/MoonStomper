@@ -44,13 +44,11 @@ class TournamentSwitcherBar extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-
               InkWell(
                 onTap: onBackToList,
                 borderRadius: BorderRadius.circular(8),
                 child: Container(
-                  padding:
-                      AppSpacing.h10v6,
+                  padding: AppSpacing.h10v6,
                   decoration: BoxDecoration(
                     color: AppColors.cardHover,
                     borderRadius: BorderRadius.circular(8),
@@ -62,7 +60,7 @@ class TournamentSwitcherBar extends StatelessWidget {
                       Icon(Icons.arrow_back, size: 15, color: AppColors.gold),
                       SizedBox(width: 6),
                       Text(
-                        'All Tournaments',
+                        'All tournaments',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
@@ -84,8 +82,7 @@ class TournamentSwitcherBar extends StatelessWidget {
                         ? current.eventId
                         : availableTournaments.first.eventId,
                     dropdownColor: AppColors.card,
-                    icon: Icon(Icons.arrow_drop_down,
-                        color: AppColors.gold),
+                    icon: Icon(Icons.arrow_drop_down, color: AppColors.gold),
                     style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
@@ -93,8 +90,8 @@ class TournamentSwitcherBar extends StatelessWidget {
                     items: availableTournaments.map((t) {
                       return DropdownMenuItem<String>(
                         value: t.eventId,
-                        child:
-                            Text('${t.title} (${tournamentStatusLabel(t.status)})'),
+                        child: Text(
+                            '${t.title} (${tournamentStatusLabel(t.status)})'),
                       );
                     }).toList(),
                     onChanged: (val) {
@@ -156,53 +153,29 @@ class TournamentHeroHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppColors.bracketInkWarm,
-            AppColors.bracketInk,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        border: Border.all(
-            color: AppColors.alizarin.withValues(alpha: 0.35), width: 1.2),
+        color: AppColors.card,
+        border: Border.all(color: AppColors.border, width: 1.2),
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.5),
-            blurRadius: 30,
-            offset: const Offset(0, 10),
-          ),
-        ],
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-
-          Container(
-            height: 140,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [AppColors.tournamentAccent, AppColors.tournamentMaroon],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              image: tourney.bannerUrl != null && tourney.bannerUrl!.isNotEmpty
-                  ? DecorationImage(
-                      image: NetworkImage(tourney.bannerUrl!),
-                      fit: BoxFit.cover)
-                  : null,
+          if (tourney.bannerUrl != null && tourney.bannerUrl!.isNotEmpty)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Image.network(tourney.bannerUrl!,
+                  height: 140,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) =>
+                      const SizedBox.shrink()),
             ),
-          ),
-
-
           Padding(
             padding: AppSpacing.all24,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-
                 Wrap(
                   spacing: 12,
                   runSpacing: 8,
@@ -217,7 +190,6 @@ class TournamentHeroHeader extends StatelessWidget {
                         color: AppColors.text,
                       ),
                     ),
-
                     Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 4),
@@ -225,14 +197,12 @@ class TournamentHeroHeader extends StatelessWidget {
                         color: AppColors.alizarin.withValues(alpha: 0.25),
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
-                            color:
-                                AppColors.alizarin.withValues(alpha: 0.5)),
+                            color: AppColors.alizarin.withValues(alpha: 0.5)),
                       ),
                       child: Text(
-                        (tourney.format.isNotEmpty
-                                ? tourney.format
-                                : 'Single Elimination')
-                            .toUpperCase(),
+                        tourney.format.isNotEmpty
+                            ? tourney.format
+                            : 'Single elimination',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
@@ -241,7 +211,6 @@ class TournamentHeroHeader extends StatelessWidget {
                         ),
                       ),
                     ),
-
                     AppBadge(
                       label: tournamentStatusLabel(tourney.status),
                       variant: (tourney.status.toLowerCase() == 'completed' ||
@@ -280,8 +249,6 @@ class TournamentHeroHeader extends StatelessWidget {
                   ),
                 ],
                 const SizedBox(height: 10),
-
-
                 MarkdownViewer(
                   markdown: tourney.description.isNotEmpty
                       ? tourney.description
@@ -292,15 +259,12 @@ class TournamentHeroHeader extends StatelessWidget {
                       height: 1.5),
                 ),
                 const SizedBox(height: 18),
-
-
                 Container(
                   padding: AppSpacing.all16,
                   decoration: BoxDecoration(
                     color: AppColors.surface,
                     borderRadius: BorderRadius.circular(10),
-                    border:
-                        Border.all(color: AppColors.border),
+                    border: Border.all(color: AppColors.border),
                   ),
                   child: LayoutBuilder(
                     builder: (context, constraints) {
@@ -309,26 +273,26 @@ class TournamentHeroHeader extends StatelessWidget {
 
                       final List<Widget> stats = [
                         _buildMetaItem(
-                            'STATUS',
+                            'Status',
                             tournamentStatusLabel(tourney.status),
                             AppColors.gold),
                         _buildMetaItem(
-                            'FORMAT',
+                            'Format',
                             tourney.format.isNotEmpty
                                 ? tourney.format
                                 : 'Elimination',
                             AppColors.azure),
                         _buildMetaItem(
-                            'REGISTERED',
-                            '${tourney.participants.length} Fighters',
+                            'Registered',
+                            '${tourney.participants.length} players',
                             AppColors.jade),
                         _buildMetaItem(
-                            'REWARD',
-                            tourney.reward ?? '50,000 Coins',
+                            'Reward',
+                            tournamentFieldOrNotSet(tourney.reward),
                             AppColors.coral),
                         _buildMetaItem(
-                            'LEADER / HOST',
-                            tourney.leaderDisplay ?? 'Guild Master',
+                            'Leader / host',
+                            tournamentFieldOrNotSet(tourney.leaderDisplay),
                             AppColors.cyan),
                       ];
 
@@ -395,7 +359,6 @@ class TournamentPodiumSection extends StatelessWidget {
     String second = tourney.secondPlace ?? '';
     String third = tourney.thirdPlace ?? '';
 
-
     if (first.isEmpty && tourney.participants.isNotEmpty) {
       final p1 =
           tourney.participants.where((p) => p.finalPlacement == 1).firstOrNull;
@@ -421,11 +384,11 @@ class TournamentPodiumSection extends StatelessWidget {
         final bool isCompact = constraints.maxWidth < 650;
 
         final List<Widget> cards = [
-          _buildPodiumCard('1', '1ST PLACE CHAMPION', first,
+          _buildPodiumCard('1', '1st place champion', first,
               AppColors.podiumGold, AppColors.podiumGoldDeep),
-          _buildPodiumCard('2', '2ND PLACE RUNNER-UP', second,
+          _buildPodiumCard('2', '2nd place runner-up', second,
               AppColors.podiumSilver, AppColors.podiumSilverDeep),
-          _buildPodiumCard('3', '3RD PLACE BRONZE', third,
+          _buildPodiumCard('3', '3rd place bronze', third,
               AppColors.podiumBronze, AppColors.podiumBronzeDeep),
         ];
 
@@ -459,13 +422,6 @@ class TournamentPodiumSection extends StatelessWidget {
         color: bg,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: accent, width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: accent.withValues(alpha: 0.15),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Column(
         children: [
@@ -483,7 +439,9 @@ class TournamentPodiumSection extends StatelessWidget {
           Text(
             name,
             style: TextStyle(
-                fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.text),
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: AppColors.text),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
@@ -520,21 +478,16 @@ class TournamentTabsBar extends StatelessWidget {
         indicatorWeight: 3,
         labelColor: AppColors.gold,
         unselectedLabelColor: AppColors.textSecondary,
-        labelStyle:
-            const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+        labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
         tabs: const [
           Tab(
               icon: Icon(Icons.account_tree_outlined, size: 18),
               text: 'Bracket map'),
-          Tab(
-              icon: Icon(Icons.format_list_numbered, size: 18),
-              text: 'Rounds'),
+          Tab(icon: Icon(Icons.format_list_numbered, size: 18), text: 'Rounds'),
           Tab(
               icon: Icon(Icons.leaderboard_outlined, size: 18),
               text: 'Standings'),
-          Tab(
-              icon: Icon(Icons.rule_outlined, size: 18),
-              text: 'Rules'),
+          Tab(icon: Icon(Icons.rule_outlined, size: 18), text: 'Rules'),
         ],
         onTap: (index) => onTabChanged(),
       ),
@@ -640,9 +593,7 @@ class TournamentRulesView extends StatelessWidget {
             child: Text(
               'If a match cannot be played, a team that does not check in loses by No contest and loses 1 life. The match stays on the bracket with its reason.',
               style: TextStyle(
-                  fontSize: 12,
-                  color: AppColors.textSecondary,
-                  height: 1.45),
+                  fontSize: 12, color: AppColors.textSecondary, height: 1.45),
             ),
           ),
         ],

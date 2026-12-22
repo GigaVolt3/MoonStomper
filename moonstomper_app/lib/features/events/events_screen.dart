@@ -217,7 +217,7 @@ class _EventsScreenState extends State<EventsScreen> {
                   Center(
                     child: EmptyState(
                       icon: Icons.error_outline,
-                      title: 'Unable to Load Events',
+                      title: 'Could not load events',
                       message: _errorMessage!,
                       actionLabel: 'Retry',
                       onAction: _fetchEvents,
