@@ -72,6 +72,11 @@ class _WikiScreenState extends State<WikiScreen> {
     super.initState();
     final String? slug = widget.initialSlug;
     if (slug != null && slug.isNotEmpty) _pendingSlug = slug;
+    // Saved guides are shown at once, before didChangeDependencies runs, so
+    // the width has to be known here already.
+    final Size? size =
+        context.getInheritedWidgetOfExactType<MediaQuery>()?.data.size;
+    _isPhone = size != null && size.width < _twoPaneWidth;
     _loadBookmarks();
     _fetchWikiData();
   }

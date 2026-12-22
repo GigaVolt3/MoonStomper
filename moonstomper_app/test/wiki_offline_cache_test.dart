@@ -117,6 +117,43 @@ void main() {
       expect(find.text('Combat mastery & deflection timing'), findsNothing);
     });
 
+    testWidgets('a phone with saved guides still opens the list first',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await WikiOfflineCache.saveSnapshot(
+        pages: <Map<String, dynamic>>[
+          <String, dynamic>{'slug': 'pinned', 'title': 'Pinned Guide'},
+          <String, dynamic>{'slug': 'other', 'title': 'Other Guide'},
+        ],
+        cursor: 100,
+        savedAt: DateTime.now(),
+      );
+      await WikiOfflineCache.saveArticle(
+        'pinned',
+        <String, dynamic>{
+          'slug': 'pinned',
+          'title': 'Pinned Guide',
+          'content': 'Saved article body.',
+        },
+        savedAt: DateTime.now(),
+      );
+      ApiClient.instance.useHttpClientForTesting(MockClient(
+        (http.Request request) async => throw http.ClientException('offline'),
+      ));
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: const Scaffold(body: WikiScreen()),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+
+      expect(find.text('Pinned Guide'), findsOneWidget);
+      expect(find.text('Other Guide'), findsOneWidget);
+      expect(find.text('Search guides'), findsOneWidget);
+    });
+
     testWidgets('relaunch offline shows cached pages, blocks editing and syncs',
         (WidgetTester tester) async {
       // Wide two-pane viewport: the article list pane hosts the Author button.
