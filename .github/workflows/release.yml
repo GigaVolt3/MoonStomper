@@ -86,7 +86,11 @@ jobs:
         with:
           node-version: '22.12.0'
           cache: npm
-      - run: npm ci
+      # npm sometimes skips the native libsql package without failing; install once more if so.
+      - name: Install dependencies
+        run: |
+          npm ci
+          node -e "require.resolve('@libsql/linux-x64-gnu')" || npm ci
       - run: npm run verify
 
   build-android:
@@ -258,8 +262,8 @@ jobs:
     name: Validate & Publish GitHub Release
     permissions:
       contents: write
-    needs: [determine-scope, build-android, build-windows]
-    if: always() && (needs.determine-scope.result == 'success') && (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') && (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped')
+    needs: [determine-scope, verify, build-android, build-windows]
+    if: always() && (needs.determine-scope.result == 'success') && (needs.verify.result == 'success') && (needs.build-android.result == 'success' || needs.build-windows.result == 'success') && (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') && (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
