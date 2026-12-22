@@ -1403,7 +1403,10 @@ export async function renderGuildRewards() {
             } else if (claim.status === 'not_eligible') {
               actionHtml = `<p style="margin:8px 0;">You are on the list. ${escapeHtml(evalRow ? needMoreText(item, evalRow) : 'Upload your screenshot')}. Upload a newer screenshot any time; you are checked again when the leader closes the week.</p>`;
             } else if (claim.status === 'applied') {
-              actionHtml = '<p style="margin:8px 0;">Applied — waiting for week lock</p>';
+              const needsCheck = Boolean(claim.eligibility_snapshot?.requires_leader_confirmation);
+              actionHtml = needsCheck
+                ? '<p style="margin:8px 0;">Waiting for a leader to confirm this reward.</p>'
+                : '<p style="margin:8px 0;">Applied — waiting for week lock</p>';
             } else if (claim.status === 'waitlisted') {
               actionHtml = claim.queue_kind === 'standby'
                 ? `<p style="margin:8px 0;">Standby #${escapeHtml(claim.waitlist_position ?? '')}. You get next priority if a slot opens.</p>`

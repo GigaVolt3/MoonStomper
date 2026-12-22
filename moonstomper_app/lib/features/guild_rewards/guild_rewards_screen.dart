@@ -393,6 +393,10 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
     if (claim != null) {
       switch (c.status) {
         case 'applied':
+          final snapshot = claim['eligibility_snapshot'];
+          if (snapshot is Map && snapshot['requires_leader_confirmation'] == true) {
+            return 'Waiting for a leader to confirm this reward.';
+          }
           return 'On your list. Checked when the week closes.';
         case 'not_eligible':
           return 'On your list. ${needMoreText(c.item, _current ?? _weekly)}. A newer screenshot can change that.';

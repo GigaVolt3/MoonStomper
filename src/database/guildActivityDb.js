@@ -2,7 +2,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { db } from './memoryDb.js';
 import { markTableDirty } from './githubDbSync.js';
 import { computeWeeklyConsensus } from '../services/guildActivityConsensus.js';
-import { getSubmissionWindow, isSubmissionOpenAt, shiftWeekKey, submissionWeekAt, activityTargetWeek } from '../services/rewardEngine.js';
+import { getSubmissionWindow, isSubmissionOpenAt, shiftWeekKey, submissionWeekAt, activityTargetWeek, getSubmissionDeadline } from '../services/rewardEngine.js';
 import { saveWeeklyConsensusRows, lockWeeklySnapshot, hasLockedSnapshot } from './rewardDb.js';
 import { getBasicMetadataList } from './db.js';
 import { readGuildActivityImage } from '../services/guildActivityImageStore.js';
@@ -140,7 +140,16 @@ export function saveExtractorReport(report, { guildId, submittedBy = null, sourc
 
   const reportId = existingId || randomUUID();
   const now = Date.now();
-  const rows = report.rows || [];
+  const clientRead = report.trust_level === 'client_extracted' || report.processing_location === 'client';
+  const ownerId = report.submitted_by || submittedBy;
+  // Rows about other players in a device-read report are only hints.
+  const rows = (report.rows || []).map((r) => {
+    if (!clientRead || !r || typeof r !== 'object') return r;
+    const own = ownerId && r.matched_user_id && String(r.matched_user_id) === String(ownerId);
+    if (own) return r;
+    const flags = Array.isArray(r.flags) ? r.flags : [];
+    return flags.includes('client_only_source') ? r : { ...r, flags: [...flags, 'client_only_source'] };
+  });
   const confVals = rows.map((r) => r.confidence?.activity).filter((v) => Number.isFinite(v));
   const overallConfidence = confVals.length
     ? Math.round(confVals.reduce((s, v) => s + v, 0) / confVals.length)
@@ -153,6 +162,7 @@ export function saveExtractorReport(report, { guildId, submittedBy = null, sourc
       db.prepare(`
         UPDATE guild_activity_reports SET
           submitted_by = COALESCE(?, submitted_by), source = ?,
+          processing_location = ?, trust_level = ?,
           extractor_engine = ?, extractor_version = ?, template_profile = ?,
           image_sha256 = ?, image_storage_ref = COALESCE(?, image_storage_ref),
           raw_extraction_json = ?, overall_confidence = ?, verification_json = ?,
@@ -160,10 +170,11 @@ export function saveExtractorReport(report, { guildId, submittedBy = null, sourc
         WHERE id = ? AND guild_id = ?
       `).run(
         submittedBy, source || report.source || 'website',
+        report.processing_location || 'server', report.trust_level || 'server_extracted',
         report.extractor?.engine || null, report.extractor?.version || null,
         report.extractor?.template_profile || null,
         report.image_sha256, imageStorageRef,
-        JSON.stringify({ ...report, week_key: effectiveWeek }), overallConfidence,
+        JSON.stringify({ ...report, rows, week_key: effectiveWeek }), overallConfidence,
         report.verification ? JSON.stringify(report.verification) : null,
         status, report.supersedes_report_id || null,
         reportId, guildId,
@@ -183,7 +194,7 @@ export function saveExtractorReport(report, { guildId, submittedBy = null, sourc
         report.extractor?.engine || null, report.extractor?.version || null,
         report.extractor?.template_profile || null,
         report.image_sha256, imageStorageRef,
-        JSON.stringify(report), overallConfidence,
+        JSON.stringify({ ...report, rows }), overallConfidence,
         report.verification ? JSON.stringify(report.verification) : null,
         status, report.supersedes_report_id || null, now,
       );
@@ -487,14 +498,79 @@ export function listAcceptedReports(guildId, submissionWeekKey, statuses = ['acc
   });
 }
 
+// Effective submission deadline for one guild: guild_config keys if set,
+// else the earliest enabled schedule's deadline config (a fixed ordering so
+// the choice does not drift during the week), else the system default
+// (Monday 15:00 UTC). Upload windows, snapshot building, locking and
+// late-report filing all use this same config.
+const DEADLINE_REFERENCE_WEEK = '2026-W01';
+
+export function resolveGuildDeadline(guildId) {
+  let config = null;
+  let source = 'default';
+  let scheduleId = null;
+  try {
+    const row = db.prepare('SELECT config_data FROM guild_config WHERE guild_id = ?').get(String(guildId));
+    const gc = row ? JSON.parse(row.config_data) : null;
+    if (gc?.submission_deadline_time) {
+      config = {
+        submission_deadline_weekday: gc.submission_deadline_weekday,
+        submission_deadline_time: gc.submission_deadline_time,
+        submission_deadline_timezone: gc.submission_deadline_timezone,
+      };
+      source = 'guild_config';
+    }
+  } catch {}
+  if (!config) {
+    try {
+      const rows = db.prepare(`
+        SELECT id, submission_deadline_weekday, submission_deadline_time, submission_deadline_timezone
+        FROM reward_schedules WHERE guild_id = ? AND enabled = 1 ORDER BY id ASC
+      `).all(String(guildId)) || [];
+      let best = null;
+      for (const s of rows) {
+        const c = {
+          submission_deadline_weekday: s.submission_deadline_weekday,
+          submission_deadline_time: s.submission_deadline_time,
+          submission_deadline_timezone: s.submission_deadline_timezone,
+        };
+        let t;
+        try {
+          t = getSubmissionDeadline(DEADLINE_REFERENCE_WEEK, c).getTime();
+        } catch {
+          continue;
+        }
+        if (!best || t < best.t || (t === best.t && String(s.id) < String(best.scheduleId))) {
+          best = { t, cfg: c, scheduleId: s.id };
+        }
+      }
+      if (best) {
+        config = best.cfg;
+        source = 'schedule';
+        scheduleId = best.scheduleId;
+      }
+    } catch {}
+  }
+  if (!config) {
+    config = { submission_deadline_weekday: 1, submission_deadline_time: '15:00', submission_deadline_timezone: 'UTC' };
+  }
+  return { config, source, scheduleId };
+}
+
+export function resolveGuildDeadlineConfig(guildId, options = {}) {
+  return resolveGuildDeadline(guildId, options).config;
+}
+
 // Build weekly consensus snapshot(s) from accepted reports of one submission
 // week. Activity week attribution: last_week reports count toward the previous
 // ISO week, weekly_current reports toward the submission week. During the
 // Monday-before-deadline grace a last-week screenshot is the closing week's
-// data. Reports submitted outside the submission window (default Monday 15:00
-// UTC deadline, customizable) are excluded and counted.
+// data. Reports submitted outside the submission window (effective guild
+// deadline, default Monday 15:00 UTC) are excluded and counted.
 export function buildWeeklySnapshot(guildId, submissionWeekKey, options = {}) {
-  const deadlineConfig = options.deadlineConfig || {};
+  const deadlineConfig = options.deadlineConfig && Object.keys(options.deadlineConfig).length
+    ? options.deadlineConfig
+    : resolveGuildDeadlineConfig(guildId);
   const entries = listAcceptedReports(guildId, submissionWeekKey);
   const itemsByTarget = new Map();
   let excludedLate = 0;
@@ -556,17 +632,20 @@ export function buildWeeklySnapshot(guildId, submissionWeekKey, options = {}) {
   return { submission_week: submissionWeekKey, reports: entries.length, excluded_late: excludedLate, targets: summaries };
 }
 
-export function autoBuildAndLockDueWeeks(guildId, { now = new Date(), deadlineConfig = {}, actorId = 'system' } = {}) {
+export function autoBuildAndLockDueWeeks(guildId, { now = new Date(), deadlineConfig = null, actorId = 'system' } = {}) {
   const results = [];
-  const currentWeek = submissionWeekAt(now, deadlineConfig);
+  const effective = deadlineConfig && Object.keys(deadlineConfig).length
+    ? deadlineConfig
+    : resolveGuildDeadlineConfig(guildId, { now });
+  const currentWeek = submissionWeekAt(now, effective);
   const candidates = [currentWeek, shiftWeekKey(currentWeek, -1)];
   for (const submissionWeek of candidates) {
     if (!submissionWeek) continue;
-    const win = getSubmissionWindow(submissionWeek, deadlineConfig);
+    const win = getSubmissionWindow(submissionWeek, effective);
     if (now.getTime() < win.closes_at.getTime()) continue;
     const targets = [submissionWeek, shiftWeekKey(submissionWeek, -1)];
     if (targets.every((w) => hasLockedSnapshot(guildId, w))) continue;
-    const built = buildWeeklySnapshot(guildId, submissionWeek, { deadlineConfig, lock: true, actorId });
+    const built = buildWeeklySnapshot(guildId, submissionWeek, { deadlineConfig: effective, lock: true, actorId });
     if (built.reports > 0) results.push(built);
   }
   return results;
@@ -580,6 +659,14 @@ export function autoBuildAndLockDueWeeks(guildId, { now = new Date(), deadlineCo
 // whose image is already filed in the next week is left alone.
 export function refileLateReports({ deadlineConfig = {} } = {}) {
   let moved = 0;
+  const explicitConfig = deadlineConfig && Object.keys(deadlineConfig).length ? deadlineConfig : null;
+  const cfgByGuild = Object.create(null);
+  const configFor = (guildId) => {
+    if (explicitConfig) return explicitConfig;
+    const key = String(guildId);
+    if (!cfgByGuild[key]) cfgByGuild[key] = resolveGuildDeadlineConfig(key);
+    return cfgByGuild[key];
+  };
   const reports = db.prepare(`
     SELECT id, guild_id, week_key, created_at, image_sha256 FROM guild_activity_reports
     WHERE status IN ('accepted', 'awaiting_confirm', 'flagged')
@@ -587,7 +674,7 @@ export function refileLateReports({ deadlineConfig = {} } = {}) {
   for (const r of reports) {
     const next = shiftWeekKey(r.week_key, 1);
     if (!next || !r.created_at) continue;
-    const opensAt = getSubmissionWindow(next, deadlineConfig).opens_at.getTime();
+    const opensAt = getSubmissionWindow(next, configFor(r.guild_id)).opens_at.getTime();
     if (Number(r.created_at) < opensAt) continue;
     if (r.image_sha256) {
       const twin = db.prepare('SELECT id FROM guild_activity_reports WHERE guild_id = ? AND image_sha256 = ? AND week_key = ? AND id != ?')

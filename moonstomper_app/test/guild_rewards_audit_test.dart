@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moonstomper_app/features/guild_rewards/guild_rewards_screen.dart'
     as home;
+import 'package:moonstomper_app/features/guild_rewards/guild_rewards_manage_screen.dart'
+    as manage;
 import 'package:moonstomper_app/features/guild_rewards/reward_choices.dart';
 
 Map<String, dynamic> _entry(String id, String? status) => <String, dynamic>{
@@ -71,6 +73,26 @@ void main() {
       };
       final row = <String, dynamic>{'last_week_activity': 6100};
       expect(home.evaluateLocalCriteria(criteria2, row), isTrue);
+    });
+  });
+
+  group('manage claim labels', () {
+    test('applied claim needing leader confirmation is visible', () {
+      expect(
+        manage.claimLabelFor('applied', <String, dynamic>{
+          'eligibility_snapshot': <String, dynamic>{
+            'requires_leader_confirmation': true,
+          },
+        }),
+        'Needs leader check',
+      );
+      expect(
+        manage.claimLabelFor('applied', <String, dynamic>{
+          'eligibility_snapshot': <String, dynamic>{},
+        }),
+        'Registered',
+      );
+      expect(manage.claimLabelFor('reserved'), 'Qualifies');
     });
   });
 

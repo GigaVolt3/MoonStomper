@@ -70,6 +70,25 @@ function parseClaimRow(row) {
   return { ...row, eligibility_snapshot: parseJson(row.eligibility_snapshot_json, null) };
 }
 
+function weeklyConsensusFlags(weekly) {
+  if (!weekly) return [];
+  let flags = weekly.consensus_flags;
+  if (flags === undefined || flags === null) flags = parseJson(weekly.consensus_flags_json, []);
+  if (typeof flags === 'string') flags = parseJson(flags, []);
+  return Array.isArray(flags) ? flags : [];
+}
+
+// A claim resting on a row with disagreement/client-only flags or failed
+// verification is a request a leader must confirm, not an automatic reservation.
+function rowNeedsLeaderConfirmation(weekly) {
+  if (!weekly) return false;
+  // Two people reading a different guild position says nothing about activity.
+  if (weeklyConsensusFlags(weekly).some((flag) => flag !== 'position_disagreement')) return true;
+  // "partial" only means the UID was not readable, and a leader has already
+  // accepted such a screenshot. A UID of somebody else is another matter.
+  return weekly.verification_status === 'mismatch';
+}
+
 function audit({ guildId, campaignId = null, rewardItemId = null, claimId = null, reportId = null, actorId = null, actorRole = 'admin', action, targetUserId = null, beforeStatus = null, afterStatus = null, reason = null, metadata = null }) {
   db.prepare(`
     INSERT INTO reward_audit_log (
@@ -376,6 +395,8 @@ function evaluateAppliedClaimsTx(guildId, weekKey, version, actorId = 'system', 
         } else {
           const weeklyForEval = { ...weekly, card: parseJson(weekly.card_json, null) };
           const evaluation = evaluateCriteria(item.criteria, weeklyForEval);
+          const priorSnapshot = claim.eligibility_snapshot || {};
+          const needsLeaderConfirmation = rowNeedsLeaderConfirmation(weekly);
           snapshot = {
             week_key: weekKey,
             snapshot_version: weekly.snapshot_version,
@@ -389,8 +410,12 @@ function evaluateAppliedClaimsTx(guildId, weekKey, version, actorId = 'system', 
               activity_rank: weekly.activity_rank,
               card: weeklyForEval.card,
             },
+            consensus_flags: weeklyConsensusFlags(weekly),
+            verification_status: weekly.verification_status || null,
+            requires_leader_confirmation: needsLeaderConfirmation,
             evaluation,
           };
+          if (priorSnapshot.manual_override_reason) snapshot.manual_override_reason = priorSnapshot.manual_override_reason;
           const membership = getGuildMembership(guildId, claim.user_id);
           if (claim.source !== 'admin_claim' && (!membership || membership.status !== 'approved')) {
             status = 'not_eligible';
@@ -398,6 +423,10 @@ function evaluateAppliedClaimsTx(guildId, weekKey, version, actorId = 'system', 
           } else if (!evaluation.eligible) {
             status = 'not_eligible';
             reason = 'criteria_not_met';
+          } else if (needsLeaderConfirmation) {
+            status = 'applied';
+            queueKind = 'applied';
+            reason = 'flagged_row_requires_leader_confirmation';
           } else if (slotsUsed < item.quantity) {
             status = 'reserved';
             queueKind = 'slot';
@@ -424,9 +453,14 @@ function evaluateAppliedClaimsTx(guildId, weekKey, version, actorId = 'system', 
           actorId, actorRole: 'system',
           action: status === 'reserved' ? 'claim_reserved'
             : status === 'waitlisted' ? (queueKind === 'standby' ? 'claim_standby' : 'claim_waitlisted')
-              : 'claim_not_eligible',
+              : status === 'applied' ? 'claim_pending_confirmation'
+                : 'claim_not_eligible',
           targetUserId: claim.user_id, beforeStatus: claim.status, afterStatus: status, reason,
-          metadata: { slot_number: slotNumber, queue_kind: queueKind, snapshot_version: weekly?.snapshot_version ?? version },
+          metadata: {
+            slot_number: slotNumber, queue_kind: queueKind,
+            snapshot_version: weekly?.snapshot_version ?? version,
+            ...(claim.eligibility_snapshot?.manual_override_reason ? { override_reason: claim.eligibility_snapshot.manual_override_reason } : {}),
+          },
         });
         evaluated++;
       }
@@ -963,10 +997,13 @@ function attachWaitlistPositions(claimRows) {
   });
 }
 
-export function claimReward({ campaignId, itemId, guildId, userId, actorId = null, bypassMembership = false }) {
+export function claimReward({ campaignId, itemId, guildId, userId, actorId = null, bypassMembership = false, reason = null }) {
   let result = null;
   db.transaction(() => {
     const now = Date.now();
+    const manualReason = bypassMembership ? (String(reason || '').trim() || 'no reason given') : null;
+    const claimSource = bypassMembership ? 'admin_claim' : 'self';
+    const claimActorRole = bypassMembership ? 'admin' : 'player';
     const campaign = getCampaign(campaignId, guildId);
     if (!campaign) throw fail('NOT_FOUND', 'campaign not found');
     const item = getRewardItem(itemId, guildId);
@@ -1026,13 +1063,17 @@ export function claimReward({ campaignId, itemId, guildId, userId, actorId = nul
         ) VALUES (?, ?, ?, ?, ?, ?, ?, 'applied', 'applied', NULL, ?, ?, NULL)
       `).run(
         appliedClaimId, campaignId, itemId, guildId, userId, resolveClaimIgn(guildId, userId),
-        JSON.stringify({ pending_evaluation: true, week_key: campaign.week_key, criteria: item.criteria }),
-        bypassMembership ? 'admin_claim' : 'self', now,
+        JSON.stringify({
+          pending_evaluation: true, week_key: campaign.week_key, criteria: item.criteria,
+          ...(manualReason ? { manual_override_reason: manualReason } : {}),
+        }),
+        claimSource, now,
       );
       audit({
         guildId, campaignId, rewardItemId: itemId, claimId: appliedClaimId,
-        actorId: actorId || userId, actorRole: 'player', action: 'claim_applied',
-        targetUserId: userId, afterStatus: 'applied',
+        actorId: actorId || userId, actorRole: claimActorRole, action: 'claim_applied',
+        targetUserId: userId, afterStatus: 'applied', reason: manualReason,
+        metadata: manualReason ? { manual_override_reason: manualReason } : null,
       });
       result = {
         claim: parseClaimRow(db.prepare('SELECT * FROM reward_claims WHERE id = ?').get(appliedClaimId)),
@@ -1066,13 +1107,17 @@ export function claimReward({ campaignId, itemId, guildId, userId, actorId = nul
         ) VALUES (?, ?, ?, ?, ?, ?, ?, 'not_eligible', 'applied', NULL, ?, ?, NULL)
       `).run(
         waitId, campaignId, itemId, guildId, userId, weekly?.ign_registered || resolveClaimIgn(guildId, userId),
-        JSON.stringify({ week_key: campaign.week_key, wants_reward: true, reason, evaluation }),
-        bypassMembership ? 'admin_claim' : 'self', now,
+        JSON.stringify({
+          week_key: campaign.week_key, wants_reward: true, reason, evaluation,
+          ...(manualReason ? { manual_override_reason: manualReason } : {}),
+        }),
+        claimSource, now,
       );
       audit({
         guildId, campaignId, rewardItemId: itemId, claimId: waitId,
-        actorId: actorId || userId, actorRole: 'player', action: 'claim_wanted_not_qualified',
+        actorId: actorId || userId, actorRole: claimActorRole, action: 'claim_wanted_not_qualified',
         targetUserId: userId, afterStatus: 'not_eligible', reason,
+        metadata: manualReason ? { manual_override_reason: manualReason } : null,
       });
       result = { claim: parseClaimRow(db.prepare('SELECT * FROM reward_claims WHERE id = ?').get(waitId)), existing: false, notQualified: true };
       return;
@@ -1096,6 +1141,7 @@ export function claimReward({ campaignId, itemId, guildId, userId, actorId = nul
 
     const slotCount = slotConsumingCount(itemId);
     const claimId = randomUUID();
+    const needsLeaderConfirmation = rowNeedsLeaderConfirmation(weekly);
     const eligibleSnapshot = {
       week_key: campaign.week_key,
       snapshot_version: weekly.snapshot_version,
@@ -1109,13 +1155,22 @@ export function claimReward({ campaignId, itemId, guildId, userId, actorId = nul
         activity_rank: weekly.activity_rank,
         card: weeklyForEval.card,
       },
+      consensus_flags: weeklyConsensusFlags(weekly),
+      verification_status: weekly.verification_status || null,
+      requires_leader_confirmation: needsLeaderConfirmation,
+      ...(manualReason ? { manual_override_reason: manualReason } : {}),
       evaluation,
     };
     let status;
     let queueKind;
     let slotNumber = null;
     let expiresAt = null;
-    if (slotCount < item.quantity) {
+    if (needsLeaderConfirmation) {
+      // Flagged row (disagreement, client-only source, failed verification):
+      // keep as a request for a leader to confirm instead of reserving now.
+      status = 'applied';
+      queueKind = 'applied';
+    } else if (slotCount < item.quantity) {
       status = 'reserved';
       queueKind = 'slot';
       slotNumber = nextFreeSlotNumber(itemId, item.quantity);
@@ -1136,16 +1191,31 @@ export function claimReward({ campaignId, itemId, guildId, userId, actorId = nul
     `).run(
       claimId, campaignId, itemId, guildId, userId, weekly.ign_registered,
       JSON.stringify(eligibleSnapshot), status, queueKind, slotNumber,
-      bypassMembership ? 'admin_claim' : 'self', now, expiresAt,
+      claimSource, now, expiresAt,
     );
     audit({
       guildId, campaignId, rewardItemId: itemId, claimId,
-      actorId: actorId || userId, actorRole: 'player',
-      action: status === 'reserved' ? 'claim_reserved' : queueKind === 'standby' ? 'claim_standby' : 'claim_waitlisted',
-      targetUserId: userId, afterStatus: status, metadata: { slot_number: slotNumber, queue_kind: queueKind },
+      actorId: actorId || userId, actorRole: claimActorRole,
+      action: status === 'reserved' ? 'claim_reserved'
+        : status === 'applied' ? 'claim_pending_confirmation'
+          : queueKind === 'standby' ? 'claim_standby' : 'claim_waitlisted',
+      targetUserId: userId, afterStatus: status,
+      reason: status === 'applied' ? 'flagged_row_requires_leader_confirmation' : manualReason,
+      metadata: {
+        slot_number: slotNumber, queue_kind: queueKind,
+        ...(manualReason ? { manual_override_reason: manualReason } : {}),
+        ...(status === 'applied' ? { requires_leader_confirmation: true, consensus_flags: eligibleSnapshot.consensus_flags } : {}),
+      },
     });
     const claim = parseClaimRow(db.prepare('SELECT * FROM reward_claims WHERE id = ?').get(claimId));
-    result = { claim, existing: false };
+    result = {
+      claim,
+      existing: false,
+      ...(needsLeaderConfirmation ? {
+        requiresLeaderConfirmation: true,
+        message: 'A guild leader needs to confirm this reward first.',
+      } : {}),
+    };
   })();
   dirty('reward_claims', 'reward_audit_log');
   return result;
@@ -1343,6 +1413,10 @@ export function confirmPromotion(claimId, guildId, userId) {
       throw fail('CLAIM_EXPIRED', 'promotion window has expired');
     }
     const campaign = getCampaign(current.campaign_id, guildId);
+    if (!campaign || ['closed', 'completed', 'cancelled'].includes(campaign.status)
+      || (campaign.closes_at && now > campaign.closes_at)) {
+      throw fail('CAMPAIGN_CLOSED', 'campaign has closed');
+    }
     const expiresAt = now + (campaign?.reserve_expiry_hours || 24) * HOUR_MS;
     db.prepare('UPDATE reward_claims SET status = \'reserved\', reserved_expires_at = ? WHERE id = ?').run(expiresAt, claimId);
     audit({
@@ -1376,15 +1450,42 @@ export function expireDueClaims({ now = new Date() } = {}) {
 }
 
 export function closeDueCampaigns({ now = new Date() } = {}) {
+  const nowMs = now.getTime();
   const rows = db.prepare(`
     SELECT id, guild_id FROM reward_campaigns
     WHERE status IN ('open', 'distributing') AND closes_at IS NOT NULL AND closes_at <= ?
-  `).all(now.getTime()) || [];
+  `).all(nowMs) || [];
+  let ended = 0;
   for (const r of rows) {
-    db.prepare('UPDATE reward_campaigns SET status = \'closed\', updated_at = ? WHERE id = ?').run(now.getTime(), r.id);
-    audit({ guildId: r.guild_id, campaignId: r.id, actorId: 'system', actorRole: 'system', action: 'campaign_closed_deadline', beforeStatus: 'open', afterStatus: 'closed' });
+    db.transaction(() => {
+      const campaign = parseCampaignRow(db.prepare('SELECT * FROM reward_campaigns WHERE id = ? AND guild_id = ?').get(r.id, r.guild_id));
+      if (!campaign || !['open', 'distributing'].includes(campaign.status)) return;
+      db.prepare('UPDATE reward_campaigns SET status = \'closed\', updated_at = ? WHERE id = ?').run(nowMs, r.id);
+      audit({ guildId: r.guild_id, campaignId: r.id, actorId: 'system', actorRole: 'system', action: 'campaign_closed_deadline', beforeStatus: campaign.status, afterStatus: 'closed' });
+      // Unanswered promotion offers and waitlists end on close; reserved
+      // slots stay so leaders can still hand them out.
+      const claims = db.prepare(`
+        SELECT * FROM reward_claims
+        WHERE campaign_id = ? AND guild_id = ? AND status IN ('waitlisted', 'pending_confirmation')
+      `).all(r.id, r.guild_id) || [];
+      for (const c of claims) {
+        db.prepare(`
+          UPDATE reward_claims
+          SET status = 'expired', released_by = ?, released_at = ?, release_reason = 'campaign_closed',
+              reserved_expires_at = NULL
+          WHERE id = ?
+        `).run('system', nowMs, c.id);
+        audit({
+          guildId: r.guild_id, campaignId: r.id, rewardItemId: c.reward_item_id, claimId: c.id,
+          actorId: 'system', actorRole: 'system', action: 'claim_expired',
+          targetUserId: c.user_id, beforeStatus: c.status, afterStatus: 'expired',
+          reason: 'campaign_closed',
+        });
+        ended++;
+      }
+    })();
   }
-  if (rows.length) dirty('reward_campaigns', 'reward_audit_log');
+  if (rows.length || ended) dirty('reward_campaigns', 'reward_claims', 'reward_audit_log');
   return rows.length;
 }
 

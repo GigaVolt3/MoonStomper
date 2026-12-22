@@ -109,39 +109,49 @@ export function computeWeeklyConsensus(items = []) {
 
   const out = [];
   for (const [userId, userItems] of byUser) {
-    const ballots = ballotsPerSubmitter(userItems);
     const flags = [];
-    // Trust priority: server-read pixels outrank client-reported values.
+    // Only server-read rows and the submitter's own row from a device-read
+    // report count directly. Rows about other players read on someone's
+    // device are kept as hints and flagged client_only_source.
+    const directItems = userItems.filter((it) => it.trustLevel === 'server_extracted'
+      || (it.submittedBy && String(it.submittedBy) === String(userId)));
+    const hasDirect = directItems.length > 0;
+    if (!hasDirect) flags.push('client_only_source');
+    const workingItems = hasDirect ? directItems : userItems;
+    const ballots = ballotsPerSubmitter(workingItems);
+    // Trust priority: server-read pixels outrank own/client-reported values.
     // Client ballots only count for a field when no server ballot has it.
     const serverBallots = ballots.filter((b) => b.trustLevel === 'server_extracted');
     const staticBallots = serverBallots.length ? serverBallots : ballots;
-    if (!serverBallots.length) flags.push('client_only_source');
     const pickPool = (items, get) => {
+      if (!hasDirect) return items;
       const server = items.filter((it) => it.trustLevel === 'server_extracted' && get(it) !== null && get(it) !== undefined);
-      return server.length ? server : items;
+      if (server.length) return server;
+      const own = items.filter((it) => it.trustLevel !== 'server_extracted' && get(it) !== null && get(it) !== undefined);
+      return own.length ? own : items;
     };
 
     const lastWeek = resolveStaticNumeric(staticBallots, (b) => b.row.last_week_activity);
     const weeklyGet = (b) => b.row.weekly_activity_table;
-    const weeklyTable = resolveWeeklyMax(pickPool(userItems, weeklyGet), weeklyGet);
+    const weeklyTable = resolveWeeklyMax(pickPool(workingItems, weeklyGet), weeklyGet);
     if (lastWeek.flagged) flags.push('last_week_activity_disagreement');
     if (weeklyTable.flagged) flags.push('weekly_activity_decreased');
     const primary = (lastWeek.value !== null ? lastWeek : weeklyTable);
     const agreeing = primary.value !== null ? primary.agree : 0;
 
     const levelGet = (b) => b.row.level;
-    const level = resolveProgress(pickPool(userItems, levelGet), levelGet);
+    const level = resolveProgress(pickPool(workingItems, levelGet), levelGet);
     if (level.flagged) flags.push('level_decreased');
     const heroGet = (b) => b.row.hero_realm_clears;
-    const heroClears = resolveWeeklyMax(pickPool(userItems, heroGet), heroGet);
+    const heroClears = resolveWeeklyMax(pickPool(workingItems, heroGet), heroGet);
     if (heroClears.flagged) flags.push('hero_clears_decreased');
     const position = resolveStaticString(staticBallots, (b) => b.row.position);
     if (position.flagged) flags.push('position_disagreement');
     const ign = resolveStaticString(staticBallots, (b) => b.row.matched_name || b.row.name_raw);
     const onlineGet = (b) => b.row.online_status;
-    const online = resolveProgress(pickPool(userItems, onlineGet), onlineGet);
+    const online = resolveProgress(pickPool(workingItems, onlineGet), onlineGet);
 
-    const cardItems = userItems.filter((b) => b.row.card);
+    const cardItems = workingItems.filter((b) => b.row.card);
     let card = null;
     if (cardItems.length) {
       const cardBallotsAll = ballotsPerSubmitter(cardItems);
@@ -187,7 +197,8 @@ export function computeWeeklyConsensus(items = []) {
 
     let verificationStatus = null;
     let bestRank = -1;
-    for (const it of userItems) {
+    const verificationItems = hasDirect ? directItems : userItems;
+    for (const it of verificationItems) {
       const rank = VERIFICATION_RANK[it.verificationStatus] ?? 2;
       if (rank > bestRank) { bestRank = rank; verificationStatus = it.verificationStatus || 'unverifiable'; }
     }

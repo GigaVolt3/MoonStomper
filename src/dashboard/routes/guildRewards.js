@@ -12,11 +12,11 @@ import {
   createPendingReport, saveExtractorReport, saveClientReport,
   getReportWithRows, getReport, listReports, acceptReport, withdrawReport,
   getGlobalIgnRegistry, buildWeeklySnapshot, updateReportStatus, findReportByHash, findReportByContent, contentFingerprint, resolveReportRow,
-  auditClientReportWithReocr, listAcceptedReports,
+  auditClientReportWithReocr, listAcceptedReports, resolveGuildDeadline, resolveGuildDeadlineConfig,
 } from '../../database/guildActivityDb.js';
 import { saveGuildActivityImage, readGuildActivityImage } from '../../services/guildActivityImageStore.js';
 import { nameSimilarity, CLIENT_OPEN_WORLD_LANGS, normalizeKey } from '../../services/guildActivityExtractor.js';
-import { getProfile, getGuildApproval, getGuildConfig } from '../../database/db.js';
+import { getProfile, getGuildApproval } from '../../database/db.js';
 import { db } from '../../database/memoryDb.js';
 
 // Nameplate is the single identity source: registered game name + UID from
@@ -49,7 +49,7 @@ import {
   createSchedule, listSchedules, updateSchedule, setScheduleEnabled,
   listScheduleItems, replaceScheduleItems, generateCampaignsForSchedule,
   getMainGuildId, setMainGuildId,
-  getGuildMembership, requestGuildMembership, reviewGuildMembership, listGuildMemberships,
+  getGuildMembership, requestGuildMembership, reviewGuildMembership, listGuildMemberships, isApprovedGuildMember,
 } from '../../database/rewardDb.js';
 import {
   isoWeekKeyFromYmd, shiftWeekKey, isSubmissionOpenAt, submissionWeekAt, parseWeekKey, getSubmissionDeadline,
@@ -114,21 +114,21 @@ function sendError(res, err) {
   return res.status(status).json({ error: err.message, code: err.code || null, evaluation: err.evaluation || undefined });
 }
 
-function submissionsOpen(week) {
-  return isSubmissionOpenAt(new Date(), week);
+function submissionsOpen(week, guildId) {
+  return isSubmissionOpenAt(new Date(), week, resolveGuildDeadlineConfig(guildId));
 }
 
 // Week that proof submissions count towards right now (see submissionWeekAt).
-function currentSubmissionWeek(date = new Date()) {
-  return submissionWeekAt(date);
+function currentSubmissionWeek(guildId, date = new Date()) {
+  return submissionWeekAt(date, resolveGuildDeadlineConfig(guildId));
 }
 
 // "This week" for scores and rewards. Not the calendar week: the reward cycle
 // runs Tuesday 00:00 UTC -> Monday 15:00 UTC. Monday stays with the closing
 // week all day (uploads close at 15:00 and are rejected until Tuesday), and
-// the new week starts Tuesday 00:00 UTC.
-function currentIsoWeek(date = new Date()) {
-  return submissionWeekAt(date);
+// the new week starts Tuesday 00:00 UTC. Guild schedule deadlines override it.
+function currentIsoWeek(guildId, date = new Date()) {
+  return submissionWeekAt(date, resolveGuildDeadlineConfig(guildId));
 }
 
 export function registerGuildRewardRoutes(app, ctx) {
@@ -160,6 +160,25 @@ export function registerGuildRewardRoutes(app, ctx) {
     if (user.role === 'owner') return true;
     if (user.role !== 'server_admin') return false;
     return (user.managedGuilds || []).map(String).includes(String(guildId));
+  }
+
+  async function verifyAdminLive(user, guildId) {
+    if (!user) return false;
+    if (user.role === 'owner') return true;
+    if (user.role !== 'server_admin') return false;
+    if (!(user.managedGuilds || []).map(String).includes(String(guildId))) return false;
+    if (process.env.DEV_MODE === 'true') return true;
+    const client = getClientInstance ? getClientInstance() : null;
+    if (!client || client.isDummy) return false;
+    try {
+      const guild = client.guilds?.cache?.get(String(guildId))
+        || await client.guilds?.fetch?.(String(guildId)).catch(() => null);
+      if (!guild) return false;
+      const member = await guild.members?.fetch?.(user.userId).catch(() => null);
+      return Boolean(member?.permissions?.has?.('Administrator'));
+    } catch {
+      return false;
+    }
   }
 
   // Refresh every announced reward message for the campaign's week after a
@@ -309,7 +328,7 @@ export function registerGuildRewardRoutes(app, ctx) {
         week = row?.week_key || null;
       } catch {}
     }
-    if (!week) week = shiftWeekKey(currentIsoWeek(), -1);
+    if (!week) week = shiftWeekKey(currentIsoWeek(guildId), -1);
     let rows = listWeeklyRows(guildId, week, { lockedOnly: true });
     let locked = rows.length > 0;
     if (!locked) {
@@ -319,7 +338,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       // No explicit week and nothing for last week: this week's screenshots
       // (weekly activity) are the data players will be judged on.
       if (!weekParam && !rows.length) {
-        const cur = currentIsoWeek();
+        const cur = currentIsoWeek(guildId);
         try { buildWeeklySnapshot(guildId, cur, { lock: false }); } catch {}
         const curRows = listWeeklyRows(guildId, cur, { lockedOnly: false });
         if (curRows.length) return { week: cur, rows: curRows, locked: false };
@@ -347,7 +366,7 @@ export function registerGuildRewardRoutes(app, ctx) {
         if (seenReports.has(report.id)) continue;
         seenReports.add(report.id);
         const kind = report.raw_extraction?.page?.activity_kind || rows[0]?.activity_kind || 'unknown';
-        const target = activityTargetWeek(subWeek, kind, report.created_at);
+        const target = activityTargetWeek(subWeek, kind, report.created_at, resolveGuildDeadlineConfig(guildId));
         if (target !== week) continue;
         const ver = report.verification?.status || null;
         for (const row of rows) {
@@ -375,7 +394,7 @@ export function registerGuildRewardRoutes(app, ctx) {
   }
 
   function nextDeadlineForConfig(cfg, fromDate = new Date()) {
-    const cur = currentIsoWeek(fromDate);
+    const cur = submissionWeekAt(fromDate);
     let dl = getSubmissionDeadline(cur, cfg);
     if (dl.getTime() <= fromDate.getTime()) dl = getSubmissionDeadline(shiftWeekKey(cur, 1), cfg);
     return dl;
@@ -389,9 +408,9 @@ export function registerGuildRewardRoutes(app, ctx) {
   };
   const clientOcrEnabled = () => ocrMode() !== 'server';
   const serverOcrEnabled = () => ocrMode() !== 'client';
-  // Monday before 15:00 UTC: the closing week is still being collected, so a
-  // "Last Week's Activity" screenshot is accepted and counts for it.
-  const lastWeekGraceOpen = () => isLastWeekGraceAt(new Date());
+  // Monday before the guild deadline: the closing week is still being collected,
+  // so a "Last Week's Activity" screenshot is accepted and counts for it.
+  const lastWeekGraceOpen = (guildId) => isLastWeekGraceAt(new Date(), resolveGuildDeadlineConfig(guildId));
   // Browser reads fewer name variants than the server (browser CPU is the cost).
   const CLIENT_NAME_VARIANTS = [
     { scale: 3, binarize: undefined }, { scale: 3, binarize: 'otsu' }, { scale: 4, binarize: false },
@@ -558,40 +577,7 @@ export function registerGuildRewardRoutes(app, ctx) {
   app.get('/api/guilds/:guildId/activity/deadline', requireAuth, requireGuildMember, async (req, res) => {
     try {
       const guildId = req.params.guildId;
-      let cfg = null;
-      let source = 'default';
-      let scheduleId = null;
-      try {
-        const gc = getGuildConfig(guildId);
-        if (gc?.submission_deadline_time) {
-          cfg = {
-            submission_deadline_weekday: gc.submission_deadline_weekday,
-            submission_deadline_time: gc.submission_deadline_time,
-            submission_deadline_timezone: gc.submission_deadline_timezone,
-          };
-          source = 'guild_config';
-        }
-      } catch {}
-      if (!cfg) {
-        let best = null;
-        for (const s of listSchedules(guildId).filter((x) => x.enabled)) {
-          const c = {
-            submission_deadline_weekday: s.submission_deadline_weekday,
-            submission_deadline_time: s.submission_deadline_time,
-            submission_deadline_timezone: s.submission_deadline_timezone,
-          };
-          const dl = nextDeadlineForConfig(c);
-          if (!best || dl.getTime() < best.dl.getTime()) best = { dl, cfg: c, scheduleId: s.id };
-        }
-        if (best) {
-          cfg = best.cfg;
-          source = 'schedule';
-          scheduleId = best.scheduleId;
-        }
-      }
-      if (!cfg) {
-        cfg = { submission_deadline_weekday: 1, submission_deadline_time: '15:00', submission_deadline_timezone: 'UTC' };
-      }
+      const { config: cfg, source, scheduleId } = resolveGuildDeadline(guildId);
       const closesAt = nextDeadlineForConfig(cfg);
       const wallYmd = new Intl.DateTimeFormat('en-CA', {
         timeZone: cfg.submission_deadline_timezone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -697,8 +683,8 @@ export function registerGuildRewardRoutes(app, ctx) {
       const uid = identity.uid;
       if (!ign) return res.status(400).json({ error: 'Set your nameplate game name first (Profile page), then submissions need no IGN entry.' });
       if (!req.file) return res.status(400).json({ error: 'Screenshot file is required (field: screenshot).' });
-      const submissionWeek = currentSubmissionWeek();
-      if (!submissionsOpen(submissionWeek)) {
+      const submissionWeek = currentSubmissionWeek(guildId);
+      if (!submissionsOpen(submissionWeek, guildId)) {
         return res.status(409).json({ error: 'Proof submissions for this week are closed. Default deadline is Monday 15:00 UTC (customizable per guild); the new week opens Tuesday 00:00 UTC.' });
       }
       const imageSha256 = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
@@ -738,8 +724,8 @@ export function registerGuildRewardRoutes(app, ctx) {
             submitterIgn: ign,
             submitterUid: uid,
             registry: getGlobalIgnRegistry(),
-            rejectLastWeek: !lastWeekGraceOpen(),
-            rejectCurrentWeek: lastWeekGraceOpen(),
+            rejectLastWeek: !lastWeekGraceOpen(guildId),
+            rejectCurrentWeek: lastWeekGraceOpen(guildId),
           });
           if (['failed_retry', 'deferred_memory'].includes(result.status)) {
             updateReportStatus(reportId, guildId, 'failed_retry');
@@ -800,7 +786,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       if (!Number.isInteger(width) || !Number.isInteger(height) || width < 80 || height < 30 || width > 8000 || height > 8000) {
         return res.status(400).json({ error: 'Invalid image size.' });
       }
-      if (!submissionsOpen(currentSubmissionWeek())) {
+      if (!submissionsOpen(currentSubmissionWeek(guildId), guildId)) {
         return res.status(409).json({ error: 'Proof submissions for this week are closed.' });
       }
       const identity = resolveIdentity(req, null, null);
@@ -810,10 +796,10 @@ export function registerGuildRewardRoutes(app, ctx) {
       catch (e) { return res.status(400).json({ error: e.message }); }
       const result = await extractGuildScreenshot(null, {
         ocrTranscript: transcript, imageSize: { width, height }, imageSha256: null,
-        weekKey: currentSubmissionWeek(),
+        weekKey: currentSubmissionWeek(guildId),
         guildId, submittedBy: req.user.userId, source: 'website',
         submitterIgn: identity.ign, submitterUid: identity.uid,
-        registry: getGlobalIgnRegistry(), rejectLastWeek: !lastWeekGraceOpen(), rejectCurrentWeek: lastWeekGraceOpen(), openWorld: true,
+        registry: getGlobalIgnRegistry(), rejectLastWeek: !lastWeekGraceOpen(guildId), rejectCurrentWeek: lastWeekGraceOpen(guildId), openWorld: true,
         nameVariants: CLIENT_NAME_VARIANTS, memoryGate: false, openWorldLangs: CLIENT_OPEN_WORLD_LANGS,
       });
       if (result.status === 'need_more_ocr') return res.json({ status: 'need_more', needs: result.needs.slice(0, 400) });
@@ -832,8 +818,8 @@ export function registerGuildRewardRoutes(app, ctx) {
       const identity = resolveIdentity(req, null, null);
       if (!identity.ign) return res.status(400).json({ error: 'Complete your profile first: add your game name and UID on your player card.' });
       if (!req.file) return res.status(400).json({ error: 'Screenshot file is required (field: screenshot).' });
-      const submissionWeek = currentSubmissionWeek();
-      if (!submissionsOpen(submissionWeek)) {
+      const submissionWeek = currentSubmissionWeek(guildId);
+      if (!submissionsOpen(submissionWeek, guildId)) {
         return res.status(409).json({ error: 'Proof submissions for this week are closed. Default deadline is Monday 15:00 UTC (customizable per guild); the new week opens Tuesday 00:00 UTC.' });
       }
       const buffer = req.file.buffer;
@@ -861,7 +847,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       const result = await extractGuildScreenshot(buffer, {
         ocrTranscript: transcript, weekKey: submissionWeek, guildId, submittedBy: req.user.userId, source: 'website',
         submitterIgn: identity.ign, submitterUid: identity.uid,
-        registry: getGlobalIgnRegistry(), rejectLastWeek: !lastWeekGraceOpen(), rejectCurrentWeek: lastWeekGraceOpen(), openWorld: true,
+        registry: getGlobalIgnRegistry(), rejectLastWeek: !lastWeekGraceOpen(guildId), rejectCurrentWeek: lastWeekGraceOpen(guildId), openWorld: true,
         nameVariants: CLIENT_NAME_VARIANTS, memoryGate: false, openWorldLangs: CLIENT_OPEN_WORLD_LANGS, verifyOwnRow: true,
         debugSink,
       });
@@ -902,8 +888,8 @@ export function registerGuildRewardRoutes(app, ctx) {
       const imageSha256 = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
       // App versions up to 1.0.81 send no hash. The names, week and checks below
       // are worked out on the server either way.
-      const clientSubmissionWeek = currentSubmissionWeek();
-      if (!submissionsOpen(clientSubmissionWeek)) {
+      const clientSubmissionWeek = currentSubmissionWeek(guildId);
+      if (!submissionsOpen(clientSubmissionWeek, guildId)) {
         return res.status(409).json({ error: 'Proof submissions for this week are closed.' });
       }
       // Decode the upload: fake or non-image bytes never enter storage.
@@ -935,15 +921,15 @@ export function registerGuildRewardRoutes(app, ctx) {
         registry,
         submittedBy: req.user.userId,
       });
-      if (!lastWeekGraceOpen()
+      if (!lastWeekGraceOpen(guildId)
         && (extraction.page?.activity_kind === 'last_week' || (extraction.rows || []).some((r) => r.activity_kind === 'last_week'))) {
         return res.status(422).json({ error: "This is the 'Last Week's Activity' tab. Open the 'Weekly Activity' tab and take a new screenshot. The only exception is Monday before 15:00 UTC, when the closing week still accepts it." });
       }
-      if (lastWeekGraceOpen()
+      if (lastWeekGraceOpen(guildId)
         && (extraction.page?.activity_kind === 'weekly_current' || (extraction.rows || []).some((r) => r.activity_kind === 'weekly_current'))) {
         return res.status(422).json({ error: "Today is Monday before the weekly cutoff — the in-game 'Weekly Activity' tab has already reset. Open 'Last Week's Activity' and upload that tab instead." });
       }
-      const clientWeek = currentSubmissionWeek();
+      const clientWeek = currentSubmissionWeek(guildId);
       if (findReportByContent(guildId, clientWeek, contentFingerprint(extraction.rows), null)) {
         return res.status(409).json({ error: 'This screenshot was already submitted this week.' });
       }
@@ -953,7 +939,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       try { imageStorageRef = await saveGuildActivityImage(req.file.buffer, guildId, imageSha256); } catch {}
       const saved = saveClientReport({
         guildId,
-        weekKey: currentSubmissionWeek(),
+        weekKey: currentSubmissionWeek(guildId),
         submittedBy: req.user.userId,
         source: String(req.body?.source || 'app'),
         extraction,
@@ -1100,9 +1086,10 @@ export function registerGuildRewardRoutes(app, ctx) {
       const eff = effectiveMembership(req, req.params.guildId);
       if (!eff.approved) return res.json({ week_key: req.query.week || null, rows: [], membershipStatus: eff.status });
       const week = req.query.week || null;
-      const candidates = week ? [week] : [shiftWeekKey(currentIsoWeek(), -1), currentIsoWeek()];
+      const guildId = req.params.guildId;
+      const candidates = week ? [week] : [shiftWeekKey(currentIsoWeek(guildId), -1), currentIsoWeek(guildId)];
       for (const w of candidates) {
-        const rows = listWeeklyRows(req.params.guildId, w, { lockedOnly: true });
+        const rows = listWeeklyRows(guildId, w, { lockedOnly: true });
         if (rows.length) return res.json({ week_key: w, rows });
       }
       return res.json({ week_key: week || candidates[0], rows: [] });
@@ -1133,7 +1120,7 @@ export function registerGuildRewardRoutes(app, ctx) {
         reports: 0,
         images: 0,
       }));
-      const currentTarget = shiftWeekKey(currentIsoWeek(), -1);
+      const currentTarget = shiftWeekKey(currentIsoWeek(guildId), -1);
       if (!weeks.some((w) => w.week_key === currentTarget)) {
         weeks.unshift({ week_key: currentTarget, locked: false, players: 0, lockedAt: null, reports: 0, images: 0 });
       }
@@ -1203,7 +1190,7 @@ export function registerGuildRewardRoutes(app, ctx) {
     let weekArg = weekParam;
     if (!weekArg) {
       try {
-        const cur = currentIsoWeek();
+        const cur = currentIsoWeek(guildId);
         if (listAcceptedReports(guildId, cur, ROSTER_REPORT_STATUSES).length) weekArg = cur;
       } catch {}
     }
@@ -1243,7 +1230,7 @@ export function registerGuildRewardRoutes(app, ctx) {
         if (seenReports.has(report.id)) continue;
         seenReports.add(report.id);
         const kind = report.raw_extraction?.page?.activity_kind || rows[0]?.activity_kind || 'unknown';
-        const target = activityTargetWeek(subWeek, kind, report.created_at);
+        const target = activityTargetWeek(subWeek, kind, report.created_at, resolveGuildDeadlineConfig(guildId));
         if (target !== week) continue;
         screenshots++;
         const page = report.raw_extraction?.page || {};
@@ -1402,7 +1389,7 @@ export function registerGuildRewardRoutes(app, ctx) {
   function listRosterWeeks(guildId, limit = 26) {
     const weeks = [];
     try {
-      const cur = currentIsoWeek();
+      const cur = currentIsoWeek(guildId);
       if (listAcceptedReports(guildId, cur, ROSTER_REPORT_STATUSES).length) weeks.push(cur);
     } catch {}
     try {
@@ -1455,7 +1442,7 @@ export function registerGuildRewardRoutes(app, ctx) {
         guild_name: approval.guild_name,
         ingame_guild_name: data.guild_name || null,
         week_key: data.week_key,
-        current_week: currentIsoWeek(),
+        current_week: currentIsoWeek(guildId),
         available_weeks: listRosterWeeks(guildId),
         locked: data.locked,
         footer: data.footer,
@@ -1499,7 +1486,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       if (weekParam && !parseWeekKey(weekParam)) return res.status(400).json({ error: 'week must look like 2026-W01' });
       let baseWeek = null;
       try { baseWeek = resolveWeekRows(guildId, weekParam).week; } catch {}
-      baseWeek = baseWeek || currentIsoWeek();
+      baseWeek = baseWeek || currentIsoWeek(guildId);
 
       let weeks = [];
       if (period === 'weekly') weeks = [baseWeek];
@@ -1612,7 +1599,7 @@ export function registerGuildRewardRoutes(app, ctx) {
           if (seen.has(report.id)) continue;
           seen.add(report.id);
           const kind = report.raw_extraction?.page?.activity_kind || rRows[0]?.activity_kind || 'unknown';
-          const target = activityTargetWeek(subWeek, kind, report.created_at);
+          const target = activityTargetWeek(subWeek, kind, report.created_at, resolveGuildDeadlineConfig(guildId));
           if (target !== week) continue;
           for (const row of rRows) {
             const byId = String(row.matched_user_id || '') === targetUserId;
@@ -1729,7 +1716,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       const guildId = req.params.guildId;
       const userId = String(req.user.userId);
       const reports = listReports(guildId, { submittedBy: userId, limit: 5 }).map((r) => ownReportView(r, [], { userId }).report);
-      const cur = currentIsoWeek();
+      const cur = currentIsoWeek(guildId);
       let weekly = null;
       for (const w of [shiftWeekKey(cur, -1), cur]) {
         weekly = listWeeklyRows(guildId, w, { lockedOnly: true }).find((r) => String(r.user_id) === userId) || weekly;
@@ -1758,7 +1745,7 @@ export function registerGuildRewardRoutes(app, ctx) {
 
   app.post('/api/guilds/:guildId/activity/weekly/build-lock', requireGuildAccess, async (req, res) => {
     try {
-      const week = req.body?.weekKey || currentIsoWeek();
+      const week = req.body?.weekKey || currentIsoWeek(req.params.guildId);
       if (!parseWeekKey(week)) return res.status(400).json({ error: 'weekKey must look like 2026-W01' });
       const built = buildWeeklySnapshot(req.params.guildId, week, {
         lock: true,
@@ -1809,15 +1796,56 @@ export function registerGuildRewardRoutes(app, ctx) {
 
   app.post('/api/guilds/:guildId/rewards/claims', requireAuth, requireGuildMember, requireApprovedMembership, requireCompleteProfile, async (req, res) => {
     try {
+      const guildId = req.params.guildId;
+      const userId = String(req.user.userId);
+      const admin = isGuildAdminUser(req.user, guildId);
+      // Admin claiming without an approved membership is a manual override.
+      // Old clients send no reason: store an explicit placeholder and audit it.
+      let manualOverride = false;
+      if (admin && !isApprovedGuildMember(guildId, userId)) {
+        if (!(await verifyAdminLive(req.user, guildId))) {
+          return deny(res, 403, 'You do not have permission to do that.');
+        }
+        manualOverride = true;
+      }
+      const reason = manualOverride ? (String(req.body?.reason || '').trim() || 'no reason given') : null;
       const result = claimReward({
         campaignId: req.body?.campaignId,
         itemId: req.body?.itemId,
-        guildId: req.params.guildId,
-        userId: String(req.user.userId),
+        guildId,
+        userId,
         actorId: req.user.userId,
-        bypassMembership: isGuildAdminUser(req.user, req.params.guildId),
+        bypassMembership: manualOverride,
+        reason,
       });
-      refreshRewardAnnouncement(result?.claim?.campaign_id, req.params.guildId);
+      refreshRewardAnnouncement(result?.claim?.campaign_id, guildId);
+      return res.status(201).json(result);
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // Admin manual claim for another player: reason required, admin right checked live.
+  app.post('/api/guilds/:guildId/rewards/claims/manual', requireGuildAccess, async (req, res) => {
+    try {
+      const guildId = req.params.guildId;
+      if (!(await verifyAdminLive(req.user, guildId))) {
+        return deny(res, 403, 'You do not have permission to do that.');
+      }
+      const userId = String(req.body?.userId || '').trim();
+      if (!userId) return res.status(400).json({ error: 'userId is required' });
+      const reason = String(req.body?.reason || '').trim();
+      if (!reason) return res.status(400).json({ error: 'A reason is required for a manual claim.' });
+      const result = claimReward({
+        campaignId: req.body?.campaignId,
+        itemId: req.body?.itemId,
+        guildId,
+        userId,
+        actorId: req.user.userId,
+        bypassMembership: true,
+        reason,
+      });
+      refreshRewardAnnouncement(result?.claim?.campaign_id, guildId);
       return res.status(201).json(result);
     } catch (err) {
       return sendError(res, err);

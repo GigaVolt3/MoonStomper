@@ -58,7 +58,13 @@ const List<String> _claimDateKeys = <String>[
   'updatedAt',
 ];
 
-String _claimLabel(String status) {
+String claimLabelFor(String status, [Object? claim]) {
+  if (status == 'applied' && claim is Map) {
+    final snapshot = claim['eligibility_snapshot'];
+    if (snapshot is Map && snapshot['requires_leader_confirmation'] == true) {
+      return 'Needs leader check';
+    }
+  }
   switch (status) {
     case 'reserved':
       return 'Qualifies';
@@ -1172,7 +1178,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                                 ),
                               Expanded(
                                 child: Text(
-                                  '${_rewardName(c['reward_item_id'])} · ${_claimLabel('${c['status'] ?? ''}')}',
+                                  '${_rewardName(c['reward_item_id'])} · ${claimLabelFor('${c['status'] ?? ''}', c)}',
                                   style: AppTypography.bodyMediumDark,
                                 ),
                               ),
@@ -2079,8 +2085,8 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                                               ),
                                             ),
                                           AppBadge(
-                                            label: _claimLabel(
-                                                '${c['status'] ?? ''}'),
+                                            label: claimLabelFor(
+                                                '${c['status'] ?? ''}', c),
                                             variant: _claimVariant(
                                                 '${c['status'] ?? ''}'),
                                           ),
@@ -3069,7 +3075,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                               ),
                             ),
                             AppBadge(
-                              label: _claimLabel('${c['status'] ?? ''}'),
+                              label: claimLabelFor('${c['status'] ?? ''}', c),
                               variant: _claimVariant('${c['status'] ?? ''}'),
                             ),
                           ],

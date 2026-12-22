@@ -125,7 +125,9 @@ export async function openManage(ctx) {
     switch (c.status) {
       case 'reserved': return '<span class="gr-chip ok">Qualifies</span>';
       case 'pending_confirmation': return '<span class="gr-chip warn">Slot offered</span>';
-      case 'applied': return '<span class="gr-chip wait">Registered</span>';
+      case 'applied': return c.eligibility_snapshot?.requires_leader_confirmation
+        ? '<span class="gr-chip warn">Needs leader check</span>'
+        : '<span class="gr-chip wait">Registered</span>';
       case 'waitlisted': return `<span class="gr-chip warn">Waitlist${c.waitlist_position ? ` #${escapeHtml(c.waitlist_position)}` : ''}</span>`;
       case 'not_eligible': return '<span class="gr-chip no">Not qualified yet</span>';
       case 'distributed': return '<span class="gr-chip ok">✓ Given</span>';
@@ -1018,7 +1020,9 @@ export async function openManage(ctx) {
       const st = c.status;
       const chip = GIVEN.includes(st) ? '<span class="gr-chip ok">✓ Given</span>'
         : st === 'reserved' || st === 'pending_confirmation' ? '<span class="gr-chip wait">Qualifies · not given yet</span>'
-          : st === 'applied' ? '<span class="gr-chip wait">Asked · not given yet</span>'
+          : st === 'applied' ? (c.eligibility_snapshot?.requires_leader_confirmation
+            ? '<span class="gr-chip warn">Needs leader check · not given yet</span>'
+            : '<span class="gr-chip wait">Asked · not given yet</span>')
             : st === 'not_eligible' ? '<span class="gr-chip warn">Not qualified yet</span>'
               : st === 'waitlisted' ? `<span class="gr-chip warn">${c.queue_kind === 'standby' ? 'Standby' : 'Waitlist'}</span>`
                 : `<span class="gr-chip wait">${escapeHtml(st)}</span>`;
