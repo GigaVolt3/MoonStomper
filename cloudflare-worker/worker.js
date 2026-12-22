@@ -1,3 +1,16 @@
+// Bound every upstream fetch: abort if response headers do not arrive in
+// time. The timer is cleared once fetch resolves so long streamed bodies
+// (APK/media downloads) are not cut off mid-transfer.
+export async function fetchWithTimeout(url, opts = {}, timeoutMs = 10000, fetchImpl = fetch) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetchImpl(url, { ...opts, signal: opts.signal || ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -181,7 +194,7 @@ async function getCachedReleases(repo, ghToken, ctx) {
   };
   if (ghToken) headers.Authorization = `token ${ghToken}`;
 
-  const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=25`, { headers });
+  const res = await fetchWithTimeout(`https://api.github.com/repos/${repo}/releases?per_page=25`, { headers });
   if (!res.ok) return null;
   const releases = await res.json();
 
@@ -231,7 +244,7 @@ async function fetchReleaseAssetJson(asset, ghToken, ctx) {
   };
   if (ghToken) headers.Authorization = `token ${ghToken}`;
 
-  const redirectRes = await fetch(asset.url, {
+  const redirectRes = await fetchWithTimeout(asset.url, {
     method: 'GET',
     headers,
     redirect: 'manual',
@@ -246,7 +259,7 @@ async function fetchReleaseAssetJson(asset, ghToken, ctx) {
   if (ghToken && shouldSendGitHubAuth(cdnUrl)) {
     dataHeaders.set('Authorization', `token ${ghToken}`);
   }
-  const res = await fetch(cdnUrl, { method: 'GET', headers: dataHeaders, redirect: 'follow' });
+  const res = await fetchWithTimeout(cdnUrl, { method: 'GET', headers: dataHeaders, redirect: 'follow' });
   if (!res.ok) return null;
   try {
     const parsed = await res.json();
@@ -274,7 +287,7 @@ async function streamGitHubAsset(request, targetAsset, ghToken, extraHeaders = {
   };
   if (ghToken) assetHeaders.Authorization = `token ${ghToken}`;
 
-  const redirectRes = await fetch(targetAsset.url, {
+  const redirectRes = await fetchWithTimeout(targetAsset.url, {
     method: 'GET',
     headers: assetHeaders,
     redirect: 'manual',
@@ -303,7 +316,7 @@ async function streamGitHubAsset(request, targetAsset, ghToken, extraHeaders = {
     streamReqHeaders.set('Authorization', `token ${ghToken}`);
   }
 
-  const upstreamRes = await fetch(cdnUrl, {
+  const upstreamRes = await fetchWithTimeout(cdnUrl, {
     method: request.method,
     headers: streamReqHeaders,
     redirect: 'follow',
@@ -1100,19 +1113,38 @@ export async function handleMediaDelivery(request, env, ctx, mediaId) {
   }
 
   try {
-    const releasesRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases?per_page=10`, {
-      headers: {
-        'User-Agent': 'MoonStomper-Media-Gateway',
-        Accept: 'application/vnd.github.v3+json',
-        ...(token ? { Authorization: `token ${token}` } : {}),
-      },
-    });
+    // Cache the media repo's release list for 60s so uncached media requests
+    // do not re-list releases upstream every time.
+    const mediaCacheKey = new Request(`https://moonstomper-media.cache/releases/${owner}/${repo}`);
+    let releases = null;
+    try {
+      const cached = await caches.default.match(mediaCacheKey);
+      if (cached) releases = await cached.json();
+    } catch {}
+    if (!releases) {
+      const releasesRes = await fetchWithTimeout(`https://api.github.com/repos/${owner}/${repo}/releases?per_page=10`, {
+        headers: {
+          'User-Agent': 'MoonStomper-Media-Gateway',
+          Accept: 'application/vnd.github.v3+json',
+          ...(token ? { Authorization: `token ${token}` } : {}),
+        },
+      });
 
-    if (!releasesRes.ok) {
-      return new Response('Media repository upstream unavailable', { status: 502 });
+      if (!releasesRes.ok) {
+        return new Response('Media repository upstream unavailable', { status: 502 });
+      }
+
+      releases = await releasesRes.json();
+      try {
+        const cacheResponse = new Response(JSON.stringify(releases), {
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'public, max-age=60, s-maxage=60',
+          },
+        });
+        if (ctx?.waitUntil) ctx.waitUntil(caches.default.put(mediaCacheKey, cacheResponse));
+      } catch {}
     }
-
-    const releases = await releasesRes.json();
     let targetAsset = null;
 
     for (const rel of releases) {
@@ -1139,7 +1171,7 @@ export async function handleMediaDelivery(request, env, ctx, mediaId) {
       });
     }
 
-    const upstreamRes = await fetch(targetAsset.url, {
+    const upstreamRes = await fetchWithTimeout(targetAsset.url, {
       method: request.method,
       headers: upstreamHeaders,
       redirect: 'follow',

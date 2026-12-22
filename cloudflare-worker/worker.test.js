@@ -22,6 +22,7 @@ import worker, {
   compareVersions,
   handleMediaDelivery,
   verifyMediaSignature,
+  fetchWithTimeout,
 } from './worker.js';
 
 import {
@@ -625,4 +626,14 @@ test('Worker caches Android manifest and asset JSONs in parallel and strips auth
     if (originalCaches === undefined) delete globalThis.caches;
     else globalThis.caches = originalCaches;
   }
+});
+
+test('fetchWithTimeout aborts a hung upstream fetch', async () => {
+  const hangingFetch = (_url, opts) => new Promise((_resolve, reject) => {
+    opts.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+  });
+  await assert.rejects(
+    fetchWithTimeout('https://example.com/slow', {}, 20, hangingFetch),
+    /aborted/,
+  );
 });
