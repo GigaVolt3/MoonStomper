@@ -10,7 +10,85 @@ import {
   splitAssetsAndManifests,
   validateReleaseAssets,
 } from './release-manifest.mjs';
-import { pruneOldReleaseAssets } from './prune-release-assets.mjs';
+// Retention pruning is opt-in (--prune). The per-platform plan lives here so
+// publishing never deletes old assets by itself and keeps 10 per platform.
+export function releasePlatforms(tag) {
+  const t = String(tag || '');
+  if (/^pc-v\d/.test(t)) return ['pc'];
+  if (/^mobile-v\d/.test(t)) return ['mobile'];
+  if (/^v\d/.test(t)) return ['pc', 'mobile'];
+  return [];
+}
+
+export function selectPerPlatformPrunePlan(releases, { keepPerPlatform = 10, pins = [] } = {}) {
+  const sorted = [...(releases || [])]
+    .filter((r) => !r.draft)
+    .sort((a, b) => {
+      const ta = Date.parse(a.published_at || a.created_at || 0) || 0;
+      const tb = Date.parse(b.published_at || b.created_at || 0) || 0;
+      return tb - ta;
+    });
+  const keep = Math.max(0, Number(keepPerPlatform) || 0);
+  const keepTags = new Set();
+  for (const platform of ['pc', 'mobile']) {
+    const ofPlatform = sorted.filter((r) => releasePlatforms(r.tag_name).includes(platform));
+    for (const r of ofPlatform.slice(0, keep)) keepTags.add(r.tag_name);
+  }
+  for (const pin of pins || []) {
+    if (pin && sorted.some((r) => r.tag_name === pin)) keepTags.add(pin);
+  }
+  const shell = sorted.find((r) => {
+    const names = (r.assets || []).map((a) => a.name);
+    return names.some((n) => /webpage\.based.*\.exe$/i.test(n)) && names.some((n) => /webpage\.based.*\.apk$/i.test(n));
+  });
+  if (shell) keepTags.add(shell.tag_name);
+  const prune = [];
+  for (const release of sorted) {
+    if (keepTags.has(release.tag_name)) continue;
+    const assets = release.assets || [];
+    if (!assets.length) continue;
+    const mb = assets.reduce((sum, a) => sum + (Number(a.size) || 0), 0) / 1048576;
+    prune.push({ tag: release.tag_name, assets, mb });
+  }
+  return { keepTags, prune, newestShellTag: shell?.tag_name || null };
+}
+
+function fetchAllReleases(repo) {
+  const all = [];
+  for (let page = 1; page <= 20; page++) {
+    const raw = execFileSync('gh', ['api', `repos/${repo}/releases?per_page=100&page=${page}`], {
+      encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+    });
+    const batch = JSON.parse(raw);
+    if (!Array.isArray(batch) || !batch.length) break;
+    all.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return all;
+}
+
+export function prunePerPlatform({ repo = GITHUB_REPO, keepPerPlatform = 10, apply = false, log = console.log } = {}) {
+  const plan = selectPerPlatformPrunePlan(fetchAllReleases(repo), { keepPerPlatform });
+  if (!plan.prune.length) {
+    log('[Retention] Nothing to prune.');
+    return { ...plan, deletedAssets: 0, applied: apply };
+  }
+  let deletedAssets = 0;
+  for (const entry of plan.prune) {
+    log(`[Retention] ${apply ? 'Deleting' : 'Would delete'} ${entry.assets.length} asset(s) from ${entry.tag} (${entry.mb.toFixed(1)} MB)`);
+    if (apply) {
+      for (const asset of entry.assets) {
+        try {
+          execFileSync('gh', ['api', '-X', 'DELETE', `repos/${repo}/releases/assets/${asset.id}`], { stdio: 'pipe' });
+          deletedAssets++;
+        } catch (err) {
+          log(`[Retention] WARN could not delete ${entry.tag}/${asset.name}: ${err.message}`);
+        }
+      }
+    }
+  }
+  return { ...plan, deletedAssets, applied: apply };
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -347,6 +425,7 @@ function stageFiles(assets, tag) {
 function main() {
   const argv = process.argv.slice(2);
   const dryRun = argv.includes('--dry-run');
+  const prune = argv.includes('--prune');
   const includeLegacy = argv.includes('--include-legacy');
   const allowDirty = argv.includes('--allow-dirty');
   const scopeArg = argv.find((a) => !a.startsWith('--')) || 'all';
@@ -556,17 +635,21 @@ function main() {
   }
 
   console.log('\n[Release] SUCCESS.');
-  try {
-    pruneOldReleaseAssets({ repo: GITHUB_REPO, keep: 10, apply: true });
-  } catch (err) {
-    console.warn(`[Release] Retention cleanup skipped: ${err.message}`);
+  if (prune) {
+    try {
+      prunePerPlatform({ repo: GITHUB_REPO, keepPerPlatform: 10, apply: true });
+    } catch (err) {
+      console.warn(`[Release] Retention cleanup skipped: ${err.message}`);
+    }
+  } else {
+    console.log('[Release] No retention pruning (pass --prune to delete assets older than the newest 10 per platform).');
   }
   console.log('[Release] Cloudflare Worker serves updates at:');
   console.log('  - PC Installer / Velopack: https://moonstepdownload.voltz-01.workers.dev/pc');
   console.log('  - Windows Velopack Feed:   https://moonstepdownload.voltz-01.workers.dev/windows/releases.win.json');
   console.log('  - Mobile APK:              https://moonstepdownload.voltz-01.workers.dev/mobile');
   console.log('  - Android Manifest:        https://moonstepdownload.voltz-01.workers.dev/android/manifest.json');
-  console.log('[Release] Prior releases: newest 10 assets + one shell release are kept for differential updates.');
+  console.log('[Release] Prior releases were left untouched (use --prune for retention cleanup).');
 }
 
 function releaseExists(tag) {

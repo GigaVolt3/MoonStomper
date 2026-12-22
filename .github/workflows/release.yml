@@ -18,8 +18,10 @@ on:
           - pc
           - mobile
 
+# Read-only by default; only jobs that touch the staging draft / publish a
+# release get contents:write (set per job below).
 permissions:
-  contents: write
+  contents: read
 
 # Build outputs move between jobs through a temporary draft release instead of
 # Actions artifacts: release assets do not count toward the artifact storage
@@ -33,6 +35,8 @@ env:
 jobs:
   determine-scope:
     name: Determine Release Scope
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     outputs:
       scope: ${{ steps.scope.outputs.value }}
@@ -87,6 +91,8 @@ jobs:
 
   build-android:
     name: Build Android APK + BSDIFF Patches
+    permissions:
+      contents: write
     needs: [determine-scope, verify]
     if: needs.determine-scope.outputs.build_mobile == 'true'
     runs-on: ubuntu-latest
@@ -183,6 +189,8 @@ jobs:
 
   build-windows:
     name: Build Windows Velopack + Deltas
+    permissions:
+      contents: write
     needs: [determine-scope, verify]
     if: needs.determine-scope.outputs.build_pc == 'true'
     runs-on: windows-latest
@@ -248,6 +256,8 @@ jobs:
 
   publish-release:
     name: Validate & Publish GitHub Release
+    permissions:
+      contents: write
     needs: [determine-scope, build-android, build-windows]
     if: always() && (needs.determine-scope.result == 'success') && (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') && (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped')
     runs-on: ubuntu-latest
@@ -264,16 +274,36 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           gh release download "$STAGING_TAG" --pattern release-android.tar --clobber --repo "$GITHUB_REPOSITORY"
-          tar -xf release-android.tar && rm release-android.tar
+          # Validate entries (no absolute paths or tar-slip .. segments), then
+          # extract into an empty temp dir and copy only the expected paths back.
+          if tar -tf release-android.tar | grep -Eq '^/|(^|/)\.\.(/|$)'; then
+            echo "::error::release-android.tar contains an unsafe path entry; refusing to extract."; exit 1
+          fi
+          EXTRACT_DIR="$(mktemp -d)"
+          tar -xf release-android.tar -C "$EXTRACT_DIR" --no-same-owner
+          rm release-android.tar
+          cp -R "$EXTRACT_DIR/beta" .
+          mkdir -p moonstomper_app/build/app/outputs/flutter-apk
+          cp "$EXTRACT_DIR/moonstomper_app/build/app/outputs/flutter-apk/app-release.apk" moonstomper_app/build/app/outputs/flutter-apk/app-release.apk
+          rm -rf "$EXTRACT_DIR"
 
       - name: Fetch Windows build from staging draft
         if: needs.determine-scope.outputs.build_pc == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           gh release download "$STAGING_TAG" --pattern release-windows.tar --clobber --repo "$GITHUB_REPOSITORY"
-          tar -xf release-windows.tar && rm release-windows.tar
+          if tar -tf release-windows.tar | grep -Eq '^/|(^|/)\.\.(/|$)'; then
+            echo "::error::release-windows.tar contains an unsafe path entry; refusing to extract."; exit 1
+          fi
+          EXTRACT_DIR="$(mktemp -d)"
+          tar -xf release-windows.tar -C "$EXTRACT_DIR" --no-same-owner
+          rm release-windows.tar
+          cp -R "$EXTRACT_DIR/beta" .
+          rm -rf "$EXTRACT_DIR"
 
       - name: Two-phase validate & publish release
         env:

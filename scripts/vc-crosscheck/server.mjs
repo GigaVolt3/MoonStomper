@@ -88,11 +88,19 @@ registerBetaVoiceRoutes(app, {
 app.use('/beta', express.static(path.join(__dirname, '../../beta/shared')));
 app.use(express.static(path.join(__dirname, 'public')));
 
+if (process.env.NODE_ENV === 'production') {
+  console.error('Refusing to start vc-crosscheck with NODE_ENV=production: it uses a fake auth that trusts x-test-user/Bearer/?user= headers.');
+  process.exit(1);
+}
+
 const port = Number(process.env.VC_PORT || 8787);
 
-const host = process.env.VC_HOST || '0.0.0.0';
+// Local test harness only: loopback by default (override with VC_HOST).
+// Never expose it on a shared host - fakeAuth above impersonates any user id.
+const host = process.env.VC_HOST || '127.0.0.1';
 const httpServer = app.listen(port, host, () => {
   console.log(`vc-crosscheck listening on http://${host}:${port}`);
+  console.log('WARNING: local test harness with fake auth (any x-test-user value is trusted). Loopback only - do not expose.');
 });
 
 

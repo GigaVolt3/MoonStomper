@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync, execSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   DEFAULT_MAX_PATCH_RATIO,
   normalizeAndPruneVelopackFeed,
@@ -75,17 +75,32 @@ function findSignTool() {
   return null;
 }
 
-// Optional Authenticode signing. Active only when WINDOWS_PFX_PATH points at a
-// .pfx (local file or a CI temp file decoded from WINDOWS_PFX_BASE64); requires
-// WINDOWS_PFX_PASSWORD. Returns false (unsigned build continues) when unset.
+// Optional Authenticode signing. Preferred: WINDOWS_CERT_THUMBPRINT signs
+// with a certificate in the Windows store via /sha1, so no password is ever
+// passed. Fallback: WINDOWS_PFX_PATH + WINDOWS_PFX_PASSWORD (/p), where
+// signtool has no password-from-env/stdin mode - the password is visible in
+// local process listings only, so use that path solely on ephemeral
+// single-purpose build machines/runners. Returns false when unset.
+export function buildSignToolArgs({ filePath, pfxPath = '', password = '', thumbprint = '' } = {}) {
+  const args = ['sign', '/fd', 'SHA256'];
+  if (thumbprint) {
+    args.push('/sha1', thumbprint);
+  } else {
+    args.push('/f', pfxPath, '/p', password);
+  }
+  args.push('/tr', 'http://timestamp.digicert.com', '/td', 'SHA256', filePath);
+  return args;
+}
+
 function signWindowsBinary(filePath) {
+  const thumbprint = process.env.WINDOWS_CERT_THUMBPRINT || '';
   const pfxPath = process.env.WINDOWS_PFX_PATH || '';
-  if (!pfxPath) return false;
+  if (!thumbprint && !pfxPath) return false;
   const password = process.env.WINDOWS_PFX_PASSWORD || '';
-  if (!password) {
+  if (!thumbprint && !password) {
     fail('WINDOWS_PFX_PATH is set but WINDOWS_PFX_PASSWORD is empty; refusing to build unsigned when signing was requested.');
   }
-  if (!fs.existsSync(pfxPath)) {
+  if (!thumbprint && !fs.existsSync(pfxPath)) {
     fail(`WINDOWS_PFX_PATH does not exist: ${pfxPath}`);
   }
   const signtool = findSignTool();
@@ -93,19 +108,8 @@ function signWindowsBinary(filePath) {
     fail('signtool.exe not found; install the Windows SDK or set SIGNTOOL_PATH.');
   }
   console.log(`[Build] Authenticode-signing ${path.basename(filePath)} ...`);
-  execFileSync(
-    signtool,
-    [
-      'sign',
-      '/fd', 'SHA256',
-      '/f', pfxPath,
-      '/p', password,
-      '/tr', 'http://timestamp.digicert.com',
-      '/td', 'SHA256',
-      filePath,
-    ],
-    { stdio: 'inherit' },
-  );
+  const out = execFileSync(signtool, buildSignToolArgs({ filePath, pfxPath, password, thumbprint }), { encoding: 'utf8' });
+  if (out) console.log(password ? out.split(password).join('[removed]').trim() : out.trim());
   try {
     execFileSync(signtool, ['verify', '/v', filePath], { stdio: 'pipe' });
   } catch {
@@ -428,6 +432,11 @@ async function main() {
   console.log('========================================================');
 }
 
-main().catch((err) => {
-  fail(err && err.message ? err.message : String(err));
-});
+const invokedDirectly = process.argv[1]
+  && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (invokedDirectly) {
+  main().catch((err) => {
+    fail(err && err.message ? err.message : String(err));
+  });
+}
