@@ -388,27 +388,93 @@ async function loadStickerBytes(row) {
 
 
 
-async function makeRoom(guild, emojis) {
-  const limit = emojiSlotLimit(guild);
+// Emoji ids that must never be evicted: role icons in Discord, plus any
+// emoji id or ms_ name still referenced by saved event/role config.
+export function collectProtectedEmojiIds(guild, savedEmojiStrings = []) {
+  const protectedIds = new Set();
+  const protectedNames = new Set();
+  const addStringRef = (value) => {
+    const text = String(value || '');
+    if (!text) return;
+    const cdnId = discordEmojiIdFromUrl(text);
+    if (cdnId) protectedIds.add(String(cdnId));
+    if (text.startsWith(MS_EMOJI_PREFIX) && /^[A-Za-z0-9_]+$/.test(text)) protectedNames.add(text);
+    if (text.startsWith('<') && text.includes(':')) {
+      const m = text.match(/:(\d{5,})>/);
+      if (m) protectedIds.add(m[1]);
+    }
+    try { protectedNames.add(toEmojiName(text)); } catch {}
+  };
+  for (const value of savedEmojiStrings || []) addStringRef(value);
+  try {
+    const roles = guild?.roles?.cache;
+    const values = roles && typeof roles.values === 'function' ? [...roles.values()] : [];
+    for (const role of values) {
+      addStringRef(role?.icon?.id || role?.icon || '');
+      if (role?.icon && typeof role.icon === 'object') {
+        if (role.icon.id) protectedIds.add(String(role.icon.id));
+        if (role.icon.name) protectedNames.add(String(role.icon.name));
+      }
+      addStringRef(role?.unicodeEmoji || '');
+    }
+  } catch {}
+  return { protectedIds, protectedNames, addStringRef };
+}
 
-  const botEmojis = [...emojis.values()]
+async function loadSavedEmojiStrings() {
+  const out = [];
+  try {
+    const { db } = await import('../database/memoryDb.js');
+    const queries = [
+      'SELECT emoji FROM event_event_roles WHERE emoji IS NOT NULL AND emoji != \'\'',
+      'SELECT emoji FROM event_guild_roles WHERE emoji IS NOT NULL AND emoji != \'\'',
+      'SELECT roles_json FROM event_templates WHERE roles_json IS NOT NULL AND roles_json != \'\'',
+    ];
+    for (const sql of queries) {
+      try {
+        for (const row of db.prepare(sql).all()) {
+          if (row.emoji) out.push(String(row.emoji));
+          if (row.roles_json) {
+            try {
+              const parsed = JSON.parse(row.roles_json);
+              for (const r of Array.isArray(parsed) ? parsed : []) if (r?.emoji) out.push(String(r.emoji));
+            } catch {}
+          }
+        }
+      } catch {}
+    }
+  } catch {}
+  return out;
+}
+
+export function selectEvictableEmojis(emojis, { protectedIds = new Set(), protectedNames = new Set() } = {}) {
+  return [...emojis.values()]
     .filter(e => typeof e.name === 'string' && e.name.startsWith(MS_EMOJI_PREFIX))
+    .filter(e => !protectedIds.has(String(e.id)) && !protectedNames.has(String(e.name)))
     .sort((a, b) => (a.createdTimestamp || 0) - (b.createdTimestamp || 0));
+}
+
+export async function makeRoom(guild, emojis) {
+  const limit = emojiSlotLimit(guild);
+  const { protectedIds, protectedNames } = collectProtectedEmojiIds(guild, await loadSavedEmojiStrings());
+
+  const botEmojis = selectEvictableEmojis(emojis, { protectedIds, protectedNames });
 
   while (emojis.size >= limit) {
     if (botEmojis.length === 0) {
-      console.warn(`[EmojiManager] Server ${guild.id} is at its ${limit}-emoji cap with no bot emojis left to evict.`);
+      console.warn(`[EmojiManager] Server ${guild.id} is at its ${limit}-emoji cap with no evictable (unreferenced) bot emojis left.`);
       return false;
     }
     const oldest = botEmojis.shift();
-    console.log(`[EmojiManager] Slot limit reached (${emojis.size}/${limit}) — evicting oldest bot emoji: "${oldest.name}" (${oldest.id})`);
-    dropCache(guild.id, oldest.name);
+    console.log(`[EmojiManager] Slot limit reached (${emojis.size}/${limit}) — evicting oldest unreferenced bot emoji: "${oldest.name}" (${oldest.id})`);
     try {
       await oldest.delete('EmojiManager: rotating bot-managed emoji slot');
     } catch (err) {
-
       console.warn(`[EmojiManager] Could not evict "${oldest.name}" (${oldest.id}): ${err.message}`);
+      continue;
     }
+    // Only drop local state after Discord accepted the delete.
+    dropCache(guild.id, oldest.name);
     emojis.delete(oldest.id);
   }
   return true;

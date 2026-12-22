@@ -24,7 +24,13 @@ export function redactLogLine(text) {
   return out.length > MAX_LINE_CHARS ? `${out.slice(0, MAX_LINE_CHARS)}...` : out;
 }
 
+export function logChannelId() {
+  return String(process.env.LOG_CHANNEL_ID || '').trim();
+}
+
 function captureLog(level, args) {
+  // Opt-in only: without LOG_CHANNEL_ID nothing is buffered or sent anywhere.
+  if (!logChannelId()) return;
   try {
     const msg = args.map(a => {
       if (typeof a === 'object') {
@@ -61,30 +67,38 @@ console.warn = function(...args) {
   captureLog('WARN', args);
 };
 
+export async function flushHourlyLogs(client) {
+  const CHANNEL_ID = logChannelId();
+  if (!CHANNEL_ID || !client) return false;
+  if (hourlyLogs.length === 0) return false;
+  const sending = hourlyLogs;
+  const logContent = sending.join('\n');
+  hourlyLogs = [];
+
+  try {
+    const channel = await client.channels.fetch(CHANNEL_ID);
+    if (channel && channel.isTextBased()) {
+      const buffer = Buffer.from(logContent, 'utf-8');
+      const { AttachmentBuilder } = (await import('discord.js')).default;
+      const attachment = new AttachmentBuilder(buffer, { name: `bot_logs_${new Date().toISOString().replace(/:/g, '-')}.txt` });
+      await channel.send({ content: 'hourly bot logs:', files: [attachment] });
+    }
+    return true;
+  } catch (err) {
+    hourlyLogs = [...sending, ...hourlyLogs].slice(-5000);
+    originalError('❌ [HourlyLogger] Failed to send hourly logs:', err.message);
+    return false;
+  }
+}
+
 export function startHourlyLogger(client) {
   const HOURLY_INTERVAL = 60 * 60 * 1000;
-  const CHANNEL_ID = process.env.LOG_CHANNEL_ID || '1525363772632469654';
+  if (!logChannelId()) return;
 
   if (timer) return;
   timer = setInterval(async () => {
     if (!isBotActive()) return;
-    if (hourlyLogs.length === 0) return;
-    const sending = hourlyLogs;
-    const logContent = sending.join('\n');
-    hourlyLogs = [];
-
-    try {
-      const channel = await client.channels.fetch(CHANNEL_ID);
-      if (channel && channel.isTextBased()) {
-        const buffer = Buffer.from(logContent, 'utf-8');
-        const { AttachmentBuilder } = (await import('discord.js')).default;
-        const attachment = new AttachmentBuilder(buffer, { name: `bot_logs_${new Date().toISOString().replace(/:/g, '-')}.txt` });
-        await channel.send({ content: 'hourly bot logs:', files: [attachment] });
-      }
-    } catch (err) {
-      hourlyLogs = [...sending, ...hourlyLogs].slice(-5000);
-      originalError('❌ [HourlyLogger] Failed to send hourly logs:', err.message);
-    }
+    await flushHourlyLogs(client);
   }, HOURLY_INTERVAL);
   timer.unref?.();
 }

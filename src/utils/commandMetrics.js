@@ -1,4 +1,16 @@
 
+// Local calendar day window [start, end). End is the next local midnight
+// computed via Date, so DST days of 23/25 hours stay correct (not start+24h).
+export function dayWindow(date = new Date(), offsetDays = 0) {
+  const start = new Date(date);
+  start.setDate(start.getDate() + offsetDays);
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 1);
+  end.setHours(0, 0, 0, 0);
+  return { start: start.getTime(), end: end.getTime() };
+}
+
 export function commandWindowStart(window) {
   if (window === 'today') return new Date().setHours(0, 0, 0, 0);
   if (window === '7d') return Date.now() - 7 * 24 * 60 * 60 * 1000;
@@ -68,11 +80,7 @@ export async function getRecentCommands(many, { userId, guildId, window, limit =
 export async function getCommandDailyActivity(one, { userId, guildId, days = 7 } = {}) {
   const out = [];
   for (let i = days - 1; i >= 0; i--) {
-    const day = new Date();
-    day.setDate(day.getDate() - i);
-    day.setHours(0, 0, 0, 0);
-    const timestampStart = day.getTime();
-    const timestampEnd = timestampStart + 86400000;
+    const { start: timestampStart, end: timestampEnd } = dayWindow(new Date(), -i);
     const { clause, args } = commandHistoryWhere({ userId, guildId });
     const windowFilter = 'timestamp >= ? AND timestamp < ?';
     const sql = clause
