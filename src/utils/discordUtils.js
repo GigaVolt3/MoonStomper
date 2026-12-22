@@ -1,3 +1,7 @@
+// Model output repeats whatever people type at it, so it may ping people but
+// never @everyone, @here or a role.
+export const MODEL_TEXT_MENTIONS = Object.freeze({ parse: ['users'], repliedUser: true });
+
 export async function isBotMentioned(message, client) {
   if (!client.user) return false;
 
