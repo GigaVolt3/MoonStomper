@@ -1020,6 +1020,8 @@ button[data-htype].btn-primary,
 .gr-pick { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; font-weight: 600; }
 .gr-pick input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
 .gr-claimbar { margin-top: 12px; }
+.gr-claimbar .btn { width: 100%; min-height: 44px; margin-top: 8px; }
+.gr-claimbar-error { color: var(--danger); font-size: 14px; margin-top: 8px; }
 
 .gr-tabs { display: flex; gap: 6px; background: var(--bg-raised); border: 1px solid var(--border); border-radius: 12px; padding: 4px; }
 .gr-tab { flex: 1; min-height: 40px; border: 0; border-radius: 9px; background: transparent; color: var(--text-muted); font-weight: 700; cursor: pointer; }

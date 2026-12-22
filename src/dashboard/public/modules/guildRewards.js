@@ -1100,7 +1100,7 @@ export async function renderGuildRewards() {
   }
 
   async function loadMyStatus() {
-    const data = await api(`${base()}/activity/my-status`);
+    const data = await api(`${base()}/activity/my-status`, { cache: !readFresh });
     if (!stillActive()) return;
     if (!data) {
       scoreLoadFailed = true;
@@ -1208,6 +1208,12 @@ export async function renderGuildRewards() {
 
   let cachedCampaignData = { open: [], past: [] };
   let campaignsLoadFailed = false;
+  // Ticked rewards and the last failure outlive a redraw, so a refresh never
+  // clears what the player has chosen.
+  const pickedRewards = new Set();
+  let claimErrorText = '';
+  // Claims bypass api(), which would otherwise clear its short read cache.
+  let readFresh = false;
 
   function needMoreText(item, row) {
     for (const cond of item.criteria?.conditions || []) {
@@ -1224,7 +1230,7 @@ export async function renderGuildRewards() {
     return 'Requirement not met';
   }
 
-  async function claimViaFetch(campaignId, itemId, errorBox) {
+  async function claimReward(campaignId, itemId) {
     try {
       const res = await fetch(`${base()}/rewards/claims`, {
         method: 'POST',
@@ -1233,15 +1239,71 @@ export async function renderGuildRewards() {
         body: JSON.stringify({ campaignId, itemId }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Could not reserve. Please try again.');
+      if (!res.ok || !data.claim) throw new Error(data.error || 'Could not reserve. Please try again.');
       return data;
     } catch (e) {
-      if (errorBox) {
-        errorBox.hidden = false;
-        errorBox.textContent = e.message;
-      }
-      return null;
+      return { error: e.message };
     }
+  }
+
+  // One button for every ticked reward. `picks` fills up as campaigns load.
+  function createClaimBar(picks) {
+    const element = document.createElement('div');
+    element.className = 'gr-claimbar';
+    element.hidden = true;
+    element.innerHTML = `<div class="gr-muted" data-gr-claim-hint></div>
+      <div hidden role="alert" class="gr-claimbar-error" data-gr-claim-error></div>
+      <button class="btn btn-primary" type="button" data-gr-claim-selected disabled>Tick a reward first</button>`;
+    const btn = element.querySelector('[data-gr-claim-selected]');
+    const errorBox = element.querySelector('[data-gr-claim-error]');
+    let saving = false;
+
+    const refresh = () => {
+      element.hidden = picks.length === 0;
+      const campaignSizes = new Map();
+      picks.forEach((p) => campaignSizes.set(p.campaignId, (campaignSizes.get(p.campaignId) || 0) + 1));
+      const limited = picks.some((p) => p.single && campaignSizes.get(p.campaignId) > 1);
+      element.querySelector('[data-gr-claim-hint]').textContent = limited
+        ? 'Tick the rewards you want, then press the button once. Some rewards are one per player, so ticking one unticks the other.'
+        : 'Tick every reward you want, then press the button once. Not qualified yet? Your name still goes on the list.';
+      errorBox.hidden = !claimErrorText;
+      errorBox.textContent = claimErrorText;
+      const n = picks.filter((p) => p.input.checked).length;
+      btn.disabled = saving || n === 0;
+      btn.textContent = saving ? 'Adding…' : n ? `Add ${n} reward${n === 1 ? '' : 's'} to my list` : 'Tick a reward first';
+    };
+
+    btn.addEventListener('click', async () => {
+      const chosen = picks.filter((p) => p.input.checked);
+      if (saving || !chosen.length) return;
+      saving = true;
+      claimErrorText = '';
+      picks.forEach((p) => { p.input.disabled = true; });
+      refresh();
+      let added = 0;
+      const failures = [];
+      // One failure must not stop the rest; failed rewards stay ticked.
+      for (const p of chosen) {
+        const res = await claimReward(p.campaignId, p.itemId);
+        if (res.claim) {
+          added++;
+          pickedRewards.delete(p.itemId);
+        } else {
+          failures.push(`${p.name}: ${res.error}`);
+        }
+      }
+      if (!stillActive()) return;
+      claimErrorText = failures.length ? `Not added. ${failures.join(' ')}` : '';
+      if (added) toast(added === 1 ? 'Added to your rewards list.' : `${added} rewards added to your list.`, 'success');
+      readFresh = true;
+      await Promise.allSettled([loadMyStatus(), loadCampaigns()]);
+      readFresh = false;
+      // Only matters when the reload failed and this bar is still on screen.
+      saving = false;
+      picks.forEach((p) => { p.input.disabled = false; });
+      refresh();
+    });
+    return { element, refresh };
   }
 
   function renderCampaigns(data) {
@@ -1278,11 +1340,22 @@ export async function renderGuildRewards() {
       return;
     }
     box.innerHTML = '';
-    campaigns.forEach((c) => {
+    // Every open reward shares one list and one button, whichever campaign it
+    // belongs to. Each pick remembers its campaign for the claim request.
+    const picks = [];
+    const bar = createClaimBar(picks);
+    const groupKey = (c) => `${c.title}|${c.week_key}|${c._past}`;
+    const showHeadings = new Set(campaigns.map(groupKey)).size > 1;
+    campaigns.forEach((c, index) => {
+      if (index === open.length) box.appendChild(bar.element);
+      const newGroup = index === 0 || groupKey(campaigns[index - 1]) !== groupKey(c);
+      const heading = showHeadings && newGroup
+        ? `<h3 style="margin:14px 0 4px;">${escapeHtml(c.title)} <span style="color:var(--text-muted);font-weight:400;font-size:13px;">${escapeHtml(c.week_key)}${c._past ? ' · Past' : ''}</span></h3>`
+        : '';
       const wrap = document.createElement('div');
-      wrap.innerHTML = `${campaigns.length > 1 ? '' : '<!-- single group: no heading -->'}<h3 style="margin:14px 0 4px;${campaigns.length > 1 ? '' : 'display:none;'}">${escapeHtml(c.title)} <span style="color:var(--text-muted);font-weight:400;font-size:13px;">${escapeHtml(c.week_key)}${c._past ? ' · Past' : ''}</span></h3><div data-items="${escapeHtml(c.id)}">Loading…</div>`;
+      wrap.innerHTML = `${heading}<div data-items="${escapeHtml(c.id)}">Loading…</div>`;
       box.appendChild(wrap);
-      api(`${base()}/rewards/campaigns/${encodeURIComponent(c.id)}`).then((detail) => {
+      api(`${base()}/rewards/campaigns/${encodeURIComponent(c.id)}`, { cache: !readFresh }).then((detail) => {
         if (!stillActive()) return;
         if (!detail) {
           const host0 = wrap.querySelector('[data-items]');
@@ -1298,7 +1371,6 @@ export async function renderGuildRewards() {
         const locked = Boolean(detail.campaign?.snapshot_version) || Boolean(myWeekly);
         const acceptedRows = scoreReport?.status === 'accepted' ? scoreRows : latestAcceptedRows;
         const evalRow = myWeekly || ((scoreReport?.status === 'accepted' || latestAcceptedReport) ? ownRowFrom(acceptedRows) : null);
-        let pickCount = 0;
         (detail.items || []).forEach(({ item, counts }) => {
           // Draft and paused items are hidden from members until a leader resumes them.
           if (item.status && item.status !== 'active') return;
@@ -1374,8 +1446,7 @@ export async function renderGuildRewards() {
           div.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><span style="font-weight:700;font-size:16px;">${escapeHtml(item.name)}</span>${chip}</div>
             <div style="margin:4px 0;">${leftChip}</div>
             <div style="color:var(--text-muted);font-size:13px;">${escapeHtml(criteriaText(item.criteria))}</div>
-            <div style="margin-top:8px;">${actionHtml}</div>
-            <div hidden style="color:var(--danger,var(--danger));font-size:13px;margin-top:8px;" data-gr-claim-error></div>`;
+            <div style="margin-top:8px;">${actionHtml}</div>`;
           host.appendChild(div);
           div.querySelector('[data-promote]')?.addEventListener('click', async (ev) => {
             const res = await api(`${base()}/rewards/claims/${encodeURIComponent(ev.currentTarget.getAttribute('data-promote'))}/confirm-promotion`, { method: 'POST', body: JSON.stringify({}) });
@@ -1389,52 +1460,37 @@ export async function renderGuildRewards() {
             const res = await api(`${base()}/rewards/claims/${encodeURIComponent(ev.currentTarget.getAttribute('data-received'))}/confirm-received`, { method: 'POST', body: JSON.stringify({}) });
             if (res) { toast('Marked as received.', 'success'); loadMyStatus(); }
           });
-          if (pickable) pickCount++;
+          const input = pickable ? div.querySelector('input[data-pick]') : null;
+          if (input) {
+            input.checked = pickedRewards.has(item.id);
+            picks.push({ input, campaignId: c.id, itemId: item.id, name: item.name, single: !c.allow_multiple_rewards });
+            input.addEventListener('change', () => {
+              if (input.checked && !c.allow_multiple_rewards) {
+                picks.forEach((other) => {
+                  if (other.input !== input && other.campaignId === c.id) {
+                    other.input.checked = false;
+                    pickedRewards.delete(other.itemId);
+                  }
+                });
+              }
+              if (input.checked) pickedRewards.add(item.id); else pickedRewards.delete(item.id);
+              bar.refresh();
+            });
+          }
         });
-        if (pickCount) {
-          const bar = document.createElement('div');
-          bar.className = 'gr-claimbar';
-          bar.innerHTML = `<div class="gr-muted" data-gr-claim-hint>${c.allow_multiple_rewards ? 'Tick every reward you want, then press the button. Not qualified yet? Your name still goes on the list.' : 'Tick the reward you want, then press the button. One reward per player.'}</div>
-            <div hidden style="color:var(--danger);font-size:13px;margin:6px 0;" data-gr-claim-error></div>
-            <button class="btn btn-primary" type="button" data-gr-claim-selected disabled style="width:100%;padding:12px;">Add selected to my list</button>`;
-          host.appendChild(bar);
-          const boxes = [...host.querySelectorAll('input[data-pick]')];
-          const btn = bar.querySelector('[data-gr-claim-selected]');
-          const refresh = () => {
-            const n = boxes.filter((b) => b.checked).length;
-            btn.disabled = n === 0;
-            btn.textContent = n ? `Add ${n} reward${n === 1 ? '' : 's'} to my list` : 'Tick a reward first';
-          };
-          boxes.forEach((b) => b.addEventListener('change', () => {
-            if (b.checked && !c.allow_multiple_rewards) boxes.forEach((o) => { if (o !== b) o.checked = false; });
-            refresh();
-          }));
-          btn.addEventListener('click', async () => {
-            const errorBox = bar.querySelector('[data-gr-claim-error]');
-            errorBox.hidden = true;
-            btn.disabled = true;
-            let ok = 0;
-            for (const b of boxes.filter((x) => x.checked)) {
-              const res = await claimViaFetch(c.id, b.getAttribute('data-pick'), errorBox);
-              if (res?.claim) ok++; else break;
-            }
-            if (ok) toast(ok === 1 ? 'Added to your rewards list.' : `${ok} rewards added to your list.`, 'success');
-            loadMyStatus();
-            loadCampaigns();
-            refresh();
-          });
-        }
+        bar.refresh();
         if (!host.childElementCount) host.innerHTML = '<p style="color:var(--text-muted);">No rewards in this campaign yet.</p>';
       });
     });
+    if (campaigns.length === open.length) box.appendChild(bar.element);
   }
 
   async function loadCampaigns() {
     const [openRes, distributingRes, closedRes, completedRes] = await Promise.all([
-      api(`${base()}/rewards/campaigns?status=open`),
-      api(`${base()}/rewards/campaigns?status=distributing`),
-      api(`${base()}/rewards/campaigns?status=closed`),
-      api(`${base()}/rewards/campaigns?status=completed`),
+      api(`${base()}/rewards/campaigns?status=open`, { cache: !readFresh }),
+      api(`${base()}/rewards/campaigns?status=distributing`, { cache: !readFresh }),
+      api(`${base()}/rewards/campaigns?status=closed`, { cache: !readFresh }),
+      api(`${base()}/rewards/campaigns?status=completed`, { cache: !readFresh }),
     ]);
     if (!stillActive()) return;
     if (openRes === null) {
