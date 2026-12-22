@@ -2,6 +2,24 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.81] - 2026-12-22
+
+### ✨ New Features
+- Guild leaders can hand out a reward to several members at once.
+- Chat: messages that fail to send can be sent again, and assistant replies can be stopped or retried.
+
+### 🚀 Improvements
+- Weekly rewards: tick everything you want in one list, then save once.
+- Signing up for the next event and uploading your weekly screenshot are now one tap from Home.
+
+### 🎨 UI & Experience
+- New layout for the phone and PC apps with five clear sections: Home, Events, Guild, Wiki and Chat. Search, your inbox and your account are at the top.
+- The light theme now covers the whole app, and pages fit small phones and large text.
+
+### 🐛 Bug Fixes
+- Switching accounts now clears the previous account's servers, private chats and alerts from the app.
+- The Back button closes an open chat, guide or window first, the wiki opens on the guide list on phones, and unsent chat text is kept.
+
 ## [1.0.80] - 2026-12-20
 
 ### 🐛 Bug Fixes
