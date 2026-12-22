@@ -320,7 +320,8 @@ export async function uploadMediaAsset({
 
 
     try {
-      const publicUrl = config.workerBaseUrl
+      // Private files are only served by this server, which checks the reader.
+      const publicUrl = config.workerBaseUrl && visibility !== 'private'
         ? `${config.workerBaseUrl}/v1/media/${mediaId}`
         : `/v1/media/${mediaId}`;
 
@@ -339,7 +340,7 @@ export async function uploadMediaAsset({
 
     storageQuota.commit(size, size);
 
-    const servingUrl = config.workerBaseUrl
+    const servingUrl = config.workerBaseUrl && visibility !== 'private'
       ? `${config.workerBaseUrl}/v1/media/${mediaId}`
       : `/v1/media/${mediaId}`;
 
