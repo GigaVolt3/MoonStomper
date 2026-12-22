@@ -451,32 +451,52 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
         ),
         Padding(
           padding: AppSpacing.h16,
-          child: Row(
-            children: <Widget>[
-              Expanded(
-                child: TextField(
-                  controller: _searchController,
-                  decoration: const InputDecoration(
-                    labelText: 'Search rows',
-                  ),
-                  onSubmitted: (_) => _loadTable(),
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints box) {
+              final Widget search = TextField(
+                controller: _searchController,
+                decoration: const InputDecoration(
+                  labelText: 'Search rows',
                 ),
-              ),
-              const SizedBox(width: 8),
-              AppButton(
-                label: 'JSON',
-                icon: Icons.download,
-                variant: AppButtonVariant.outline,
-                onPressed: () => _export('json'),
-              ),
-              const SizedBox(width: 8),
-              AppButton(
-                label: 'CSV',
-                icon: Icons.download,
-                variant: AppButtonVariant.outline,
-                onPressed: () => _export('csv'),
-              ),
-            ],
+                onSubmitted: (_) => _loadTable(),
+              );
+              final Widget exports = Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: <Widget>[
+                  AppButton(
+                    label: 'JSON',
+                    icon: Icons.download,
+                    variant: AppButtonVariant.outline,
+                    onPressed: () => _export('json'),
+                  ),
+                  AppButton(
+                    label: 'CSV',
+                    icon: Icons.download,
+                    variant: AppButtonVariant.outline,
+                    onPressed: () => _export('csv'),
+                  ),
+                ],
+              );
+              // Phones: the search field gets its own line.
+              if (box.maxWidth < 480) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    search,
+                    const SizedBox(height: 8),
+                    exports,
+                  ],
+                );
+              }
+              return Row(
+                children: <Widget>[
+                  Expanded(child: search),
+                  const SizedBox(width: 8),
+                  exports,
+                ],
+              );
+            },
           ),
         ),
         if (_error != null)

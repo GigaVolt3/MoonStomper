@@ -459,13 +459,19 @@ class NotificationsSettingsTab extends StatelessWidget {
         children: <Widget>[
           Icon(icon, size: 16, color: AppColors.gold),
           const SizedBox(width: 10),
-          Expanded(child: Text(label, style: AppTypography.body13Primary)),
-          Flexible(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              style: AppTypography.body13Secondary,
-              overflow: TextOverflow.ellipsis,
+          Expanded(
+            // The value moves below a label that needs the whole line.
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 8,
+              children: <Widget>[
+                Text(label, style: AppTypography.body13Primary),
+                Text(
+                  value,
+                  style: AppTypography.body13Secondary,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
           ),
         ],

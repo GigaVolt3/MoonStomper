@@ -161,4 +161,29 @@ void main() {
     expect(find.text('Preview'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('server list for the bot owner fits large text',
+      (WidgetTester tester) async {
+    String? blocked;
+    await pumpSmallPhone(
+      tester,
+      OwnerServersTab(
+        servers: const <dynamic>[
+          <String, dynamic>{
+            'id': '123456789012345678',
+            'name': 'Moonlit Guild',
+            'approved': true,
+          },
+        ],
+        onApprove: (_) {},
+        onBlock: (String id) => blocked = id,
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    // Wide enough that the name does not break inside its words.
+    expect(tester.getSize(find.text('Moonlit Guild')).width, greaterThan(90));
+    await tester.ensureVisible(find.text('Block'));
+    await tester.tap(find.text('Block'));
+    expect(blocked, '123456789012345678');
+  });
 }

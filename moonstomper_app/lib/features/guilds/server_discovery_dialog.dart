@@ -243,14 +243,11 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
             children: [
 
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    children: [
-                      Icon(Icons.explore, color: AppColors.gold, size: 24),
-                      SizedBox(width: 10),
-                      Text('Discover servers', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-                    ],
+                  Icon(Icons.explore, color: AppColors.gold, size: 24),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text('Discover servers', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
                   ),
                   IconButton(
                     icon: Icon(Icons.close, color: AppColors.textMuted),

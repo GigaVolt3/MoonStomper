@@ -210,8 +210,10 @@ class OwnerServersTab extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     const Text('Servers using the bot',
                         style: AppTypography.heading16Bold),
@@ -239,7 +241,25 @@ class OwnerServersTab extends StatelessWidget {
                       final String name = s['name']?.toString() ?? 'Server';
                       final bool isApproved = s['approved'] == true || s['status']?.toString() == 'approved';
 
+                      final Widget action = isApproved
+                          ? AppButton(
+                              label: 'Block',
+                              variant: AppButtonVariant.outline,
+                              onPressed: () => onBlock(id),
+                            )
+                          : AppButton(
+                              label: 'Approve',
+                              variant: AppButtonVariant.primary,
+                              onPressed: () => onApprove(id),
+                            );
+                      final Widget guildId = Text('Guild ID: $id',
+                          style: AppTypography.caption12Muted);
+                      // Large text needs the whole line for the name.
+                      final bool largeText =
+                          MediaQuery.textScalerOf(context).scale(10) > 13;
+
                       return ListTile(
+                        contentPadding: largeText ? EdgeInsets.zero : null,
                         leading: CircleAvatar(
                           backgroundColor: AppColors.cardHover,
                           child:
@@ -247,19 +267,17 @@ class OwnerServersTab extends StatelessWidget {
                         ),
                         title: Text(name,
                             style: AppTypography.label14SemiBold),
-                        subtitle: Text('Guild ID: $id',
-                            style: AppTypography.caption12Muted),
-                        trailing: isApproved
-                            ? AppButton(
-                                label: 'Block',
-                                variant: AppButtonVariant.outline,
-                                onPressed: () => onBlock(id),
+                        subtitle: largeText
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  guildId,
+                                  const SizedBox(height: 8),
+                                  action,
+                                ],
                               )
-                            : AppButton(
-                                label: 'Approve',
-                                variant: AppButtonVariant.primary,
-                                onPressed: () => onApprove(id),
-                              ),
+                            : guildId,
+                        trailing: largeText ? null : action,
                       );
                     },
                   ),

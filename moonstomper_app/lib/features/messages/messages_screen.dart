@@ -1795,13 +1795,16 @@ class _MessagesScreenState extends State<MessagesScreen> {
           content: SizedBox(
             width: 380,
             height: 390,
-            child: Column(
+            // One scroll area, so the fields fit small phones and large text.
+            child: SingleChildScrollView(
+              child: Column(
               children: [
                 TextField(
                   controller: nameCtrl,
                   onChanged: (_) => setLocal(() {}),
                   decoration: const InputDecoration(
                     labelText: 'Group name',
+                    helperMaxLines: 4,
                     helperText:
                         'Add members now or enter a name to generate a shareable invite link.',
                   ),
@@ -1826,29 +1829,23 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   },
                 ),
                 const SizedBox(height: 6),
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: users.length,
-                    itemBuilder: (_, int i) {
-                      final AppUserBrief u = users[i];
-                      return CheckboxListTile(
-                        value: selected.contains(u.id),
-                        title: Text(u.displayName),
-                        subtitle: Text('@${u.username}'),
-                        onChanged: (bool? checked) {
-                          setLocal(() {
-                            if (checked == true) {
-                              selected.add(u.id);
-                            } else {
-                              selected.remove(u.id);
-                            }
-                          });
-                        },
-                      );
+                for (final AppUserBrief u in users)
+                  CheckboxListTile(
+                    value: selected.contains(u.id),
+                    title: Text(u.displayName),
+                    subtitle: Text('@${u.username}'),
+                    onChanged: (bool? checked) {
+                      setLocal(() {
+                        if (checked == true) {
+                          selected.add(u.id);
+                        } else {
+                          selected.remove(u.id);
+                        }
+                      });
                     },
                   ),
-                ),
               ],
+              ),
             ),
           ),
           actions: [

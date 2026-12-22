@@ -313,8 +313,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
     Widget option(String value, String label, String url, String hint) {
       final bool selected = effective == value;
       final bool hasImage = url.trim().isNotEmpty;
-      return Expanded(
-        child: InkWell(
+      return InkWell(
           borderRadius: BorderRadius.circular(10),
           onTap: () => setState(() => _avatarSource = value),
           child: Container(
@@ -373,9 +372,27 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
               ],
             ),
           ),
-        ),
-      );
+        );
     }
+
+    final Widget discord = option(
+      'discord',
+      'Discord',
+      p.discordAvatar,
+      p.discordAvatar.isNotEmpty ? 'Use Discord picture' : 'No Discord picture',
+    );
+    final Widget inGame = option(
+      'wwm',
+      'In-game',
+      p.wwmAvatar,
+      p.wwmLinked
+          ? (p.wwmAvatar.isNotEmpty
+              ? 'Use linked game picture'
+              : 'No game picture')
+          : 'Link WWM to use',
+    );
+    // Side by side, large text would split inside words.
+    final bool largeText = MediaQuery.textScalerOf(context).scale(10) > 13;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -389,29 +406,18 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
           ),
         ),
         const SizedBox(height: 6),
-        Row(
-          children: <Widget>[
-            option(
-              'discord',
-              'Discord',
-              p.discordAvatar,
-              p.discordAvatar.isNotEmpty
-                  ? 'Use Discord picture'
-                  : 'No Discord picture',
-            ),
+        if (largeText)
+          Column(children: <Widget>[
+            discord,
+            const SizedBox(height: 8),
+            inGame,
+          ])
+        else
+          Row(children: <Widget>[
+            Expanded(child: discord),
             const SizedBox(width: 8),
-            option(
-              'wwm',
-              'In-game',
-              p.wwmAvatar,
-              p.wwmLinked
-                  ? (p.wwmAvatar.isNotEmpty
-                      ? 'Use linked game picture'
-                      : 'No game picture')
-                  : 'Link WWM to use',
-            ),
-          ],
-        ),
+            Expanded(child: inGame),
+          ]),
         const SizedBox(height: 5),
         Text(
           'Default uses your Discord picture first; if none, your linked in-game picture.',
