@@ -1559,12 +1559,18 @@ export function registerBetaRoutes(app, ctx) {
   });
 
   app.get('/api/beta/unfurl', optionalAuth, async (req, res) => {
+    // Public endpoint triggers outbound fetches, so cap calls per caller
+    // (signed-in user, else IP) well below the shared bucket limit.
+    const callerKey = `unfurl:${req.user?.userId || req.ip || 'anon'}`;
+    if (rateLimited(callerKey)) return res.status(429).json({ error: 'Slow down — rate limited.' });
     const raw = String(req.query.url || '').slice(0, 500);
     let host = '';
     try { host = new URL(raw).hostname.toLowerCase(); } catch { return res.status(400).json({ error: 'Bad URL' }); }
     if (!UNFURL_HOSTS.has(host)) return res.status(400).json({ error: 'Unsupported host' });
     const hit = unfurlCache.get(raw);
-    if (hit && Date.now() - hit.at < 600000) return res.json(hit.body);
+    if (hit && !hit.negative && Date.now() - hit.at < 600000) return res.json(hit.body);
+    // Negative cache: repeated bad/broken URLs do not re-hit the network for a minute.
+    if (hit?.negative && Date.now() - hit.at < 60000) return res.status(502).json({ error: 'Unfurl failed' });
     try {
       const ctrl = new AbortController();
       const t = setTimeout(() => ctrl.abort(), 4000);
@@ -1573,10 +1579,16 @@ export function registerBetaRoutes(app, ctx) {
         : 'https://tenor.com/oembed?url=' + encodeURIComponent(raw);
       const r = await fetch(endpoint, { signal: ctrl.signal, headers: { 'User-Agent': 'MoonStomperBeta/1.0' } });
       clearTimeout(t);
-      if (!r.ok) return res.status(502).json({ error: 'Unfurl failed' });
+      if (!r.ok) {
+        unfurlCache.set(raw, { at: Date.now(), negative: true });
+        return res.status(502).json({ error: 'Unfurl failed' });
+      }
       const j = await r.json();
       const direct = j.url || (j.data && (j.data.images?.original?.url || j.data.image_url)) || null;
-      if (!direct) return res.status(502).json({ error: 'No media found' });
+      if (!direct) {
+        unfurlCache.set(raw, { at: Date.now(), negative: true });
+        return res.status(502).json({ error: 'No media found' });
+      }
       const body = { type: /\.mp4(\?|#|$)/i.test(direct) ? 'video' : 'gif', url: String(direct).slice(0, 500) };
       unfurlCache.set(raw, { at: Date.now(), body });
       if (unfurlCache.size > 500) {
@@ -1588,6 +1600,7 @@ export function registerBetaRoutes(app, ctx) {
       }
       res.json(body);
     } catch {
+      unfurlCache.set(raw, { at: Date.now(), negative: true });
       res.status(502).json({ error: 'Unfurl failed' });
     }
   });

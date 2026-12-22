@@ -357,13 +357,19 @@ describe('beta voice signaling (Phase 0)', () => {
   });
 
   it('ice endpoint appends an env-configured TURN entry and clears p2pOnly', async () => {
-    const keys = ['VOICE_TURN_URLS', 'VOICE_TURN_USERNAME', 'VOICE_TURN_CREDENTIAL'];
+    const keys = ['VOICE_TURN_URLS', 'VOICE_TURN_USERNAME', 'VOICE_TURN_CREDENTIAL', 'VOICE_TURN_SECRET'];
     const original = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
     try {
       process.env.VOICE_TURN_URLS = 'turn:turn.example.com:3478, turns:turn.example.com:5349,';
       process.env.VOICE_TURN_USERNAME = 'test-user';
       process.env.VOICE_TURN_CREDENTIAL = 'test-cred';
-      const r = mount();
+      delete process.env.VOICE_TURN_SECRET;
+      // Static credentials are only for users who share a server with the bot.
+      const memberClient = {
+        isDummy: false,
+        guilds: { cache: new Map([['g1', { members: { cache: new Map([['u1', {}]]) } }]]) },
+      };
+      const r = mount({ getClientInstance: () => memberClient });
       const res = await runLast(r.get['/api/beta/voice/ice'], baseReq());
       expect(res.statusCode).toBe(200);
       expect(res.body.iceServers).toHaveLength(4);
@@ -379,6 +385,49 @@ describe('beta voice signaling (Phase 0)', () => {
       expect(turn.credential).toBe('test-cred');
       expect(res.body.p2pOnly).toBe(false);
       expect(res.body.maxPeers).toBe(__testOnly.MAX_PEERS);
+    } finally {
+      for (const k of keys) {
+        if (original[k] === undefined) delete process.env[k];
+        else process.env[k] = original[k];
+      }
+    }
+  });
+
+  it('ice endpoint withholds static TURN credentials from users sharing no room/server', async () => {
+    const keys = ['VOICE_TURN_URLS', 'VOICE_TURN_USERNAME', 'VOICE_TURN_CREDENTIAL', 'VOICE_TURN_SECRET'];
+    const original = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    try {
+      process.env.VOICE_TURN_URLS = 'turn:turn.example.com:3478';
+      process.env.VOICE_TURN_USERNAME = 'test-user';
+      process.env.VOICE_TURN_CREDENTIAL = 'test-cred';
+      delete process.env.VOICE_TURN_SECRET;
+      const r = mount();
+      const res = await runLast(r.get['/api/beta/voice/ice'], baseReq());
+      expect(res.body.iceServers).toHaveLength(3);
+      expect(res.body.p2pOnly).toBe(true);
+    } finally {
+      for (const k of keys) {
+        if (original[k] === undefined) delete process.env[k];
+        else process.env[k] = original[k];
+      }
+    }
+  });
+
+  it('ice endpoint issues short-lived HMAC TURN credentials when VOICE_TURN_SECRET is set', async () => {
+    const keys = ['VOICE_TURN_URLS', 'VOICE_TURN_USERNAME', 'VOICE_TURN_CREDENTIAL', 'VOICE_TURN_SECRET'];
+    const original = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    try {
+      process.env.VOICE_TURN_URLS = 'turn:turn.example.com:3478';
+      process.env.VOICE_TURN_USERNAME = 'static-user';
+      process.env.VOICE_TURN_CREDENTIAL = 'static-cred';
+      process.env.VOICE_TURN_SECRET = 'turn-secret-for-test';
+      const r = mount();
+      const res = await runLast(r.get['/api/beta/voice/ice'], baseReq());
+      const turn = res.body.iceServers[3];
+      expect(turn.username).toMatch(/^\d{10}:u1$/);
+      expect(turn.credential).not.toBe('static-cred');
+      expect(turn.credential.length).toBeGreaterThan(10);
+      expect(res.body.p2pOnly).toBe(false);
     } finally {
       for (const k of keys) {
         if (original[k] === undefined) delete process.env[k];

@@ -4,6 +4,7 @@ import { rejectUpgrade } from './voiceUpgrade.js';
 import { applyBetaCors } from './betaCors.js';
 import { deny, denyInternal } from './routeHelpers.js';
 import { isSessionRevoked } from '../../database/appChatDb.js';
+import { createHmac } from 'node:crypto';
 let _vb = null; async function vb() { return _vb ??= await import('../../services/voiceBridge.js'); }
 
 const ROOM_RE = /^[a-z0-9-]{1,32}$/;
@@ -26,12 +27,29 @@ const SIGNAL_TYPES = new Set(['offer', 'answer', 'candidate', 'bye', 'ping']);
 
 
 
-function turnEntriesFromEnv() {
-  const urls = String(process.env.VOICE_TURN_URLS || '')
+function turnUrlsFromEnv() {
+  return String(process.env.VOICE_TURN_URLS || '')
     .split(',')
     .map((u) => u.trim())
     .filter(Boolean);
+}
+
+// Coturn REST ephemeral credentials: username "<expiry>:<userId>", credential
+// is base64 HMAC-SHA1 of the username with VOICE_TURN_SECRET. Valid 1 hour.
+export function ephemeralTurnCredential(userId, secret, nowSec = Math.floor(Date.now() / 1000), ttlSec = 3600) {
+  const username = `${nowSec + ttlSec}:${userId}`;
+  const credential = createHmac('sha1', String(secret)).update(username).digest('base64');
+  return { username, credential };
+}
+
+export function turnEntriesForUser(userId) {
+  const urls = turnUrlsFromEnv();
   if (!urls.length) return [];
+  const secret = String(process.env.VOICE_TURN_SECRET || '');
+  if (secret) {
+    const { username, credential } = ephemeralTurnCredential(userId, secret);
+    return [{ urls, username, credential }];
+  }
   return [{
     urls,
     username: String(process.env.VOICE_TURN_USERNAME || ''),
@@ -1209,7 +1227,26 @@ export function registerBetaVoiceRoutes(app, ctx) {
 
 
   app.get('/api/beta/voice/ice', requireAuth, (req, res) => {
-    const turnEntry = turnEntriesFromEnv();
+    const userId = String(req.user?.userId || '');
+    let turnEntry = turnEntriesForUser(userId);
+    // Without VOICE_TURN_SECRET the static credential is long-lived, so only
+    // hand it to users who share a voice room or a server with the bot.
+    if (turnEntry.length && !process.env.VOICE_TURN_SECRET) {
+      const inRoom = [...rooms.values()].some((room) =>
+        [...room.peers.values()].some((p) => peerOwnedBy(p, userId)));
+      // The member cache holds only part of a big server; the session lists the
+      // servers this person shared with the bot when signing in.
+      let sharesGuild = req.user?.role === 'owner' || Boolean(req.user?.sharedGuilds?.length);
+      if (!inRoom && !sharesGuild) {
+        const client = botClient();
+        try {
+          const guilds = client?.guilds?.cache;
+          const values = guilds && typeof guilds.values === 'function' ? [...guilds.values()] : [];
+          sharesGuild = values.some((g) => g?.members?.cache?.get?.(userId));
+        } catch {}
+      }
+      if (!inRoom && !sharesGuild) turnEntry = [];
+    }
     res.json({
       iceServers: [
         { urls: 'stun:stun.l.google.com:19302' },

@@ -123,6 +123,8 @@ const state = {
   speakTimer: null,
   statsTimer: null,
   lastSigId: 0,
+  processedSigIds: new Set(),
+  deviceId: '',
   connecting: false,
   sheetOpen: false,
   micTesting: false,
@@ -681,11 +683,30 @@ function syncVoiceRoster(peersList) {
   emitChange();
 }
 
+function voiceDeviceId() {
+  if (state.deviceId) return state.deviceId;
+  let id = readPref('moon_voice_device_id', '');
+  if (!id) {
+    id = `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    writePref('moon_voice_device_id', id);
+  }
+  state.deviceId = id;
+  return id;
+}
+
 async function handleVoiceSignal(signal) {
   if (!state.joined || !signal || signal.from === state.peerId) return;
   const idNum = Number(signal.id) || 0;
-  if (idNum && idNum <= state.lastSigId) return;
-  if (idNum) state.lastSigId = idNum;
+  // SSE and polling race: dedupe by id set, not a high-water mark, so a
+  // lower id arriving second (e.g. an offer) is not dropped.
+  if (idNum && state.processedSigIds.has(idNum)) return;
+  if (idNum) {
+    state.processedSigIds.add(idNum);
+    while (state.processedSigIds.size > 1000) {
+      state.processedSigIds.delete(state.processedSigIds.values().next().value);
+    }
+    if (idNum > state.lastSigId) state.lastSigId = idNum;
+  }
   const { pc } = getOrCreatePeer(signal.from);
   const polite = String(state.peerId) < String(signal.from);
   try {
@@ -725,10 +746,34 @@ async function handleVoiceSignal(signal) {
 async function pollVoiceInbox() {
   if (!state.joined || !state.room || !state.peerId) return;
   try {
-    const data = await api('/api/beta/voice/' + encodeURIComponent(state.room) + '/inbox?peerId=' + encodeURIComponent(state.peerId) + '&since=' + state.lastSigId);
+    // Lookback window: signals already processed are deduped by id above.
+    const since = state.lastSigId > 100 ? state.lastSigId - 100 : 0;
+    const data = await api('/api/beta/voice/' + encodeURIComponent(state.room) + '/inbox?peerId=' + encodeURIComponent(state.peerId) + '&since=' + since);
     if (Array.isArray(data.peers)) syncVoiceRoster(data.peers);
     for (const signal of data.signals || []) await handleVoiceSignal(signal);
-  } catch {}
+  } catch (error) {
+    if (error?.status === 404) await handleVoiceSessionLost();
+  }
+}
+
+let sessionRejoining = false;
+async function handleVoiceSessionLost() {
+  if (sessionRejoining || !state.room || !state.peerId) return;
+  sessionRejoining = true;
+  const params = {
+    room: state.room,
+    label: state.label,
+    kind: state.kind,
+    conversationId: state.conversationId,
+    guildId: state.guildId,
+    channelId: state.channelId,
+  };
+  const prevPeerId = state.peerId;
+  try {
+    await joinRoom(params, { prevPeerId });
+  } finally {
+    sessionRejoining = false;
+  }
 }
 
 // --- speaking detection + metrics -------------------------------------------
@@ -897,6 +942,7 @@ async function leave() {
   state.muted = false;
   state.deafened = false;
   state.lastSigId = 0;
+  state.processedSigIds.clear();
   state._selfSpeaking = false;
   state.peers.clear();
   if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
@@ -926,7 +972,7 @@ async function leave() {
   }
 }
 
-async function joinRoom({ room, label, kind, conversationId = null, guildId = null, channelId = null }) {
+async function joinRoom({ room, label, kind, conversationId = null, guildId = null, channelId = null }, { prevPeerId = null } = {}) {
   if (!room) return;
   if (typeof RTCPeerConnection === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
     announce('WebRTC voice is not supported in this browser.', true);
@@ -950,8 +996,8 @@ async function joinRoom({ room, label, kind, conversationId = null, guildId = nu
     const account = await api('/api/account/me').catch(() => ({}));
     const username = account?.user?.displayName || account?.user?.username || 'Web member';
     const body = kind === 'server'
-      ? { username, platform: 'web', guildId: String(guildId || ''), channelId: String(channelId || '') }
-      : { username, platform: 'web', guildId: 'dm:' + conversationId, channelId: conversationId };
+      ? { username, platform: 'web', guildId: String(guildId || ''), channelId: String(channelId || ''), deviceId: voiceDeviceId(), ...(prevPeerId ? { prevPeerId: String(prevPeerId) } : {}) }
+      : { username, platform: 'web', guildId: 'dm:' + conversationId, channelId: conversationId, deviceId: voiceDeviceId(), ...(prevPeerId ? { prevPeerId: String(prevPeerId) } : {}) };
     const joined = await api('/api/beta/voice/' + encodeURIComponent(room) + '/join', {
       method: 'POST',
       body: JSON.stringify(body),
@@ -968,6 +1014,7 @@ async function joinRoom({ room, label, kind, conversationId = null, guildId = nu
     state.room = room;
     state.peerId = joined.peerId;
     state.lastSigId = 0;
+    state.processedSigIds.clear();
     state._selfSpeaking = false;
     applyMuteToTracks();
     pushLog(`joined ${label || room}`);
@@ -983,6 +1030,7 @@ async function joinRoom({ room, label, kind, conversationId = null, guildId = nu
         }
       } catch {}
     };
+    events.onerror = () => { pollVoiceInbox(); };
     state.events = events;
     state.pollTimer = setInterval(pollVoiceInbox, 2500);
     state.speakTimer = setInterval(tickSpeaking, 250);
