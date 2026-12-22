@@ -1,5 +1,14 @@
 import { EventEmitter } from 'events';
 
+function toText(value) {
+  if (value instanceof Error) return value.stack || value.message;
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return '[object]';
+  }
+}
+
 class BotLogger extends EventEmitter {
   constructor() {
     super();
@@ -8,7 +17,7 @@ class BotLogger extends EventEmitter {
   }
 
   _append(type, args) {
-    const text = args.map(a => (typeof a === 'string') ? a : JSON.stringify(a)).join(' ');
+    const text = args.map(a => (typeof a === 'string') ? a : toText(a)).join(' ');
     const cleanText = text.replace(/[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g, '');
     if (!cleanText.trim()) return;
 

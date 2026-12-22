@@ -255,7 +255,8 @@ export async function uploadMediaAsset({
     const release = await getActiveMediaRelease(config);
     const mediaId = `m_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
     const safeBaseName = String(filename || 'upload').replace(/[^a-zA-Z0-9._-]/g, '_');
-    const assetFilename = `${mediaId}__${safeBaseName}`;
+    // The Cloudflare worker only sees the file name, so private files are marked in it.
+    const assetFilename = `${mediaId}__${visibility === 'private' ? 'private__' : ''}${safeBaseName}`;
     const folder = logicalFolder || determineLogicalFolder(mimeType, filename, context);
     const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
 

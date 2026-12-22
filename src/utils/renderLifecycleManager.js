@@ -126,7 +126,13 @@ export async function wakeNextStagingNode(currentPriority = 1) {
   try {
 
     if (nextNode.serviceId && nextNode.apiKey) {
-      await resumeRenderService(nextNode.serviceId, nextNode.apiKey);
+      try {
+        await resumeRenderService(nextNode.serviceId, nextNode.apiKey);
+      } catch (err) {
+        // Not awake, so the next attempt must try again.
+        stagingWakeCache.delete(nextNode.id);
+        throw err;
+      }
       console.log(`[RenderLifecycle] ✅ Successfully unsuspended ${nextNode.name} via Render API.`);
     }
 

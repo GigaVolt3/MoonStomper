@@ -1132,6 +1132,13 @@ export async function handleMediaDelivery(request, env, ctx, mediaId) {
       });
     }
 
+    if (!isPrivate && targetAsset.name.startsWith(`${mediaId}__private__`)) {
+      return new Response(JSON.stringify({ error: 'Unauthorized: this file needs a signed media token' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+
     const upstreamRes = await fetch(targetAsset.url, {
       method: request.method,
       headers: upstreamHeaders,
@@ -1142,7 +1149,7 @@ export async function handleMediaDelivery(request, env, ctx, mediaId) {
     const contentType = targetAsset.content_type || upstreamRes.headers.get('Content-Type') || 'application/octet-stream';
     clientHeaders.set('Content-Type', contentType);
 
-    const safeFilename = targetAsset.name.replace(/^m_[0-9]+_[a-f0-9]+__/, '');
+    const safeFilename = targetAsset.name.replace(/^m_[0-9]+_[a-f0-9]+__(?:private__)?/, '');
     clientHeaders.set('Content-Disposition', `inline; filename="${safeFilename}"`);
 
     if (upstreamRes.headers.get('Content-Range')) {

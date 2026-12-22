@@ -9,8 +9,10 @@ export { RENDER_ACCOUNTS, OTHER_NODES };
 
 
 async function probeNodeDetails(node) {
+  // This goes to the browser, so the account's Render key stays out.
+  const { apiKey: _apiKey, ...publicNode } = node;
   const result = {
-    ...node,
+    ...publicNode,
     alive: false,
     latencyMs: null,
     suspended: null,
