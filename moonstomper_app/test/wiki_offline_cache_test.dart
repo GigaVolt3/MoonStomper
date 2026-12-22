@@ -154,6 +154,37 @@ void main() {
       expect(find.text('Search guides'), findsOneWidget);
     });
 
+    testWidgets('the plain wiki address shows the list after a guide link',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await WikiOfflineCache.saveSnapshot(
+        pages: <Map<String, dynamic>>[
+          <String, dynamic>{'slug': 'pinned', 'title': 'Pinned Guide'},
+          <String, dynamic>{'slug': 'other', 'title': 'Other Guide'},
+        ],
+        cursor: 100,
+        savedAt: DateTime.now(),
+      );
+      ApiClient.instance.useHttpClientForTesting(MockClient(
+        (http.Request request) async => throw http.ClientException('offline'),
+      ));
+      Future<void> show(String? slug) async {
+        await tester.pumpWidget(MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(body: WikiScreen(initialSlug: slug)),
+        ));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+      }
+
+      await show('other');
+      expect(find.text('Search guides'), findsNothing);
+      await show(null);
+      expect(find.text('Search guides'), findsOneWidget);
+    });
+
     testWidgets('relaunch offline shows cached pages, blocks editing and syncs',
         (WidgetTester tester) async {
       // Wide two-pane viewport: the article list pane hosts the Author button.

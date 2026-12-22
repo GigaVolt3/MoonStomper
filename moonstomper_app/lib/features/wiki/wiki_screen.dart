@@ -85,7 +85,16 @@ class _WikiScreenState extends State<WikiScreen> {
   void didUpdateWidget(covariant WikiScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     final String? slug = widget.initialSlug;
-    if (slug == null || slug.isEmpty || slug == oldWidget.initialSlug) return;
+    if (slug == oldWidget.initialSlug) return;
+    if (slug == null || slug.isEmpty) {
+      // From a guide's own link to the plain wiki address, such as "Open
+      // wiki" on Home: narrow screens go back to the list.
+      _pendingSlug = null;
+      _missingSlug = null;
+      _slugLoadError = null;
+      if (_isPhone) _selectedPage = null;
+      return;
+    }
     _missingSlug = null;
     _slugLoadError = null;
     _selectPageBySlug(slug);
