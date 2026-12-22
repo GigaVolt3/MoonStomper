@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -7,6 +8,9 @@ import '../../core/storage/local_storage.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../widgets/app_badge.dart';
+import '../../widgets/app_button.dart';
+import '../../widgets/app_error_state.dart';
+import '../../widgets/app_overlay.dart';
 import '../../widgets/markdown_viewer.dart';
 import '../../core/theme/app_typography.dart';
 
@@ -32,7 +36,12 @@ class _AiChatScreenState extends State<AiChatScreen> {
 
   bool _isGenerating = false;
   String? _currentModel;
+  String? _loadError;
+  String? _streamError;
+  String _lastPrompt = '';
   http.Client? _streamClient;
+  StreamSubscription<String>? _streamSub;
+  int _streamGeneration = 0;
 
   @override
   void initState() {
@@ -42,13 +51,59 @@ class _AiChatScreenState extends State<AiChatScreen> {
 
   @override
   void dispose() {
+    _streamGeneration++;
+    unawaited(_streamSub?.cancel());
+    _streamSub = null;
     _streamClient?.close();
+    _streamClient = null;
     _promptController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
+  /// Stops the running stream (user stop, new chat, leaving the page).
+  void _cancelStream() {
+    _streamGeneration++;
+    unawaited(_streamSub?.cancel());
+    _streamSub = null;
+    _streamClient?.close();
+    _streamClient = null;
+    if (!mounted) return;
+    setState(() {
+      _isGenerating = false;
+      if (_messages.isNotEmpty &&
+          _messages.last.role == 'assistant' &&
+          _messages.last.text.isEmpty) {
+        _messages[_messages.length - 1] =
+            AiChatMessage(role: 'assistant', text: 'Stopped.');
+      }
+    });
+  }
+
+  void _failStream(String prompt) {
+    if (!mounted) return;
+    setState(() {
+      _isGenerating = false;
+      _streamError = 'Could not reach the AI service. Try again.';
+      final bool noAnswer = _messages.isNotEmpty &&
+          _messages.last.role == 'assistant' &&
+          _messages.last.text.isEmpty;
+      if (noAnswer) _messages.removeLast();
+      if (_promptController.text.isEmpty && prompt.isNotEmpty) {
+        // The question goes back to the text box, so take its bubble out:
+        // trying again would show it twice.
+        if (noAnswer &&
+            _messages.isNotEmpty &&
+            _messages.last.role == 'user') {
+          _messages.removeLast();
+        }
+        _promptController.text = prompt;
+      }
+    });
+  }
+
   Future<void> _loadHistory() async {
+    if (mounted) setState(() => _loadError = null);
     try {
       final dynamic res =
           await ApiClient.instance.get(ApiEndpoints.userChatHistory);
@@ -70,15 +125,23 @@ class _AiChatScreenState extends State<AiChatScreen> {
         });
         _scrollToBottom();
       }
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) {
+        setState(() => _loadError = 'Could not load your chat history.');
+      }
+    }
   }
 
   Future<void> _sendPrompt() async {
     final String prompt = _promptController.text.trim();
-    if (prompt.isEmpty || _isGenerating) return;
+    if (prompt.isEmpty) return;
+    if (_isGenerating) _cancelStream();
+    _lastPrompt = prompt;
+    final int generation = ++_streamGeneration;
 
     _promptController.clear();
     setState(() {
+      _streamError = null;
       _messages.add(AiChatMessage(role: 'user', text: prompt));
       _messages.add(
           AiChatMessage(role: 'assistant', text: '', model: 'Groq Cascade'));
@@ -105,13 +168,21 @@ class _AiChatScreenState extends State<AiChatScreen> {
       final http.StreamedResponse response = await _streamClient!
           .send(request)
           .timeout(const Duration(seconds: 30));
+      if (generation != _streamGeneration) return;
+      if (response.statusCode != 200) {
+        await response.stream.drain<void>().catchError((_) {});
+        _streamClient?.close();
+        _streamClient = null;
+        _failStream(prompt);
+        return;
+      }
 
-      response.stream
+      _streamSub = response.stream
           .transform(const Utf8Decoder(allowMalformed: true))
           .transform(const LineSplitter())
           .listen(
         (line) {
-          if (!mounted) return;
+          if (!mounted || generation != _streamGeneration) return;
           if (line.startsWith('data:')) {
             final String rawData = line.substring(5).trim();
             if (rawData.isEmpty || rawData == '[DONE]') return;
@@ -162,40 +233,48 @@ class _AiChatScreenState extends State<AiChatScreen> {
           }
         },
         onDone: () {
-          if (mounted) setState(() => _isGenerating = false);
+          if (!mounted || generation != _streamGeneration) return;
+          _streamSub = null;
+          setState(() => _isGenerating = false);
+          if (_messages.isNotEmpty &&
+              _messages.last.role == 'assistant' &&
+              _messages.last.text.isEmpty) {
+            _failStream(prompt);
+          }
         },
         onError: (e) {
-          if (mounted) {
-            setState(() {
-              _isGenerating = false;
-              if (_messages.isNotEmpty && _messages.last.text.isEmpty) {
-                _messages[_messages.length - 1] = AiChatMessage(
-                  role: 'assistant',
-                  text: 'Could not reach the AI service. Try again.',
-                );
-              }
-            });
-          }
+          if (!mounted || generation != _streamGeneration) return;
+          _streamSub = null;
+          _failStream(prompt);
         },
         cancelOnError: true,
       );
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isGenerating = false;
-          _messages[_messages.length - 1] = AiChatMessage(
-            role: 'assistant',
-            text: 'Connection failed. Try again.',
-          );
-        });
-      }
+      if (!mounted || generation != _streamGeneration) return;
+      _streamClient?.close();
+      _streamClient = null;
+      _failStream(prompt);
     }
   }
 
   Future<void> _clearChat() async {
+    final bool ok = await showDestructiveConfirm(
+      context,
+      title: 'Clear chat?',
+      message: 'All messages in this chat will be deleted.',
+      confirmLabel: 'Clear',
+    );
+    if (!ok || !mounted) return;
+    _cancelStream();
     try {
       await ApiClient.instance.post(ApiEndpoints.userChatClear);
-      if (mounted) setState(() => _messages.clear());
+      if (mounted) {
+        setState(() {
+          _messages.clear();
+          _streamError = null;
+          _loadError = null;
+        });
+      }
     } catch (e) {
           debugPrint(e.toString());
       if (mounted) {
@@ -270,7 +349,13 @@ class _AiChatScreenState extends State<AiChatScreen> {
 
 
         Expanded(
-          child: _messages.isEmpty
+          child: _loadError != null && _messages.isEmpty
+              ? AppErrorState(
+                  title: 'Could not load chat',
+                  message: 'Check your connection and try again.',
+                  onRetry: _loadHistory,
+                )
+              : _messages.isEmpty
               ? Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 480),
@@ -425,6 +510,38 @@ class _AiChatScreenState extends State<AiChatScreen> {
         ),
 
 
+        if (_streamError != null)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            padding: AppSpacing.h12v8,
+            decoration: BoxDecoration(
+              color: AppColors.card,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _streamError!,
+                    style: TextStyle(fontSize: 14, color: AppColors.text),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                AppButton(
+                  label: 'Retry',
+                  onPressed: () {
+                    if (_promptController.text.trim().isEmpty &&
+                        _lastPrompt.isNotEmpty) {
+                      _promptController.text = _lastPrompt;
+                    }
+                    _sendPrompt();
+                  },
+                ),
+              ],
+            ),
+          ),
         Container(
           margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -463,15 +580,11 @@ class _AiChatScreenState extends State<AiChatScreen> {
                   backgroundColor: AppColors.gold,
                   foregroundColor: AppColors.canvas,
                 ),
+                tooltip: _isGenerating ? 'Stop' : 'Send',
                 icon: _isGenerating
-                    ? SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: AppColors.canvas),
-                      )
+                    ? const Icon(Icons.stop, size: 20)
                     : const Icon(Icons.arrow_upward, size: 20),
-                onPressed: _sendPrompt,
+                onPressed: _isGenerating ? _cancelStream : _sendPrompt,
               ),
             ],
           ),

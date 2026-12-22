@@ -1,3 +1,4 @@
+import '../../core/utils/formatters.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -7,6 +8,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/app_overlay.dart';
 import 'messages_controller.dart';
 import 'messages_models.dart';
 
@@ -211,7 +213,16 @@ class MessagesDetailsPane extends StatelessWidget {
                                 await controller.setMemberRole(
                                     member.id, 'member');
                               } else if (action == 'remove') {
-                                await controller.removeMember(member.id);
+                                final bool ok = await showDestructiveConfirm(
+                                  context,
+                                  title: 'Remove member?',
+                                  message:
+                                      '${member.displayName} will be removed from this group.',
+                                  confirmLabel: 'Remove',
+                                );
+                                if (ok) {
+                                  await controller.removeMember(member.id);
+                                }
                               }
                             },
                             itemBuilder: (_) => <PopupMenuEntry<String>>[
@@ -448,26 +459,14 @@ class MessagesDetailsPane extends StatelessWidget {
                     icon: Icons.logout,
                     variant: AppButtonVariant.danger,
                     onPressed: () async {
-                      final bool? confirmed = await showDialog<bool>(
-                        context: context,
-                        builder: (BuildContext ctx) => AlertDialog(
-                          title: const Text('Leave group?'),
-                          content: const Text(
+                      final bool confirmed = await showDestructiveConfirm(
+                        context,
+                        title: 'Leave group?',
+                        message:
                             'You will stop receiving messages from this group.',
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(ctx, false),
-                              child: const Text('Cancel'),
-                            ),
-                            TextButton(
-                              onPressed: () => Navigator.pop(ctx, true),
-                              child: const Text('Leave'),
-                            ),
-                          ],
-                        ),
+                        confirmLabel: 'Leave',
                       );
-                      if (confirmed == true) {
+                      if (confirmed) {
                         await controller.leaveGroup();
                         onClose();
                       }
@@ -554,7 +553,7 @@ class _SectionHeader extends StatelessWidget {
     return Row(
       children: [
         Text(
-          title.toUpperCase(),
+          Formatters.sentence(title),
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w700,

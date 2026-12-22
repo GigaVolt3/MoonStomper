@@ -107,18 +107,15 @@ MessageMedia extractMessageMedia(ChatMessageModel msg) {
 
   final List<String> mediaUrls = cleanAndDeduplicateMediaUrls(rawFound);
 
+  // Keep the sender's words intact: only drop the exact media URLs that
+  // are shown as attachments below. Links and '?' in the text stay.
   String textToShow = msg.content;
   final List<String> urlsToStrip = <String>[...rawFound]
     ..sort((a, b) => b.length.compareTo(a.length));
   for (final String u in urlsToStrip) {
     textToShow = textToShow.replaceAll(u, '');
   }
-  textToShow = textToShow.replaceAll(RegExp(r'''https?://[^\s<>"']+'''), '');
-  textToShow = textToShow.replaceAll(
-      RegExp(r'\?(?:ex=[0-9a-fA-F]+|[a-zA-Z0-9_=&-]+)+'), '');
-  textToShow = textToShow
-      .replaceAll(RegExp(r'^[<>&?]+|[<>&?]+$'), '')
-      .trim();
+  textToShow = textToShow.trim();
 
   return MessageMedia(mediaUrls: mediaUrls, text: textToShow);
 }

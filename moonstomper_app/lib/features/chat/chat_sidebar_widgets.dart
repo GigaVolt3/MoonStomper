@@ -328,7 +328,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                         ),
                       ),
                       if (textChannels.isNotEmpty) ...[
-                        _buildCategoryHeader('TEXT CHANNELS'),
+                        _buildCategoryHeader('Text channels'),
                         ...textChannels
                             .map((ch) => _buildChannelTile(ch, channel)),
                         const SizedBox(height: 8),
@@ -337,7 +337,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                         Row(
                           children: <Widget>[
                             Expanded(
-                              child: _buildCategoryHeader('VOICE CHANNELS'),
+                              child: _buildCategoryHeader('Voice channels'),
                             ),
                             IconButton(
                               icon: Icon(Icons.info_outline,
@@ -495,7 +495,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                       tooltip: isMicMuted ? 'Unmute' : 'Mute',
                       padding: EdgeInsets.zero,
                       constraints:
-                          const BoxConstraints(minWidth: 28, minHeight: 28),
+                          const BoxConstraints(minWidth: 48, minHeight: 48),
                       onPressed: onToggleMic,
                     ),
 
@@ -509,7 +509,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                       tooltip: isDeafened ? 'Undeafen' : 'Deafen',
                       padding: EdgeInsets.zero,
                       constraints:
-                          const BoxConstraints(minWidth: 28, minHeight: 28),
+                          const BoxConstraints(minWidth: 48, minHeight: 48),
                       onPressed: onToggleDeafen,
                     ),
 
@@ -949,11 +949,11 @@ class ChatCompactChrome extends StatelessWidget {
                     padding: EdgeInsets.zero,
                     children: [
                       if (textChannels.isNotEmpty) ...[
-                        _compactCategoryHeader('TEXT CHANNELS'),
+                        _compactCategoryHeader('Text channels'),
                         ...textChannels.map(_compactChannelTile),
                       ],
                       if (voiceChannels.isNotEmpty) ...[
-                        _compactCategoryHeader('VOICE CHANNELS'),
+                        _compactCategoryHeader('Voice channels'),
                         ...voiceChannels.map(_compactChannelTile),
                       ],
                       if (guild?.channels.isEmpty ?? true)

@@ -17,6 +17,7 @@ import '../../core/theme/app_typography.dart';
 import '../../core/utils/responsive.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/app_overlay.dart';
 import '../../widgets/skeleton_loader.dart';
 import 'messages_controller.dart';
 import 'messages_details_pane.dart';
@@ -64,6 +65,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
   bool _isVoiceBusy = false;
   String? _voiceBusyConvId;
   List<DirectMessageItem> _searchResults = <DirectMessageItem>[];
+  bool _searchComplete = false;
   String? _highlightedId;
   Timer? _searchTimer;
 
@@ -220,14 +222,28 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
   Future<void> _sendMessage() async {
     final String text = _composerController.text;
+    if (text.trim().isEmpty && _ctrl.pendingAttachments.isEmpty) return;
+    final String? chatId = _ctrl.activeId;
     _composerController.clear();
     final bool ok = await _ctrl.sendOrEditMessage(text);
     if (ok) {
       if (_pendingBelow != 0) setState(() => _pendingBelow = 0);
       _scrollToBottom();
-    } else if (mounted && _ctrl.error != null) {
+    } else if (mounted) {
+      // Restore the typed text (attachments are restored by the
+      // controller) unless the user already typed something new.
+      if (_ctrl.activeId == chatId &&
+          _composerController.text.isEmpty &&
+          text.isNotEmpty) {
+        _ctrl.discardFailed(text);
+        _composerController.text = text;
+        _composerController.selection =
+            TextSelection.collapsed(offset: text.length);
+      }
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_ctrl.error!)),
+        SnackBar(
+          content: Text(_ctrl.error ?? 'Message not sent. Try again.'),
+        ),
       );
     }
   }
@@ -389,7 +405,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'MOONSTOMPER',
+                        'MoonStomper',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
@@ -515,7 +531,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         child: Padding(
                           padding: AppSpacing.all20,
                           child: Text(
-                            'No conversations yet.\nTap + above to start a DM or Group.',
+                            _ctrl.searchQuery.trim().isNotEmpty
+                                ? 'No results found.'
+                                : 'No conversations yet.\nTap + above to start a DM or Group.',
                             textAlign: TextAlign.center,
                             style: TextStyle(fontSize: 14, color: muted),
                           ),
@@ -844,6 +862,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         _showChatSearch = false;
                         _msgSearchController.clear();
                         _searchResults = <DirectMessageItem>[];
+                        _searchComplete = false;
                       }),
                       icon: const Icon(Icons.close, size: 18),
                       tooltip: 'Close search',
@@ -853,17 +872,34 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   onChanged: (String val) {
                     _searchTimer?.cancel();
                     if (val.trim().isEmpty) {
-                      setState(() => _searchResults = <DirectMessageItem>[]);
+                      setState(() {
+                        _searchResults = <DirectMessageItem>[];
+                        _searchComplete = false;
+                      });
                       return;
                     }
+                    setState(() => _searchComplete = false);
                     _searchTimer =
                         Timer(const Duration(milliseconds: 280), () async {
                       final List<DirectMessageItem> hits =
                           await _ctrl.searchInChat(val);
-                      if (mounted) setState(() => _searchResults = hits);
+                      if (mounted) {
+                        setState(() {
+                          _searchResults = hits;
+                          _searchComplete = true;
+                        });
+                      }
                     });
                   },
                 ),
+                if (_searchComplete && _searchResults.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      'No results found.',
+                      style: TextStyle(fontSize: 14, color: muted),
+                    ),
+                  ),
                 if (_searchResults.isNotEmpty)
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 160),
@@ -1265,24 +1301,42 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     ],
                     if (mine) ...[
                       const SizedBox(height: 4),
-                      Text(
-                        msg.failed
-                            ? 'Failed to send'
-                            : msg.pending
-                                ? 'Sending...'
-                                : msg.seenBy.isNotEmpty
-                                    ? '✓✓ Seen'
-                                    : msg.deliveredTo.isNotEmpty
-                                        ? '✓✓ Delivered'
-                                        : '✓ Sent',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: msg.seenBy.isNotEmpty
-                              ? AppColors.jade
-                              : msg.failed
-                                  ? AppColors.crimson
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (!msg.failed && !msg.pending) ...[
+                            Icon(
+                              msg.seenBy.isNotEmpty ||
+                                      msg.deliveredTo.isNotEmpty
+                                  ? Icons.done_all
+                                  : Icons.done,
+                              size: 16,
+                              color: msg.seenBy.isNotEmpty
+                                  ? AppColors.jade
                                   : muted,
-                        ),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Text(
+                            msg.failed
+                                ? 'Failed to send'
+                                : msg.pending
+                                    ? 'Sending...'
+                                    : msg.seenBy.isNotEmpty
+                                        ? 'Seen'
+                                        : msg.deliveredTo.isNotEmpty
+                                            ? 'Delivered'
+                                            : 'Sent',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: msg.seenBy.isNotEmpty
+                                  ? AppColors.jade
+                                  : msg.failed
+                                      ? AppColors.crimson
+                                      : muted,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ],
@@ -1503,7 +1557,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
               alignment: Alignment.topRight,
               child: IconButton(
                 onPressed: () => Navigator.pop(ctx),
-                icon: const Icon(Icons.close, color: Colors.white),
+                icon: Icon(Icons.close, color: AppColors.text),
                 tooltip: 'Close',
               ),
             ),
@@ -1588,9 +1642,15 @@ class _MessagesScreenState extends State<MessagesScreen> {
             ListTile(
               leading: const Icon(Icons.delete_outline),
               title: const Text('Delete for me'),
-              onTap: () {
+              onTap: () async {
                 Navigator.pop(ctx);
-                _ctrl.deleteMessage(msg.id, 'me');
+                final bool ok = await showDestructiveConfirm(
+                  context,
+                  title: 'Delete message?',
+                  message: 'This message will be removed for you only.',
+                  confirmLabel: 'Delete',
+                );
+                if (ok) await _ctrl.deleteMessage(msg.id, 'me');
               },
             ),
             if (msg.mine)
@@ -1601,9 +1661,16 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   'Delete for everyone',
                   style: TextStyle(color: AppColors.crimson),
                 ),
-                onTap: () {
+                onTap: () async {
                   Navigator.pop(ctx);
-                  _ctrl.deleteMessage(msg.id, 'everyone');
+                  final bool ok = await showDestructiveConfirm(
+                    context,
+                    title: 'Delete message?',
+                    message:
+                        'This message will be deleted for everyone.',
+                    confirmLabel: 'Delete',
+                  );
+                  if (ok) await _ctrl.deleteMessage(msg.id, 'everyone');
                 },
               ),
           ],
@@ -2001,7 +2068,6 @@ class _MessagesScreenState extends State<MessagesScreen> {
   Widget _buildPrivateVoiceBar(
       Color surface, Color border, ConversationItem conv) {
     final VoiceCallService voice = VoiceCallService.instance;
-    final bool isDark = Theme.of(context).brightness == Brightness.dark;
     BoxDecoration barDecoration() => BoxDecoration(
           color: AppColors.jadeGlow,
           border: Border(bottom: BorderSide(color: border)),
@@ -2106,9 +2172,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
               if (mounted) setState(() {});
             },
             icon: Icon(deafened ? Icons.headset_off : Icons.headset, size: 20),
-            color: deafened
-                ? AppColors.crimson
-                : (isDark ? Colors.white : AppColors.textPrimaryLight),
+            color: deafened ? AppColors.crimson : AppColors.text,
             constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             tooltip: deafened ? 'Undeafen' : 'Deafen',
           ),

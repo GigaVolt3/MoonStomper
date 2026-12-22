@@ -448,6 +448,10 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _showServerMenu(BuildContext context, GuildModel? guild) {
     if (guild == null) return;
+    final bool isOwner = _auth.user?.isOwner == true;
+    final bool isAdmin = _auth.user?.isAdmin == true;
+    final String? adminRoute =
+        isOwner ? '/me/owner' : (isAdmin ? '/me/guild-admin' : null);
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: AppColors.surface,
@@ -461,17 +465,18 @@ class _ChatScreenState extends State<ChatScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ListTile(
-                  leading: Icon(Icons.admin_panel_settings,
-                      color: AppColors.gold),
-                  title: const Text('Server Administration'),
-                  subtitle: const Text(
-                      'Manage joining policy, membership requests, and modules'),
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    context.go('/admin');
-                  },
-                ),
+                if (adminRoute != null)
+                  ListTile(
+                    leading: Icon(Icons.admin_panel_settings,
+                        color: AppColors.gold),
+                    title: const Text('Server Administration'),
+                    subtitle: const Text(
+                        'Manage joining policy, membership requests, and modules'),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      context.go(adminRoute);
+                    },
+                  ),
                 ListTile(
                   leading: Icon(Icons.notifications_active,
                       color: AppColors.azure),
@@ -692,19 +697,32 @@ class _ChatScreenState extends State<ChatScreen> {
         _pendingSendClientId = null;
         _pendingSendText = null;
       }
-      if (mounted && ambiguous) {
+      bool restored = false;
+      if (mounted) {
+        // Put the typed text back unless the user already typed anew.
         if (_msgController.text.isEmpty) {
           _msgController.text = text;
           _msgController.selection =
               TextSelection.collapsed(offset: text.length);
+          restored = true;
         }
-        setState(() => _replyingTo = replyTarget);
+        if (restored && _replyingTo == null) {
+          setState(() => _replyingTo = replyTarget);
+        }
       }
-      if (mounted) _showSendFailure(e, restored: ambiguous);
+      if (mounted) _showSendFailure(e, restored: restored);
     } catch (e) {
       _pendingSendClientId = null;
       _pendingSendText = null;
-      if (mounted) _showSendFailure(e, restored: false);
+      bool restored = false;
+      if (mounted && _msgController.text.isEmpty) {
+        _msgController.text = text;
+        _msgController.selection =
+            TextSelection.collapsed(offset: text.length);
+        restored = true;
+        if (_replyingTo == null) setState(() => _replyingTo = replyTarget);
+      }
+      if (mounted) _showSendFailure(e, restored: restored);
     } finally {
       if (mounted) setState(() => _isSending = false);
     }
@@ -715,7 +733,7 @@ class _ChatScreenState extends State<ChatScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(restored
-            ? 'Message not sent. It is back in the composer; sending it again will not duplicate it.'
+            ? 'Message not sent. It is back in the composer.'
             : 'Message not sent. Check your connection and try again.'),
         backgroundColor: AppColors.error,
       ),
@@ -1442,7 +1460,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Widget _buildSegmentBar(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
         color: AppColors.surface,
         border: Border(
@@ -1452,6 +1470,8 @@ class _ChatScreenState extends State<ChatScreen> {
       child: Row(
         children: [
           Expanded(
+            // AppSegmented scales labels down (FittedBox) so the three
+            // tabs fit a 360 px phone even at 1.6x text size.
             child: AppSegmented<ChatSegment>(
               options: ChatSegment.values,
               selected: _segment,

@@ -11,6 +11,14 @@ import '../../models/guild_model.dart';
 import '../../widgets/app_badge.dart';
 import '../../core/theme/app_typography.dart';
 
+/// Label for a device with no name. Short ids must not throw.
+String voiceDeviceFallbackLabel(String prefix, String deviceId) {
+  final String id = deviceId.trim();
+  if (id.isEmpty) return prefix;
+  final String short = id.length <= 6 ? id : id.substring(0, 6);
+  return '$prefix $short';
+}
+
 class ChatVoiceStage extends StatelessWidget {
   const ChatVoiceStage({
     super.key,
@@ -356,10 +364,10 @@ class ChatVoiceStage extends StatelessWidget {
                                             ),
                                             AppBadge(
                                               label: isBotInThis
-                                                  ? 'BRIDGED HERE'
+                                                  ? 'Bridged here'
                                                   : (isBotInOther
-                                                      ? 'IN OTHER VC'
-                                                      : 'STANDBY'),
+                                                      ? 'In other VC'
+                                                      : 'Standby'),
                                               variant: isBotInThis
                                                   ? AppBadgeVariant.gold
                                                   : (isBotInOther
@@ -779,7 +787,8 @@ Future<void> showVoiceAudioSettingsDialog(BuildContext context) async {
                               value: d.deviceId,
                               child: Text(
                                   d.label.isEmpty
-                                      ? 'Microphone ${d.deviceId.substring(0, 6)}'
+                                      ? voiceDeviceFallbackLabel(
+                                          'Microphone', d.deviceId)
                                       : d.label,
                                   overflow: TextOverflow.ellipsis)))
                           .toList(),
@@ -799,7 +808,8 @@ Future<void> showVoiceAudioSettingsDialog(BuildContext context) async {
                               value: d.deviceId,
                               child: Text(
                                   d.label.isEmpty
-                                      ? 'Speaker ${d.deviceId.substring(0, 6)}'
+                                      ? voiceDeviceFallbackLabel(
+                                          'Speaker', d.deviceId)
                                       : d.label,
                                   overflow: TextOverflow.ellipsis)))
                           .toList(),

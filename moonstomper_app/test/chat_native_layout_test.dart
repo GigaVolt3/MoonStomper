@@ -60,8 +60,8 @@ void main() {
 
     expect(find.text('# general'), findsOneWidget);
     expect(find.text('Discord mirror'), findsOneWidget);
-    expect(find.text('TEXT CHANNELS'), findsOneWidget);
-    expect(find.text('VOICE CHANNELS'), findsOneWidget);
+    expect(find.text('Text channels'), findsOneWidget);
+    expect(find.text('Voice channels'), findsOneWidget);
 
     // Search lives in the header and toggles an inline field.
     expect(find.text('Search messages'), findsNothing);
