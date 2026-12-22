@@ -1,6 +1,52 @@
 import { memoryGet, memoryAll, memoryRun, memoryBatch, invalidateTursoCache } from '../database/turso.js';
 import { db as memoryDb } from '../database/memoryDb.js';
 import { createHash } from 'node:crypto';
+import { LRUCache } from 'lru-cache';
+
+// Last synthesis per page and the content it was made from. Indexing a page
+// recreates its entries, so an unchanged page gets the same result back without
+// another Groq call.
+const _synthByPage = new LRUCache({ max: 500, ttl: 6 * 60 * 60 * 1000 });
+const _synthTimerByPage = new LRUCache({ max: 500, ttl: 60 * 1000 });
+
+function synthesisHash(page) {
+  return createHash('sha256')
+    .update(`${page?.title || ''}\n${page?.summary || ''}\n${page?.content || ''}`)
+    .digest('hex');
+}
+
+const likeContains = (text) => `%${String(text).replace(/[\\%_]/g, '\\$&')}%`;
+
+function escapeRegex(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// True when `needle` appears in `haystack` at a word boundary (or equals it),
+// so short queries like "a" or "ss" cannot substring-match every entry.
+function wordBoundaryIncludes(haystack, needle) {
+  const h = String(haystack || '').toLowerCase();
+  const n = String(needle || '').toLowerCase().trim();
+  if (!n) return false;
+  if (h === n) return true;
+  return new RegExp(`(^|[^a-z0-9])${escapeRegex(n)}([^a-z0-9]|$)`).test(h);
+}
+
+function canonicalMatches(nameLower, qLower) {
+  if (!qLower || !nameLower) return false;
+  if (nameLower === qLower) return true;
+  if (qLower.length >= 3 && wordBoundaryIncludes(nameLower, qLower)) return true;
+  if (nameLower.length >= 3 && qLower.includes(nameLower)) return true;
+  return false;
+}
+
+function aliasMatches(alias, qLower) {
+  const a = String(alias || '').toLowerCase();
+  if (!a || !qLower) return false;
+  if (a === qLower) return true;
+  if (a.length >= 3 && wordBoundaryIncludes(qLower, a)) return true;
+  if (qLower.length >= 3 && wordBoundaryIncludes(a, qLower)) return true;
+  return false;
+}
 
 // The whole label counts: "Strategic Sword" and "Strategic Spear" are two tabs.
 function tabKey(label) {
@@ -271,7 +317,7 @@ Output JSON ONLY:`;
 
     const { content } = await callGroqAPIWithChain([
       { role: 'user', content: prompt }
-    ], ['openai/gpt-oss-20b'], 500, 'general', null, null);
+    ], ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'], 500, 'general', null, null);
 
     const jsonMatch = content?.match(/\{[\s\S]*\}/);
     if (jsonMatch) {
@@ -290,7 +336,7 @@ Output JSON ONLY:`;
 export async function indexSingleWikiPage(pageId) {
   if (!pageId) return;
   try {
-    const page = await memoryGet('SELECT id, slug, title, category, content, content_blocks, tags, summary, game_version, status FROM guide_pages WHERE id = ?', [pageId]);
+    const page = await memoryGet('SELECT id, slug, title, category, content, content_blocks, tags, summary, game_version, status, updated_at FROM guide_pages WHERE id = ?', [pageId]);
     if (!page) {
       await unindexWikiPage(pageId);
       return;
@@ -405,31 +451,50 @@ export async function indexSingleWikiPage(pageId) {
     console.log(`🧠 [KnowledgeEngine] Live-indexed page "${page.title}" (${entities.length} entities)`);
 
 
-    (async () => {
-      try {
-        const synth = await synthesizeWikiPageWithGroq(page);
-        if (synth) {
-          const updatedAttrs = {
-            summary: synth.summary || page.summary || '',
-            advantages: synth.advantages || '',
-            disadvantages: synth.disadvantages || '',
-            recommendations: synth.recommendations || '',
-            slug: page.slug
-          };
-          const extraAliases = Array.isArray(synth.aliases) ? synth.aliases.map(a => a.toLowerCase()) : [];
-          const mergedAliases = [...new Set([...rootAliases, ...extraAliases])];
+    // Debounced and hash-gated: rapid saves of the same page collapse into
+    // one synthesis, and unchanged content is not re-synthesized.
+    const prevTimer = _synthTimerByPage.get(page.id);
+    if (prevTimer) clearTimeout(prevTimer);
+    const timer = setTimeout(() => {
+      _synthTimerByPage.delete(page.id);
+      (async () => {
+        try {
+          const hash = synthesisHash(page);
+          const known = _synthByPage.get(page.id);
+          const synth = known?.hash === hash ? known.synth : await synthesizeWikiPageWithGroq(page);
+          if (synth) {
+            _synthByPage.set(page.id, { hash, synth });
+            // Skip if the page changed (or was unpublished) while Groq ran,
+            // so stale synthesis cannot overwrite a newer edit.
+            const fresh = await memoryGet('SELECT status, updated_at FROM guide_pages WHERE id = ?', [page.id]).catch(() => null);
+            if (!fresh || fresh.status !== 'published' || fresh.updated_at !== page.updated_at) return;
+            const updatedAttrs = {
+              summary: synth.summary || page.summary || '',
+              advantages: synth.advantages || '',
+              disadvantages: synth.disadvantages || '',
+              recommendations: synth.recommendations || '',
+              slug: page.slug
+            };
+            const extraAliases = Array.isArray(synth.aliases)
+              ? synth.aliases.filter(a => typeof a === 'string').map(a => a.toLowerCase())
+              : [];
+            const mergedAliases = [...new Set([...rootAliases, ...extraAliases])];
 
-          await memoryRun(`
-            UPDATE wiki_knowledge_entities
-            SET attributes_json = ?, aliases_json = ?, updated_at = ?
-            WHERE id = ?
-          `, [JSON.stringify(updatedAttrs), JSON.stringify(mergedAliases), Date.now(), `entity_page_${page.id}`]);
-          console.log(`🤖 [Groq Auto-Knowledge] Synthesized knowledge blocks for "${page.title}"`);
+            // Only write over the entity row this indexing pass created.
+            await memoryRun(`
+              UPDATE wiki_knowledge_entities
+              SET attributes_json = ?, aliases_json = ?, updated_at = ?
+              WHERE id = ? AND updated_at = ?
+            `, [JSON.stringify(updatedAttrs), JSON.stringify(mergedAliases), Date.now(), `entity_page_${page.id}`, now]);
+            console.log(`🤖 [Groq Auto-Knowledge] Synthesized knowledge blocks for "${page.title}"`);
+          }
+        } catch (err) {
+          console.warn(`[Groq Auto-Knowledge] Background synthesis skipped:`, err.message);
         }
-      } catch (err) {
-        console.warn(`[Groq Auto-Knowledge] Background synthesis skipped:`, err.message);
-      }
-    })();
+      })();
+    }, 2000);
+    timer.unref?.();
+    _synthTimerByPage.set(page.id, timer);
   } catch (err) {
     console.error(`❌ [KnowledgeEngine] Live indexing failed for page ${pageId}:`, err.message);
   }
@@ -574,8 +639,8 @@ export async function searchKnowledge(query, limit = 4) {
   try {
 
     for (const core of WUXIA_CORE_KNOWLEDGE_BLOCKS) {
-      const canonicalHit = core.canonical_name.toLowerCase().includes(qLower) || qLower.includes(core.canonical_name.toLowerCase());
-      const aliasHit = core.aliases.some(a => qLower.includes(a) || a.includes(qLower));
+      const canonicalHit = canonicalMatches(core.canonical_name.toLowerCase(), qLower);
+      const aliasHit = core.aliases.some(a => aliasMatches(a, qLower));
 
       if (canonicalHit || aliasHit) {
         matchedEntities.push({
@@ -601,18 +666,29 @@ export async function searchKnowledge(query, limit = 4) {
 
 
     try {
+      // Narrow in SQL first instead of loading every entity on each query: the
+      // name contains the query, or the question contains the name or an alias.
+      const likeQ = likeContains(qLower);
       const allEntities = await memoryAll(`
         SELECT e.*
         FROM wiki_knowledge_entities e
         LEFT JOIN guide_pages p ON e.page_id = p.id
         WHERE (p.status = 'published' OR e.page_id IS NULL)
-      `);
+          AND (
+            e.canonical_name LIKE ? ESCAPE '\\' OR e.aliases_json LIKE ? ESCAPE '\\'
+            OR instr(?, lower(e.canonical_name)) > 0
+            OR (json_valid(e.aliases_json) AND EXISTS (
+              SELECT 1 FROM json_each(e.aliases_json) a WHERE length(a.value) > 1 AND instr(?, lower(a.value)) > 0
+            ))
+          )
+        LIMIT 50
+      `, [likeQ, likeQ, qLower, qLower]);
       for (const ent of allEntities) {
         let aliases = [];
         try { aliases = JSON.parse(ent.aliases_json || '[]'); } catch {}
 
-        const canonicalHit = ent.canonical_name.toLowerCase().includes(qLower) || qLower.includes(ent.canonical_name.toLowerCase());
-        const aliasHit = aliases.some(a => qLower.includes(a) || a.includes(qLower));
+        const canonicalHit = canonicalMatches(ent.canonical_name.toLowerCase(), qLower);
+        const aliasHit = aliases.some(a => aliasMatches(a, qLower));
 
         if (canonicalHit || aliasHit) {
           const alreadyIn = matchedEntities.some(m => m.entity.canonical_name === ent.canonical_name);
@@ -631,13 +707,14 @@ export async function searchKnowledge(query, limit = 4) {
 
 
     try {
+      const pageLike = likeContains(query);
       const pageHits = await memoryAll(`
         SELECT id, slug, title, category, content, content_blocks, summary, tags
         FROM guide_pages
         WHERE status = 'published'
-          AND (title LIKE ? OR summary LIKE ? OR tags LIKE ? OR content LIKE ?)
+          AND (title LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR tags LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')
         LIMIT 10
-      `, [`%${query}%`, `%${query}%`, `%${query}%`, `%${query}%`]);
+      `, [pageLike, pageLike, pageLike, pageLike]);
 
       for (const page of pageHits) {
         const alreadyIn = matchedEntities.some(m => m.entity.page_id === page.id || m.entity.canonical_name === page.title);
@@ -690,7 +767,7 @@ export async function searchKnowledge(query, limit = 4) {
 
 
 
-const likeContains = (text) => `%${String(text).replace(/[\\%_]/g, '\\$&')}%`;
+// (likeContains is defined near the top of this file.)
 
 export async function processKnowledgeDiscovery({ facts, sourceMeta }) {
   if (!facts || !Array.isArray(facts) || facts.length === 0) return { actions: [] };
@@ -840,7 +917,18 @@ export async function approveProposal(proposalId, reviewer) {
 
   // A proposal is a single value without a place in the page, so it cannot be
   // written into the text automatically. The page is flagged for an editor
-  // instead of getting a new version with the same content.
+  // instead of getting a new version with the same content, and the approved
+  // value is kept in page metadata so an editor can see what was approved.
+  let metadata = {};
+  try { metadata = page.metadata ? JSON.parse(page.metadata) : {}; } catch { metadata = page.metadata ? { legacyMetadata: page.metadata } : {}; }
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) metadata = { legacyMetadata: metadata };
+  metadata.approvedProposal = {
+    proposalId,
+    field: proposal.field_target,
+    value: proposal.proposed_value,
+    approvedBy: reviewer.username || 'Moderator',
+    approvedAt: now
+  };
   try {
     await memoryBatch([
       {
@@ -848,7 +936,7 @@ export async function approveProposal(proposalId, reviewer) {
         args: [reviewer.username || 'Moderator', now, proposalId],
         mustChange: true
       },
-      { sql: 'UPDATE guide_pages SET needs_update = 1 WHERE id = ?', args: [page.id] }
+      { sql: 'UPDATE guide_pages SET needs_update = 1, metadata = ? WHERE id = ?', args: [JSON.stringify(metadata), page.id] }
     ]);
   } catch (err) {
     if (err.code === 'NOTHING_CHANGED') throw new Error('Proposal was already reviewed');

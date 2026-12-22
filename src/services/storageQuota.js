@@ -22,6 +22,22 @@ class StorageQuotaManager {
     this.initialized = true;
   }
 
+  // One-time startup hydration from the DB. Later calls are ignored so a
+  // stale SUM cannot overwrite bytes committed/reclaimed since startup.
+  // Explicit reconciliation still uses setUsedBytes.
+  hydrateUsedBytes(bytes) {
+    if (this.initialized) return false;
+    this.setUsedBytes(bytes);
+    return true;
+  }
+
+  // Test/maintenance helper: forget hydration state.
+  reset() {
+    this.usedBytes = 0;
+    this.reservedBytes = 0;
+    this.initialized = false;
+  }
+
   getQuotaStatus() {
     const totalCommitted = this.usedBytes;
     const effectiveUsed = totalCommitted + this.reservedBytes;

@@ -335,7 +335,7 @@ export async function findWikiRecommendations(query, options = {}) {
     const g = (p.tags || '').toLowerCase();
     const s = (p.summary || '').toLowerCase();
     let score = 0;
-    if (t.includes(rawQuery) || rawQuery.includes(t)) score += 60;
+    if (t && rawQuery && (t.includes(rawQuery) || rawQuery.includes(t))) score += 60;
     for (const tok of queryTokens) {
       if (t.includes(tok)) score += 20;
       if (g.includes(tok)) score += 15;
@@ -348,12 +348,12 @@ export async function findWikiRecommendations(query, options = {}) {
   const shortlistIds = ranked.slice(0, SHORTLIST_PAGES).map((r) => r.page.id);
   if (shortlistIds.length > 0) {
     try {
-      const quoted = shortlistIds.map((id) => `'${String(id).replace(/'/g, "''")}'`).join(',');
+      const placeholders = shortlistIds.map(() => '?').join(',');
       pages = await memoryAll(`
         SELECT id, slug, title, category, content, content_blocks, tags, summary, patch_version
         FROM guide_pages
-        WHERE id IN (${quoted})
-      `);
+        WHERE id IN (${placeholders}) AND status = 'published'
+      `, shortlistIds);
     } catch (err) {
       console.warn('[WikiRecommender] Body fetch error:', err.message);
     }
@@ -381,7 +381,7 @@ export async function findWikiRecommendations(query, options = {}) {
       const secTextLower = (section.text || '').toLowerCase();
 
 
-      if (secTitleLower.includes(rawQuery) || rawQuery.includes(secTitleLower)) {
+      if (secTitleLower && rawQuery && (secTitleLower.includes(rawQuery) || rawQuery.includes(secTitleLower))) {
         score += 80;
       }
 
@@ -468,6 +468,29 @@ export async function findWikiRecommendations(query, options = {}) {
 
 
 
+// The model may mention bracketed numbers like [0] in reasoning before its
+// final answer, so take the last parseable integer array instead of the first.
+export function pickLastJsonArray(text) {
+  if (!text) return null;
+  const matches = [...String(text).matchAll(/\[[0-9,\s]*\]/g)];
+  for (let i = matches.length - 1; i >= 0; i--) {
+    try {
+      const parsed = JSON.parse(matches[i][0]);
+      if (Array.isArray(parsed)) return parsed;
+    } catch { /* keep looking */ }
+  }
+  return null;
+}
+
+// Strip a trailing reasoning scratchpad only when it is clearly labelled
+// scratchpad text after a non-empty answer, so legitimate answer text that
+// merely starts with e.g. "Check constraints" is kept.
+export function stripReasoningTail(text) {
+  if (!text) return text || '';
+  const match = text.match(/^([\s\S]*\S)\s*(?:\n\s*)(?:We need to answer|Let's craft|Draft structure|Check constraints)\s*[:—-][\s\S]*$/i);
+  return match ? match[1].trim() : text;
+}
+
 export async function verifyRecommendationsWithAI(query, candidates) {
   if (!candidates || candidates.length === 0) return [];
   if (candidates.length === 1 && candidates[0].score >= 120) {
@@ -498,9 +521,8 @@ Output JSON ONLY:`;
       null
     );
 
-    const jsonMatch = content?.match(/\[[0-9,\s]*\]/);
-    if (jsonMatch) {
-      const validIndices = JSON.parse(jsonMatch[0]);
+    const validIndices = pickLastJsonArray(content);
+    if (validIndices) {
       if (Array.isArray(validIndices)) {
 
 
@@ -531,7 +553,7 @@ export function findCoreKnowledgeRecommendations(rawQuery, queryTokens, limit = 
     const nameLower = core.canonical_name.toLowerCase();
     let score = 0;
 
-    if (nameLower.includes(rawQuery) || rawQuery.includes(nameLower)) score += 80;
+    if (nameLower && rawQuery && (nameLower.includes(rawQuery) || rawQuery.includes(nameLower))) score += 80;
     for (const t of queryTokens) {
       if (nameLower.includes(t)) score += 25;
       if (core.aliases.some(a => a.toLowerCase().includes(t))) score += 20;
@@ -718,7 +740,7 @@ export function formatBlockToMarkdown(block, queryTokens = []) {
 
 export function buildWikiGuideSynthesis(query, recommendations) {
   if (!recommendations || recommendations.length === 0) {
-    return `🔍 *No exact Wiki guide sections found for "${cleanExcerpt(query, 60)}". Try searching for a specific weapon (e.g. Nameless Sword, Panacea Fan), stat (e.g. Affinity, Momentum, Precision), or gear slot.*`;
+    return `🔍 *No exact Wiki guide sections found for "${escapeHtmlText(cleanExcerpt(query, 60))}". Try searching for a specific weapon (e.g. Nameless Sword, Panacea Fan), stat (e.g. Affinity, Momentum, Precision), or gear slot.*`;
   }
 
   const queryTokens = extractQueryTokens(query);
@@ -758,7 +780,7 @@ export function buildWikiGuideSynthesis(query, recommendations) {
 
   return `# ${primaryPageTitle} (${primaryCategory})
 
-**Inquiry:** "${query}" — *Cropped highlights extracted from matching Wiki records:*
+**Inquiry:** "${escapeHtmlText(String(query || '').slice(0, 120))}" — *Cropped highlights extracted from matching Wiki records:*
 
 ---
 
@@ -832,7 +854,7 @@ Strict Grounding Rules:
     }
 
 
-    text = text.replace(/(?:^|\n)(?:We need to answer|Let's craft|Draft structure|Check constraints)[\s\S]*$/i, '').trim();
+    text = stripReasoningTail(text).trim();
 
     if (text && text.length > 20) {
 
@@ -895,5 +917,12 @@ function escapeHtmlText(str) {
 
 function escapeHtmlAttr(str) {
   if (!str) return '';
-  return String(str).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
+
+export { escapeHtmlAttr, escapeHtmlText };

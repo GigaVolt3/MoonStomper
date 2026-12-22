@@ -203,3 +203,40 @@ describe('extractQueryTokens CJK', () => {
     expect(extractQueryTokens('剑')).toEqual(['剑']);
   });
 });
+
+describe('wikiRecommender audit fixes (SB-L5/SB-L6)', () => {
+  it('pickLastJsonArray ignores bracketed numbers in earlier reasoning', async () => {
+    const { pickLastJsonArray } = await import('./wikiRecommender.js');
+    expect(pickLastJsonArray('candidate [0] looks partial. Final: [1, 0]')).toEqual([1, 0]);
+    expect(pickLastJsonArray('no array here')).toBeNull();
+  });
+
+  it('stripReasoningTail keeps legitimate answer text starting with Check constraints', async () => {
+    const { stripReasoningTail } = await import('./wikiRecommender.js');
+    expect(stripReasoningTail('Check constraints before tuning your gear. Crit cap is 80%.'))
+      .toContain('Check constraints');
+    expect(stripReasoningTail('Real answer first.\n\nCheck constraints: no invented numbers.'))
+      .toBe('Real answer first.');
+  });
+
+  it('escapeHtmlAttr escapes < and > in card attributes', async () => {
+    const { formatRecommendationCards } = await import('./wikiRecommender.js');
+    const html = formatRecommendationCards([{
+      pageSlug: 'a"><script>alert(1)</script>', pageTitle: 'T', category: 'C',
+      sectionTitle: '<b>S</b>', sectionId: 'x<y>', blockId: 'b', snippet: 'snip'
+    }]);
+    expect(html).not.toContain('<script>');
+    expect(html).not.toContain('data-section-id="x<y>"');
+    expect(html).toContain('&lt;script&gt;');
+  });
+
+  it('buildWikiGuideSynthesis escapes the echoed query', async () => {
+    const { buildWikiGuideSynthesis } = await import('./wikiRecommender.js');
+    const guide = buildWikiGuideSynthesis('<img src=x onerror=alert(1)>', [{
+      pageId: 'p', pageSlug: 's', pageTitle: 'T', category: 'C', sectionTitle: 'Sec',
+      sectionId: 'sec', blockId: 'b', snippet: 'hello world snippet', score: 90
+    }]);
+    expect(guide).not.toContain('<img');
+    expect(guide).toContain('&lt;img');
+  });
+});

@@ -28,18 +28,38 @@ export function getMediaConfig(env = process.env) {
 
 
 
+let _schemaDeps = null;
+let _schemaPromise = null;
+
+export function resetMediaSchemaCache() {
+  _schemaDeps = null;
+  _schemaPromise = null;
+}
+
 export async function ensureMediaSchema(deps = _deps) {
   if (!deps || !deps.memoryRun) return;
-  for (const statement of MEDIA_ASSETS_SCHEMA_STATEMENTS) {
-    await deps.memoryRun(statement);
-  }
-
-
+  // Schema + quota hydration run once per deps object. Re-running the SUM
+  // on every request would clobber concurrent commit/reclaim updates.
+  if (_schemaDeps === deps && _schemaPromise) return _schemaPromise;
+  _schemaPromise = (async () => {
+    for (const statement of MEDIA_ASSETS_SCHEMA_STATEMENTS) {
+      await deps.memoryRun(statement);
+    }
+    try {
+      const row = await deps.memoryGet(`SELECT SUM(file_size) as total FROM media_assets WHERE status = 'active'`);
+      const totalBytes = Number(row?.total || 0);
+      storageQuota.hydrateUsedBytes(totalBytes);
+    } catch {}
+  })();
+  _schemaDeps = deps;
   try {
-    const row = await deps.memoryGet(`SELECT SUM(file_size) as total FROM media_assets WHERE status = 'active'`);
-    const totalBytes = Number(row?.total || 0);
-    storageQuota.setUsedBytes(totalBytes);
-  } catch {}
+    await _schemaPromise;
+  } catch (err) {
+    _schemaDeps = null;
+    _schemaPromise = null;
+    throw err;
+  }
+  return _schemaPromise;
 }
 
 
@@ -367,6 +387,34 @@ export async function uploadMediaAsset({
 
 
 
+// Redirects from GitHub asset downloads land on GitHub or Azure blob hosts.
+// Anything else is refused so a redirect cannot bounce the proxy (with its
+// token handling) to an arbitrary host.
+export function isAllowedUpstreamRedirect(urlStr) {
+  let parsed;
+  try { parsed = new URL(urlStr); } catch { return false; }
+  if (parsed.protocol !== 'https:') return false;
+  const host = parsed.hostname.toLowerCase();
+  return host === 'api.github.com'
+    || host === 'uploads.github.com'
+    || host === 'github.com'
+    || host.endsWith('.githubusercontent.com')
+    || host.endsWith('.blob.core.windows.net');
+}
+
+// Walk 1-based pages until a short page arrives. `fetchPage(page)` returns
+// an array; used so reconciliation can scan every asset page/release.
+export async function collectPaged(fetchPage, { maxPages = 100 } = {}) {
+  const all = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const items = await fetchPage(page);
+    if (!Array.isArray(items) || items.length === 0) break;
+    all.push(...items);
+    if (items.length < 100) break;
+  }
+  return all;
+}
+
 function streamUpstreamBinary(urlStr, headers, resClient, maxRedirects = 5) {
   return new Promise((resolve, reject) => {
     if (maxRedirects <= 0) return reject(new Error('Too many upstream redirects'));
@@ -387,9 +435,15 @@ function streamUpstreamBinary(urlStr, headers, resClient, maxRedirects = 5) {
         const nextUrl = res.headers.location;
         if (!nextUrl) return reject(new Error('Upstream redirect without location header'));
 
+        let resolvedNext;
+        try { resolvedNext = new URL(nextUrl, parsed); } catch { return reject(new Error('Upstream redirect has invalid location')); }
+        if (!isAllowedUpstreamRedirect(resolvedNext.href)) {
+          return reject(new Error('Upstream redirect target is not an allowed GitHub/Azure host'));
+        }
+
         const nextHeaders = { ...headers };
         delete nextHeaders.Authorization;
-        return streamUpstreamBinary(nextUrl, nextHeaders, resClient, maxRedirects - 1)
+        return streamUpstreamBinary(resolvedNext.href, nextHeaders, resClient, maxRedirects - 1)
           .then(resolve)
           .catch(reject);
       }
@@ -686,18 +740,45 @@ export async function getStorageOverview(deps = _deps) {
 export async function reconcileStorage(deps = _deps) {
   await ensureMediaSchema(deps);
   const config = getMediaConfig();
-  const release = await getActiveMediaRelease(config);
 
-  const res = await githubApiRequest({
-    path: `/repos/${config.owner}/${config.repo}/releases/${release.id}/assets?per_page=100`,
-    method: 'GET'
-  }, config.token);
-
-  if (res.statusCode !== 200) {
-    throw new Error(`Failed to fetch release assets for reconciliation: HTTP ${res.statusCode}`);
+  // Scan every media release and every asset page, not just the first 100
+  // assets of the latest release.
+  const allReleases = await collectPaged(async (page) => {
+    const res = await githubApiRequest({
+      path: `/repos/${config.owner}/${config.repo}/releases?per_page=100&page=${page}`,
+      method: 'GET'
+    }, config.token);
+    if (res.statusCode !== 200) {
+      throw new Error(`Failed to fetch releases for reconciliation: HTTP ${res.statusCode}`);
+    }
+    return res.json() || [];
+  });
+  const mediaReleases = allReleases.filter((r) => r.tag_name && r.tag_name.startsWith('media-v'));
+  if (mediaReleases.length === 0) {
+    const release = await getActiveMediaRelease(config);
+    mediaReleases.push(release);
   }
 
-  const githubAssets = res.json() || [];
+  const githubAssets = [];
+  const seenAssetIds = new Set();
+  for (const release of mediaReleases) {
+    const assets = await collectPaged(async (page) => {
+      const res = await githubApiRequest({
+        path: `/repos/${config.owner}/${config.repo}/releases/${release.id}/assets?per_page=100&page=${page}`,
+        method: 'GET'
+      }, config.token);
+      if (res.statusCode !== 200) {
+        throw new Error(`Failed to fetch release assets for reconciliation: HTTP ${res.statusCode}`);
+      }
+      return res.json() || [];
+    });
+    for (const asset of assets) {
+      if (!seenAssetIds.has(asset.id)) {
+        seenAssetIds.add(asset.id);
+        githubAssets.push(asset);
+      }
+    }
+  }
   const dbAssets = await deps.memoryAll("SELECT * FROM media_assets WHERE status = 'active'").catch(() => []);
   const dbAssetMap = new Map((dbAssets || []).map(a => [Number(a.asset_id), a]));
 
