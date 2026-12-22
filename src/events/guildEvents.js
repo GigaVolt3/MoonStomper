@@ -323,7 +323,35 @@ export function registerGuildEvents(client) {
 
     const leavingId = member.id;
     try {
-      removeUserFromRelationships(leavingId);
+      const guildsCache = member.client?.guilds?.cache || client?.guilds?.cache;
+      if (guildsCache) {
+        const sharedUserIds = new Set();
+        let membershipKnown = true;
+        for (const [gid, g] of guildsCache) {
+          if (gid === member.guild?.id) continue;
+          const memberCache = g.members?.cache;
+          if (!memberCache) {
+            membershipKnown = false;
+            continue;
+          }
+          const cacheComplete = g.memberCount == null || memberCache.size >= g.memberCount;
+          if (memberCache.has(leavingId)) {
+            for (const uid of memberCache.keys()) {
+              if (uid !== leavingId) sharedUserIds.add(uid);
+            }
+          }
+          if (!cacheComplete) {
+            membershipKnown = false;
+          }
+        }
+        removeUserFromRelationships(leavingId, {
+          leftGuildId: member.guild?.id || null,
+          sharedUserIds,
+          membershipKnown,
+        });
+      } else {
+        removeUserFromRelationships(leavingId, { leftGuildId: member.guild?.id || null });
+      }
     } catch (err) {
       console.error(`❌ Error cleaning up relationships for leaving member ${leavingId}:`, err);
     }

@@ -181,6 +181,19 @@ export const SCHEMA_MIGRATIONS = [
     up(handle) {
       execSchemaSql(handle, WWM_SCHEMA_SQL, 'wwm-catalogue');
     }
+  },
+  {
+    // Indexes for the 60s reward scheduler scans and promotion lookups.
+    version: 15,
+    name: 'reward_scheduler_indexes',
+    up(handle) {
+      execSchemaSql(handle, `
+        CREATE INDEX IF NOT EXISTS idx_ga_reports_status_created ON guild_activity_reports (status, created_at);
+        CREATE INDEX IF NOT EXISTS idx_reward_campaigns_status_closes ON reward_campaigns (status, closes_at);
+        CREATE INDEX IF NOT EXISTS idx_reward_claims_status_expires ON reward_claims (status, reserved_expires_at);
+        CREATE INDEX IF NOT EXISTS idx_reward_claims_item_status_claimed ON reward_claims (reward_item_id, status, claimed_at);
+      `, 'reward-scheduler-indexes');
+    }
   }
 ];
 

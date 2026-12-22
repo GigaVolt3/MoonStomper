@@ -106,7 +106,8 @@ export const NOTIFICATION_SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_join_requests_guild ON server_join_requests (guild_id, status)`,
   `CREATE INDEX IF NOT EXISTS idx_join_requests_user ON server_join_requests (user_id, status)`,
   // Discord OAuth tokens (guilds.join) so the bot can add an approved member
-  // directly. Encrypted at rest; intentionally NOT in githubDbSync lists.
+  // directly. Encrypted at rest and exported to the private backup repository
+  // on purpose so tokens survive ephemeral disk resets.
   `CREATE TABLE IF NOT EXISTS user_discord_tokens (
     user_id TEXT PRIMARY KEY,
     access_token_enc TEXT NOT NULL,

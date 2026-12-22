@@ -210,15 +210,18 @@ export function listGuildMemberships(guildId, { status = null } = {}) {
 // Weekly consensus snapshot helpers (consumed by rewards)
 // ---------------------------------------------------------------------------
 
-export function saveWeeklyConsensusRows(guildId, weekKey, rows, actorId = null) {
+export function saveWeeklyConsensusRows(guildId, weekKey, rows, actorId = null, { inTransaction = false } = {}) {
   const now = Date.now();
   let saved = 0;
-  db.transaction(() => {
+  const run = () => {
     for (const r of rows || []) {
       const userId = r.user_id || r.userId || null;
+      const ign = r.ign_registered || r.ign || null;
       const existing = userId
         ? db.prepare('SELECT id, consensus_status FROM guild_activity_weekly WHERE guild_id = ? AND week_key = ? AND user_id = ?').get(guildId, weekKey, userId)
-        : null;
+        : (ign
+            ? db.prepare('SELECT id, consensus_status FROM guild_activity_weekly WHERE guild_id = ? AND week_key = ? AND user_id IS NULL AND lower(trim(ign_registered)) = lower(trim(?))').get(guildId, weekKey, ign)
+            : null);
       if (existing && existing.consensus_status === 'locked') {
         throw fail('WEEK_LOCKED', `Weekly snapshot ${weekKey} is locked`);
       }
@@ -266,7 +269,9 @@ export function saveWeeklyConsensusRows(guildId, weekKey, rows, actorId = null) 
     if (saved) {
       audit({ guildId, actorId, action: 'weekly_consensus_saved', afterStatus: 'draft', metadata: { week_key: weekKey, rows: saved } });
     }
-  })();
+  };
+  if (inTransaction) run();
+  else db.transaction(run)();
   dirty('guild_activity_weekly', 'reward_audit_log');
   return saved;
 }
@@ -283,10 +288,10 @@ export function hasLockedSnapshot(guildId, weekKey) {
   return getLockedSnapshotVersion(guildId, weekKey) > 0;
 }
 
-export function lockWeeklySnapshot(guildId, weekKey, actorId = null, actorRole = 'admin') {
+export function lockWeeklySnapshot(guildId, weekKey, actorId = null, actorRole = 'admin', { inTransaction = false } = {}) {
   let version = 0;
   let count = 0;
-  db.transaction(() => {
+  const run = () => {
     version = getLockedSnapshotVersion(guildId, weekKey) + 1;
     const res = db.prepare(`
       UPDATE guild_activity_weekly
@@ -299,7 +304,9 @@ export function lockWeeklySnapshot(guildId, weekKey, actorId = null, actorRole =
     // Applications collected before lock are evaluated now, in
     // application-time order per reward item (FCFS).
     evaluateAppliedClaimsTx(guildId, weekKey, version, actorId);
-  })();
+  };
+  if (inTransaction) run();
+  else db.transaction(run)();
   dirty('guild_activity_weekly', 'reward_audit_log');
   return { version, count };
 }
@@ -326,8 +333,9 @@ function evaluateAppliedClaimsTx(guildId, weekKey, version, actorId = 'system', 
       for (const claim of applied) {
         const weekly = db.prepare(`
           SELECT * FROM guild_activity_weekly
-          WHERE guild_id = ? AND week_key = ? AND user_id = ? AND consensus_status = 'locked' AND snapshot_version = ?
-        `).get(guildId, weekKey, claim.user_id, version);
+          WHERE guild_id = ? AND week_key = ? AND user_id = ? AND consensus_status = 'locked'
+          ORDER BY snapshot_version DESC LIMIT 1
+        `).get(guildId, weekKey, claim.user_id);
         let status;
         let reason = null;
         let slotNumber = null;
@@ -342,7 +350,7 @@ function evaluateAppliedClaimsTx(guildId, weekKey, version, actorId = 'system', 
           const evaluation = evaluateCriteria(item.criteria, weeklyForEval);
           snapshot = {
             week_key: weekKey,
-            snapshot_version: version,
+            snapshot_version: weekly.snapshot_version,
             ign_registered: weekly.ign_registered,
             values: {
               last_week_activity: weekly.last_week_activity,
@@ -365,7 +373,8 @@ function evaluateAppliedClaimsTx(guildId, weekKey, version, actorId = 'system', 
           } else if (slotsUsed < item.quantity) {
             status = 'reserved';
             queueKind = 'slot';
-            slotNumber = ++slotsUsed;
+            slotNumber = nextFreeSlotNumber(item.id, item.quantity);
+            slotsUsed++;
             expiresAt = now + (campaign.reserve_expiry_hours || 24) * HOUR_MS;
           } else {
             // Every slot is marked/taken: keep the application as standby.
@@ -389,7 +398,7 @@ function evaluateAppliedClaimsTx(guildId, weekKey, version, actorId = 'system', 
             : status === 'waitlisted' ? (queueKind === 'standby' ? 'claim_standby' : 'claim_waitlisted')
               : 'claim_not_eligible',
           targetUserId: claim.user_id, beforeStatus: claim.status, afterStatus: status, reason,
-          metadata: { slot_number: slotNumber, queue_kind: queueKind, snapshot_version: version },
+          metadata: { slot_number: slotNumber, queue_kind: queueKind, snapshot_version: weekly?.snapshot_version ?? version },
         });
         evaluated++;
       }
@@ -416,6 +425,19 @@ export function listWeeklyRows(guildId, weekKey, { lockedOnly = false } = {}) {
     ? db.prepare('SELECT * FROM guild_activity_weekly WHERE guild_id = ? AND week_key = ? AND consensus_status = \'locked\' ORDER BY activity_rank ASC, ign_registered ASC').all(guildId, weekKey)
     : db.prepare('SELECT * FROM guild_activity_weekly WHERE guild_id = ? AND week_key = ? ORDER BY activity_rank ASC, ign_registered ASC').all(guildId, weekKey);
   return (rows || []).map((r) => ({ ...r, card: parseJson(r.card_json, null), consensus_flags: parseJson(r.consensus_flags_json, []) }));
+}
+
+function latestLockedWeeklyRows(guildId, weekKey) {
+  const locked = listWeeklyRows(guildId, weekKey, { lockedOnly: true });
+  const latestByKey = new Map();
+  for (const r of locked) {
+    const key = r.user_id ? `u:${r.user_id}` : `ign:${String(r.ign_registered || r.id).trim().toLowerCase()}`;
+    const prev = latestByKey.get(key);
+    if (!prev || (r.snapshot_version || 0) > (prev.snapshot_version || 0)) {
+      latestByKey.set(key, r);
+    }
+  }
+  return [...latestByKey.values()];
 }
 
 // ---------------------------------------------------------------------------
@@ -568,8 +590,10 @@ export function updateSchedule(scheduleId, guildId, patch, actorId = null, actor
 }
 
 export function setScheduleEnabled(scheduleId, guildId, enabled, actorId = null, actorRole = 'admin') {
+  const schedule = getSchedule(scheduleId, guildId);
+  if (!schedule) throw fail('NOT_FOUND', 'schedule not found');
   const now = Date.now();
-  const next = enabled ? nextOccurrence(scheduleInputFromRow(getSchedule(scheduleId, guildId)), new Date()) : null;
+  const next = enabled ? nextOccurrence(scheduleInputFromRow(schedule), new Date()) : null;
   db.prepare('UPDATE reward_schedules SET enabled = ?, next_run_at = ?, updated_by = ?, updated_at = ? WHERE id = ? AND guild_id = ?')
     .run(boolInt(enabled), next ? next.opens_at.getTime() : null, actorId, now, scheduleId, guildId);
   audit({ guildId, actorId, actorRole, action: enabled ? 'schedule_enabled' : 'schedule_paused', metadata: { schedule_id: scheduleId } });
@@ -767,6 +791,19 @@ function slotConsumingCount(itemId) {
   return row?.c || 0;
 }
 
+function nextFreeSlotNumber(itemId, quantity = 0) {
+  const rows = db.prepare(`
+    SELECT slot_number FROM reward_claims
+    WHERE reward_item_id = ? AND status IN (${SLOT_CONSUMING_STATUSES.map(() => '?').join(',')})
+      AND slot_number IS NOT NULL
+  `).all(itemId, ...SLOT_CONSUMING_STATUSES) || [];
+  const used = new Set(rows.map((r) => Number(r.slot_number)).filter((n) => Number.isInteger(n) && n >= 1));
+  let slot = 1;
+  const max = Math.max(Number(quantity) || 0, used.size + 1);
+  while (slot <= max && used.has(slot)) slot++;
+  return slot;
+}
+
 export function updateRewardItem(itemId, guildId, patch, actorId = null, actorRole = 'admin') {
   const item = getRewardItem(itemId, guildId);
   if (!item) throw fail('NOT_FOUND', 'reward item not found');
@@ -866,7 +903,7 @@ export function countEligibleForItem(itemId, guildId) {
   const item = getRewardItem(itemId, guildId);
   if (!item) throw fail('NOT_FOUND', 'reward item not found');
   const campaign = getCampaign(item.campaign_id, guildId);
-  const rows = listWeeklyRows(guildId, campaign.week_key, { lockedOnly: true });
+  const rows = latestLockedWeeklyRows(guildId, campaign.week_key);
   return countEligible(item.criteria, rows);
 }
 
@@ -969,8 +1006,9 @@ export function claimReward({ campaignId, itemId, guildId, userId, actorId = nul
 
     weekly = db.prepare(`
       SELECT * FROM guild_activity_weekly
-      WHERE guild_id = ? AND week_key = ? AND user_id = ? AND consensus_status = 'locked' AND snapshot_version = ?
-    `).get(guildId, campaign.week_key, userId, lockedVersion);
+      WHERE guild_id = ? AND week_key = ? AND user_id = ? AND consensus_status = 'locked'
+      ORDER BY snapshot_version DESC LIMIT 1
+    `).get(guildId, campaign.week_key, userId);
     if (weekly) {
       weeklyForEval = { ...weekly, card: parseJson(weekly.card_json, null) };
       evaluation = evaluateCriteria(item.criteria, weeklyForEval);
@@ -1043,7 +1081,7 @@ export function claimReward({ campaignId, itemId, guildId, userId, actorId = nul
     if (slotCount < item.quantity) {
       status = 'reserved';
       queueKind = 'slot';
-      slotNumber = slotCount + 1;
+      slotNumber = nextFreeSlotNumber(itemId, item.quantity);
       expiresAt = now + (campaign.reserve_expiry_hours || 24) * HOUR_MS;
     } else {
       // All slots are already taken or marked as awarded. The player can still
@@ -1107,12 +1145,13 @@ function promoteNextInTx(itemId, guildId, campaign, now, actorId) {
   `).get(itemId, guildId));
   if (!next) return null;
   const expiresAt = now + (campaign.promoted_confirm_hours || 2) * HOUR_MS;
+  const item = getRewardItem(itemId, guildId);
   db.prepare(`
     UPDATE reward_claims SET status = 'pending_confirmation', queue_kind = 'slot',
       slot_number = ?, promoted_at = ?, reserved_expires_at = ?
     WHERE id = ?
   `).run(
-    slotConsumingCount(itemId) + 1, now, expiresAt, next.id,
+    nextFreeSlotNumber(itemId, item?.quantity || 0), now, expiresAt, next.id,
   );
   audit({
     guildId, campaignId: next.campaign_id, rewardItemId: itemId, claimId: next.id,
@@ -1171,6 +1210,9 @@ export function releaseClaim(claimId, guildId, actorId = null, actorRole = 'admi
 export function withdrawClaim(claimId, guildId, userId) {
   const current = parseClaimRow(db.prepare('SELECT * FROM reward_claims WHERE id = ? AND guild_id = ? AND user_id = ?').get(claimId, guildId, userId));
   if (!current) throw fail('NOT_FOUND', 'claim not found for this user');
+  if (['distributed', 'received'].includes(current.status)) {
+    throw fail('INVALID_STATE', `cannot withdraw claim in status ${current.status}`);
+  }
   return releaseClaim(claimId, guildId, userId, 'player', { reason: SELF_WITHDRAWN });
 }
 
@@ -1407,8 +1449,7 @@ export function getCampaignCounters(campaignId, guildId) {
   const campaign = getCampaign(campaignId, guildId);
   if (!campaign) throw fail('NOT_FOUND', 'campaign not found');
   const items = listRewardItems(campaignId, guildId);
-  const weeklyRows = listWeeklyRows(guildId, campaign.week_key, { lockedOnly: true })
-    .filter((r) => !campaign.snapshot_version || r.snapshot_version === campaign.snapshot_version);
+  const weeklyRows = latestLockedWeeklyRows(guildId, campaign.week_key);
   const perItem = items.map((item) => {
     const counts = {};
     const rows = db.prepare('SELECT status, COUNT(*) AS c FROM reward_claims WHERE reward_item_id = ? GROUP BY status').all(item.id) || [];
