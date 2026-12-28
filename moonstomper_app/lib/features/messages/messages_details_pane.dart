@@ -8,6 +8,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/owned_controllers.dart';
 import '../../widgets/app_overlay.dart';
 import 'messages_controller.dart';
 import 'messages_models.dart';
@@ -518,8 +519,18 @@ class MessagesDetailsPane extends StatelessWidget {
                         confirmLabel: 'Leave',
                       );
                       if (confirmed) {
-                        await controller.leaveGroup();
-                        onClose();
+                        try {
+                          await controller.leaveGroup();
+                          onClose();
+                        } catch (e) {
+                          if (context.mounted) {
+                            _showGroupError(
+                              context,
+                              e,
+                              'Could not leave the group. Try again.',
+                            );
+                          }
+                        }
                       }
                     },
                   ),
@@ -532,32 +543,51 @@ class MessagesDetailsPane extends StatelessWidget {
     );
   }
 
+  void _showGroupError(BuildContext context, Object error, String fallback) {
+    final String message =
+        error is ApiException ? error.message : fallback;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _promptRenameGroup(BuildContext context, String current) async {
     final TextEditingController input = TextEditingController(text: current);
     final String? next = await showDialog<String>(
       context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('Rename group'),
-        content: TextField(
-          controller: input,
-          maxLength: 64,
-          decoration: const InputDecoration(labelText: 'Group name'),
+      builder: (BuildContext ctx) => OwnedControllers(
+        controllers: <TextEditingController>[input],
+        child: AlertDialog(
+          title: const Text('Rename group'),
+          content: TextField(
+            controller: input,
+            maxLength: 64,
+            decoration: const InputDecoration(labelText: 'Group name'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, input.text.trim()),
+              child: const Text('Save'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, input.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
-    input.dispose();
     if (next != null && next.isNotEmpty && next != current) {
-      await controller.updateGroup(name: next);
+      try {
+        await controller.updateGroup(name: next);
+      } catch (e) {
+        if (context.mounted) {
+          _showGroupError(
+            context,
+            e,
+            'Could not rename the group. Try again.',
+          );
+        }
+      }
     }
   }
 
@@ -565,30 +595,42 @@ class MessagesDetailsPane extends StatelessWidget {
     final TextEditingController input = TextEditingController(text: current);
     final String? next = await showDialog<String>(
       context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('Group avatar URL'),
-        content: TextField(
-          controller: input,
-          maxLength: 500,
-          decoration: const InputDecoration(
-            labelText: 'Image URL (https://...)',
+      builder: (BuildContext ctx) => OwnedControllers(
+        controllers: <TextEditingController>[input],
+        child: AlertDialog(
+          title: const Text('Group avatar URL'),
+          content: TextField(
+            controller: input,
+            maxLength: 500,
+            decoration: const InputDecoration(
+              labelText: 'Image URL (https://...)',
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, input.text.trim()),
+              child: const Text('Save'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, input.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
-    input.dispose();
     if (next != null && next != current) {
-      await controller.updateGroup(avatar: next);
+      try {
+        await controller.updateGroup(avatar: next);
+      } catch (e) {
+        if (context.mounted) {
+          _showGroupError(
+            context,
+            e,
+            'Could not update the group avatar. Try again.',
+          );
+        }
+      }
     }
   }
 }

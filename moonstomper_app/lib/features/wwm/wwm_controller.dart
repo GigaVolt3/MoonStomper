@@ -159,6 +159,17 @@ class WwmController extends ChangeNotifier with WidgetsBindingObserver {
   /// the background 3-hour timer/resume hook. The returned result explains
   /// whether the fetch ran, was debounced, or failed.
   Future<WwmFetchResult> fetchNow({bool manual = true}) async {
+    final DateTime? before = _lastManualFetchAt;
+    final int epoch = _epoch;
+    final WwmFetchResult result = await _fetchNow(manual: manual);
+    // Only a fetch that worked starts the waiting time.
+    if (manual && result == WwmFetchResult.failed && epoch == _epoch) {
+      _lastManualFetchAt = before;
+    }
+    return result;
+  }
+
+  Future<WwmFetchResult> _fetchNow({required bool manual}) async {
     if (!_hasActiveAuth) {
       _status = WwmStatus.unlinked;
       notifyListeners();
@@ -336,14 +347,12 @@ class WwmController extends ChangeNotifier with WidgetsBindingObserver {
     await fetchNow(manual: false);
   }
 
+  /// Throws when the server could not remove the link. It then stays on this
+  /// device too, so the person can try again.
   Future<void> unlink() async {
+    if (_hasActiveAuth) await WwmService.instance.unlink();
     _epoch++;
     _inFlight = false;
-    try {
-      if (_hasActiveAuth) await WwmService.instance.unlink();
-    } catch (_) {
-      // Local unlink still proceeds even if the server call fails.
-    }
     await WwmService.instance.clearGameToken();
     await LocalStorage.instance.remove(_lastFetchKey);
     _stopTimer();

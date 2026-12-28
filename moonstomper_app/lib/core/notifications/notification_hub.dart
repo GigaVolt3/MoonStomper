@@ -8,7 +8,6 @@ import 'package:http/http.dart' as http;
 
 import '../api/api_client.dart';
 import '../api/api_endpoints.dart';
-import '../storage/local_storage.dart';
 import 'notification_display_service.dart';
 import 'notification_settings_cache.dart';
 import 'push_payload.dart';
@@ -44,8 +43,6 @@ class NotificationHub with WidgetsBindingObserver {
   bool _running = false;
   bool _observerAttached = false;
   int _backoffSeconds = 2;
-  int _connectFailures = 0;
-  static const int _maxConnectFailures = 6;
 
   bool get isRunning => _running;
 
@@ -53,7 +50,6 @@ class NotificationHub with WidgetsBindingObserver {
     if (_running) return;
     _running = true;
     _backoffSeconds = 2;
-    _connectFailures = 0;
     if (!_observerAttached) {
       WidgetsBinding.instance.addObserver(this);
       _observerAttached = true;
@@ -66,6 +62,7 @@ class NotificationHub with WidgetsBindingObserver {
   Future<void> stop() async {
     _running = false;
     _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     await _subscription?.cancel();
     _subscription = null;
     _client?.close();
@@ -77,6 +74,17 @@ class NotificationHub with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_fetchUnread());
+      final String? token = ApiClient.instance.authToken;
+      if (token != null && token.isNotEmpty) {
+        if (!_running) {
+          unawaited(start());
+        } else if (_subscription == null && _reconnectTimer != null) {
+          _reconnectTimer?.cancel();
+          _reconnectTimer = null;
+          _backoffSeconds = 2;
+          _connect();
+        }
+      }
     }
   }
 
@@ -95,7 +103,7 @@ class NotificationHub with WidgetsBindingObserver {
 
   void _connect() {
     if (!_running) return;
-    final String? token = LocalStorage.instance.getSecureToken('auth_token');
+    final String? token = ApiClient.instance.authToken;
     if (token == null || token.isEmpty) {
       // No session: nothing to connect to. Login hooks call start() again.
       // (Also avoids a permanently pending reconnect timer.)
@@ -104,6 +112,7 @@ class NotificationHub with WidgetsBindingObserver {
     }
 
     _subscription?.cancel();
+    _subscription = null;
     _client?.close();
     final Uri uri = Uri.parse('${ApiClient.instance.baseUrl}${ApiEndpoints.notificationsStream}');
     final http.Client client = http.Client();
@@ -116,20 +125,32 @@ class NotificationHub with WidgetsBindingObserver {
         'Cookie': 'jwt_token=$token',
       });
 
-    client.send(request).then((http.StreamedResponse response) {
-      if (!_running) {
+    client
+        .send(request)
+        .timeout(const Duration(seconds: 20))
+        .then((http.StreamedResponse response) {
+      if (!_running || !identical(_client, client)) {
         client.close();
         return;
       }
-      if (response.statusCode != 200) {
+      if (response.statusCode == 401 || response.statusCode == 403) {
         // Rejected by the server (e.g. expired session): retrying with the
-        // same token cannot succeed. Stop; re-login restarts via AuthController.
+        // same token cannot succeed. Stop; login or app resume restarts.
         client.close();
+        _client = null;
         _running = false;
         return;
       }
+      if (response.statusCode != 200) {
+        // Temporary rejection (502/503/429): reconnect with backoff.
+        client.close();
+        _client = null;
+        _scheduleReconnect();
+        return;
+      }
       _backoffSeconds = 2;
-      _connectFailures = 0;
+      _reconnectTimer?.cancel();
+      _reconnectTimer = null;
       _subscription = response.stream
           .transform(const Utf8Decoder(allowMalformed: true))
           .transform(const LineSplitter())
@@ -144,29 +165,36 @@ class NotificationHub with WidgetsBindingObserver {
             _handleEvent(decoded);
           } catch (_) {}
         },
-        onError: (_) => _scheduleReconnect(),
-        onDone: () => _scheduleReconnect(),
+        onError: (_) {
+          if (identical(_client, client)) {
+            client.close();
+            _client = null;
+          }
+          _scheduleReconnect();
+        },
+        onDone: () {
+          if (identical(_client, client)) {
+            client.close();
+            _client = null;
+          }
+          _scheduleReconnect();
+        },
         cancelOnError: true,
       );
     }).catchError((dynamic _) {
       client.close();
+      if (identical(_client, client)) _client = null;
       _scheduleReconnect();
     });
   }
 
   void _scheduleReconnect() {
-    if (!_running) return;
-    _connectFailures++;
-    if (_connectFailures > _maxConnectFailures) {
-      // Give up quietly; the next start() (login, screen visit, app
-      // resume via a fresh start) re-arms the connection.
-      _running = false;
-      return;
-    }
-    _reconnectTimer?.cancel();
+    if (!_running || (_reconnectTimer?.isActive ?? false)) return;
     final int delay = _backoffSeconds;
+    _reconnectTimer?.cancel();
     _backoffSeconds = (_backoffSeconds * 2).clamp(2, 30);
     _reconnectTimer = Timer(Duration(seconds: delay), () {
+      _reconnectTimer = null;
       if (_running) _connect();
     });
   }

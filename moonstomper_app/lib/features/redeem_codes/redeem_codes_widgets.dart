@@ -767,7 +767,8 @@ class RedeemCodeCard extends StatelessWidget {
     final DateTime? parsed = DateTime.tryParse(item.expiresAt ?? '');
     if (parsed == null) return null;
     final Duration left = parsed.difference(DateTime.now());
-    if (left.inDays < 0) {
+    // inDays rounds towards zero: an hour ago would still count as today.
+    if (left.isNegative) {
       return const _ExpiryChip('Expired', AppBadgeVariant.danger);
     }
     if (left.inDays <= 7) {

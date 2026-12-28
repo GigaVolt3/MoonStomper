@@ -1433,11 +1433,12 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
 
-    if (result == null || result.isEmpty || !mounted) return;
+    if (result == null || !mounted) return;
 
+    // An empty name goes back to the build's own name.
     await _runAction(
       () => WwmService.instance.updateBuild(widget.buildId, label: result),
-      'Build renamed',
+      result.isEmpty ? 'Name removed' : 'Build renamed',
     );
   }
 

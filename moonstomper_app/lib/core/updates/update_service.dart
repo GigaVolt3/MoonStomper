@@ -557,7 +557,7 @@ class UpdateService extends ChangeNotifier {
         _errorMessage = null;
       } else {
         _status = UpdateStatus.failed;
-        _errorMessage = 'Download error. Try again.';
+        _errorMessage = e.message;
       }
       notifyListeners();
     } catch (e) {
@@ -665,6 +665,7 @@ class UpdateService extends ChangeNotifier {
                   : _deliveryMode,
               downloadedBytes: _downloadedBytes,
               requiresVelopackApply: false,
+              sha256: _manifest?.sha256,
             );
         await _windowsUpdater.applyAndLaunch(
           prepared: prepared,
@@ -722,7 +723,9 @@ class UpdateService extends ChangeNotifier {
       return true;
     } catch (e) {
       debugPrint(e.toString());
-      _errorMessage = 'Failed to launch installer. Try again.';
+      _errorMessage = e is ResumableDownloadException
+          ? e.message
+          : 'Failed to launch installer. Try again.';
       _status = UpdateStatus.failed;
       notifyListeners();
       return false;

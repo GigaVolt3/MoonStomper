@@ -350,7 +350,11 @@ class CodeRepository {
     String? query,
     bool useCache = true,
   }) async {
-    final Map<String, String> params = <String, String>{'status': status};
+    // Without a limit the server stops at 1000 codes, and there are almost that many.
+    final Map<String, String> params = <String, String>{
+      'status': status,
+      'limit': '5000',
+    };
     if (query != null && query.trim().isNotEmpty) {
       params['q'] = query.trim();
     }

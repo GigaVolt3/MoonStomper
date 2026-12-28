@@ -65,6 +65,7 @@ class VoiceSignalingClient {
   // and poll with a lookback window instead of the max id seen.
   final Set<int> _seenSignalIds = <int>{};
   Timer? _inboxTimer;
+  Timer? _sseRetryTimer;
   StreamSubscription<String>? _sseSub;
   bool _stopped = true;
   bool _inboxInFlight = false;
@@ -111,6 +112,9 @@ class VoiceSignalingClient {
     }
     _peerId = res['peerId'].toString();
     _since = 0;
+    _retry = 0;
+    _sseRetryTimer?.cancel();
+    _sseRetryTimer = null;
     _seenSignalIds.clear();
     _applyRoster(res['peers'], res['tree']);
     _setStatus(VoiceLinkStatus.live);
@@ -129,9 +133,8 @@ class VoiceSignalingClient {
   }
 
   void _startSse() {
-
-
-
+    _sseRetryTimer?.cancel();
+    _sseRetryTimer = null;
     unawaited(_sseSub?.cancel());
     _sseSub = null;
     final String id = _peerId ?? '';
@@ -150,22 +153,32 @@ class VoiceSignalingClient {
           _handleSessionLost();
           return;
         }
+        if (identical(_sseSub, sub)) _sseSub = null;
+        if (_stopped) return;
+        _scheduleSseRetry();
       },
       onDone: () {
         if (identical(_sseSub, sub)) _sseSub = null;
         if (_stopped) return;
-        _retry++;
-        final int ms = (sseRetryBase.inMilliseconds * (1 << (_retry > 5 ? 5 : _retry)))
-            .clamp(0, 15000)
-            .toInt();
-        _setStatus(VoiceLinkStatus.reconnecting);
-        Timer(Duration(milliseconds: ms), () {
-          if (!_stopped) _startSse();
-        });
+        _scheduleSseRetry();
       },
       cancelOnError: true,
     );
     _sseSub = sub;
+  }
+
+  void _scheduleSseRetry() {
+    if (_stopped || _peerId == null) return;
+    if (_sseRetryTimer?.isActive ?? false) return;
+    _retry++;
+    final int ms = (sseRetryBase.inMilliseconds * (1 << (_retry > 5 ? 5 : _retry)))
+        .clamp(0, 15000)
+        .toInt();
+    _setStatus(VoiceLinkStatus.reconnecting);
+    _sseRetryTimer = Timer(Duration(milliseconds: ms), () {
+      _sseRetryTimer = null;
+      if (!_stopped) _startSse();
+    });
   }
 
   void _handleFrame(String data) {
@@ -302,6 +315,8 @@ class VoiceSignalingClient {
   void _handleSessionLost() {
     final String? old = _peerId;
     _peerId = null;
+    _sseRetryTimer?.cancel();
+    _sseRetryTimer = null;
     _sseSub?.cancel();
     _sseSub = null;
     _inboxTimer?.cancel();
@@ -314,6 +329,8 @@ class VoiceSignalingClient {
   void traceStopPeriodic() {
     _inboxTimer?.cancel();
     _inboxTimer = null;
+    _sseRetryTimer?.cancel();
+    _sseRetryTimer = null;
     _sseSub?.cancel();
     _sseSub = null;
   }
@@ -322,6 +339,8 @@ class VoiceSignalingClient {
     _stopped = true;
     _inboxTimer?.cancel();
     _inboxTimer = null;
+    _sseRetryTimer?.cancel();
+    _sseRetryTimer = null;
     final StreamSubscription<String>? stream = _sseSub;
     _sseSub = null;
 

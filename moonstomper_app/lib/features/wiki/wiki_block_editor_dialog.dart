@@ -1221,6 +1221,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
     final String synthesizedMarkdown = WikiBlockModel.blocksToMarkdown(_blocks);
 
     try {
+      bool savedAsDraft = false;
       if (widget.editPage == null) {
 
         final dynamic res = await ApiClient.instance.post(
@@ -1245,6 +1246,8 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
           });
           return;
         }
+        // Only moderators publish directly; the server decides.
+        savedAsDraft = res is Map && res['status'] == 'draft';
       } else {
 
         final String targetId = widget.editPage!.id.isNotEmpty
@@ -1326,7 +1329,9 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(widget.editPage == null
-                ? 'Guide published.'
+                ? savedAsDraft
+                    ? 'Saved as a draft. A moderator can publish it.'
+                    : 'Guide published.'
                 : _canPublish
                     ? 'Published. The live page is updated.'
                     : 'Submitted for review.'),

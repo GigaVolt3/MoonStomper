@@ -411,6 +411,7 @@ class _WikiScreenState extends State<WikiScreen> {
         cachedPages,
         incoming,
         fullRefresh: fullRefresh,
+        listed: WikiSyncParser.listedSlugs(pagesRes),
       );
       final int serverTime = WikiSyncParser.serverTime(pagesRes);
       final int cursor = serverTime > 0

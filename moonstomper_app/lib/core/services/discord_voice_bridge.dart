@@ -54,6 +54,7 @@ class DiscordVoiceBridge {
   String? _guildId;
   String? _userId;
   Timer? _retryTimer;
+  bool _retryPending = false;
   int _retries = 0;
   static Future<void>? _opusInit;
   final ValueNotifier<bool> state = ValueNotifier<bool>(false);
@@ -99,7 +100,13 @@ class DiscordVoiceBridge {
     _retryTimer?.cancel();
     _retryTimer = null;
 
-    await _ensureCodecs();
+    try {
+      await _ensureCodecs();
+    } catch (_) {
+      _connecting = false;
+      if (_wantConnected) unawaited(_scheduleRetry());
+      return;
+    }
 
 
     if (!_wantConnected) {
@@ -133,14 +140,14 @@ class DiscordVoiceBridge {
             'Authorization': 'Bearer $token',
         },
       );
-      await opening.ready;
+      await opening.ready.timeout(const Duration(seconds: 10));
       debugPrint('[Bridge] channel ready');
     } catch (_) {
       _connecting = false;
       try {
         await opening?.sink.close();
       } catch (_) {}
-      if (_wantConnected) _scheduleRetry();
+      if (_wantConnected) unawaited(_scheduleRetry());
       return;
     }
 
@@ -170,20 +177,17 @@ class DiscordVoiceBridge {
 
               _isAnchor = m['anchor'] != false;
             } else if (m is Map && m['t'] == 'bye') {
-
-
               debugPrint('[Bridge] bye: ${m['reason'] ?? 'unknown'}; retrying');
-              await _dropConnection();
-              if (_wantConnected) _scheduleRetry();
+              if (_wantConnected) unawaited(_scheduleRetry());
             }
           } catch (_) {}
         }
       },
       onError: (_) {
-        if (identical(_channel, channel)) _scheduleRetry();
+        if (identical(_channel, channel)) unawaited(_scheduleRetry());
       },
       onDone: () {
-        if (identical(_channel, channel)) _scheduleRetry();
+        if (identical(_channel, channel)) unawaited(_scheduleRetry());
       },
     );
     debugPrint('[Bridge] listener attached');
@@ -307,8 +311,9 @@ class DiscordVoiceBridge {
     _isAnchor = true;
     state.value = false;
     await _stopNativeCapture();
-    await _bridgeSub?.cancel();
+    final StreamSubscription<dynamic>? sub = _bridgeSub;
     _bridgeSub = null;
+    await sub?.cancel();
     try {
       if (sendBye) _channel?.sink.add(jsonEncode(<String, dynamic>{'t': 'bye'}));
       await _channel?.sink.close();
@@ -316,12 +321,18 @@ class DiscordVoiceBridge {
     _channel = null;
   }
 
-  void _scheduleRetry() {
-    if (!_wantConnected || _retryTimer != null) return;
-    unawaited(_dropConnection());
-    if (_retries >= 8) return;
+  Future<void> _scheduleRetry() async {
+    if (!_wantConnected || _retryTimer != null || _retryPending) return;
+    _retryPending = true;
+    try {
+      await _dropConnection();
+    } finally {
+      _retryPending = false;
+    }
+    if (!_wantConnected) return;
     _retries += 1;
-    final Duration delay = Duration(seconds: (1 << (_retries > 5 ? 5 : _retries - 1)));
+    final int exponent = _retries > 6 ? 5 : _retries - 1;
+    final Duration delay = Duration(seconds: 1 << (exponent < 0 ? 0 : exponent));
     _retryTimer = Timer(delay, () {
       _retryTimer = null;
       final String? g = _guildId;

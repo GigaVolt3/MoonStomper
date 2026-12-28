@@ -20,6 +20,8 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
     required this.onRefreshRequests,
     required this.onApproveRequest,
     required this.onRejectRequest,
+    this.busyRequestId,
+    this.busyAction,
   });
 
   final Map<String, dynamic> joiningPolicy;
@@ -29,6 +31,8 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
   final VoidCallback onRefreshRequests;
   final ValueChanged<String> onApproveRequest;
   final ValueChanged<String> onRejectRequest;
+  final String? busyRequestId;
+  final String? busyAction;
 
   @override
   Widget build(BuildContext context) {
@@ -212,13 +216,21 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                                         label: 'Approve',
                                         icon: Icons.check,
                                         variant: AppButtonVariant.primary,
-                                        onPressed: () => onApproveRequest(reqId),
+                                        isLoading: busyRequestId == reqId &&
+                                            busyAction == 'approve',
+                                        onPressed: busyRequestId != null
+                                            ? null
+                                            : () => onApproveRequest(reqId),
                                       ),
                                       AppButton(
                                         label: 'Reject',
                                         icon: Icons.close,
                                         variant: AppButtonVariant.outline,
-                                        onPressed: () => onRejectRequest(reqId),
+                                        isLoading: busyRequestId == reqId &&
+                                            busyAction == 'reject',
+                                        onPressed: busyRequestId != null
+                                            ? null
+                                            : () => onRejectRequest(reqId),
                                       ),
                                     ],
                                   ),
@@ -347,7 +359,7 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
                         icon: Icons.save,
                         variant: AppButtonVariant.primary,
                         isLoading: isSavingPolicy,
-                        onPressed: onSavePolicy,
+                        onPressed: isSavingPolicy ? null : onSavePolicy,
                       ),
                     ),
                   ],

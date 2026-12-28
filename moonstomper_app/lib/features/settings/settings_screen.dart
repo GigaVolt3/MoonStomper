@@ -236,8 +236,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _manualSyncNow() async {
     setState(() => _isManualSyncing = true);
     try {
-      await SyncService.instance.syncWikiPages();
-      await SyncService.instance.processOutbox();
+      await SyncService.instance.syncWikiPages(throwOnError: true);
+      await SyncService.instance.processOutbox(throwOnError: true);
       await _loadCacheStats();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

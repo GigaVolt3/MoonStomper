@@ -351,6 +351,7 @@ class GuildAdminSettingsTab extends StatelessWidget {
     required this.groqKeyController,
     required this.onSave,
     required this.onClearKey,
+    this.isSaving = false,
   });
 
   final Map<String, dynamic> guildConfig;
@@ -360,6 +361,7 @@ class GuildAdminSettingsTab extends StatelessWidget {
   final TextEditingController leaveChannelController;
   final TextEditingController logChannelController;
   final TextEditingController groqKeyController;
+  final bool isSaving;
   final VoidCallback onSave;
   final VoidCallback onClearKey;
 
@@ -440,7 +442,8 @@ class GuildAdminSettingsTab extends StatelessWidget {
                     AppButton(
                       label: 'Save settings',
                       icon: Icons.save,
-                      onPressed: onSave,
+                      isLoading: isSaving,
+                      onPressed: isSaving ? null : onSave,
                     ),
                     if (guildConfig['groq_api_key_set'] == true)
                       AppButton(

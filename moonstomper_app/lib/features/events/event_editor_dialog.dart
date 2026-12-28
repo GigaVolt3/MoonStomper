@@ -52,6 +52,10 @@ Map<String, dynamic> rolesPayloadFor(List<Map<String, dynamic>> roles) =>
 bool shouldSyncRoles(String savedEventId, bool rolesChanged) =>
     savedEventId.isNotEmpty && rolesChanged;
 
+/// The picked time in UTC. Without a zone the server reads the hour as UTC, so
+/// the event would move by the person's own time difference, on every edit.
+String eventTimeForServer(DateTime picked) => picked.toUtc().toIso8601String();
+
 class EventEditorDialog extends StatefulWidget {
   final EventModel? editEvent;
   final String? initialType;
@@ -127,14 +131,14 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
       _tournamentFormat = ev.tournamentFormat ?? '1v1';
       _maxLives = ev.maxLives;
       if (ev.startTime != null) {
-        _startDate = ev.startTime!;
-        _startTime =
-            TimeOfDay(hour: ev.startTime!.hour, minute: ev.startTime!.minute);
+        final DateTime start = ev.startTime!.toLocal();
+        _startDate = start;
+        _startTime = TimeOfDay(hour: start.hour, minute: start.minute);
       }
       if (ev.endTime != null) {
-        _endDate = ev.endTime;
-        _endTime =
-            TimeOfDay(hour: ev.endTime!.hour, minute: ev.endTime!.minute);
+        final DateTime end = ev.endTime!.toLocal();
+        _endDate = end;
+        _endTime = TimeOfDay(hour: end.hour, minute: end.minute);
       }
       _recurrenceType = ev.recurrenceType ?? 'none';
       _selectedChannelId = (ev.channelId ?? '').isEmpty ? null : ev.channelId;
@@ -364,8 +368,8 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
       'title': title,
       'description': _descCtrl.text.trim(),
       'event_type': _eventType,
-      'start_time': startDt.toIso8601String(),
-      'end_time': endDt?.toIso8601String(),
+      'start_time': eventTimeForServer(startDt),
+      'end_time': endDt == null ? null : eventTimeForServer(endDt),
       'max_participants': int.tryParse(_capacityCtrl.text.trim()) ?? 10,
       'banner_url':
           _bannerCtrl.text.trim().isNotEmpty ? _bannerCtrl.text.trim() : null,

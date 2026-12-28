@@ -11,6 +11,13 @@ import 'package:moonstomper_app/models/event_model.dart';
 import 'package:moonstomper_app/models/tournament_model.dart';
 
 void main() {
+  test('an event time is sent with its zone, so the server keeps the hour', () {
+    final DateTime picked = DateTime(2026, 12, 31, 18, 30);
+    final String sent = eventTimeForServer(picked);
+    expect(sent, endsWith('Z'));
+    expect(DateTime.parse(sent).toLocal(), picked);
+  });
+
   group('event details IGN gate (item 1-2)', () {
     test('failed fetch (null) does not block details', () {
       expect(ignGateBlocks(null), isFalse);

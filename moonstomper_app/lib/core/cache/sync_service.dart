@@ -80,7 +80,7 @@ class SyncService {
 
 
 
-  Future<List<Map<String, dynamic>>> syncWikiPages() async {
+  Future<List<Map<String, dynamic>>> syncWikiPages({bool throwOnError = false}) async {
     await _cache.init();
     final List<Map<String, dynamic>> cached = _cache.getAllCachedWikiPages();
 
@@ -93,11 +93,21 @@ class SyncService {
         useCache: false,
       );
       final List<Map<String, dynamic>> incoming = WikiSyncParser.pages(res);
-      if (incoming.isNotEmpty || since == 0) {
+      final Set<String>? listed = WikiSyncParser.listedSlugs(res);
+      final List<String> gone = <String>[
+        for (final Map<String, dynamic> page in cached)
+          if (listed != null && !listed.contains(page['slug']?.toString()))
+            page['slug']?.toString() ?? '',
+      ];
+      for (final String slug in gone) {
+        await _cache.removeCachedWikiPage(slug);
+      }
+      if (incoming.isNotEmpty || gone.isNotEmpty || since == 0) {
         final List<Map<String, dynamic>> merged = WikiSyncParser.merge(
           cached,
           incoming,
           fullRefresh: since == 0,
+          listed: listed,
         );
         for (final Map<String, dynamic> page in merged) {
           final String slug = page['slug']?.toString() ?? '';
@@ -116,7 +126,9 @@ class SyncService {
         );
         return merged;
       }
-    } catch (_) {}
+    } catch (_) {
+      if (throwOnError) rethrow;
+    }
 
     return cached;
   }
@@ -167,9 +179,10 @@ class SyncService {
     };
   }
 
-  Future<void> processOutbox() async {
+  Future<void> processOutbox({bool throwOnError = false}) async {
     if (_isProcessingOutbox) return;
     _isProcessingOutbox = true;
+    bool failed = false;
 
     try {
       await _cache.init();
@@ -197,14 +210,19 @@ class SyncService {
           if (res is Map<String, dynamic>) {
             await _cache.updateOutboxStatus(clientId, 'sent');
           } else {
+            failed = true;
             await _cache.updateOutboxStatus(clientId, 'failed', retryCount: retryCount + 1);
           }
         } catch (_) {
+          failed = true;
           await _cache.updateOutboxStatus(clientId, 'failed', retryCount: retryCount + 1);
         }
       }
     } finally {
       _isProcessingOutbox = false;
+    }
+    if (failed && throwOnError) {
+      throw Exception('Could not send queued messages. Check your connection and try again.');
     }
   }
 }

@@ -60,8 +60,21 @@ class AuthController extends ChangeNotifier {
 
 
   void _setUser(UserModel? user) {
+    final UserModel? previous = _user;
     _user = user;
     ApiClient.instance.setUserScope(user?.userId);
+    if (previous != null &&
+        user != null &&
+        user.userId != previous.userId) {
+      _clearPerUserState();
+    }
+  }
+
+  void _clearPerUserState() {
+    _leaveVoice();
+    unawaited(NotificationSettingsCache.instance.clear());
+    ApiClient.instance.clearCache();
+    unawaited(CacheDatabase.instance.clearAllCache());
   }
 
 
@@ -125,15 +138,19 @@ class AuthController extends ChangeNotifier {
         unawaited(NotificationHub.instance.start());
         notifyListeners();
         return true;
-      } else {
-        _setUser(null);
-        notifyListeners();
+      }
+      if (res is Map<String, dynamic> && res['loggedIn'] == false) {
+        handleSessionExpired('Your session has expired. Please sign in again.');
         return false;
       }
+      return _user != null;
     } catch (e) {
-      _setUser(null);
-      notifyListeners();
-      return false;
+      if (e is ApiException && (e.statusCode == 401 || e.statusCode == 403)) {
+        handleSessionExpired('Your session has expired. Please sign in again.');
+        return false;
+      }
+      // Timeouts, network errors and server errors do not prove the session ended.
+      return _user != null;
     }
   }
 
@@ -662,6 +679,7 @@ class AuthController extends ChangeNotifier {
 
   void handleSessionExpired([String? message]) {
     unawaited(NotificationHub.instance.stop());
+    _clearPerUserState();
     _setUser(null);
     ApiClient.instance.setAuthToken(null);
     unawaited(_purgeSessionStorage());

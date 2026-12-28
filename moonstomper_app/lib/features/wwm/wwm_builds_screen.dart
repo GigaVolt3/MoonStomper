@@ -236,7 +236,16 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
 
     final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);
 
-    await _controller.unlink();
+    try {
+      await _controller.unlink();
+    } catch (_) {
+      messenger?.showSnackBar(
+        const SnackBar(
+          content: Text('Could not unlink. Check your connection and try again.'),
+        ),
+      );
+      return;
+    }
 
     if (!mounted) return;
 

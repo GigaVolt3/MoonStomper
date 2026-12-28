@@ -386,7 +386,8 @@ class _EventSheetState extends State<_EventSheet> {
           isHealer: _is3v3 ? _isHealer : null,
         ),
       );
-      navigator.pop();
+      // The sheet may have been closed while the answer was on its way.
+      if (mounted) navigator.pop();
       String message = 'Registration updated';
       if (res is Map<String, dynamic>) {
         if (res['status'] == 'waitlist') {

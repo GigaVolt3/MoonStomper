@@ -4,7 +4,6 @@ import '../../core/api/api_client.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
-import '../../state/auth_controller.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_error_state.dart';
 import '../../widgets/empty_state.dart';
@@ -32,6 +31,7 @@ class GuildRosterScreen extends StatefulWidget {
 class _GuildRosterScreenState extends State<GuildRosterScreen> {
   bool _loading = true;
   String? _error;
+  bool _canManageGuild = false;
   bool _advanced = false;
   bool _showAll = true;
   String _period = 'weekly';
@@ -42,29 +42,44 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
   Map<String, dynamic>? _publicData;
   Map<String, dynamic>? _advancedData;
 
-  bool get _isAdmin => AuthController.instance.user?.isAdmin ?? false;
-
   @override
   void initState() {
     super.initState();
-    _advanced = _isAdmin;
     _load();
   }
 
   Future<String?> _resolveGuildId() async {
     final dynamic res = await ApiClient.instance
         .get('/api/guild-rewards/my-guilds', useCache: false);
-    if (res is! Map) return null;
+    if (res is! Map) {
+      _canManageGuild = false;
+      return null;
+    }
     final guilds = (res['guilds'] as List<dynamic>? ?? const [])
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
     final resolved = res['resolvedMainGuildId']?.toString();
-    if (resolved != null && resolved.isNotEmpty) return resolved;
-    final approved = guilds.where((g) => g['approved'] == true).toList();
-    if (approved.isNotEmpty) return approved.first['id']?.toString();
-    if (guilds.isNotEmpty) return guilds.first['id']?.toString();
-    return null;
+    String? id;
+    if (resolved != null && resolved.isNotEmpty) {
+      id = resolved;
+    } else {
+      final approved = guilds.where((g) => g['approved'] == true).toList();
+      if (approved.isNotEmpty) {
+        id = approved.first['id']?.toString();
+      } else if (guilds.isNotEmpty) {
+        id = guilds.first['id']?.toString();
+      }
+    }
+    Map<String, dynamic>? chosen;
+    for (final g in guilds) {
+      if ('${g['id']}' == id) {
+        chosen = g;
+        break;
+      }
+    }
+    _canManageGuild = chosen?['leader'] == true;
+    return id;
   }
 
   Future<void> _load() async {
@@ -78,19 +93,33 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
         if (mounted) setState(() => _loading = false);
         return;
       }
-      if (_isAdmin && _advanced) {
-        final dynamic res = await ApiClient.instance.get(
-          '/api/guilds/$_guildId/activity/roster/advanced?period=$_period&include_all=${_showAll ? 1 : 0}',
-          useCache: false,
-        );
-        if (res is Map && mounted) {
-          setState(() {
-            _advancedData = Map<String, dynamic>.from(res);
-            _guildName = res['guild_name']?.toString() ?? _guildName;
-            _loading = false;
-          });
+      _advanced = _canManageGuild;
+      var advancedLoaded = false;
+      if (_canManageGuild && _advanced) {
+        try {
+          final dynamic res = await ApiClient.instance.get(
+            '/api/guilds/$_guildId/activity/roster/advanced?period=$_period&include_all=${_showAll ? 1 : 0}',
+            useCache: false,
+          );
+          advancedLoaded = true;
+          if (res is Map && mounted) {
+            setState(() {
+              _advancedData = Map<String, dynamic>.from(res);
+              _guildName = res['guild_name']?.toString() ?? _guildName;
+              _loading = false;
+            });
+          }
+        } on ApiException catch (e) {
+          if (e.statusCode != 403) rethrow;
+          if (mounted) {
+            setState(() {
+              _canManageGuild = false;
+              _advanced = false;
+            });
+          }
         }
-      } else {
+      }
+      if (!advancedLoaded) {
         final dynamic res = await ApiClient.instance
             .get(
               _week == null
@@ -172,7 +201,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
   }
 
   List<Map<String, dynamic>> get _members {
-    final List<dynamic> raw = _isAdmin && _advanced
+    final List<dynamic> raw = _canManageGuild && _advanced
         ? (_advancedData?['players'] as List<dynamic>? ?? const [])
         : (_publicData?['members'] as List<dynamic>? ?? const []);
     return raw
@@ -213,7 +242,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
     }
     final members = _members;
     final heading =
-        _isAdmin && _advanced ? 'Advanced Roster' : 'Guild Overview';
+        _canManageGuild && _advanced ? 'Advanced Roster' : 'Guild Overview';
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -222,13 +251,13 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
           Text(_guildName, style: AppTypography.bodyMediumDark),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            _isAdmin
+            _canManageGuild
                 ? 'Admin view. Clean verified roster by default; tick “Show all names” to include unverified names.'
                 : 'Everyone the latest screenshots read. Verified players carry a check mark; no names or UIDs are published.',
             style: AppTypography.bodyMediumDark,
           ),
           const SizedBox(height: AppSpacing.lg),
-          if (_isAdmin)
+          if (_canManageGuild)
             AppCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -295,9 +324,9 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
                 ],
               ),
             ),
-          if (_isAdmin && _advanced) const SizedBox(height: 12),
-          if (!_isAdmin || !_advanced) _weekPicker(),
-          if (!_isAdmin || !_advanced)
+          if (_canManageGuild && _advanced) const SizedBox(height: 12),
+          if (!_canManageGuild || !_advanced) _weekPicker(),
+          if (!_canManageGuild || !_advanced)
             Text(
               '${members.length} player${members.length == 1 ? '' : 's'} seen',
               style: AppTypography.bodyMediumDark,
@@ -318,7 +347,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
   }
 
   Widget _memberTile(Map<String, dynamic> m) {
-    final activity = _isAdmin && _advanced
+    final activity = _canManageGuild && _advanced
         ? (m['activity_total'] != null
             ? '${_num(m['activity_total'])} total · ${_num(m['activity_avg'])} avg'
             : '—')
@@ -463,7 +492,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
                       ],
                     ),
                   ),
-              if (_isAdmin &&
+              if (_canManageGuild &&
                   _advanced &&
                   (m['history'] as List<dynamic>? ?? const []).isNotEmpty) ...[
                 const SizedBox(height: 14),

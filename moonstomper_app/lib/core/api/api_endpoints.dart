@@ -158,7 +158,7 @@ class ApiEndpoints {
   static String tournamentRestart(String eventId) => '/api/tournament/$eventId/restart';
   static String tournamentSkipCooldown(String eventId) => '/api/tournament/$eventId/skip-cooldown';
   static String tournamentJudges(String eventId) => '/api/tournament/$eventId/judges';
-  static String tournamentJudge(String eventId, String judgeUserId) => '/api/tournament/$eventId/judges/$judgeUserId';
+  static String tournamentJudge(String eventId, String judgeUserId) => '/api/tournament/$eventId/judges/${Uri.encodeComponent(judgeUserId)}';
 
 
   static const String myGuilds = '/api/my-guilds';

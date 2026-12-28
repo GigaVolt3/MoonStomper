@@ -22,6 +22,32 @@ void main() {
       expect(WikiSyncParser.pages('html'), isEmpty);
     });
 
+    test('guides that were deleted or hidden leave the saved list', () {
+      final List<Map<String, dynamic>> cached = <Map<String, dynamic>>[
+        <String, dynamic>{'slug': 'kept'},
+        <String, dynamic>{'slug': 'deleted'},
+      ];
+      List<String> slugsAfter(dynamic response) => WikiSyncParser.merge(
+            cached,
+            WikiSyncParser.pages(response),
+            fullRefresh: false,
+            listed: WikiSyncParser.listedSlugs(response),
+          ).map((Map<String, dynamic> p) => p['slug'].toString()).toList();
+
+      expect(
+        slugsAfter(<String, dynamic>{
+          'pages': <dynamic>[],
+          'slugs': <dynamic>['kept'],
+        }),
+        <String>['kept'],
+      );
+      // An older server does not send the list: nothing is dropped.
+      expect(
+        slugsAfter(<String, dynamic>{'pages': <dynamic>[]}),
+        <String>['kept', 'deleted'],
+      );
+    });
+
     test('full refresh replaces cache while deltas merge by slug', () {
       final List<Map<String, dynamic>> cached = <Map<String, dynamic>>[
         <String, dynamic>{'slug': 'a', 'title': 'Old A'},

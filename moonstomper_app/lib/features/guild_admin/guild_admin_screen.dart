@@ -58,6 +58,10 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
     'events': true,
     'notifications': true,
   };
+  final Map<String, int> _moduleToggleSeq = <String, int>{};
+  bool _isSavingConfig = false;
+  String? _joinBusyId;
+  String? _joinBusyAction;
   Map<String, dynamic> _guildConfig = <String, dynamic>{};
   final TextEditingController _groqKeyController = TextEditingController();
   final TextEditingController _prefixController = TextEditingController(text: '!');
@@ -341,8 +345,13 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
   }
 
   Future<void> _approveJoinRequest(String requestId) async {
+    if (_joinBusyId != null) return;
     final String guildId = _guildCtrl.currentGuild?.id ?? '';
     if (guildId.isEmpty) return;
+    setState(() {
+      _joinBusyId = requestId;
+      _joinBusyAction = 'approve';
+    });
     try {
       final dynamic res = await ApiClient.instance.post(
         '/api/guild/$guildId/join-requests/$requestId/approve',
@@ -368,70 +377,92 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('Approve failed. Try again.')));
       }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _joinBusyId = null;
+          _joinBusyAction = null;
+        });
+      }
     }
   }
 
   Future<void> _rejectJoinRequest(String requestId) async {
+    if (_joinBusyId != null) return;
     final String guildId = _guildCtrl.currentGuild?.id ?? '';
     if (guildId.isEmpty) return;
-    final TextEditingController reasonCtrl = TextEditingController();
-    final String? reason = await showAppSheet<String>(
-      context,
-      title: 'Reject membership request',
-      child: OwnedControllers(
-        controllers: <TextEditingController>[reasonCtrl],
-        child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            TextField(
-              controller: reasonCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Reason for rejection',
-                hintText: 'Optional, sent to the member',
-              ),
-              maxLines: 2,
-            ),
-            const SizedBox(height: 20),
-            AppButton(
-              label: 'Reject request',
-              variant: AppButtonVariant.danger,
-              onPressed: () => Navigator.of(context).pop(reasonCtrl.text.trim()),
-            ),
-            const SizedBox(height: 8),
-            AppButton(
-              label: 'Cancel',
-              variant: AppButtonVariant.ghost,
-              onPressed: () => Navigator.of(context).pop(null),
-            ),
-          ],
-        ),
-      ),
-      ),
-    );
-    if (reason == null) return;
+    setState(() {
+      _joinBusyId = requestId;
+      _joinBusyAction = 'reject';
+    });
     try {
-      final dynamic res = await ApiClient.instance.post(
-        '/api/guild/$guildId/join-requests/$requestId/reject',
-        body: <String, dynamic>{'reason': reason},
+      final TextEditingController reasonCtrl = TextEditingController();
+      final String? reason = await showAppSheet<String>(
+        context,
+        title: 'Reject membership request',
+        child: OwnedControllers(
+          controllers: <TextEditingController>[reasonCtrl],
+          child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              TextField(
+                controller: reasonCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Reason for rejection',
+                  hintText: 'Optional, sent to the member',
+                ),
+                maxLines: 2,
+              ),
+              const SizedBox(height: 20),
+              AppButton(
+                label: 'Reject request',
+                variant: AppButtonVariant.danger,
+                onPressed: () => Navigator.of(context).pop(reasonCtrl.text.trim()),
+              ),
+              const SizedBox(height: 8),
+              AppButton(
+                label: 'Cancel',
+                variant: AppButtonVariant.ghost,
+                onPressed: () => Navigator.of(context).pop(null),
+              ),
+            ],
+          ),
+        ),
+        ),
       );
-      if (res is Map<String, dynamic> && res['success'] == true && mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Request rejected.')));
-        _loadJoinRequests(guildId);
+      if (reason == null) return;
+      try {
+        final dynamic res = await ApiClient.instance.post(
+          '/api/guild/$guildId/join-requests/$requestId/reject',
+          body: <String, dynamic>{'reason': reason},
+        );
+        if (res is Map<String, dynamic> && res['success'] == true && mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('Request rejected.')));
+          _loadJoinRequests(guildId);
+        }
+      } catch (e) {
+              debugPrint(e.toString());
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('Reject failed. Try again.')));
+        }
       }
-    } catch (e) {
-            debugPrint(e.toString());
+    } finally {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Reject failed. Try again.')));
+        setState(() {
+          _joinBusyId = null;
+          _joinBusyAction = null;
+        });
       }
     }
   }
 
   Future<void> _saveNotificationPolicy() async {
+    if (_isSavingPolicy) return;
     final String guildId = _guildCtrl.currentGuild?.id ?? '';
     if (guildId.isEmpty) return;
     setState(() => _isSavingPolicy = true);
@@ -461,12 +492,14 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
     final String guildId = _guildCtrl.currentGuild?.id ?? '';
     if (guildId.isEmpty) return;
 
+    final int seq = (_moduleToggleSeq[moduleKey] ?? 0) + 1;
+    _moduleToggleSeq[moduleKey] = seq;
     setState(() => _modules[moduleKey] = value);
 
     try {
       await ApiClient.instance.post(
         ApiEndpoints.guildSettings(guildId),
-        body: <String, dynamic>{'modules': _modules},
+        body: <String, dynamic>{'modules': Map<String, dynamic>.from(_modules)},
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -475,12 +508,11 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
       }
     } catch (e) {
           debugPrint(e.toString());
+      if (!mounted || _moduleToggleSeq[moduleKey] != seq) return;
       setState(() => _modules[moduleKey] = !value);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to update module. Try again.')),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to update module. Try again.')),
+      );
     }
   }
 
@@ -563,9 +595,11 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
   }
 
   Future<void> _saveGuildConfig() async {
+    if (_isSavingConfig) return;
     final String guildId = _guildCtrl.currentGuild?.id ?? '';
     final String key = _groqKeyController.text.trim();
     if (guildId.isEmpty) return;
+    setState(() => _isSavingConfig = true);
     try {
       await ApiClient.instance.post(
         ApiEndpoints.guildSettings(guildId),
@@ -585,6 +619,8 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
       _notify(key.isEmpty ? 'Server settings saved.' : 'Server settings and Groq key saved.');
     } catch (e) {
       _notify('Failed to save server settings: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _isSavingConfig = false);
     }
   }
 
@@ -837,6 +873,8 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
                           },
                           onApproveRequest: _approveJoinRequest,
                           onRejectRequest: _rejectJoinRequest,
+                          busyRequestId: _joinBusyId,
+                          busyAction: _joinBusyAction,
                         ),
                         GuildAdminAwayMembersTab(
                           awayMembers: _awayMembers,
@@ -884,6 +922,7 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
                       leaveChannelController: _leaveChannelController,
                       logChannelController: _logChannelController,
                       groqKeyController: _groqKeyController,
+                      isSaving: _isSavingConfig,
                       onSave: _saveGuildConfig,
                       onClearKey: _clearGuildKey,
                     ),

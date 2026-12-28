@@ -238,6 +238,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
   List<Map<String, dynamic>> _claims = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _requests = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _reports = <Map<String, dynamic>>[];
+  bool _showAllReports = false;
   bool _showRequests = false;
   String? _busyKey;
   String _tab = 'rewards';
@@ -517,7 +518,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
             'updated_at',
             'updatedAt',
           ],
-        ).take(8).toList();
+        );
         _showForm = false;
         _formEntry = null;
       });
@@ -532,6 +533,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
 
   Future<void> _busy(
       String key, Future<void> Function() fn, String okMsg) async {
+    if (_busyKey != null) return;
     setState(() => _busyKey = key);
     try {
       await fn();
@@ -1539,7 +1541,9 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                                           .contains('${c['status']}'),
                                       selectedColor: AppColors.jade
                                           .withValues(alpha: 0.22),
-                                      onSelected: (_) => _toggleGivenClaim(c),
+                                      onSelected: _busyKey != null
+                                          ? null
+                                          : (_) => _toggleGivenClaim(c),
                                     ),
                                 ],
                               ),
@@ -1647,11 +1651,22 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
         }
         await _svc.updateItem(_guildId, '${editing.campaign['id']}',
             '${editing.item['id']}', patch);
-        await _svc.updateCampaign(
-            _guildId, '${editing.campaign['id']}', <String, dynamic>{
-          'opensAt': _startAt.millisecondsSinceEpoch,
-          'closesAt': _deadline.millisecondsSinceEpoch,
-        });
+        try {
+          await _svc.updateCampaign(
+              _guildId, '${editing.campaign['id']}', <String, dynamic>{
+            'opensAt': _startAt.millisecondsSinceEpoch,
+            'closesAt': _deadline.millisecondsSinceEpoch,
+          });
+        } catch (e) {
+          if (!mounted) return;
+          setState(() => _saving = false);
+          final why = e is ApiException ? e.message : '';
+          showAppSnackBar(
+              context,
+              'Reward saved, but event dates were not saved.${why.isEmpty ? ' Try again.' : ' $why'}',
+              isError: true);
+          return;
+        }
         if (!mounted) return;
         showAppSnackBar(context, 'Reward and event dates updated.');
       } else {
@@ -2386,7 +2401,9 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                             style: AppTypography.bodyMediumDark,
                           ),
                           const SizedBox(height: AppSpacing.md),
-                          for (final r in _reports)
+                          for (final r in (_showAllReports
+                              ? _reports
+                              : _reports.take(8)))
                             Padding(
                               padding: const EdgeInsets.symmetric(vertical: 6),
                               child: Row(
@@ -2415,6 +2432,15 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                                 ],
                               ),
                             ),
+                          if (!_showAllReports && _reports.length > 8) ...[
+                            const SizedBox(height: AppSpacing.sm),
+                            AppButton(
+                              label: 'Show all (${_reports.length})',
+                              variant: AppButtonVariant.secondary,
+                              onPressed: () =>
+                                  setState(() => _showAllReports = true),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -3088,12 +3114,20 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                                 ? AppButton(
                                     label: 'Mark as given',
                                     variant: AppButtonVariant.secondary,
-                                    onPressed: () => _toggleGivenClaim(c),
+                                    isLoading:
+                                        _busyKey == 'give-${c['id']}',
+                                    onPressed: _busyKey != null
+                                        ? null
+                                        : () => _toggleGivenClaim(c),
                                   )
                                 : AppButton(
                                     label: 'Undo given',
                                     variant: AppButtonVariant.ghost,
-                                    onPressed: () => _toggleGivenClaim(c),
+                                    isLoading:
+                                        _busyKey == 'give-${c['id']}',
+                                    onPressed: _busyKey != null
+                                        ? null
+                                        : () => _toggleGivenClaim(c),
                                   ),
                           ),
                       ],

@@ -42,6 +42,7 @@ class WindowsPreparedUpdate {
   final int downloadedBytes;
   final bool requiresVelopackApply;
   final String? fallbackReason;
+  final String? sha256;
 
   const WindowsPreparedUpdate({
     required this.packageOrInstaller,
@@ -49,6 +50,7 @@ class WindowsPreparedUpdate {
     required this.downloadedBytes,
     required this.requiresVelopackApply,
     this.fallbackReason,
+    this.sha256,
   });
 }
 
@@ -301,6 +303,15 @@ class WindowsVelopackUpdater {
     );
   }
 
+  static String _requireSha256(String? value) {
+    if (!ResumableDownloader.isValidSha256(value)) {
+      throw const ResumableDownloadException(
+        'This update could not be checked because the manifest is missing a valid SHA-256 checksum, so it was not installed.',
+      );
+    }
+    return value!.trim().toLowerCase();
+  }
+
   /// Downloads and reconstructs/stages the Windows update package or migration setup.
   Future<WindowsPreparedUpdate> prepareUpdate({
     required UpdateManifest manifest,
@@ -329,12 +340,14 @@ class WindowsVelopackUpdater {
       final File setupFile = File(
         '${env.packagesDir.path}${Platform.pathSeparator}MoonStomper-Setup-${manifest.latestVersion}.exe',
       );
+      final String setupSha = _requireSha256(plan.fullSha256);
       final ResumableDownloadResult dl = await downloader.download(
         url: url,
         destination: setupFile,
         allowedHosts: allowedHosts,
         expectedSize: plan.downloadBytes > 0 ? plan.downloadBytes : null,
-        expectedSha256: plan.fullSha256,
+        expectedSha256: setupSha,
+        requireSha256: true,
         cancelToken: cancelToken,
         onProgress: (int received, int total) {
           final double frac = total > 0 ? (received / total).clamp(0.0, 1.0) : 0.0;
@@ -347,10 +360,12 @@ class WindowsVelopackUpdater {
         downloadedBytes: dl.bytes,
         requiresVelopackApply: false,
         fallbackReason: plan.fallbackReason,
+        sha256: dl.sha256,
       );
     }
 
     final VelopackAssetEntry targetFull = plan.targetFullNupkg!;
+    final String fullSha = _requireSha256(targetFull.sha256);
     final File targetFullFile = File(
       '${env.packagesDir.path}${Platform.pathSeparator}${targetFull.fileName}',
     );
@@ -382,6 +397,7 @@ class WindowsVelopackUpdater {
           mode: plan.mode,
           downloadedBytes: plan.downloadBytes,
           requiresVelopackApply: true,
+          sha256: fullSha,
         );
       } on ResumableDownloadException catch (e) {
         if (e.isCancelled) rethrow;
@@ -399,7 +415,8 @@ class WindowsVelopackUpdater {
       destination: targetFullFile,
       allowedHosts: allowedHosts,
       expectedSize: targetFull.size > 0 ? targetFull.size : null,
-      expectedSha256: targetFull.sha256,
+      expectedSha256: fullSha,
+      requireSha256: true,
       cancelToken: cancelToken,
       onProgress: (int received, int total) {
         final double frac = total > 0 ? (received / total).clamp(0.0, 1.0) : 0.0;
@@ -415,6 +432,7 @@ class WindowsVelopackUpdater {
       downloadedBytes: fullDl.bytes,
       requiresVelopackApply: true,
       fallbackReason: plan.fallbackReason,
+      sha256: fullDl.sha256,
     );
   }
 
@@ -435,12 +453,14 @@ class WindowsVelopackUpdater {
 
     for (final VelopackAssetEntry delta in deltaChain) {
       final File dest = File('${env.packagesDir.path}${Platform.pathSeparator}${delta.fileName}');
+      final String deltaSha = _requireSha256(delta.sha256);
       await downloader.download(
         url: delta.url,
         destination: dest,
         allowedHosts: allowedHosts,
         expectedSize: delta.size > 0 ? delta.size : null,
-        expectedSha256: delta.sha256,
+        expectedSha256: deltaSha,
+        requireSha256: true,
         cancelToken: cancelToken,
         onProgress: (int received, int total) {
           final int agg = doneDl + received;
@@ -537,6 +557,11 @@ class WindowsVelopackUpdater {
     required WindowsPreparedUpdate prepared,
     required bool restartAfterApply,
   }) async {
+    if (!ResumableDownloader.isValidSha256(prepared.sha256)) {
+      throw const ResumableDownloadException(
+        'This update could not be checked because it is missing a valid SHA-256 checksum, so it was not installed.',
+      );
+    }
     final WindowsEnvironmentPaths env = detectEnvironment();
     if (prepared.requiresVelopackApply && env.updateExe != null && env.updateExe!.existsSync()) {
       final List<String> args = <String>[

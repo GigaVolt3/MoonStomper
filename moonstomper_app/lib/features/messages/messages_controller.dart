@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding, WidgetsBindingObserver;
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -11,7 +12,7 @@ import '../../core/api/api_endpoints.dart';
 import '../../state/auth_controller.dart';
 import 'messages_models.dart';
 
-class MessagesController extends ChangeNotifier {
+class MessagesController extends ChangeNotifier with WidgetsBindingObserver {
   static MessagesController? _instance;
   static MessagesController get instance => _instance ??= MessagesController._();
 
@@ -51,6 +52,10 @@ class MessagesController extends ChangeNotifier {
   Timer? _wsPingTimer;
   Timer? _typingStopTimer;
   int _wsAttempts = 0;
+  int _wsEpoch = 0;
+  bool _wsRefused = false;
+  bool _wsLive = false;
+  bool _observingLifecycle = false;
   int _epoch = 0;
   DateTime _lastTypingSent = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -143,6 +148,7 @@ class MessagesController extends ChangeNotifier {
   Future<void> initialize({bool autoSelectFirst = false}) async {
     _error = null;
     _requiresAppAccount = false;
+    _ensureLifecycleObserver();
     final String? token = ApiClient.instance.authToken;
     if (token == null || token.isEmpty) {
       _requiresAppAccount = true;
@@ -295,12 +301,16 @@ class MessagesController extends ChangeNotifier {
         loadConversationDetails(conversationId),
         loadMessages(conversationId),
       ]);
+      if (_activeId != conversationId) return;
       await markRead();
     } catch (e) {
+      if (_activeId != conversationId) return;
       _error = e is ApiException ? e.message : e.toString();
     } finally {
-      _isLoadingMessages = false;
-      notifyListeners();
+      if (_activeId == conversationId) {
+        _isLoadingMessages = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -318,6 +328,11 @@ class MessagesController extends ChangeNotifier {
     _detailsMedia.clear();
     _detailsPins.clear();
     _pendingAttachments.clear();
+    _blockedIds.clear();
+    _failedSendKey = null;
+    _failedSendId = null;
+    _isSending = false;
+    _isUploading = false;
     _filter = 'all';
     _searchQuery = '';
     _myRole = 'member';
@@ -342,6 +357,7 @@ class MessagesController extends ChangeNotifier {
   Future<void> loadConversationDetails(String conversationId) async {
     final dynamic res = await ApiClient.instance
         .get(ApiEndpoints.messagesConversation(conversationId), useCache: false);
+    if (conversationId != _activeId) return;
     if (res is Map<String, dynamic>) {
       if (res['conversation'] is Map<String, dynamic>) {
         _activeConversation = ConversationItem.fromJson(
@@ -910,10 +926,26 @@ class MessagesController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  void _ensureLifecycleObserver() {
+    if (_observingLifecycle) return;
+    try {
+      WidgetsBinding.instance.addObserver(this);
+      _observingLifecycle = true;
+    } catch (_) {}
+  }
+
   void connectWebSocket() {
+    _ensureLifecycleObserver();
+    _wsRefused = false;
+    _wsAttempts = 0;
+    _openWebSocket();
+  }
+
+  void _openWebSocket() {
     final String? token = ApiClient.instance.authToken;
-    if (token == null || token.isEmpty) return;
+    if (token == null || token.isEmpty || _wsRefused) return;
     disconnectWebSocket(resetStatus: false);
+    final int epoch = _wsEpoch;
 
     final Uri base = Uri.parse(ApiClient.instance.baseUrl);
     final String scheme = base.scheme == 'https' ? 'wss' : 'ws';
@@ -921,39 +953,103 @@ class MessagesController extends ChangeNotifier {
 
     _wsStatus = 'Connecting...';
     notifyListeners();
+    IOWebSocketChannel? opening;
     try {
-      final IOWebSocketChannel channel = IOWebSocketChannel.connect(
+      opening = IOWebSocketChannel.connect(
         wsUri,
         headers: ApiClient.instance.authHeaders,
+        connectTimeout: const Duration(seconds: 10),
       );
-      _ws = channel;
-      _wsStatus = 'Live';
-      _wsAttempts = 0;
-      _sendWs(<String, dynamic>{'type': 'delivered'});
-      _wsPingTimer?.cancel();
-      _wsPingTimer = Timer.periodic(const Duration(seconds: 25), (_) {
-        _sendWs(<String, dynamic>{'type': 'ping'});
-      });
-
-      _wsSub = channel.stream.listen(
-        (dynamic raw) {
-          try {
-            final dynamic decoded = jsonDecode(raw.toString());
-            if (decoded is Map<String, dynamic>) {
-              _handleWsEvent(decoded);
-            }
-          } catch (_) {}
-        },
-        onError: (_) => _scheduleReconnect(),
-        onDone: () => _scheduleReconnect(),
-      );
-      notifyListeners();
     } catch (_) {
       _scheduleReconnect();
+      return;
     }
+    final IOWebSocketChannel channel = opening;
+    _ws = channel;
+
+    _wsSub = channel.stream.listen(
+      (dynamic raw) {
+        if (epoch != _wsEpoch || !identical(_ws, channel)) return;
+        try {
+          final dynamic decoded = jsonDecode(raw.toString());
+          if (decoded is Map<String, dynamic>) {
+            _handleWsEvent(decoded);
+          }
+        } catch (_) {}
+      },
+      onError: (Object error) {
+        if (epoch != _wsEpoch || !identical(_ws, channel)) return;
+        _handleWsFailure(error);
+      },
+      onDone: () {
+        if (epoch != _wsEpoch || !identical(_ws, channel)) return;
+        _handleWsFailure(null);
+      },
+    );
+
+    channel.ready.then((_) {
+      if (epoch != _wsEpoch || !identical(_ws, channel)) return;
+      _markWsLive();
+    }).catchError((Object error) {
+      if (epoch != _wsEpoch || !identical(_ws, channel)) return;
+      _handleWsFailure(error);
+    });
+  }
+
+  void _markWsLive() {
+    if (_wsLive || _ws == null) return;
+    _wsLive = true;
+    _wsStatus = 'Live';
+    _wsAttempts = 0;
+    _sendWs(<String, dynamic>{'type': 'delivered'});
+    _wsPingTimer?.cancel();
+    _wsPingTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+      _sendWs(<String, dynamic>{'type': 'ping'});
+    });
+    notifyListeners();
+  }
+
+  int? _wsErrorStatus(Object? error) {
+    if (error == null) return null;
+    final String text = error.toString();
+    final RegExpMatch? match = RegExp(
+      r'(?:status code|HTTP|status)\s*[:=]?\s*(401|403)\b',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (match != null) return int.parse(match.group(1)!);
+    return null;
+  }
+
+  void _handleWsFailure(Object? error) {
+    if (_wsRefused) return;
+    final int? status = _wsErrorStatus(error);
+    if (status == 401 || status == 403) {
+      _wsRefused = true;
+      _wsReconnectTimer?.cancel();
+      _wsReconnectTimer = null;
+      _wsPingTimer?.cancel();
+      _wsPingTimer = null;
+      _wsAttempts = 0;
+      _wsEpoch++;
+      _wsLive = false;
+      _wsStatus = 'Offline';
+      final StreamSubscription<dynamic>? sub = _wsSub;
+      _wsSub = null;
+      if (sub != null) unawaited(sub.cancel());
+      final WebSocketChannel? channel = _ws;
+      _ws = null;
+      try {
+        channel?.sink.close();
+      } catch (_) {}
+      notifyListeners();
+      return;
+    }
+    _scheduleReconnect();
   }
 
   void _scheduleReconnect() {
+    if (_wsRefused) return;
+    disconnectWebSocket(resetStatus: false);
     _wsPingTimer?.cancel();
     _wsReconnectTimer?.cancel();
     _wsStatus = 'Reconnecting...';
@@ -961,10 +1057,19 @@ class MessagesController extends ChangeNotifier {
     final int seconds = min(20, 1 << min(4, _wsAttempts));
     _wsAttempts += 1;
     _wsReconnectTimer = Timer(Duration(seconds: seconds), () {
-      if (ApiClient.instance.authToken != null) {
-        connectWebSocket();
+      _wsReconnectTimer = null;
+      final String? token = ApiClient.instance.authToken;
+      if (token != null && token.isNotEmpty && !_wsRefused) {
+        _openWebSocket();
       }
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _wsRefused) {
+      connectWebSocket();
+    }
   }
 
   /// Drops the failed copy of a message whose text went back to the composer,
@@ -1081,6 +1186,7 @@ class MessagesController extends ChangeNotifier {
     final String type = event['type']?.toString() ?? '';
     switch (type) {
       case 'hello':
+        _markWsLive();
         if (event['presence'] is Map<String, dynamic>) {
           final Map<String, dynamic> map =
               event['presence'] as Map<String, dynamic>;
@@ -1212,9 +1318,15 @@ class MessagesController extends ChangeNotifier {
   }
 
   void disconnectWebSocket({bool resetStatus = true}) {
+    _wsEpoch++;
+    _wsLive = false;
     _wsReconnectTimer?.cancel();
+    _wsReconnectTimer = null;
     _wsPingTimer?.cancel();
-    _wsSub?.cancel();
+    _wsPingTimer = null;
+    final StreamSubscription<dynamic>? sub = _wsSub;
+    _wsSub = null;
+    sub?.cancel();
     try {
       _ws?.sink.close();
     } catch (_) {}
@@ -1227,6 +1339,12 @@ class MessagesController extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_observingLifecycle) {
+      try {
+        WidgetsBinding.instance.removeObserver(this);
+      } catch (_) {}
+      _observingLifecycle = false;
+    }
     disconnectWebSocket(resetStatus: false);
     _typingStopTimer?.cancel();
     for (final Timer t in _typingTimers.values) {

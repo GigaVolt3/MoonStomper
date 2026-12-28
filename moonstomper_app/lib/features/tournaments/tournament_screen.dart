@@ -75,6 +75,7 @@ class _TournamentScreenState extends State<TournamentScreen>
   }
 
   Future<void> _fetchTournamentData({String? specificEventId}) async {
+    if (!mounted) return;
     setState(() {
       _isLoading = true;
       _errorMessage = null;

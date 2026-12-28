@@ -167,6 +167,7 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen>
   bool _resumeError = false;
   QueuedUpload? _queued;
   bool _restoring = false;
+  bool _retryingQueued = false;
   Timer? _queueTimer;
 
   @override
@@ -328,8 +329,10 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen>
             unawaited(_poll(pending.reportId));
             return;
           }
-          await RewardsUploadQueue.instance.clearPendingReport();
-          await RewardsUploadQueue.instance.deleteDraft();
+          if (!_needsAnswer('${report['status'] ?? ''}')) {
+            await RewardsUploadQueue.instance.clearPendingReport();
+            await RewardsUploadQueue.instance.deleteDraft();
+          }
           return;
         } on ApiException catch (e) {
           if (e.statusCode == 404 || e.statusCode == 403) {
@@ -393,6 +396,11 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen>
     }
   }
 
+  // The uploader still has something to confirm or correct, so the result is
+  // kept for the next visit. Every other end state is done.
+  static bool _needsAnswer(String status) =>
+      const ['awaiting_confirm', 'flagged'].contains(status);
+
   void _watchQueue() {
     _queueTimer?.cancel();
     if (_queued == null) return;
@@ -404,26 +412,32 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen>
 
   // G11: send the saved file as soon as the network is back.
   Future<void> _retryQueuedIfOnline() async {
+    if (_retryingQueued) return;
     final rec = _queued;
     if (rec == null || _working || _report != null || _guildId.isEmpty) return;
-    if (!await _networkAvailable()) return;
-    if (_disposed || !mounted || _queued?.id != rec.id) return;
-    // Keep the bytes recoverable if this attempt is interrupted.
-    await RewardsUploadQueue.instance.saveDraft(
-      guildId: _guildId,
-      bytes: rec.bytes,
-      filename: rec.filename,
-    );
-    await RewardsUploadQueue.instance.removeQueued(rec.id);
-    if (_disposed || !mounted) return;
-    _queueTimer?.cancel();
-    setState(() {
-      _queued = null;
-      _bytes = rec.bytes;
-      _filename = rec.filename;
-      _error = null;
-    });
-    await _submitBytes(rec.bytes, rec.filename);
+    _retryingQueued = true;
+    try {
+      if (!await _networkAvailable()) return;
+      if (_disposed || !mounted || _queued?.id != rec.id) return;
+      // Keep the bytes recoverable if this attempt is interrupted.
+      await RewardsUploadQueue.instance.saveDraft(
+        guildId: _guildId,
+        bytes: rec.bytes,
+        filename: rec.filename,
+      );
+      await RewardsUploadQueue.instance.removeQueued(rec.id);
+      if (_disposed || !mounted) return;
+      _queueTimer?.cancel();
+      setState(() {
+        _queued = null;
+        _bytes = rec.bytes;
+        _filename = rec.filename;
+        _error = null;
+      });
+      await _submitBytes(rec.bytes, rec.filename);
+    } finally {
+      _retryingQueued = false;
+    }
   }
 
   // G11: queue instead of failing Send while offline.
@@ -628,9 +642,11 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen>
         });
         final status = '${report['status'] ?? ''}';
         if (!const ['queued', 'processing'].contains(status)) {
-          _pendingReportId = '';
-          await RewardsUploadQueue.instance.clearPendingReport();
-          await RewardsUploadQueue.instance.deleteDraft();
+          if (!_needsAnswer(status)) {
+            _pendingReportId = '';
+            await RewardsUploadQueue.instance.clearPendingReport();
+            await RewardsUploadQueue.instance.deleteDraft();
+          }
           return;
         }
       } catch (e) {
@@ -762,6 +778,10 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen>
         _report = <String, dynamic>{...report, 'status': 'accepted'};
         _confirming = false;
       });
+      _pendingReportId = '';
+      await RewardsUploadQueue.instance.clearPendingReport();
+      await RewardsUploadQueue.instance.deleteDraft();
+      if (!mounted) return;
       showAppSnackBar(context, 'Done. Your screenshot is saved for this week.');
     } catch (e) {
       if (!mounted) return;

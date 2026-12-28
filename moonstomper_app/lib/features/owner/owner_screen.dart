@@ -69,29 +69,37 @@ class _OwnerScreenState extends State<OwnerScreen>
   Future<void> _loadOwnerData() async {
     setState(() => _isLoading = true);
 
-    try {
-      final dynamic healthRes =
-          await ApiClient.instance.get(ApiEndpoints.health, useCache: false);
-      final dynamic dbRes = await ApiClient.instance
-          .get(ApiEndpoints.databaseStats, useCache: false);
-      final dynamic serversRes =
-          await ApiClient.instance.get(ApiEndpoints.servers, useCache: false);
-
-      if (mounted) {
-        setState(() {
-          if (healthRes is Map<String, dynamic>) _health = healthRes;
-          if (dbRes is Map<String, dynamic>) _dbStats = dbRes;
-          if (serversRes is List<dynamic>) _servers = serversRes;
-          _isLoading = false;
-        });
+    // One part that does not answer must not hide the others.
+    Future<dynamic> load(String path) async {
+      try {
+        return await ApiClient.instance.get(path, useCache: false);
+      } catch (e) {
+        debugPrint('Owner page: $path failed: $e');
+        return null;
       }
-      await _loadStorageData();
-    } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
     }
+
+    final List<dynamic> parts = await Future.wait<dynamic>(<Future<dynamic>>[
+      load(ApiEndpoints.health),
+      load(ApiEndpoints.databaseStats),
+      load(ApiEndpoints.servers),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      if (parts[0] is Map<String, dynamic>) {
+        _health = parts[0] as Map<String, dynamic>;
+      }
+      if (parts[1] is Map<String, dynamic>) {
+        _dbStats = parts[1] as Map<String, dynamic>;
+      }
+      if (parts[2] is List<dynamic>) _servers = parts[2] as List<dynamic>;
+      _isLoading = false;
+    });
+    await _loadStorageData();
   }
 
   Future<void> _loadStorageData() async {
+    if (!mounted) return;
     setState(() => _isLoadingStorage = true);
     try {
       final dynamic overviewRes = await ApiClient.instance
@@ -344,10 +352,19 @@ class _OwnerScreenState extends State<OwnerScreen>
     // The server names the manual GitHub sync 'github-sync'.
     final String serverAction = action == 'force-sync' ? 'github-sync' : action;
     try {
-      await ApiClient.instance.post(ApiEndpoints.botControl(serverAction));
+      final dynamic res =
+          await ApiClient.instance.post(ApiEndpoints.botControl(serverAction));
       if (mounted) {
+        // A restore can work for some tables only and still answer normally.
+        final String? message = res is Map ? res['message']?.toString() : null;
+        final bool failed = res is Map && res['success'] == false;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Action "$action" dispatched.')),
+          SnackBar(
+            content: Text(message ??
+                (failed
+                    ? 'The server could not finish "$action".'
+                    : 'Action "$action" done.')),
+          ),
         );
       }
       await _loadOwnerData();
@@ -355,7 +372,11 @@ class _OwnerScreenState extends State<OwnerScreen>
       debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to dispatch action. Try again.')),
+          SnackBar(
+            content: Text(e is ApiException
+                ? e.message
+                : 'Could not reach the server. Try again.'),
+          ),
         );
       }
     }

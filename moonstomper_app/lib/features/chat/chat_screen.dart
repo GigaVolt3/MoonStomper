@@ -317,7 +317,15 @@ class _ChatScreenState extends State<ChatScreen> {
     _streamClient = null;
   }
 
+  bool _isCurrentChannel(String guildId, String channelId) {
+    final GuildModel? g = _guildCtrl.currentGuild;
+    final ChannelModel? c = _guildCtrl.currentChannel;
+    return g?.id == guildId && c?.id == channelId;
+  }
+
   void _startStream(String guildId, String channelId) {
+    // A late answer for a channel that was left must not end the open one's stream.
+    if (!mounted || !_isCurrentChannel(guildId, channelId)) return;
     _closeStream();
     _fallbackPollTimer?.cancel();
 
@@ -327,7 +335,8 @@ class _ChatScreenState extends State<ChatScreen> {
       '${ApiClient.instance.baseUrl}${ApiEndpoints.betaStream(guildId, channelId)}',
     );
 
-    _streamClient = http.Client();
+    final http.Client client = http.Client();
+    _streamClient = client;
     final http.Request request = http.Request('GET', streamUri)
       ..headers.addAll({
         'Accept': 'text/event-stream',
@@ -336,8 +345,19 @@ class _ChatScreenState extends State<ChatScreen> {
         if (token.isNotEmpty) 'Cookie': 'jwt_token=$token',
       });
 
-    _streamClient!.send(request).then((response) {
+    client
+        .send(request)
+        .timeout(const Duration(seconds: 20))
+        .then((http.StreamedResponse response) {
+      if (!mounted ||
+          !_isCurrentChannel(guildId, channelId) ||
+          !identical(_streamClient, client)) {
+        client.close();
+        return;
+      }
       if (response.statusCode != 200) {
+        client.close();
+        if (identical(_streamClient, client)) _streamClient = null;
         _startPollingFallback(guildId, channelId);
         return;
       }
@@ -391,12 +411,32 @@ class _ChatScreenState extends State<ChatScreen> {
             } catch (_) {}
           }
         },
-        onError: (_) => _startPollingFallback(guildId, channelId),
-        onDone: () => _startPollingFallback(guildId, channelId),
+        onError: (_) {
+          if (identical(_streamClient, client)) {
+            client.close();
+            _streamClient = null;
+          }
+          if (mounted && _isCurrentChannel(guildId, channelId)) {
+            _startPollingFallback(guildId, channelId);
+          }
+        },
+        onDone: () {
+          if (identical(_streamClient, client)) {
+            client.close();
+            _streamClient = null;
+          }
+          if (mounted && _isCurrentChannel(guildId, channelId)) {
+            _startPollingFallback(guildId, channelId);
+          }
+        },
         cancelOnError: true,
       );
     }).catchError((_) {
-      _startPollingFallback(guildId, channelId);
+      client.close();
+      if (identical(_streamClient, client)) _streamClient = null;
+      if (mounted && _isCurrentChannel(guildId, channelId)) {
+        _startPollingFallback(guildId, channelId);
+      }
     });
   }
 

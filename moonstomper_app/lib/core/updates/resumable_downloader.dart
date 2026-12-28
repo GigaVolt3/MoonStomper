@@ -97,18 +97,30 @@ class ResumableDownloader {
     return Duration(milliseconds: ms.clamp(500, 8000));
   }
 
+  static bool isValidSha256(String? value) {
+    if (value == null) return false;
+    final String normalized = value.trim().toLowerCase();
+    return RegExp(r'^[0-9a-f]{64}$').hasMatch(normalized);
+  }
+
   Future<ResumableDownloadResult> download({
     required String url,
     required File destination,
     required Set<String> allowedHosts,
     int? expectedSize,
     String? expectedSha256,
+    bool requireSha256 = false,
     void Function(int receivedBytes, int totalBytes)? onProgress,
     CancellationToken? cancelToken,
   }) async {
     if (!UrlPolicy.isAllowedUpdateUrl(url, allowedHosts: allowedHosts)) {
       throw const ResumableDownloadException(
         'Refusing update download from an untrusted URL; https on an allowlisted host is required.',
+      );
+    }
+    if (requireSha256 && !isValidSha256(expectedSha256)) {
+      throw const ResumableDownloadException(
+        'This update could not be checked because it is missing a valid SHA-256 checksum, so it was not installed.',
       );
     }
     if (expectedSize != null && expectedSize > maxDownloadBytes) {
