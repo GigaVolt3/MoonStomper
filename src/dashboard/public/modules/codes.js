@@ -3,6 +3,7 @@
 import { $, escHtml, toast, setLoading, openOverlay } from '../core.js';
 import { getNavigationSignal, openLoginScreen } from '../app.js';
 import { parseDateMs, sortNewestFirst } from './dateSort.js';
+import { isTemporaryStatus, sendWaiting } from '../js/waiting-marks.js';
 
 const STORAGE_KEY = 'moonstomper_codes_local';
 const SCROLL_STORAGE_KEY = 'moonstomper_codes_scroll';
@@ -149,7 +150,9 @@ function formatDateTime(isoOrMs) {
 }
 
 function effectiveUsageState(item) {
-  if (state.authenticated) return item.usageState || null;
+  if (state.authenticated) {
+    return item.usageState || (state.localUsed.has(item.code) ? 'used' : null);
+  }
   return state.localUsed.has(item.code) ? 'used' : null;
 }
 
@@ -164,7 +167,7 @@ function effectiveReport(item) {
 }
 
 function isQueuedMark(item) {
-  return !state.authenticated && state.localUsed.has(item.code);
+  return state.localUsed.has(item.code);
 }
 
 function isNewCode(item) {
@@ -284,17 +287,14 @@ async function mergeLocalUsedOnLogin(signal) {
     return match && match.usageState !== 'used';
   });
 
-  if (deltas.length > 0) {
-    await Promise.all(deltas.map((code) =>
-      fetchJson(`/api/codes/${encodeURIComponent(code)}/used`, {
-        method: 'POST',
-        signal,
-        body: JSON.stringify({ source: 'web' })
-      }).catch(() => null)
-    ));
-  }
-
-  state.localUsed.clear();
+  const waiting = await sendWaiting(deltas, (code) => fetchJson(`/api/codes/${encodeURIComponent(code)}/used`, {
+    method: 'POST',
+    signal,
+    body: JSON.stringify({ source: 'web' })
+  }));
+  // The page was left in the middle: the list stays as it is for the next time.
+  if (signal?.aborted) return;
+  state.localUsed = new Set(waiting);
   state.lastVisit = Date.now();
   persistLocalState();
 }
@@ -612,7 +612,7 @@ function renderView() {
       }
       const queued = $('codes-offline-queue');
       if (queued) {
-        const queuedCount = state.pendingReports.size + (state.authenticated ? 0 : state.localUsed.size);
+        const queuedCount = state.pendingReports.size + state.localUsed.size;
         queued.hidden = queuedCount === 0;
         queued.textContent = queuedCount > 0
           ? `${queuedCount} queued action${queuedCount === 1 ? '' : 's'} will sync`
@@ -624,7 +624,7 @@ function renderView() {
   $('stale-banner').hidden = true;
   $('stale-banner-text').textContent = '';
 
-  const pendingCount = state.pendingReports.size + (state.authenticated ? 0 : state.localUsed.size);
+  const pendingCount = state.pendingReports.size + state.localUsed.size;
   const pendingChip = $('codes-pending-chip');
   const pendingText = $('codes-pending-text');
   if (pendingChip) pendingChip.hidden = pendingCount === 0 || state.offline;
@@ -809,6 +809,15 @@ async function copyCarouselCode(signal) {
   toast(nextUnused ? `Copied ${code} - next: ${nextUnused}` : `Copied ${code} - all done!`, 'success');
 }
 
+// The next time the codes load, mergeLocalUsedOnLogin sends it again.
+function keepMarkForLater(code) {
+  state.localUsed.add(code);
+  persistLocalState();
+  toast('Saved on this device. It is sent when the server answers again.', 'info');
+  announce(`Marked ${code} as used, waiting for the server`);
+  return true;
+}
+
 async function setCodeUsedState(code, markAsUsed, signal, { preserveCarousel = false } = {}) {
   const item = state.codes.find((c) => c.code === code);
   if (!item) return false;
@@ -849,14 +858,17 @@ async function setCodeUsedState(code, markAsUsed, signal, { preserveCarousel = f
     });
     if (signal?.aborted) return false;
     if (!res.ok) {
+      if (markAsUsed && isTemporaryStatus(res.status)) return keepMarkForLater(code);
       item.usageState = prevState;
       toast(res.data?.error || 'Could not update code state.', 'error');
       return false;
     }
+    if (state.localUsed.delete(code)) persistLocalState();
     announce(markAsUsed ? `Marked ${code} as used` : `Unmarked ${code}`);
     return true;
   } catch (err) {
     if (err?.name === 'AbortError' || signal?.aborted) return false;
+    if (markAsUsed) return keepMarkForLater(code);
     item.usageState = prevState;
     toast('Network error while saving.', 'error');
     return false;
@@ -1019,9 +1031,11 @@ async function flushPendingReports(signal) {
           item.usageState = res.data?.state === 'used' ? 'used' : 'reported_expired';
         }
         state.offline = false;
+      } else if (isTemporaryStatus(res.status)) {
+        break;
       }
-      // Drop rejected (unknown code/rate-limited) reports instead of wedging
-      // the queue; network errors break out and keep the queue for next time.
+      // Drop reports that the server refused, for example for an unknown code,
+      // so they do not block the queue. Without an answer the queue waits.
       state.pendingReports.delete(entry.code);
     } catch (err) {
       if (err?.name === 'AbortError' || signal?.aborted) return;
@@ -1070,7 +1084,8 @@ async function loadData(signal) {
     ]);
     if (signal?.aborted) return;
 
-    if (codesRes.status === 503 || codesRes.data?.code === 'CODES_DISABLED') {
+    // A plain 503 is a restarting server, not a feature that is turned off.
+    if (codesRes.data?.code === 'CODES_DISABLED') {
       state.unavailable = true;
       state.offline = false;
       renderView();

@@ -1,4 +1,5 @@
 import 'package:flutter/painting.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart' show InAppWebViewController;
 
 import '../../features/wiki/wiki_offline_cache.dart';
 import '../api/api_client.dart';
@@ -85,6 +86,11 @@ class AppStorage {
     await WikiOfflineCache.clear();
     await _cache.clearCopies();
     ApiClient.instance.clearCache();
+    try {
+      // Pages and pictures of the game calculator, not the sign-in for it.
+      // Windows has no such call. There every app update replaces the folder.
+      await InAppWebViewController.clearAllCache();
+    } catch (_) {}
     PaintingBinding.instance.imageCache.clear();
   }
 }

@@ -26,6 +26,11 @@ export async function forgetPreviousAccount(userId, { storage = globalThis.local
   for (const key of ['wiki_offline_pages_v1', 'moonstomper_home_cache_v1']) {
     try { storage.removeItem(key); } catch {}
   }
+  // Marks that still wait belong to the account that made them. Marks of a
+  // guest (no account) go to whoever signs in, that is what they wait for.
+  if (previous) {
+    try { storage.removeItem('moonstomper_codes_local'); } catch {}
+  }
   await forgetSavedWikiPages(cacheStorage).catch(() => {});
   return true;
 }
