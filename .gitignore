@@ -45,6 +45,8 @@ logs/
 *.sqlite-shm
 src/database/memory.db*.bak.*
 *.db.bak*
+*.bak
+*.bak-*
 src/database/.github_db_store/
 src/database/backup_pre_optimization/
 src/database/.bot_control.json
@@ -167,3 +169,15 @@ desktop.ini
 .vscode/
 
 src/database/wwm_official_dict.json
+
+# Local tools, notes and review material. design-review/ holds copies of real data.
+/.tools/
+/design-review/
+/cbm-web/
+/to do.txt
+/docs/voice-evidence/
+.wrangler/
+.opencode/
+.audit/
+.kilo/
+.swarm/

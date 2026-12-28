@@ -125,7 +125,7 @@ Measured on the same computer, signed in, opening Home:
 - If uploads to GitHub fail and a table then shrinks twice in a row, the protection against accidental shrinking compares with the wrong size. This needs three rare events together. The backup code was left alone on purpose.
 - The app's screens for gear advice, guide administration and the bracket drawing were only partly reviewed.
 - Moving away from a page that is still loading waits for its answer (10 seconds at most).
-- `cbm-web/server.cjs` and `to do.txt` are not used by the project. They look personal and were kept.
+- `cbm-web/server.cjs` and `to do.txt` are not used by the project. They stay on the computer but are no longer in git.
 - The test event "Cascade Delete Test Event" and the page "Editor Test Page - DO NOT KEEP" are in the local database copy. If they are also on the live site, delete them there.
 
 ## Reports that were wrong
