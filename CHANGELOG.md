@@ -2,6 +2,15 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.86] - 2026-12-28
+
+### 🚀 Improvements
+- App updates now have their own page under Me, also when you are not signed in.
+- PC app: old update files are deleted by themselves. They could take up more than 1 GB.
+
+### 🐛 Bug Fixes
+- What you enter is saved reliably again. After a restart of the server, the latest entries could be missing, for example codes marked as used.
+
 ## [1.0.85] - 2026-12-28
 
 ### ✨ New Features
