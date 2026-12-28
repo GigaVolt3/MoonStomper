@@ -1,0 +1,125 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+// The other sync tests replace git with a stand-in. A wrong `git reset` passed
+// them for weeks while every real save failed. This one uses real git with a
+// repository in a folder, and allows no request to GitHub's REST API.
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ms-real-git-'));
+const remote = path.join(dir, 'remote.git');
+const otherServer = path.join(dir, 'other-server');
+const cleanEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+const git = (cwd, ...args) => execFileSync('git', [
+  '-c', 'user.name=Test', '-c', 'user.email=test@example.test', '-c', 'core.autocrlf=false', ...args,
+], { cwd, encoding: 'utf8', env: cleanEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+
+process.env.MEM_DB_PATH = path.join(dir, 'memory.db');
+process.env.GITHUB_DB_LOCAL_DIR = path.join(dir, 'store');
+process.env.GITHUB_DB_REPO = 'test/backup';
+process.env.GITHUB_DB_TOKEN = 'not-a-real-token';
+process.env.GITHUB_DB_BRANCH = 'main';
+
+// Everything is the real library and the real git. Only the address of the
+// repository is a folder, so nothing leaves this computer.
+vi.mock('simple-git', async (importOriginal) => {
+  const real = await importOriginal();
+  const toFolder = (value) => (value === 'https://github.com/test/backup.git' ? globalThis.__testRemote : value);
+  const simpleGit = (...options) => {
+    const client = real.simpleGit(...options);
+    for (const name of ['clone', 'addRemote', 'remote']) {
+      const original = client[name].bind(client);
+      client[name] = (...args) => original(...args.map((arg) => (Array.isArray(arg) ? arg.map(toFolder) : toFolder(arg))));
+    }
+    return client;
+  };
+  return { ...real, simpleGit, default: simpleGit };
+});
+globalThis.__testRemote = remote;
+
+const restCalls = [];
+vi.stubGlobal('fetch', async (url) => {
+  if (String(url).includes('api.github.com')) restCalls.push(String(url));
+  return new Response('{}', { status: 500 });
+});
+
+const { db, initializeMemorySchemas, closeDb } = await import('./memoryDb.js');
+const sync = await import('./githubDbSync.js');
+
+const useCode = (account, code) => db.prepare(
+  "INSERT OR REPLACE INTO code_usage (account_id, code, state, marked_at, source) VALUES (?, ?, 'used', 1, 'app')"
+).run(account, code);
+const localCodes = () => db.prepare('SELECT code FROM code_usage ORDER BY code').all().map((r) => r.code);
+const savedCodes = () => JSON.parse(git(remote, 'show', 'main:tables/code_usage.json')).map((r) => r.code).sort();
+const commits = () => Number(git(remote, 'rev-list', '--count', 'main').trim());
+
+beforeAll(() => {
+  initializeMemorySchemas();
+  fs.mkdirSync(remote);
+  git(remote, 'init', '--bare', '--initial-branch=main', '.');
+  git(dir, 'clone', '-q', remote, otherServer);
+  fs.mkdirSync(path.join(otherServer, 'tables'));
+  fs.writeFileSync(path.join(otherServer, 'tables', 'code_usage.json'), '[]\n');
+  git(otherServer, 'add', '.');
+  git(otherServer, 'commit', '-q', '-m', 'start');
+  git(otherServer, 'push', '-q', 'origin', 'HEAD:main');
+});
+
+beforeEach(() => { restCalls.length = 0; });
+
+afterAll(async () => {
+  vi.unstubAllGlobals();
+  delete globalThis.__testRemote;
+  try { await closeDb(); } catch {}
+  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } catch {}
+});
+
+describe('saving and loading with real git', () => {
+  it('saves again and again without the REST API', async () => {
+    for (const code of ['FIRST', 'SECOND', 'THIRD']) {
+      useCode('me', code);
+      const before = commits();
+      const result = await sync.pushTablesToGithub(['code_usage']);
+      expect(result).toMatchObject({ success: true, committed: true });
+      expect(commits()).toBe(before + 1);
+    }
+    expect(savedCodes()).toEqual(['FIRST', 'SECOND', 'THIRD']);
+    expect(restCalls).toEqual([]);
+  });
+
+  it('saves when an interrupted save left changed files behind', async () => {
+    fs.writeFileSync(path.join(process.env.GITHUB_DB_LOCAL_DIR, 'tables', 'code_usage.json'), 'half a fi');
+    useCode('me', 'FOURTH');
+    expect(await sync.pushTablesToGithub(['code_usage'])).toMatchObject({ success: true, committed: true });
+    expect(savedCodes()).toContain('FOURTH');
+    expect(restCalls).toEqual([]);
+  });
+
+  it('loads what the old server saved while this one was starting', async () => {
+    sync.setPersistedLastCommitSha(git(remote, 'rev-parse', 'main').trim());
+    git(otherServer, 'pull', '-q', 'origin', 'main');
+    const file = path.join(otherServer, 'tables', 'code_usage.json');
+    const rows = JSON.parse(fs.readFileSync(file, 'utf8'));
+    fs.writeFileSync(file, JSON.stringify([...rows, { ...rows[0], code: 'LAST_MINUTE' }]));
+    git(otherServer, 'commit', '-q', '-am', 'final save');
+    git(otherServer, 'push', '-q', 'origin', 'HEAD:main');
+
+    // Meanwhile someone already uses this server.
+    useCode('me', 'NEW_HERE');
+    sync.markTableDirty('code_usage');
+
+    expect(await sync.pullFromGithub()).toMatchObject({ success: true });
+    expect(localCodes()).toEqual(['FIRST', 'FOURTH', 'LAST_MINUTE', 'NEW_HERE', 'SECOND', 'THIRD']);
+    expect(savedCodes()).toEqual(['FIRST', 'FOURTH', 'LAST_MINUTE', 'NEW_HERE', 'SECOND', 'THIRD']);
+    expect(restCalls).toEqual([]);
+  });
+
+  it('writes a full save', async () => {
+    useCode('me', 'FULL_SAVE');
+    expect(await sync.saveAllGithubTables()).toMatchObject({ success: true });
+    expect(savedCodes()).toContain('FULL_SAVE');
+    expect(git(remote, 'ls-tree', '--name-only', 'main')).toContain('schema.sql');
+    expect(restCalls).toEqual([]);
+  });
+});

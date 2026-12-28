@@ -1711,6 +1711,13 @@ function createGitClient(baseDir = null) {
 
 
 
+// Makes the local copy the same as the remote one. The dashes matter: git takes
+// 'hard' for the name of a commit and fails. That broke every save and load by
+// git for weeks and left only the REST API, which has a small hourly limit.
+function resetToRemote(git, branch) {
+  return git.reset(['--hard', `origin/${branch}`]);
+}
+
 async function ensureLocalGitRepo() {
   const config = getGithubDbConfig();
   const remoteUrl = getRemoteUrl();
@@ -1726,7 +1733,7 @@ async function ensureLocalGitRepo() {
     try {
       await createGitClient().clone(remoteUrl, LOCAL_STORE_DIR, ['--depth', '1', '--branch', config.branch]);
     } catch (cloneErr) {
-      console.log(`[GithubDbSync] Clone failed (fresh repo), initializing fresh repo...`);
+      console.log('[GithubDbSync] Clone failed (fresh repo), initializing fresh repo:', cloneErr?.message || cloneErr);
       const git = createGitClient(LOCAL_STORE_DIR);
       await git.init();
       await git.addRemote('origin', remoteUrl).catch(() => null);
@@ -2106,7 +2113,7 @@ export async function syncTableToGithub(tableName, dbInstance = null, deps = {})
 
 
       await git.fetch('origin', config.branch, { '--depth': '2' });
-      await git.reset(['hard', `origin/${config.branch}`]);
+      await resetToRemote(git, config.branch);
 
 
 
@@ -2124,6 +2131,7 @@ export async function syncTableToGithub(tableName, dbInstance = null, deps = {})
       }
       return { success: true, table: tableName, rows: snap.rowCount };
     } catch (gitErr) {
+      console.warn('[GithubDbSync] Git failed, trying the REST API instead:', gitErr?.message || gitErr);
       if (isRestBackedOff()) {
         return { success: false, table: tableName, reason: 'rest_backoff' };
       }
@@ -2249,7 +2257,7 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
     if (!fs.existsSync(tablesDir)) fs.mkdirSync(tablesDir, { recursive: true });
 
     await git.fetch('origin', config.branch, { '--depth': '2' });
-    await git.reset(['hard', `origin/${config.branch}`]);
+    await resetToRemote(git, config.branch);
 
 
 
@@ -2327,7 +2335,7 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
           if (attempt >= 3) break;
           console.warn(`[GithubDbSync] Push rejected (attempt ${attempt}/3): ${pushErr.message}; refetching origin tip and re-streaming targets.`);
           await git.fetch('origin', config.branch, { '--depth': '2' });
-          await git.reset(['hard', `origin/${config.branch}`]);
+          await resetToRemote(git, config.branch);
           stagePaths = new Set();
           if (!(await acquireSyncDbLock())) return { success: false, reason: 'db_locked', results };
           try {
@@ -2373,6 +2381,7 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
       committed
     };
   } catch (gitErr) {
+    console.warn('[GithubDbSync] Git failed, trying the REST API instead:', gitErr?.message || gitErr);
     if (isRestBackedOff()) {
       return { success: false, error: 'REST API in backoff; skipping fallback', results: tableNames.map(t => ({ table: t, success: false, error: gitErr.message })) };
     }
@@ -2984,7 +2993,7 @@ export async function pullFromGithub() {
       return { success: true, reason: 'up_to_date', commitSha: remoteHeadSha };
     }
 
-    await git.reset(['hard', `origin/${config.branch}`]);
+    await resetToRemote(git, config.branch);
 
 
 
@@ -3147,7 +3156,7 @@ export async function saveAllGithubTables(dbInstance = null) {
     try {
       const git = await ensureLocalGitRepo();
       await git.fetch('origin', config.branch, { '--depth': '2' });
-      await git.reset(['hard', `origin/${config.branch}`]);
+      await resetToRemote(git, config.branch);
 
       const tablesDir = path.join(LOCAL_STORE_DIR, 'tables');
       if (!fs.existsSync(tablesDir)) fs.mkdirSync(tablesDir, { recursive: true });
@@ -3276,7 +3285,7 @@ export async function saveAllGithubTables(dbInstance = null) {
 
             console.warn('[GithubDbSync] Concurrent remote update detected, resetting to tip + restreaming + re-push (no force, no rebase)...');
             await git.fetch('origin', config.branch, { '--depth': '2' });
-            await git.reset(['hard', `origin/${config.branch}`]);
+            await resetToRemote(git, config.branch);
             fs.writeFileSync(path.join(LOCAL_STORE_DIR, 'schema.sql'), schemaSql, 'utf8');
 
 
@@ -3348,6 +3357,7 @@ export async function saveAllGithubTables(dbInstance = null) {
       }
 
     } catch (gitErr) {
+      console.warn('[GithubDbSync] Git failed, trying the REST API instead:', gitErr?.message || gitErr);
       // An error while the tables were written leaves the lock held; the
       // fallback below would wait for itself.
       if (lockHeld) { releaseSyncDbLock(); lockHeld = false; }
@@ -3714,6 +3724,7 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
         tableFilesMap = discoverLocalTableLayouts(tablesDir);
       }
     } catch (gitErr) {
+      console.warn('[GithubDbSync] Git failed, trying the REST API instead:', gitErr?.message || gitErr);
       console.warn('[GithubDbSync] Local git cache read failed, falling back to REST API:', gitErr.message);
     }
 
