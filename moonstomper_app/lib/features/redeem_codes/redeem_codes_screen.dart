@@ -8,6 +8,8 @@ import '../../core/theme/app_typography.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_overlay.dart';
+import 'auto_claim.dart';
+import 'auto_claim_card.dart';
 import 'code_repository.dart';
 import 'redeem_codes_logic.dart';
 import 'redeem_codes_widgets.dart';
@@ -15,11 +17,13 @@ import 'redeem_codes_widgets.dart';
 class RedeemCodesScreen extends StatefulWidget {
   final CodeRepository? repository;
   final RedeemCodesController? controller;
+  final AutoClaimController? autoClaim;
 
   const RedeemCodesScreen({
     super.key,
     this.repository,
     this.controller,
+    this.autoClaim,
   });
 
   @override
@@ -27,6 +31,8 @@ class RedeemCodesScreen extends StatefulWidget {
 }
 
 class _RedeemCodesScreenState extends State<RedeemCodesScreen> {
+  late final AutoClaimController _claim =
+      widget.autoClaim ?? AutoClaimController.instance;
   late final RedeemCodesController _controller;
   late final bool _ownsController;
   final TextEditingController _searchController = TextEditingController();
@@ -40,7 +46,11 @@ class _RedeemCodesScreenState extends State<RedeemCodesScreen> {
       _controller = widget.controller!;
       _ownsController = false;
     } else {
-      _controller = RedeemCodesController(repository: widget.repository);
+      // A run that goes on in the game keeps its list while this page is closed.
+      final RedeemCodesController? running = _claim.activeBook;
+      if (running != null) _claim.giveBackBook();
+      _controller =
+          running ?? RedeemCodesController(repository: widget.repository);
       _ownsController = true;
     }
     _controller.addListener(_onControllerChanged);
@@ -52,7 +62,7 @@ class _RedeemCodesScreenState extends State<RedeemCodesScreen> {
   void dispose() {
     AuthController.instance.removeListener(_onAuthChanged);
     _controller.removeListener(_onControllerChanged);
-    if (_ownsController) {
+    if (_ownsController && !_claim.keepBook(_controller)) {
       _controller.dispose();
     }
     _searchController.dispose();
@@ -342,6 +352,7 @@ class _RedeemCodesScreenState extends State<RedeemCodesScreen> {
                             : () => _reportCode(_controller.lastCopiedCode!),
                       ),
                       const SizedBox(height: AppSpacing.md),
+                      AutoClaimCard(claim: _claim, book: _controller),
                       CodesFilterBar(
                         activeTab: _controller.activeTab,
                         allCount: _controller.activeTotalCount,

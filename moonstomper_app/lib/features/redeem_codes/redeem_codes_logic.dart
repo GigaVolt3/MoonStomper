@@ -624,6 +624,9 @@ class RedeemCodesController extends ChangeNotifier {
     return _setUsedState(code, markAsUsed: !_codes[idx].isUsed);
   }
 
+  /// Marks a code as used, without turning an existing mark off again.
+  Future<String?> markUsed(String code) => _setUsedState(code, markAsUsed: true);
+
   Future<String?> _setUsedState(String code, {required bool markAsUsed}) async {
     final int idx = _codes.indexWhere((RedeemCodeEntry c) => c.code == code);
     if (idx < 0 || _inFlightCodes.contains(code)) return null;

@@ -7,7 +7,9 @@ project(runner LANGUAGES CXX)
 
 
 add_executable(${BINARY_NAME} WIN32
+  "code_helper.cpp"
   "flutter_window.cpp"
+  "game_vision.cpp"
   "pcm_audio.cpp"
   "main.cpp"
   "utils.cpp"
@@ -37,6 +39,8 @@ target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app flutter
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "winmm.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "ole32.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "shell32.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "ws2_32.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 

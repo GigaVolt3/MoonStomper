@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "code_helper.h"
 #include "flutter_window.h"
 #include "utils.h"
 
@@ -31,6 +32,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       GetCommandLineArguments();
 
   if (HandleVelopackLifecycleHook(command_line_arguments)) {
+    return EXIT_SUCCESS;
+  }
+  if (RunCodeHelperIfAsked(command_line_arguments)) {
     return EXIT_SUCCESS;
   }
 

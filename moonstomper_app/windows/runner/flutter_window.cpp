@@ -2,6 +2,7 @@
 
 #include <optional>
 
+#include "code_helper.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "pcm_audio.h"
 
@@ -34,6 +35,7 @@ bool FlutterWindow::OnCreate() {
   flutter::BinaryMessenger* messenger = flutter_controller_->engine()->messenger();
   PcmAudioHandler::Register(messenger);
   VoiceAudioHandler::Register(messenger);
+  RegisterCodeHelperChannel(messenger);
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
