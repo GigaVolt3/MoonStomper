@@ -67,7 +67,4 @@ del /q "MoonStomperChat-*.apk" 2>nul
 copy /y "android\app\build\outputs\apk\debug\app-debug.apk" "MoonStomperChat-v%MOB_VER%.apk" >nul
 echo [apk] OK: MoonStomperChat-v%MOB_VER%.apk
 dir MoonStomperChat-v%MOB_VER%.apk
-
-echo [apk] Auto-publishing Mobile APK to GitHub Release...
-call node "%~dp0..\..\scripts\publish-release.mjs" mobile
 endlocal

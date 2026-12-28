@@ -177,6 +177,15 @@ export function validateReleaseAssets(assets) {
   }
 
   const byName = new Map(assets.map((a) => [a.name, a]));
+  // Installed apps check their download against these numbers, so a wrong one
+  // would make every update fail.
+  const checkDigest = (manifestName, fileName, stated) => {
+    if (!stated) throw new Error(`${manifestName} has no SHA-256 for ${fileName}`);
+    const actual = byName.get(fileName).sha256 || sha256File(byName.get(fileName).path);
+    if (String(stated).toLowerCase() !== String(actual).toLowerCase()) {
+      throw new Error(`${manifestName} has the wrong SHA-256 for ${fileName}`);
+    }
+  };
 
   const androidManifest = byName.get('update-manifest.android.json');
   if (androidManifest) {
@@ -184,10 +193,12 @@ export function validateReleaseAssets(assets) {
     if (!parsed.full?.fileName || !byName.has(parsed.full.fileName)) {
       throw new Error('update-manifest.android.json references a full APK missing from upload assets');
     }
+    checkDigest('update-manifest.android.json', parsed.full.fileName, parsed.full.sha256);
     for (const p of parsed.patches || []) {
       if (!byName.has(p.fileName)) {
         throw new Error(`update-manifest.android.json references missing patch ${p.fileName}`);
       }
+      checkDigest('update-manifest.android.json', p.fileName, p.sha256);
     }
   }
 
@@ -199,6 +210,7 @@ export function validateReleaseAssets(assets) {
       if (latestVer && entry.Version === latestVer && !byName.has(entry.FileName)) {
         throw new Error(`releases.win.json references missing latest asset ${entry.FileName}`);
       }
+      if (latestVer && entry.Version === latestVer) checkDigest('releases.win.json', entry.FileName, entry.SHA256);
     }
   }
 }

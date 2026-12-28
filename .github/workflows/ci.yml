@@ -45,6 +45,9 @@ jobs:
       - name: CSS token guard
         run: npm run check:css
 
+      - name: Release notes guard
+        run: npm run check:notes
+
       - name: Tests
         run: npm test
 

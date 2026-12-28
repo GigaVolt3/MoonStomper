@@ -138,8 +138,6 @@ MoonStomper/
 | `DASHBOARD_PORT` | Web dashboard port: `9303` | -- |
 | `DASHBOARD_URL` | Public dashboard URL | -- |
 | `JWT_SECRET` | JWT signing secret | **CRITICAL** |
-| `CLOUDFLARE_API_TOKEN` | Cloudflare Workers AI token | **CRITICAL** |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID | -- |
 | `BOT_OWNER_ID` | Bot owner Discord ID | -- |
 | `MOONSTOMPER_APP_DB` | Override the app-chat SQLite database path | -- |
 | `GITHUB_DB_REPO` | Private backup repo (`owner/repo`) for DB snapshots and media | -- |
@@ -191,6 +189,21 @@ HTTP compression is implemented in `src/utils/compression.js`.
 
 ## 6. Startup & Deployment
 
+### First start from a fresh clone
+
+1. Install Node 22.12 (`.nvmrc`) and run `npm ci`.
+2. Copy `.env.example` to `.env`. Fill in at least `DISCORD_TOKEN`,
+   `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `JWT_SECRET`,
+   `ENCRYPTION_SECRET`, `BOT_OWNER_ID` and `GROQ_API_KEY`.
+3. Register the slash commands once: `npm run register`.
+4. Start bot and website together: `npm start`. Website only: `npm run dev`
+   (port 9303).
+
+The databases are created on the first start. Run `npm run verify` before you
+push; CI runs the same checks. For the Android and Windows app, install Flutter
+3.41.9 and run `flutter pub get` in `moonstomper_app/`. A Windows build also needs
+`nuget.exe` on the PATH.
+
 ### Production (Render 512MB — single process)
 
 ```bash
@@ -204,13 +217,12 @@ No process manager is used or required.
 
 Native modules must match the Node ABI, so the runtime is pinned to **22.12.x**
 in one place per consumer: `package.json` `engines`, `.nvmrc`, the CI `verify`
-job (`22.12.0` required, `24` advisory-only) and `render.yaml`
-`NODE_VERSION=22.12.0`. Do not widen one without the others. CI also builds the
-shippable executables - the Windows installer (`flutter build windows` +
-`build-pc.mjs`) and the Android release APK - as **non-blocking** artifact jobs
-(`continue-on-error`, results uploaded as workflow artifacts). They never
-publish: a real release still goes through `scripts/publish-release.mjs` by
-hand.
+job and `render.yaml` `NODE_VERSION=22.12.0`. Do not widen one without the
+others.
+
+A version tag (`v1.2.3`) starts `.github/workflows/release.yml`. It runs the
+checks, builds the Android APK and the Windows installer with their update
+packages, and publishes them only when everything passed.
 
 ### Phased Startup Sequence
 

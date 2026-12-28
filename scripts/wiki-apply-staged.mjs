@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
+import Database from 'libsql';
 import { validateBlock } from '../src/dashboard/public/wiki/blocks/schema.js';
 import '../src/dashboard/public/wiki/blocks/schema-definitions.js';
 import { blocksToMarkdown } from '../src/dashboard/public/wiki/content-sync.js';
@@ -43,7 +43,7 @@ for (const key of Object.keys(map)) {
 if (!apply) { console.log('dry run; pass --apply'); process.exit(0); }
 
 fs.copyFileSync(dbPath, dbPath + '.bak-wiki-' + new Date().toISOString().slice(0, 10));
-const db = new DatabaseSync(dbPath);
+const db = new Database(dbPath);
 const now = Date.now();
 const known = db.prepare('select version from guide_pages where id=?');
 const unknown = staged.filter((s) => s.id && !known.get(s.id));

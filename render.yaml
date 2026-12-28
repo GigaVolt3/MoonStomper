@@ -65,6 +65,24 @@ services:
         sync: false
       - key: OTP_SECRET
         sync: false
+      - key: ENCRYPTION_SECRET
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: MEDIA_WORKER_BASE_URL
+        sync: false
+      - key: MEDIA_PROXY_SIGNING_SECRET
+        sync: false
+      - key: DISCORD_SYNC_CHANNEL_ID
+        sync: false
+      - key: VOICE_TURN_URLS
+        sync: false
+      - key: VOICE_TURN_USERNAME
+        sync: false
+      - key: VOICE_TURN_CREDENTIAL
+        sync: false
+      - key: VOICE_TURN_SECRET
+        sync: false
       - key: GITHUB_DB_REPO
         sync: false
       - key: GITHUB_DB_TOKEN

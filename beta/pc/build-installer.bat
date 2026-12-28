@@ -31,7 +31,4 @@ if errorlevel 1 (
 
 echo [setup] OK: MoonStomperChat-Setup.exe
 dir MoonStomperChat-Setup.exe
-
-echo [setup] Auto-publishing PC installer to GitHub Release...
-call node "%~dp0..\..\scripts\publish-release.mjs" pc
 endlocal
