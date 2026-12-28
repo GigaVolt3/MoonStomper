@@ -134,6 +134,23 @@ describe('saving and loading with real git', () => {
     expect(restCalls).toEqual([]);
   });
 
+  it('removes old notifications from the backup too, although that is more than half', async () => {
+    const add = db.prepare(`INSERT INTO user_notifications (id, user_id, category, title, message, data_json, is_read, created_at)
+      VALUES (?, 'me', 'message', 't', 'm', '{}', 0, ?)`);
+    db.transaction(() => { for (let i = 0; i < 90; i++) add.run(`n${i}`, i); })();
+    expect(await sync.saveAllGithubTables()).toMatchObject({ success: true });
+    const saved = () => git(remote, 'grep', '-c', '"user_id":"me"', 'main', '--', 'tables/user_notifications*')
+      .trim().split('\n').reduce((sum, line) => sum + Number(line.split(':').pop()), 0);
+    expect(saved()).toBe(90);
+    process.env.GHDB_MAX_NOTIFICATION_ROWS = '20';
+    try {
+      expect(await sync.saveAllGithubTables()).toMatchObject({ success: true });
+    } finally {
+      delete process.env.GHDB_MAX_NOTIFICATION_ROWS;
+    }
+    expect(saved()).toBe(20);
+  });
+
   it('writes a full save', async () => {
     useCode('me', 'FULL_SAVE');
     expect(await sync.saveAllGithubTables()).toMatchObject({ success: true });

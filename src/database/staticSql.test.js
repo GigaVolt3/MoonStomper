@@ -13,7 +13,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ms-sql-'));
 process.env.MEM_DB_PATH = path.join(dir, 'memory.db');
 
 // Created by the code next to the statement, not by a migration.
-const TEMPORARY_TABLES = /guide_contributors_new|wwm_catalogue_reporters/;
+const TEMPORARY_TABLES = /guide_contributors_new/;
 
 function sourceFiles(folder) {
   return fs.readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {

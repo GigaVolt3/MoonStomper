@@ -188,7 +188,7 @@ void main() {
             bool useCache = true}) async {
           if (path == '/api/codes') return _samplePayload();
           if (path.endsWith('/used')) {
-            if (answer != null) throw ApiException(statusCode: answer!, message: 'No');
+            if (answer != null) throw ApiException(statusCode: answer, message: 'No');
             saved.add(path.split('/')[3]);
           }
           return <String, dynamic>{'ok': true};

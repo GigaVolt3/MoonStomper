@@ -512,6 +512,14 @@ export const WWM_SCHEMA_SQL = `
     PRIMARY KEY (type, name_key)
   );
   CREATE INDEX IF NOT EXISTS idx_wwm_catalogue_id ON wwm_catalogue (type, official_id);
+  CREATE TABLE IF NOT EXISTS wwm_catalogue_reporters (
+    type TEXT NOT NULL,
+    name_key TEXT NOT NULL,
+    official_id TEXT NOT NULL DEFAULT '',
+    user_id TEXT NOT NULL,
+    reported_at INTEGER NOT NULL,
+    PRIMARY KEY (type, name_key, official_id, user_id)
+  );
 `;
 
 // Store-only DPS (v13): results computed by the public where-builds-meet site

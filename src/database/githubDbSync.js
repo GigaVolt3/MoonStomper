@@ -3110,6 +3110,10 @@ export function pruneHighGrowthTables(activeDb) {
     const removed = info?.changes ?? 0;
     if (removed > 0) {
       console.log(`[GithubDbSync] Pruned ${removed} old user_notifications rows (keeping newest ${maxRows}).`);
+      // The export guard refuses a table that lost more than half of its rows.
+      // Here that is intended. Without this the old rows came back at every
+      // start and were never removed from the backup.
+      _lastExportRowCounts.set('user_notifications', maxRows);
     }
     return removed;
   } catch {
