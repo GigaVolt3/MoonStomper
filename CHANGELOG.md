@@ -2,6 +2,24 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.87] - 2026-12-28
+
+### 🚀 Improvements
+- Weeks are shown as dates, like "7–13 Dec", so you can see which week a score or a reward belongs to.
+- The guild roster opens on this week. If nobody has uploaded yet, one button shows the last saved week.
+- Rewards say what is missing: whether points are still being collected, a leader has to check screenshots, or nobody uploaded.
+- Used redeem codes move to the end of the list.
+- Discord: giveaways and tournaments made with a command stay open for 24 hours, or for the number of hours you choose.
+
+### 🐛 Bug Fixes
+- Rewards: old points are no longer shown as this week's, and each reward is listed only once.
+- Rewards: screenshots sent after a leader added a reward count again, and a screenshot accepted late still counts.
+- Tournaments no longer end by themselves while matches are being played.
+- Giveaways can be drawn after the entry time is over.
+- Events: free places go to the waitlist, and leaders cannot approve more people than fit.
+- Daily events repeat every day, and events around midnight repeat on the right day.
+- 3v3 champions are shown with all three names.
+
 ## [1.0.86] - 2026-12-28
 
 ### 🚀 Improvements
