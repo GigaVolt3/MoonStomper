@@ -690,7 +690,7 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
         child: Text(
           _someFailed
               ? 'Could not load the rewards. Pull down or press Refresh to try again.'
-              : 'No rewards are open right now. New ones appear here when a guild leader opens the week.',
+              : 'No rewards are open right now. The next round opens by itself once members have saved points.',
           style: AppTypography.bodyMediumDark,
         ),
       );

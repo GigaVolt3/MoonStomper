@@ -236,7 +236,7 @@ function rewardsCardHtml(rewards, claims, myStatus) {
     return '<section class="me-card"><h2>Rewards this week</h2><p class="me-muted">Could not load the rewards. Try again shortly.</p></section>';
   }
   if (!rewards.campaigns.length) {
-    return '<section class="me-card"><h2>Rewards this week</h2><p class="me-muted">No rewards are open right now. Check back after the week locks.</p></section>';
+    return '<section class="me-card"><h2>Rewards this week</h2><p class="me-muted">No rewards are open right now. The next round opens by itself once members have saved points.</p></section>';
   }
   const blocks = rewards.campaigns.map(({ campaign, items, failed }, index) => {
     // A reward is judged on the points of its own week, not on the newest ones.

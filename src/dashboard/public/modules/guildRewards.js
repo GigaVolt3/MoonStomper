@@ -1343,7 +1343,7 @@ export async function renderGuildRewards() {
       ...pastMine.map((c) => ({ ...c, _past: true })),
     ];
     if (!campaigns.length) {
-      box.innerHTML = '<p style="color:var(--text-muted);">No rewards are open right now. Check back after the week locks.</p>';
+      box.innerHTML = '<p style="color:var(--text-muted);">No rewards are open right now. Upload this week\'s screenshot: the next round opens by itself once members have saved points.</p>';
       return;
     }
     box.innerHTML = '';

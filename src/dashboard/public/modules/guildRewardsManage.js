@@ -401,7 +401,7 @@ export async function openManage(ctx) {
             </div>
           </div>
         </div>`).join('')
-      : '<div class="card"><p class="gr-muted" style="margin:0;">No rewards this week yet. Add a reward and players can register for it.</p></div>';
+      : '<div class="card"><p class="gr-muted" style="margin:0;">No rewards are open. Repeating rewards open by themselves once at least one member has saved points for the week before. You can also add a reward now.</p></div>';
 
     container.innerHTML = `<div class="gr-manage">
       ${header('', '<p class="gr-muted">Tap <b>Show registered</b> to see who registered. Hand out rewards in <b>All players</b> with <b>Mark as given</b>. Older weeks are in History.</p>')}

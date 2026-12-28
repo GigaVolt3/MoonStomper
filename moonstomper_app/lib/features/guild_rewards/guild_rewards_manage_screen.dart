@@ -2460,7 +2460,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                   if (_entries.isEmpty)
                     AppCard(
                       child: Text(
-                          'No rewards yet. Add your first reward to get started.',
+                          'No rewards are open. Repeating rewards open by themselves once at least one member has saved points for the week before. You can also add a reward now.',
                           style: AppTypography.bodyMediumDark),
                     )
                   else
