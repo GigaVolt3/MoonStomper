@@ -14,6 +14,7 @@ import '../../core/utils/formatters.dart';
 import '../../features/events/events_dialogs.dart';
 import '../../features/events/events_logic.dart';
 import '../../features/guild_rewards/guild_rewards_service.dart';
+import '../../features/guild_rewards/reward_week.dart';
 import '../../features/redeem_codes/code_repository.dart';
 import '../../features/redeem_codes/redeem_codes_logic.dart' show doneCodesLast;
 import '../../features/wwm/widgets/wwm_home_card.dart';
@@ -194,36 +195,13 @@ class _HomeScreenState extends State<HomeScreen> {
       } catch (_) {}
 
       final bool statusKnown = status != null;
-      final Map<dynamic, dynamic> weekly =
-          status?['weekly'] is Map<dynamic, dynamic>
-              ? status!['weekly'] as Map<dynamic, dynamic>
-              : const <dynamic, dynamic>{};
       final List<dynamic> claims = status?['claims'] is List<dynamic>
           ? status!['claims'] as List
           : const <dynamic>[];
-      // Same rule as the score card on the Rewards page, so the two never
-      // disagree about a missing upload.
-      final Map<dynamic, dynamic> current =
-          status?['current'] is Map<dynamic, dynamic>
-              ? status!['current'] as Map<dynamic, dynamic>
-              : const <dynamic, dynamic>{};
-      // A screenshot that is still being checked counts as sent.
-      final bool waiting = status?['reports'] is List<dynamic> &&
-          (status!['reports'] as List<dynamic>)
-              .any((dynamic r) => isReportWaiting(r, DateTime.now()));
-      final bool uploaded =
-          hasGuildScore(current) || hasGuildScore(weekly) || waiting;
-      final bool claimed = claims.any((dynamic cl) {
-        if (cl is! Map<dynamic, dynamic>) return false;
-        return <String>{
-          'applied',
-          'reserved',
-          'pending_confirmation',
-          'waitlisted',
-          'distributed',
-          'received',
-        }.contains(cl['status']?.toString());
-      });
+      // Only this week counts, the same rule as on the Rewards page: an old
+      // screenshot or reward is not "done" again.
+      final bool uploaded = uploadedThisWeek(status);
+      final bool claimed = hasOpenRoundClaim(claims);
       final Map<dynamic, dynamic> plateBody =
           plate?['nameplate'] is Map<dynamic, dynamic>
               ? plate!['nameplate'] as Map<dynamic, dynamic>

@@ -3,6 +3,7 @@ import { navigate } from '../app.js';
 import { pageHeader } from '../js/ui-kit.js';
 import { evaluateLocalCriteria, criteriaText } from './guildRewards.js';
 import { sortSoonestFirst, campaignTimeMs } from './dateSort.js';
+import { weekRangeText, rowForWeek, earlierRow, pointsOfRow, roundInfo } from '../js/reward-week.js';
 
 // M2: Me > My guild and rewards. Current guild, weekly points and
 // rewards links, plus discovery and join requests with IGN + note.
@@ -230,14 +231,18 @@ async function loadGuildRewards(guildId) {
   };
 }
 
-function rewardsCardHtml(rewards, claims, weekly) {
+function rewardsCardHtml(rewards, claims, myStatus) {
   if (rewards.failed) {
     return '<section class="me-card"><h2>Rewards this week</h2><p class="me-muted">Could not load the rewards. Try again shortly.</p></section>';
   }
   if (!rewards.campaigns.length) {
     return '<section class="me-card"><h2>Rewards this week</h2><p class="me-muted">No rewards are open right now. Check back after the week locks.</p></section>';
   }
-  const blocks = rewards.campaigns.map(({ campaign, items, failed }) => {
+  const blocks = rewards.campaigns.map(({ campaign, items, failed }, index) => {
+    // A reward is judged on the points of its own week, not on the newest ones.
+    const weekly = rowForWeek(myStatus, campaign.week_key);
+    const info = roundInfo(campaign, weekly);
+    const newWeek = campaign.week_key !== rewards.campaigns[index - 1]?.campaign?.week_key;
     if (failed) return `<div class="me-muted me-xs">Could not load ${escHtml(campaign.title || 'this campaign')}.</div>`;
     const rows = items.map(({ item, counts }) => {
       const claim = claims.find((c) => c.reward_item_id === item.id) || null;
@@ -251,18 +256,19 @@ function rewardsCardHtml(rewards, claims, weekly) {
         : '<span class="chip chip-warning">Not qualified yet</span>';
       const note = ticked ? claimNote(claim) : (left > 0 ? `${left} of ${item.quantity} left` : 'All taken, you can still join the waitlist');
       return `<label class="me-row mg-reward">
-        <input type="checkbox" class="mg-pick" data-item="${escHtml(item.id)}" data-campaign="${escHtml(campaign.id)}" data-claim="${escHtml(claim?.id || '')}" data-ticked="${ticked ? '1' : '0'}" ${ticked ? 'checked' : ''} ${handedOut || (ticked && !WITHDRAWABLE.includes(claim.status)) ? 'disabled' : ''} />
+        <input type="checkbox" class="mg-pick" data-item="${escHtml(item.id)}" data-campaign="${escHtml(campaign.id)}" data-claim="${escHtml(claim?.id || '')}" data-ticked="${ticked ? '1' : '0'}" ${ticked ? 'checked' : ''} ${handedOut || (ticked && !WITHDRAWABLE.includes(claim.status)) || (!ticked && !info.canPick) ? 'disabled' : ''} />
         <span class="me-row-main"><span class="me-row-title">${escHtml(item.name)}</span><span class="me-row-desc">${escHtml(criteriaText(item.criteria))}${criteriaText(item.criteria) ? ' &middot; ' : ''}${escHtml(note)}</span></span>
         ${qualifyChip}
       </label>`;
     }).join('') || '<p class="me-muted me-xs">No rewards in this campaign yet.</p>';
     return `<div class="mg-campaign" data-campaign="${escHtml(campaign.id)}" data-multi="${campaign.allow_multiple_rewards ? '1' : '0'}">
-      <h3 class="me-xs">${escHtml(campaign.title || 'Rewards')} <span class="me-muted">${escHtml(campaign.week_key || '')}</span></h3>
+      ${newWeek ? `<h3 class="me-xs">Rewards for ${escHtml(weekRangeText(campaign.week_key))}</h3>` : ''}
+      ${newWeek && info.note ? `<p class="me-muted me-xs">${escHtml(info.note)}</p>` : ''}
       <div class="me-list">${rows}</div>
     </div>`;
   }).join('');
   return `<section class="me-card" id="mg-rewards-card">
-    <h2>Rewards this week</h2>
+    <h2>Open rewards</h2>
     <p class="me-muted me-xs">Tick the rewards you want. Leave a reward unticked and you will not get it, even if you qualify. You can change your mind until it is handed out.</p>
     ${blocks}
     <p class="me-help" id="mg-save-hint">Tick a reward, then Save - one per campaign unless stated.</p>
@@ -440,9 +446,11 @@ export async function renderMeGuild() {
     ]);
   }
   if (!onMeGuildRoute()) return;
-  const weekly = myStatus?.weekly || null;
+  const thisWeek = rowForWeek(myStatus, myStatus?.current_week);
+  const weekly = thisWeek || earlierRow(myStatus);
   const claims = Array.isArray(myStatus?.claims) ? myStatus.claims : [];
-  const points = weekly?.weekly_activity_table ?? weekly?.last_week_activity ?? null;
+  const points = pointsOfRow(weekly);
+  const pointsWhen = thisWeek ? 'this week' : `for ${weekRangeText(weekly?.week_key)}`;
   const rank = weekly?.activity_rank ?? null;
   const pendingRequest = joinable.find((g) => g.membershipStatus === 'pending') || null;
 
@@ -462,7 +470,7 @@ export async function renderMeGuild() {
           <span class="me-avatar" aria-hidden="true">${escHtml(initials(mainGuild.name))}</span>
           <div class="me-hero-main">
             <h2>${escHtml(mainGuild.name || 'Guild')}</h2>
-            <div class="me-muted">Your guild &middot; ${mainGuild.leader ? 'Leader' : 'Member'}${points != null ? ` &middot; ${escHtml(String(points))} points this week` : ''}${rank != null ? ` &middot; Rank ${escHtml(String(rank))}` : ''}</div>
+            <div class="me-muted">Your guild &middot; ${mainGuild.leader ? 'Leader' : 'Member'}${points != null ? ` &middot; ${escHtml(String(points))} points ${escHtml(pointsWhen)}` : ''}${rank != null ? ` &middot; Rank ${escHtml(String(rank))}` : ''}</div>
             ${requestNote}
           </div>
           <button type="button" class="btn btn-secondary btn-sm" id="mg-edit-guild">Change guild</button>
@@ -512,7 +520,7 @@ export async function renderMeGuild() {
     <div class="me-page mp-me-guild-page">
       <div id="mg-header"></div>
       ${currentCard}
-      ${mainGuild ? rewardsCardHtml(rewards, claims, weekly) : ''}
+      ${mainGuild ? rewardsCardHtml(rewards, claims, myStatus) : ''}
       ${findCardHtml}
     </div>`;
 

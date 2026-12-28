@@ -21,6 +21,7 @@ import '../../widgets/empty_state.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../notifications/date_sort.dart';
 import 'guild_rewards_service.dart';
+import 'reward_week.dart';
 
 final NumberFormat _num = NumberFormat('#,##0');
 
@@ -246,6 +247,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
   List<Map<String, dynamic>> _weeks = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _players = <Map<String, dynamic>>[];
   String? _weekKey;
+  String? _currentWeek;
   bool _playersLoading = false;
   String _playerSearch = '';
   String _playerFilter = 'left';
@@ -879,18 +881,28 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
           : <Map<String, dynamic>>[];
       weeks.sort((a, b) =>
           '${b['week_key'] ?? ''}'.compareTo('${a['week_key'] ?? ''}'));
+      final String? current = res['current_week']?.toString();
       String? week = _weekKey;
       if (week == null || !weeks.any((w) => '${w['week_key']}' == week)) {
-        final withPlayers =
-            weeks.where((w) => ((w['players'] as num?) ?? 0) > 0);
-        week = weeks.isEmpty
-            ? null
-            : '${(withPlayers.isNotEmpty ? withPlayers.first : weeks.first)['week_key']}';
+        // The week the open rewards are judged on, otherwise the running
+        // week, even when it is still empty.
+        week = _entries.isNotEmpty
+            ? '${_entries.first.campaign['week_key'] ?? ''}'
+            : current ?? (weeks.isEmpty ? null : '${weeks.first['week_key']}');
       }
+      for (final String? w in <String?>{current, week}) {
+        if (w != null &&
+            w.isNotEmpty &&
+            !weeks.any((x) => '${x['week_key']}' == w)) {
+          weeks.add(<String, dynamic>{'week_key': w, 'players': 0});
+        }
+      }
+      weeks.sort((a, b) => '${b['week_key']}'.compareTo('${a['week_key']}'));
       if (!mounted) return;
       setState(() {
         _weeks = weeks;
         _weekKey = week;
+        _currentWeek = current;
       });
       await _loadPlayersForWeek();
     } catch (e) {
@@ -1130,7 +1142,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                             children: <Widget>[
                               SizedBox(
                                   width: 92,
-                                  child: Text('${w['week_key'] ?? ''}',
+                                  child: Text(weekRangeText('${w['week_key'] ?? ''}'),
                                       style: AppTypography.label13SemiBold)),
                               Expanded(
                                   child: Text(
@@ -1348,7 +1360,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                           .map((w) => DropdownMenuItem<String>(
                                 value: '${w['week_key']}',
                                 child: Text(
-                                  'Week ${w['week_key']} · ${w['players'] ?? 0} player${((w['players'] as num?) ?? 0) == 1 ? '' : 's'}${w['locked'] == true ? ' · closed' : ''}',
+                                  '${weekText('${w['week_key']}', _currentWeek)} · ${w['players'] ?? 0} player${((w['players'] as num?) ?? 0) == 1 ? '' : 's'}${w['locked'] == true ? ' · closed' : ''}',
                                 ),
                               ))
                           .toList(),
@@ -2464,7 +2476,24 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                           style: AppTypography.bodyMediumDark),
                     )
                   else
-                    for (final e in _entries) ...[
+                    for (final (int i, _Entry e) in _entries.indexed) ...[
+                      if (i == 0 ||
+                          _entries[i - 1].campaign['week_key'] !=
+                              e.campaign['week_key'])
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                  'Rewards for ${weekRangeText('${e.campaign['week_key'] ?? ''}')}',
+                                  style: AppTypography.heading16Bold),
+                              const SizedBox(height: 4),
+                              Text(leaderRoundNote(e.campaign),
+                                  style: AppTypography.body13Secondary),
+                            ],
+                          ),
+                        ),
                       AppCard(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3046,7 +3075,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
             spacing: 8,
             runSpacing: 8,
             children: <Widget>[
-              Text('Week $week',
+              Text('Rewards for ${weekRangeText(week)}',
                   style: const TextStyle(
                       fontSize: 16, fontWeight: FontWeight.bold)),
               AppBadge(

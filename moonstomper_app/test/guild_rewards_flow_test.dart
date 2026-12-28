@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:moonstomper_app/features/guild_rewards/guild_rewards_screen.dart' as home;
 import 'package:moonstomper_app/features/guild_rewards/guild_rewards_upload_screen.dart' as upload;
 import 'package:moonstomper_app/features/guild_rewards/rewards_upload_queue.dart' as queue;
 
@@ -61,16 +60,10 @@ void main() {
   });
 
   group('points label from activity_kind (G7)', () {
-    test('both screens agree', () {
-      for (final row in <Map<String, dynamic>>[
-        {'activity_kind': 'last_week', 'weekly_activity_table': 5},
-        {'activity_kind': 'weekly_current', 'last_week_activity': 5},
-        {'last_week_activity': 5},
-        {'weekly_activity_table': 5},
-      ]) {
-        expect(home.pointsLabelForRow(row), upload.pointsLabelForRow(row));
-      }
-      expect(home.pointsLabelForRow({'activity_kind': 'last_week'}), 'last week');
+    test('names the tab the points were read from', () {
+      expect(upload.pointsLabelForRow({'activity_kind': 'last_week'}), 'last week');
+      expect(upload.pointsLabelForRow({'last_week_activity': 5}), 'last week');
+      expect(upload.pointsLabelForRow({'weekly_activity_table': 5}), 'this week');
       expect(upload.pointsLabelForRow({'activity_kind': 'weekly_current'}), 'this week');
     });
   });

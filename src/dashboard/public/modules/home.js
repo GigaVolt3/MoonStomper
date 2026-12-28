@@ -7,6 +7,7 @@ import {
   pickNextSignup, pickHomeEvents, pickLiveTournament, latestCodes, topWikiPages,
   rewardsProgress, isNewMember, isFreshHomeCache, isTournamentEvent,
 } from '../js/home-state.js';
+import { uploadedThisWeek, hasOpenRoundClaim } from '../js/reward-week.js';
 import { isOffline } from '../js/list-state.js';
 
 // HOME-W: one hub for every role. Cards load independently so a single
@@ -119,9 +120,10 @@ async function loadRewardsCard() {
   const status = statusRes.status === 'fulfilled' ? statusRes.value : null;
   const statusKnown = Boolean(status && typeof status === 'object');
   const nameDone = Boolean(plate?.hasNameplate || plate?.nameplate?.ign);
-  const uploaded = statusKnown && (Boolean(status.weekly) || (Array.isArray(status.reports) && status.reports.length > 0));
+  // Only this week counts: an old screenshot or reward is not "done" again.
+  const uploaded = statusKnown && uploadedThisWeek(status);
   const claims = statusKnown && Array.isArray(status.claims) ? status.claims : [];
-  const claimed = claims.some((cl) => ['not_eligible', 'applied', 'reserved', 'pending_confirmation', 'waitlisted', 'distributed', 'received'].includes(cl.status));
+  const claimed = hasOpenRoundClaim(claims);
   const progress = rewardsProgress({ nameDone, approved: true, uploaded, claimed });
   return {
     approvedCount: approved.length, guild, nameDone, statusKnown,

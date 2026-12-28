@@ -19,6 +19,7 @@ import '../notifications/date_sort.dart';
 import '../guilds/server_discovery_dialog.dart';
 import 'guild_rewards_service.dart';
 import 'reward_choices.dart';
+import 'reward_week.dart';
 
 final NumberFormat _num = NumberFormat('#,##0');
 
@@ -31,16 +32,6 @@ DateTime? _parseDate(Object? v) {
   if (v == null) return null;
   if (v is num) return DateTime.fromMillisecondsSinceEpoch(v.toInt());
   return DateTime.tryParse('$v')?.toLocal();
-}
-
-/// Score label from activity_kind when present, else field heuristic (G7).
-/// Mirror of pointsLabelForRow() in web rewardsFlow.js.
-String pointsLabelForRow(Map<String, dynamic>? row) {
-  if (row == null) return 'this week';
-  final kind = '${row['activity_kind'] ?? ''}';
-  if (kind == 'last_week') return 'last week';
-  if (kind.isNotEmpty) return 'this week';
-  return row['last_week_activity'] != null ? 'last week' : 'this week';
 }
 
 /// Mirror of criteriaText() in guildRewards.js.
@@ -175,8 +166,14 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
   String _guildId = '';
   String _guildName = '';
   String? _closesText;
-  Map<String, dynamic>? _weekly;
-  Map<String, dynamic>? _current;
+  Map<String, dynamic>? _status;
+
+  String get _week => '${_status?['current_week'] ?? ''}';
+  Map<String, dynamic>? get _thisWeek => rowForWeek(_status, _week);
+
+  /// The player's own points for the week this reward is judged on.
+  Map<String, dynamic>? _rowFor(RewardChoice c) =>
+      rowForWeek(_status, '${c.campaign['week_key'] ?? ''}');
   RewardSelection _selection = RewardSelection(const <RewardChoice>[]);
   bool _someFailed = false;
   bool _saving = false;
@@ -314,12 +311,7 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
         _error = null;
         _selection = selection;
         _someFailed = someFailed;
-        _weekly = status['weekly'] is Map
-            ? Map<String, dynamic>.from(status['weekly'] as Map)
-            : null;
-        _current = status['current'] is Map
-            ? Map<String, dynamic>.from(status['current'] as Map)
-            : null;
+        _status = status;
         _closesText = closesAt == null
             ? null
             : 'Closes ${DateFormat('EEE, MMM d, h:mm a').format(closesAt)}';
@@ -399,7 +391,7 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
           }
           return 'On your list. Checked when the week closes.';
         case 'not_eligible':
-          return 'On your list. ${needMoreText(c.item, _current ?? _weekly)}. A newer screenshot can change that.';
+          return 'On your list. ${needMoreText(c.item, _rowFor(c))}. A newer screenshot can change that.';
         case 'waitlisted':
           return '${claim['queue_kind'] == 'standby' ? 'Standby' : 'Waitlist'} #${claim['waitlist_position'] ?? ''}. We tell you if one becomes free.';
         case 'reserved':
@@ -421,10 +413,9 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
     final String stock = c.left > 0
         ? '${c.left} of ${c.quantity} left'
         : 'All taken, tick to join the waitlist';
-    if (c.campaign['snapshot_version'] != null &&
-        _weekly != null &&
-        !evaluateLocalCriteria(criteria, _weekly)) {
-      return '${needMoreText(c.item, _weekly)}. $stock';
+    final Map<String, dynamic>? row = _rowFor(c);
+    if (row != null && !evaluateLocalCriteria(criteria, row)) {
+      return '${needMoreText(c.item, row)}. $stock';
     }
     return stock;
   }
@@ -453,7 +444,10 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
           contentPadding: const EdgeInsets.symmetric(horizontal: 8),
           controlAffinity: ListTileControlAffinity.leading,
           value: _selection.isPicked(c),
-          onChanged: c.locked || _saving
+          onChanged: c.locked ||
+                  _saving ||
+                  (c.claim == null &&
+                      !roundInfo(c.campaign, _rowFor(c)).canPick)
               ? null
               : (_) => setState(() => _selection.toggle(c)),
           title: Text(c.name),
@@ -478,12 +472,10 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
   }
 
   Widget _scoreCard() {
-    // The live score of the running week beats the frozen snapshot of the
-    // finished week, otherwise a fresh upload never changes the number.
-    final points = _current?['last_week_activity'] ??
-        _current?['weekly_activity_table'] ??
-        _weekly?['last_week_activity'] ??
-        _weekly?['weekly_activity_table'];
+    // Only a screenshot of the running week is "this week". An older score is
+    // named as such, so nobody thinks this week's upload is already done.
+    final points = pointsOfRow(_thisWeek);
+    final older = points == null ? earlierRow(_status) : null;
     return AppCard(
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
@@ -494,14 +486,19 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Your score ${pointsLabelForRow(_current ?? _weekly)}',
+              Text(weekText(_week, _week),
                   style: AppTypography.body13Secondary),
               Text(
-                points == null ? 'Not uploaded yet' : _fmtNum(points),
+                points == null ? 'No screenshot yet' : _fmtNum(points),
                 style: TextStyle(
                     fontSize: points == null ? 16 : 24,
                     fontWeight: FontWeight.w700),
               ),
+              if (older != null)
+                Text(
+                  'Last saved: ${_fmtNum(pointsOfRow(older))} for ${weekRangeText('${older['week_key']}')}',
+                  style: AppTypography.body13Secondary,
+                ),
             ],
           ),
           AppButton(
@@ -627,11 +624,8 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
 
   Widget _stepsCard() {
     // R1: shared 4-step stepper, always visible (mirrors web rewardsFlow).
-    final hasScore = (_current?['last_week_activity'] ??
-            _current?['weekly_activity_table'] ??
-            _weekly?['last_week_activity'] ??
-            _weekly?['weekly_activity_table']) !=
-        null;
+    final hasScore = _thisWeek != null ||
+        _selection.choices.any((c) => _rowFor(c) != null);
     final tipsSeen =
         LocalStorage.instance.getBool('gr_rewards_tips_seen') ?? false;
     const activeClaim = <String>{
@@ -735,9 +729,23 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
                     rewardGroupTitle(choices, i).endsWith('(choose one)')))
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                child: Text(
-                  rewardGroupTitle(choices, i),
-                  style: AppTypography.label13SemiBold,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      rewardGroupTitle(choices, i),
+                      style: AppTypography.label13SemiBold,
+                    ),
+                    if (roundInfo(choices[i].campaign, _rowFor(choices[i]))
+                        .note
+                        .isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        roundInfo(choices[i].campaign, _rowFor(choices[i])).note,
+                        style: AppTypography.body13Secondary,
+                      ),
+                    ],
+                  ],
                 ),
               )
             else

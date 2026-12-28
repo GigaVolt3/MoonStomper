@@ -39,14 +39,8 @@ async function tickRewardSchedulerInner({ now = new Date() } = {}) {
   } catch (err) {
     console.error('[reward-scheduler] refile failed:', err.message);
   }
-  try {
-    const result = runRewardScheduler({ now });
-    summary.generated = result.generated;
-    summary.closed = result.closed;
-    summary.expired = result.expired;
-  } catch (err) {
-    console.error('[reward-scheduler] run failed:', err.message);
-  }
+  // Save the finished week first. A round that ends at the same minute as the
+  // upload deadline would otherwise close before anyone's points were judged.
   for (const guildId of listRewardGuildIds()) {
     try {
       const built = autoBuildAndLockDueWeeks(guildId, { now });
@@ -54,6 +48,14 @@ async function tickRewardSchedulerInner({ now = new Date() } = {}) {
     } catch (err) {
       console.error(`[reward-scheduler] weekly build failed for guild ${guildId}:`, err.message);
     }
+  }
+  try {
+    const result = runRewardScheduler({ now });
+    summary.generated = result.generated;
+    summary.closed = result.closed;
+    summary.expired = result.expired;
+  } catch (err) {
+    console.error('[reward-scheduler] run failed:', err.message);
   }
   // Keep announced embeds fresh (registered count, left, closes time) without
   // editing on every claim. Five minutes is well inside Discord's edit limits.

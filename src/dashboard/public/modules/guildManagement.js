@@ -4,6 +4,7 @@ import { guildHeaderHtml } from '../js/render-safe.js';
 import { delegate } from '../js/delegated.js';
 import { openOverlay } from '../js/overlay.js';
 import { pageHeader, moreMenu } from '../js/ui-kit.js';
+import { weekText, weekRangeText } from '../js/reward-week.js';
 import { sortNewestFirst, firstDateMs } from './dateSort.js';
 
 const SAVE_BAR_STYLE = 'position:sticky;bottom:0;z-index:5;display:flex;justify-content:flex-end;gap:8px;padding:12px 0;margin-top:12px;background:var(--ds-surface);border-top:1px solid var(--ds-border);';
@@ -343,10 +344,10 @@ async function renderGuildOverview() {
     <div class="card mb-4">
       <div class="manage-section-head">
         <h3>Roster</h3>
-        <span class="chip chip-muted">${escHtml(rosterRes.week_key || 'No week')}</span>
+        <span class="chip chip-muted">${escHtml(weekText(rosterRes.week_key, rosterRes.current_week) || 'No week')}</span>
       </div>
       <p class="text-secondary mb-3" style="font-size:var(--fs-85);">
-        ${escHtml(rosterRes.guild_name || g.name)} · latest screenshot week ${escHtml(rosterRes.week_key || '-')} ·
+        ${escHtml(rosterRes.guild_name || g.name)} ·
         ${escHtml(rosterRes.counts?.screenshots ?? 0)} screenshot(s) read. Only players detected in uploaded screenshots are listed, so this is not the whole guild until everyone has uploaded.
       </p>
       <div class="grid-4 mb-3">
@@ -369,7 +370,7 @@ async function renderGuildOverview() {
             </div>
           </div>`;
         }).join('')}
-      </div>` : `<div class="text-secondary" style="font-size:var(--fs-85);">No members seen yet. Accept a member screenshot in Guild Rewards to build the roster.</div>`}
+      </div>` : `<div class="text-secondary" style="font-size:var(--fs-85);">No screenshots for this week yet.${rosterRes.latest_week && rosterRes.latest_week !== rosterRes.week_key ? ` The newest saved week is ${escHtml(weekRangeText(rosterRes.latest_week))}. You find it under Members, Roster.` : ''}</div>`}
     </div>
   ` : '';
 

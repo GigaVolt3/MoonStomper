@@ -6,6 +6,7 @@
 import { State, openOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm } from '../core.js';
 import { confirmAction, undoToast, moreMenu } from '../js/ui-kit.js';
 import { sortNewestFirst, weekKeyMs, parseDateMs, firstDateMs } from './dateSort.js';
+import { weekRangeText, weekText, leaderRoundNote } from '../js/reward-week.js';
 
 const ACTIVE_STATUSES = ['applied', 'reserved', 'pending_confirmation', 'waitlisted', 'distributed', 'received'];
 const POINT_FIELDS = ['last_week_activity', 'weekly_activity_table'];
@@ -382,7 +383,10 @@ export async function openManage(ctx) {
       : '';
 
     const rewardsHtml = state.entries.length
-      ? state.entries.map((e) => `
+      ? state.entries.map((e, i) => `
+        ${e.campaign.week_key !== state.entries[i - 1]?.campaign?.week_key ? `<div data-gr-round>
+          <h3 class="gr-section" style="margin:12px 0 2px;">Rewards for ${escapeHtml(weekRangeText(e.campaign.week_key))}</h3>
+          <p class="gr-muted" style="margin:0 0 8px;">${escapeHtml(leaderRoundNote(e.campaign))}</p></div>` : ''}
         <div class="card gr-reward">
           <div class="gr-reward-top">
             <div>
@@ -612,7 +616,7 @@ export async function openManage(ctx) {
         ${registeredHtml(item.id, claims, ptsMaps.get(c.week_key))}</div>`).join('') || '<p class="gr-muted">No rewards in this week.</p>';
       return `<div class="card gr-reward">
         <div class="gr-reward-top"><div>
-          <div class="gr-reward-name">Week ${escapeHtml(c.week_key || '')} <span class="gr-chip wait">${escapeHtml(c.status)}</span></div>
+          <div class="gr-reward-name">Rewards for ${escapeHtml(weekRangeText(c.week_key))} <span class="gr-chip wait">${escapeHtml(c.status)}</span></div>
           <div class="gr-muted">${c.closes_at ? `Closed ${escapeHtml(new Date(Number(c.closes_at)).toLocaleString())}` : ''}</div>
         </div><button class="btn btn-secondary btn-sm" type="button" data-gr-hist-csv="${escapeHtml(c.id)}">Download CSV</button></div>
         ${items}
@@ -730,10 +734,14 @@ export async function openManage(ctx) {
         (x) => weekKeyMs(x?.week_key ?? x?.weekKey) ?? firstDateMs(x, ['starts_at', 'created_at', 'updated_at', 'lockedAt']),
         (x) => String(x?.week_key ?? x?.weekKey ?? '')
       );
-      if (!pl.week) pl.week = (pl.weeks.find((x) => x.players > 0) || pl.weeks[0] || {}).week_key || null;
+      pl.current = w?.current_week || null;
+      // Open on the week the open rewards are judged on, otherwise on the
+      // running week, even when it is still empty.
+      if (!pl.week) pl.week = state.entries[0]?.campaign?.week_key || pl.current || pl.weeks[0]?.week_key || null;
+      if (pl.current && !pl.weeks.some((x) => x.week_key === pl.current)) pl.weeks.unshift({ week_key: pl.current, players: 0 });
     }
     const sel = container.querySelector('#gr-pl-week');
-    sel.innerHTML = pl.weeks.map((w) => `<option value="${escapeHtml(w.week_key)}"${w.week_key === pl.week ? ' selected' : ''}>Week ${escapeHtml(w.week_key)} · ${escapeHtml(w.players)} player${w.players === 1 ? "" : "s"}${w.locked ? ' · closed' : ''}</option>`).join('')
+    sel.innerHTML = pl.weeks.map((w) => `<option value="${escapeHtml(w.week_key)}"${w.week_key === pl.week ? ' selected' : ''}>${escapeHtml(weekText(w.week_key, pl.current))} · ${escapeHtml(w.players)} player${w.players === 1 ? "" : "s"}${w.locked ? ' · closed' : ''}</option>`).join('')
       || '<option value="">No weeks yet</option>';
     sel.addEventListener('change', () => { pl.week = sel.value; loadPlayers(); });
     const search = container.querySelector('#gr-pl-search');
@@ -756,7 +764,7 @@ export async function openManage(ctx) {
         const who = v.claimed_ign || r.submitted_by || 'Unknown player';
         const why = Array.isArray(v.reasons) ? v.reasons.map((x) => String(x).replaceAll('_', ' ')).join(', ') : '';
         const id = escapeHtml(r.id);
-        return `<div class="gr-pclaim"><span><b>${escapeHtml(who)}</b> · ${escapeHtml(r.week_key || '')}${why ? ` · ${escapeHtml(why)}` : ''}</span>
+        return `<div class="gr-pclaim"><span><b>${escapeHtml(who)}</b> · ${escapeHtml(weekRangeText(r.week_key))}${why ? ` · ${escapeHtml(why)}` : ''}</span>
           <span class="gr-btnrow"><button class="btn btn-secondary btn-sm" type="button" data-gr-check-shot="${id}">View</button>
           <button class="btn btn-primary btn-sm" type="button" data-gr-check-accept="${id}">Accept</button>
           <button class="btn btn-ghost btn-sm" type="button" data-gr-check-withdraw="${id}">Withdraw</button></span></div>`;
@@ -1016,8 +1024,8 @@ export async function openManage(ctx) {
     const historyHtml = hw.length ? `
       <h4 class="gr-section" style="margin:12px 0 6px;">Weekly history (private to leaders)</h4>
       <div class="gr-muted" style="font-size:13px;margin-bottom:6px;">${hs.weeks_tracked} week${hs.weeks_tracked === 1 ? '' : 's'} tracked · avg ${escapeHtml(nf(hs.avg_points))} · best ${escapeHtml(nf(hs.best_points))}${trendTxt}${hs.inactive_streak >= 2 ? ` · ⚠ ${hs.inactive_streak} inactive weeks in a row` : ''}${hs.level_gain ? ` · Lv ${hs.level_gain > 0 ? '+' : ''}${hs.level_gain}` : ''}</div>
-      <div style="display:flex;align-items:flex-end;gap:3px;height:48px;margin-bottom:8px;" aria-hidden="true">${hw.map((w) => `<span title="${escapeHtml(w.week_key)}: ${escapeHtml(nf(w.points))}" style="flex:1;min-width:4px;background:var(--accent);opacity:${w.own_screenshot ? 1 : 0.45};height:${Math.max(3, Math.round(((Number(w.points) || 0) / hmax) * 100))}%;border-radius:3px 3px 0 0;"></span>`).join('')}</div>
-      ${[...hw].reverse().map((w) => `<div class="gr-pclaim"><span><b>${escapeHtml(w.week_key)}</b> · ${escapeHtml(nf(w.points))} pts${w.rank ? ` · #${escapeHtml(w.rank)}` : ''}${w.level != null ? ` · Lv ${escapeHtml(w.level)}` : ''}${w.hero_realm_clears != null ? ` · ${escapeHtml(w.hero_realm_clears)} clears` : ''}</span>
+      <div style="display:flex;align-items:flex-end;gap:3px;height:48px;margin-bottom:8px;" aria-hidden="true">${hw.map((w) => `<span title="${escapeHtml(weekRangeText(w.week_key))}: ${escapeHtml(nf(w.points))}" style="flex:1;min-width:4px;background:var(--accent);opacity:${w.own_screenshot ? 1 : 0.45};height:${Math.max(3, Math.round(((Number(w.points) || 0) / hmax) * 100))}%;border-radius:3px 3px 0 0;"></span>`).join('')}</div>
+      ${[...hw].reverse().map((w) => `<div class="gr-pclaim"><span><b>${escapeHtml(weekRangeText(w.week_key))}</b> · ${escapeHtml(nf(w.points))} pts${w.rank ? ` · #${escapeHtml(w.rank)}` : ''}${w.level != null ? ` · Lv ${escapeHtml(w.level)}` : ''}${w.hero_realm_clears != null ? ` · ${escapeHtml(w.hero_realm_clears)} clears` : ''}</span>
         <span class="gr-chip ${w.own_screenshot ? 'ok' : 'wait'}">${w.own_screenshot ? 'Own screenshot' : (w.other_submitters ? `From ${w.other_submitters} other player${w.other_submitters === 1 ? '' : 's'}` : 'From others\' screenshots')}</span></div>`).join('')}
       <p class="gr-muted" style="font-size:12px;margin:6px 0 0;">Faded bars = no screenshot from this player; numbers recovered from other members' screenshots.</p>` : '';
     const reports = (d.reports || []).filter((r) => r.hasImage);

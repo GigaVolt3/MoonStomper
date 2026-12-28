@@ -11,6 +11,9 @@ import {
   saveDraft, readDraft, deleteDraft,
   enqueueUpload, listQueued, removeQueued,
 } from './rewardsOfflineStore.js';
+import {
+  weekRangeText, rowForWeek, earlierRow, pointsOfRow, hasOpenRoundClaim, roundInfo, pastClaimText,
+} from '../js/reward-week.js';
 
 // Guild Rewards SPA page. Simple player flow first (upload -> confirm ->
 // reserve), leader tools collapsed at the bottom. Identity (IGN + UID)
@@ -429,8 +432,7 @@ export async function renderGuildRewards() {
 
   const base = () => `/api/guilds/${encodeURIComponent(guildId)}`;
   let myClaims = [];
-  let myWeekly = null;
-  let myCurrent = null;
+  let myStatus = null;
 
   // ---- Card 1: Your score (single-state machine) ----
   let scoreReport = null;
@@ -457,6 +459,16 @@ export async function renderGuildRewards() {
       weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
     });
     el.textContent = `This week closes ${when}`;
+  }
+
+  const runningWeek = () => myStatus?.current_week || submissionWeekKeyAt();
+  // The player's own points for one week, never another week's.
+  function ownRowForWeek(week) {
+    const saved = rowForWeek(myStatus, week);
+    if (saved) return saved;
+    const accepted = scoreReport?.status === 'accepted' ? scoreReport : latestAcceptedReport;
+    if (!accepted || accepted.week_key !== week) return null;
+    return ownRowFrom(accepted === scoreReport ? scoreRows : latestAcceptedRows);
   }
 
   function ownRowFrom(rows) {
@@ -614,14 +626,18 @@ export async function renderGuildRewards() {
     if (!host) return;
     const pending = membership.status === 'pending';
     const tipsSeenNow = localStorage.getItem(TIPS_SEEN_KEY) === '1';
-    const hasActiveClaim = myClaims.some((cl) => ['not_eligible', 'applied', 'reserved', 'pending_confirmation', 'waitlisted', 'distributed', 'received'].includes(cl.status));
-    const openCount = (cachedCampaignData.open || []).length;
+    const hasActiveClaim = hasOpenRoundClaim(myClaims);
+    const openRounds = (cachedCampaignData.open || []).filter((c) => !(c.closes_at && Number(c.closes_at) < Date.now()));
+    const openCount = openRounds.length;
+    // Points for the week the open rewards are judged on count as uploaded too.
+    const hasScoreForRound = hasScoreNow || openRounds.some((c) => ownRowForWeek(c.week_key));
+    const nobodyCanWin = openCount > 0 && openRounds.every((c) => !roundInfo(c, null).canPick);
     const states = rewardStepperStates({
       approved: isApproved,
       pending,
       rejected: membership.status === 'rejected',
       tipsSeen: tipsSeenNow,
-      hasScore: hasScoreNow,
+      hasScore: hasScoreForRound,
       hasClaim: hasActiveClaim,
     });
     if (states.every((st) => st === 'done')) {
@@ -641,7 +657,7 @@ export async function renderGuildRewards() {
       },
       {
         title: 'Prepare',
-        hint: tipsSeenNow || hasScoreNow
+        hint: tipsSeenNow || hasScoreForRound
           ? 'Screenshot tips ready.'
           : 'Open the in-game Guild Roster page full screen so your name and points are visible.',
         action: null,
@@ -649,7 +665,8 @@ export async function renderGuildRewards() {
       },
       {
         title: 'Upload',
-        hint: hasScoreNow ? 'Your points are saved.'
+        hint: hasScoreNow ? 'Your points for this week are saved.'
+          : hasScoreForRound ? 'Your points for the open rewards are saved.'
           : scoreReport && ['awaiting_confirm', 'flagged'].includes(scoreReport.status) ? 'Check your result below, then press Correct, submit.'
             : 'Choose your Guild Roster screenshot and send it for checking.',
         action: !hasScoreNow && isApproved && !scoreReport ? { label: 'Choose screenshot', id: 'upload' } : null,
@@ -659,7 +676,8 @@ export async function renderGuildRewards() {
         title: 'Claim',
         hint: hasActiveClaim ? 'Your choices are on the list. See the Rewards card.'
           : !openCount ? (isAdmin ? 'No reward is open. Use Manage rewards, add a reward, then Close week.' : 'No reward is open yet. A leader adds them.')
-            : !hasScoreNow ? 'Upload your screenshot first.'
+            : nobodyCanWin ? 'Nobody has points for the open rewards. Upload this week to be in the next round.'
+            : !hasScoreForRound ? 'Upload your screenshot first.'
               : 'Pick a reward you qualify for in the Rewards card.',
         action: null,
         extra: '',
@@ -854,48 +872,41 @@ export async function renderGuildRewards() {
       return;
     }
 
-    let points = null;
-    let pointsKind = null;
-    // The newest screenshot of the running week beats the locked snapshot of
-    // the finished week, otherwise a fresh upload never changes the number.
-    if (myCurrent) {
-      const cur = myCurrent.last_week_activity != null ? myCurrent.last_week_activity : myCurrent.weekly_activity_table;
-      if (cur != null) {
-        points = cur;
-        pointsKind = pointsLabelForRow(myCurrent);
-      }
-    }
-    if (points === null && myWeekly) {
-      points = myWeekly.last_week_activity != null ? myWeekly.last_week_activity : myWeekly.weekly_activity_table;
-      pointsKind = pointsLabelForRow(myWeekly);
-    }
-    if (points === null || points === undefined) {
-      const accepted = scoreReport?.status === 'accepted' ? scoreReport : latestAcceptedReport;
-      const acceptedRows = scoreReport?.status === 'accepted' ? scoreRows : latestAcceptedRows;
-      const mineRow = accepted ? ownRowFrom(acceptedRows) : null;
-      if (mineRow) {
-        points = mineRow.last_week_activity != null ? mineRow.last_week_activity : mineRow.weekly_activity_table;
-        pointsKind = pointsLabelForRow(mineRow);
-      }
-    }
-    const hasPoints = points !== null && points !== undefined;
+    // Only a screenshot of the running week is "this week". An older score is
+    // named as such, so nobody thinks this week's upload is already done.
+    const week = runningWeek();
+    const thisRow = ownRowForWeek(week);
+    const points = pointsOfRow(thisRow);
+    const hasPoints = points !== null;
     hasScoreNow = hasPoints;
+    let older = null;
+    if (!hasPoints) {
+      const saved = earlierRow(myStatus);
+      const reportWeek = latestAcceptedReport?.week_key;
+      const reportRow = reportWeek && reportWeek < week ? ownRowForWeek(reportWeek) : null;
+      if (saved) older = { row: saved, week: saved.week_key };
+      else if (pointsOfRow(reportRow) !== null) older = { row: reportRow, week: reportWeek };
+    }
+    const dates = escapeHtml(weekRangeText(week));
     const pointsHtml = hasPoints
-      ? `<p style="color:var(--text-muted);margin:0;">Your score ${escapeHtml(pointsKind || 'this week')}</p>
+      ? `<p style="color:var(--text-muted);margin:0;">This week (${dates})</p>
          <p style="font-size:44px;line-height:1.1;margin:4px 0 8px;"><b>${escapeHtml(Number(points).toLocaleString())}</b></p>
          <p style="color:var(--text-muted);margin:0 0 12px;">Confirmed. ${escapeHtml(nameplate.ign || '')}</p>`
-      : '';
-    const card = myWeekly?.card || null;
+      : `<p style="color:var(--text-muted);margin:0;">This week (${dates})</p>
+         <p style="font-size:20px;line-height:1.3;margin:4px 0 8px;"><b>No screenshot yet</b></p>
+         ${older ? `<p style="color:var(--text-muted);margin:0 0 12px;">Your last saved score: ${escapeHtml(Number(pointsOfRow(older.row)).toLocaleString())} for ${escapeHtml(weekRangeText(older.week))}.</p>` : ''}`;
+    const cardRow = thisRow || older?.row || null;
+    const card = cardRow?.card || null;
     const cardRows = card ? [
       ['Guild (in-game)', card.guild_name], ['Region', card.region], ['Language', card.language],
       ['Days joined', card.days_joined_days != null ? `${card.days_joined_days}d` : card.days_joined_raw],
       ['Weekly treasure tokens', card.weekly_treasure_tokens], ['Total treasure tokens', card.total_treasure_tokens],
       ['Last week clears', card.last_week_clears], ['Skyward Bond', card.skyward_bond],
       ['Highest floor', card.highest_floor],
-      ['Position', myWeekly.position], ['Level', myWeekly.level],
+      ['Position', cardRow.position], ['Level', cardRow.level],
     ].filter(([, v]) => v !== null && v !== undefined && v !== '') : [];
     const cardHtml = cardRows.length
-      ? `<div style="margin:0 0 12px;">${cardRows.map(([k, v]) => `<div style="display:flex;justify-content:space-between;gap:12px;padding:.3rem 0;border-top:1px solid var(--border);font-size:var(--fs-85)"><span class="text-muted">${escapeHtml(k)}</span><b>${escapeHtml(String(v))}</b></div>`).join('')}</div>`
+      ? `<details style="margin:0 0 12px;"><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center;">More from your screenshot</summary>${cardRows.map(([k, v]) => `<div style="display:flex;justify-content:space-between;gap:12px;padding:.3rem 0;border-top:1px solid var(--border);font-size:var(--fs-85)"><span class="text-muted">${escapeHtml(k)}</span><b>${escapeHtml(String(v))}</b></div>`).join('')}</details>`
       : '';
     // R2: tips before picking (remembered), then a local pick only.
     // Nothing is sent until "Send for checking" (G2).
@@ -1106,8 +1117,7 @@ export async function renderGuildRewards() {
     }
     scoreLoadFailed = false;
     myClaims = data.claims || [];
-    myWeekly = data.weekly || null;
-    myCurrent = data.current || null;
+    myStatus = data;
     latestAcceptedReport = (data.reports || []).find((r) => r.status === 'accepted') || null;
     latestAcceptedRows = [];
     if (latestAcceptedReport) {
@@ -1341,17 +1351,23 @@ export async function renderGuildRewards() {
     // belongs to. Each pick remembers its campaign for the claim request.
     const picks = [];
     const bar = createClaimBar(picks);
-    const groupKey = (c) => `${c.title}|${c.week_key}|${c._past}`;
-    const showHeadings = new Set(campaigns.map(groupKey)).size > 1;
+    // Generated rounds all carry the same name, so the dates are the heading.
+    const customTitle = (c) => (/^(repeating rewards|guild rewards)$/i.test(String(c.title || '').trim()) ? '' : String(c.title || '').trim());
+    const groupKey = (c) => `${customTitle(c)}|${c.week_key}|${c._past}`;
+    const pastBox = document.createElement('details');
+    pastBox.style.marginTop = '14px';
+    pastBox.innerHTML = '<summary style="cursor:pointer;min-height:44px;display:flex;align-items:center;">My earlier rewards</summary>';
     campaigns.forEach((c, index) => {
-      if (index === open.length) box.appendChild(bar.element);
+      if (index === open.length) { box.appendChild(bar.element); box.appendChild(pastBox); }
       const newGroup = index === 0 || groupKey(campaigns[index - 1]) !== groupKey(c);
-      const heading = showHeadings && newGroup
-        ? `<h3 style="margin:14px 0 4px;">${escapeHtml(c.title)} <span style="color:var(--text-muted);font-weight:400;font-size:13px;">${escapeHtml(c.week_key)}${c._past ? ' · Past' : ''}</span></h3>`
+      const info = roundInfo(c, ownRowForWeek(c.week_key));
+      const heading = newGroup
+        ? `<h3 style="margin:14px 0 4px;">${escapeHtml(customTitle(c) || 'Rewards')} for ${escapeHtml(weekRangeText(c.week_key))}</h3>
+          ${!c._past && info.note ? `<p style="margin:0 0 8px;color:var(--text-muted);">${escapeHtml(info.note)}</p>` : ''}`
         : '';
       const wrap = document.createElement('div');
       wrap.innerHTML = `${heading}<div data-items="${escapeHtml(c.id)}">Loading…</div>`;
-      box.appendChild(wrap);
+      (c._past ? pastBox : box).appendChild(wrap);
       api(`${base()}/rewards/campaigns/${encodeURIComponent(c.id)}`, { cache: !readFresh }).then((detail) => {
         if (!stillActive()) return;
         if (!detail) {
@@ -1365,14 +1381,15 @@ export async function renderGuildRewards() {
         const host = wrap.querySelector('[data-items]');
         if (!host) return;
         host.innerHTML = '';
-        const locked = Boolean(detail.campaign?.snapshot_version) || Boolean(myWeekly);
-        const acceptedRows = scoreReport?.status === 'accepted' ? scoreRows : latestAcceptedRows;
-        const evalRow = myWeekly || ((scoreReport?.status === 'accepted' || latestAcceptedReport) ? ownRowFrom(acceptedRows) : null);
+        const locked = info.state === 'judged';
+        const evalRow = ownRowForWeek(c.week_key);
         (detail.items || []).forEach(({ item, counts }) => {
           // Draft and paused items are hidden from members until a leader resumes them.
           if (item.status && item.status !== 'active') return;
           const filled = (counts.reserved || 0) + (counts.pending_confirmation || 0) + (counts.distributed || 0) + (counts.received || 0);
           const claim = myClaims.find((x) => x.reward_item_id === item.id);
+          // A finished round only lists what the player asked for.
+          if (c._past && !claim) return;
           const heldClaim = !c.allow_multiple_rewards
             ? myClaims.find((cl) => cl.campaign_id === c.id && cl.reward_item_id !== item.id
               && ['applied', 'reserved', 'pending_confirmation', 'waitlisted', 'distributed', 'received'].includes(cl.status))
@@ -1384,7 +1401,9 @@ export async function renderGuildRewards() {
           div.style.cssText = 'border:1px solid var(--border);border-radius:10px;padding:12px;margin:8px 0;';
           let actionHtml;
           let pickable = false;
-          if (claim) {
+          if (claim && c._past && claim.status !== 'distributed') {
+            actionHtml = `<p style="margin:8px 0;">${escapeHtml(pastClaimText(claim.status))}</p>`;
+          } else if (claim) {
             if (claim.status === 'pending_confirmation') {
               const when = claim.reserved_expires_at ? new Date(claim.reserved_expires_at).toLocaleString() : '';
               actionHtml = `<p style="margin:8px 0;">Reserved. Confirm before ${escapeHtml(when)}</p><button class="btn btn-primary" type="button" data-promote="${escapeHtml(claim.id)}" style="width:100%;padding:12px;">Confirm</button>`;
@@ -1403,7 +1422,7 @@ export async function renderGuildRewards() {
               const needsCheck = Boolean(claim.eligibility_snapshot?.requires_leader_confirmation);
               actionHtml = needsCheck
                 ? '<p style="margin:8px 0;">Waiting for a leader to confirm this reward.</p>'
-                : '<p style="margin:8px 0;">Applied — waiting for week lock</p>';
+                : '<p style="margin:8px 0;">On your list. Results come when the week closes.</p>';
             } else if (claim.status === 'waitlisted') {
               actionHtml = claim.queue_kind === 'standby'
                 ? `<p style="margin:8px 0;">Standby #${escapeHtml(claim.waitlist_position ?? '')}. You get next priority if a slot opens.</p>`
@@ -1411,17 +1430,17 @@ export async function renderGuildRewards() {
             } else {
               actionHtml = `<p style="margin:8px 0;">${escapeHtml(claim.status)}</p>`;
             }
-          } else if (c._past) {
-            actionHtml = '<p style="margin:8px 0;">Closed</p>';
+          } else if (!info.canPick) {
+            actionHtml = '';
           } else if (heldClaim) {
             actionHtml = `<p style="margin:8px 0;">One reward per player. You hold ${escapeHtml(heldItemName || 'another reward')}.</p>`;
           } else {
             const full = filled >= item.quantity;
             pickable = true;
             const qualifies = Boolean(evalRow) && evaluateLocalCriteria(item.criteria, evalRow);
-            const note = !evalRow ? 'No screenshot yet. You can still tick it and upload later.'
+            const note = !evalRow ? (info.state === 'collecting' ? 'No screenshot yet. You can still tick it and upload later.' : '')
               : qualifies ? (locked ? '' : 'Confirmed when the week closes.')
-                : `${needMoreText(item, evalRow)}. You can still tick it; upload a newer screenshot later.`;
+                : info.state === 'collecting' ? `${needMoreText(item, evalRow)}. You can still tick it; upload a newer screenshot later.` : '';
             actionHtml = `<label class="gr-pick"><input type="checkbox" data-pick="${escapeHtml(item.id)}"><span>I want this reward${full ? (c.allow_waitlist ? ' (all taken, join the waitlist)' : ' (all taken, join standby)') : ''}</span></label>${note ? `<div class="gr-muted">${escapeHtml(note)}</div>` : ''}`;
           }
           // Opt out: any reward you ticked can be un-ticked until it is handed out.
@@ -1429,7 +1448,8 @@ export async function renderGuildRewards() {
             actionHtml += `<button class="btn btn-secondary" type="button" data-withdraw="${escapeHtml(claim.id)}" style="margin-top:6px;">I do not want this reward</button>`;
           }
           let chip;
-          if (claim && ['reserved', 'pending_confirmation', 'distributed', 'received', 'applied'].includes(claim.status)) chip = '<span class="gr-chip ok">✓ Claimed</span>';
+          if (claim && c._past) chip = ['distributed', 'received', 'reserved'].includes(claim.status) ? '<span class="gr-chip ok">✓ Won</span>' : '';
+          else if (claim && ['reserved', 'pending_confirmation', 'distributed', 'received', 'applied'].includes(claim.status)) chip = '<span class="gr-chip ok">✓ Claimed</span>';
           else if (claim && claim.status === 'waitlisted') chip = claim.queue_kind === 'standby'
             ? '<span class="gr-chip warn">Standby</span>'
             : '<span class="gr-chip warn">Waitlisted</span>';
@@ -1438,9 +1458,10 @@ export async function renderGuildRewards() {
             chip = evaluateLocalCriteria(item.criteria, evalRow)
               ? `<span class="gr-chip ok">✓ You qualify${locked ? '' : ' so far'}</span>`
               : `<span class="gr-chip no">✗ ${escapeHtml(needMoreText(item, evalRow))}</span>`;
-          } else chip = '<span class="gr-chip wait">Upload screenshot to check</span>';
+          } else if (c._past || !info.canPick) chip = '';
+          else chip = info.state === 'collecting' ? '<span class="gr-chip wait">Upload screenshot to check</span>' : '<span class="gr-chip no">No points for these dates</span>';
           const leftN = Math.max(0, Number(item.quantity) - filled);
-          const leftChip = leftN > 0
+          const leftChip = c._past ? '' : leftN > 0
             ? `<span class="gr-chip ${leftN <= 1 ? 'warn' : 'wait'}"><b>${leftN}</b> of ${escapeHtml(item.quantity)} left</span>`
             : `<span class="gr-chip no">All ${escapeHtml(item.quantity)} taken${counts.waitlisted ? ` · ${counts.waitlisted} waiting` : ''}</span>`;
           div.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><span style="font-weight:700;font-size:16px;">${escapeHtml(item.name)}</span>${chip}</div>

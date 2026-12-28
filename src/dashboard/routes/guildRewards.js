@@ -45,7 +45,7 @@ import {
   getCampaign, createCampaign, updateCampaign, openCampaign, addRewardItem, updateRewardItem,
   claimReward, listClaims, markDistributed, undoDistributed, releaseClaim, deleteRewardItem, deleteSchedule, clearGuildRewardData,
   confirmReceived, confirmPromotion, withdrawClaim, getCampaignCounters, exportClaimsCsv,
-  createSchedule, listSchedules, updateSchedule, setScheduleEnabled,
+  createSchedule, listSchedules, updateSchedule, setScheduleEnabled, getWeekPointsState,
   listScheduleItems, replaceScheduleItems, generateCampaignsForSchedule,
   getMainGuildId, setMainGuildId,
   getGuildMembership, requestGuildMembership, reviewGuildMembership, listGuildMemberships, isApprovedGuildMember,
@@ -1145,7 +1145,7 @@ export function registerGuildRewardRoutes(app, ctx) {
         w.images = images;
       }
       weeks.sort((a, b) => b.week_key.localeCompare(a.week_key));
-      return res.json({ weeks });
+      return res.json({ weeks, current_week: currentIsoWeek(guildId) });
     } catch (err) {
       return sendError(res, err);
     }
@@ -1194,16 +1194,10 @@ export function registerGuildRewardRoutes(app, ctx) {
   const ROSTER_REPORT_STATUSES = ['accepted', 'awaiting_confirm', 'flagged'];
 
   async function buildRosterData(guildId, weekParam, options = {}) {
-    // No week asked for: show the running week as soon as it has screenshots
-    // (the newest data), otherwise the latest locked week.
-    let weekArg = weekParam;
-    if (!weekArg) {
-      try {
-        const cur = currentIsoWeek(guildId);
-        if (listAcceptedReports(guildId, cur, ROSTER_REPORT_STATUSES).length) weekArg = cur;
-      } catch {}
-    }
-    const { week, rows: weeklyRows, locked } = resolveWeekRows(guildId, weekArg);
+    // No week asked for means the running week, even when nobody has uploaded
+    // yet. Falling back to an older week showed old points as if they were new.
+    // Callers get `latest_week` to offer the newest week that has data.
+    const { week, rows: weeklyRows, locked } = resolveWeekRows(guildId, weekParam || currentIsoWeek(guildId));
     const memberships = new Map(listGuildMemberships(guildId).map((m) => [String(m.user_id), m.status]));
 
     const members = new Map();
@@ -1387,7 +1381,9 @@ export function registerGuildRewardRoutes(app, ctx) {
     try {
       const weekParam = req.query.week || null;
       if (weekParam && !parseWeekKey(weekParam)) return res.status(400).json({ error: 'week must look like 2026-W01' });
-      return res.json(await buildRosterData(req.params.guildId, weekParam));
+      const guildId = req.params.guildId;
+      const data = await buildRosterData(guildId, weekParam);
+      return res.json({ ...data, current_week: currentIsoWeek(guildId), latest_week: listRosterWeeks(guildId)[0] || null });
     } catch (err) {
       return sendError(res, err);
     }
@@ -1444,6 +1440,7 @@ export function registerGuildRewardRoutes(app, ctx) {
           return m.verified ? rest : { ...rest, card: null };
         });
       const levels = members.map((m) => m.level).filter((v) => v != null);
+      const rosterWeeks = listRosterWeeks(guildId);
       const payload = {
         guild_id: guildId,
         // Public header always uses the approved Discord server name; the
@@ -1452,7 +1449,8 @@ export function registerGuildRewardRoutes(app, ctx) {
         ingame_guild_name: data.guild_name || null,
         week_key: data.week_key,
         current_week: currentIsoWeek(guildId),
-        available_weeks: listRosterWeeks(guildId),
+        available_weeks: rosterWeeks,
+        latest_week: rosterWeeks[0] || null,
         locked: data.locked,
         footer: data.footer,
         counts: {
@@ -1493,9 +1491,10 @@ export function registerGuildRewardRoutes(app, ctx) {
       const includeAll = String(req.query.include_all ?? '1') !== '0';
       const weekParam = req.query.week || null;
       if (weekParam && !parseWeekKey(weekParam)) return res.status(400).json({ error: 'week must look like 2026-W01' });
-      let baseWeek = null;
-      try { baseWeek = resolveWeekRows(guildId, weekParam).week; } catch {}
-      baseWeek = baseWeek || currentIsoWeek(guildId);
+      // "This week" and "Last week" follow the calendar. Counting from the
+      // newest week with data made "Last week" point two or more weeks back.
+      const currentWeek = currentIsoWeek(guildId);
+      const baseWeek = weekParam || currentWeek;
 
       let weeks = [];
       if (period === 'weekly') weeks = [baseWeek];
@@ -1569,6 +1568,8 @@ export function registerGuildRewardRoutes(app, ctx) {
       const payload = {
         period,
         base_week: baseWeek,
+        current_week: currentWeek,
+        latest_week: listRosterWeeks(guildId)[0] || null,
         weeks,
         include_all: includeAll,
         stats: {
@@ -1727,8 +1728,12 @@ export function registerGuildRewardRoutes(app, ctx) {
       const reports = listReports(guildId, { submittedBy: userId, limit: 5 }).map((r) => ownReportView(r, [], { userId }).report);
       const cur = currentIsoWeek(guildId);
       let weekly = null;
+      const savedWeeks = [];
       for (const w of [shiftWeekKey(cur, -1), cur]) {
-        weekly = listWeeklyRows(guildId, w, { lockedOnly: true }).find((r) => String(r.user_id) === userId) || weekly;
+        const own = listWeeklyRows(guildId, w, { lockedOnly: true }).find((r) => String(r.user_id) === userId);
+        if (!own) continue;
+        weekly = own;
+        savedWeeks.push(own);
       }
       // Score for the week that is running now. The locked snapshot above is
       // the finished week the rewards are judged on; this is the newest
@@ -1742,11 +1747,14 @@ export function registerGuildRewardRoutes(app, ctx) {
       } catch {}
       const claims = [];
       for (const campaign of listCampaigns(guildId)) {
+        const roundOpen = ['open', 'distributing'].includes(campaign.status)
+          && !(campaign.closes_at && Number(campaign.closes_at) < Date.now());
         // Rewards the player opted out of are simply "not ticked" again.
         claims.push(...listClaims(campaign.id, guildId, { userId })
-          .filter((c) => !(c.status === 'released' && c.release_reason === 'self_withdrawn')));
+          .filter((c) => !(c.status === 'released' && c.release_reason === 'self_withdrawn'))
+          .map((c) => ({ ...c, week_key: campaign.week_key, round_open: roundOpen })));
       }
-      return res.json({ reports, weekly, current, claims, nameplate: getNameplate(userId), membership: effectiveMembership(req, guildId) });
+      return res.json({ reports, weekly, saved_weeks: savedWeeks, current, current_week: cur, claims, nameplate: getNameplate(userId), membership: effectiveMembership(req, guildId) });
     } catch (err) {
       return sendError(res, err);
     }
@@ -1772,6 +1780,18 @@ export function registerGuildRewardRoutes(app, ctx) {
   });
 
   // ---- Rewards: player-visible campaign views ----
+  // A reward is judged on the points of its own week. Clients need to know
+  // whether those points are saved and whether they can still be uploaded.
+  function withPoints(guildId, campaigns) {
+    const config = resolveGuildDeadlineConfig(guildId);
+    const states = new Map();
+    return campaigns.map((c) => {
+      if (!c?.week_key) return c;
+      if (!states.has(c.week_key)) states.set(c.week_key, getWeekPointsState(guildId, c.week_key, { config }));
+      return { ...c, points: states.get(c.week_key) };
+    });
+  }
+
   app.get('/api/guilds/:guildId/rewards/campaigns', requireAuth, requireGuildMember, async (req, res) => {
     try {
       const isAdmin = isGuildAdminUser(req.user, req.params.guildId);
@@ -1779,11 +1799,12 @@ export function registerGuildRewardRoutes(app, ctx) {
       // guild members (and admins) see the rewards.
       const eff = effectiveMembership(req, req.params.guildId);
       if (!eff.approved) return res.json({ campaigns: [], membershipStatus: eff.status });
+      // Members get the status they ask for. Ignoring it returned every
+      // campaign for every request, so each reward was listed several times.
+      let campaigns = listCampaigns(req.params.guildId, { weekKey: req.query.week || null, status: req.query.status || null });
       // Draft campaigns stay hidden from members whatever filter they ask for.
-      const wantedStatus = isAdmin ? (req.query.status || null) : null;
-      let campaigns = listCampaigns(req.params.guildId, { weekKey: req.query.week || null, status: wantedStatus });
       if (!isAdmin) campaigns = campaigns.filter((c) => ['open', 'distributing', 'closed', 'completed', 'cancelled'].includes(c.status));
-      return res.json({ campaigns });
+      return res.json({ campaigns: withPoints(req.params.guildId, campaigns) });
     } catch (err) {
       return sendError(res, err);
     }
@@ -1797,7 +1818,8 @@ export function registerGuildRewardRoutes(app, ctx) {
       const counters = getCampaignCounters(req.params.campaignId, req.params.guildId);
       const claims = listClaims(req.params.campaignId, req.params.guildId)
         .filter((c) => isGuildAdminUser(req.user, req.params.guildId) || String(c.user_id) === String(req.user.userId) || ['reserved', 'distributed', 'received'].includes(c.status));
-      return res.json({ ...counters, claims });
+      const [withState] = withPoints(req.params.guildId, [counters.campaign]);
+      return res.json({ ...counters, campaign: withState, claims });
     } catch (err) {
       return sendError(res, err);
     }

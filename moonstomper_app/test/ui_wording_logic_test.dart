@@ -4,7 +4,6 @@ import 'package:moonstomper_app/core/utils/formatters.dart';
 import 'package:moonstomper_app/features/events/events_logic.dart';
 import 'package:moonstomper_app/features/events/events_widgets.dart';
 import 'package:moonstomper_app/features/guild_rewards/reward_choices.dart';
-import 'package:moonstomper_app/features/home/home_logic.dart';
 import 'package:moonstomper_app/models/event_model.dart';
 
 EventModel _ev({DateTime? start, String status = 'published'}) => EventModel(
@@ -83,21 +82,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Edit event'), findsOneWidget);
     expect(find.text('Cancel event'), findsOneWidget);
-  });
-
-  test('Home counts a score or a fresh screenshot as uploaded', () {
-    expect(hasGuildScore(<String, dynamic>{'user_id': '1'}), isFalse);
-    expect(hasGuildScore(<String, dynamic>{'weekly_activity_table': 0}), isTrue);
-    Map<String, dynamic> report(String status, Duration age) =>
-        <String, dynamic>{
-          'status': status,
-          'created_at': now.subtract(age).millisecondsSinceEpoch,
-        };
-    expect(isReportWaiting(report('queued', const Duration(days: 1)), now),
-        isTrue);
-    expect(isReportWaiting(report('queued', const Duration(days: 9)), now),
-        isFalse);
-    expect(isReportWaiting(report('withdrawn', Duration.zero), now), isFalse);
   });
 
   test('"choose one" is only said when there is a choice', () {

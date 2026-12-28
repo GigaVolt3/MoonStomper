@@ -9,6 +9,7 @@ import {
   computeOccurrences,
   nextOccurrence,
   buildCampaignFromSchedule,
+  getSubmissionWindow,
 } from '../services/rewardEngine.js';
 
 // Persistence for guild activity rewards. Every query is guild-scoped:
@@ -333,6 +334,26 @@ export function getLockedSnapshotVersion(guildId, weekKey) {
 
 export function hasLockedSnapshot(guildId, weekKey) {
   return getLockedSnapshotVersion(guildId, weekKey) > 0;
+}
+
+// Reports that already count, or still can once the player or a leader acts.
+const USABLE_REPORT_STATUSES = ['queued', 'processing', 'awaiting_confirm', 'flagged', 'accepted'];
+
+/**
+ * Can anyone still get a reward that is judged on this week's points?
+ * saved: the points are final. upload_open: screenshots are still taken.
+ * reports: screenshots on file that count or can still be accepted.
+ * With none of the three, nobody can ever qualify.
+ */
+export function getWeekPointsState(guildId, weekKey, { config = {}, now = new Date() } = {}) {
+  const saved = hasLockedSnapshot(guildId, weekKey);
+  let uploadOpen = false;
+  try { uploadOpen = now.getTime() < getSubmissionWindow(weekKey, config).closes_at.getTime(); } catch {}
+  const reports = db.prepare(`
+    SELECT COUNT(*) AS c FROM guild_activity_reports
+    WHERE guild_id = ? AND week_key = ? AND status IN (${USABLE_REPORT_STATUSES.map(() => '?').join(',')})
+  `).get(guildId, weekKey, ...USABLE_REPORT_STATUSES)?.c || 0;
+  return { week_key: weekKey, saved, upload_open: uploadOpen, reports, possible: saved || uploadOpen || reports > 0 };
 }
 
 export function lockWeeklySnapshot(guildId, weekKey, actorId = null, actorRole = 'admin', { inTransaction = false } = {}) {
@@ -1529,6 +1550,11 @@ export function generateCampaignsForSchedule(scheduleId, guildId, { now = new Da
     dirty('reward_schedules', 'reward_audit_log');
     return [];
   }
+  // Nobody uploaded for the week these rewards are judged on, and it is too
+  // late to do so: an open round would only collect wishes nobody can get.
+  // Nothing is recorded, so the round still opens if points turn up later.
+  if (!locked && !snapshotLockedForWeek
+    && !getWeekPointsState(guildId, occurrence.week_key, { config: schedule, now }).possible) return [];
   const items = listScheduleItems(scheduleId, guildId);
   const built = buildCampaignFromSchedule(
     { ...scheduleInputFromRow(schedule), id: scheduleId },

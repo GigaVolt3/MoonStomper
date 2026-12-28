@@ -1,6 +1,7 @@
 import { State, $, fmt, api, toast } from '../core.js';
 import { escHtml, navigate } from '../app.js';
 import { pageHeader } from '../js/ui-kit.js';
+import { weekText, weekRangeText } from '../js/reward-week.js';
 
 const PERIODS = [
   ['weekly', 'This week'],
@@ -63,9 +64,8 @@ export async function renderAdvancedRoster(root, { showHeader = true } = {}) {
             <span>Show all names (admin)</span>
           </label>
           ${period === 'weekly' ? `<select id="ar-week" class="input" aria-label="Week" style="max-width:210px;margin-left:auto;">
-            <option value="">Latest tracked week</option>
-            ${weeks.map((w) => `<option value="${escHtml(w)}"${w === week ? ' selected' : ''}>${escHtml(w)}</option>`).join('')}
-          </select>` : `<span class="text-secondary" style="margin-left:auto;font-size:var(--fs-85);">Base: ${escHtml(data.base_week || '—')} · ${escHtml(data.weeks?.length || 0)} week(s)</span>`}
+            ${[...new Set([data.current_week, ...weeks].filter(Boolean))].map((w) => `<option value="${escHtml(w)}"${w === (week || data.current_week) ? ' selected' : ''}>${escHtml(weekText(w, data.current_week))}</option>`).join('')}
+          </select>` : `<span class="text-secondary" style="margin-left:auto;font-size:var(--fs-85);">${escHtml((data.weeks || []).length === 1 ? weekRangeText(data.weeks[0]) : `${(data.weeks || []).length} weeks`)}</span>`}
         </div>
       </div>
       <div class="grid-4 mb-3">
@@ -124,7 +124,7 @@ export async function renderAdvancedRoster(root, { showHeader = true } = {}) {
               </tr></thead>
               <tbody>
                 ${(selected.history || []).map((h) => `<tr style="border-top:1px solid var(--border);">
-                  <td style="padding:7px 10px;">${escHtml(h.week_key)}</td>
+                  <td style="padding:7px 10px;">${escHtml(weekRangeText(h.week_key))}</td>
                   <td style="padding:7px 10px;">${h.activity != null ? fmt(h.activity) : '—'}</td>
                   <td style="padding:7px 10px;">${cell(h.clears)}</td>
                   <td style="padding:7px 10px;">${cell(h.level)}</td>

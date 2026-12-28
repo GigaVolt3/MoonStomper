@@ -8,6 +8,7 @@ import '../../widgets/app_card.dart';
 import '../../widgets/app_error_state.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/skeleton_loader.dart';
+import '../guild_rewards/reward_week.dart';
 
 String _num(Object? value) {
   final num? n = value is num ? value : num.tryParse('$value');
@@ -145,21 +146,6 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
     }
   }
 
-  /// "This week", "Last week", otherwise "Week 50, 2026".
-  static String weekLabel(String key, String? current) {
-    final m = RegExp(r'^(\d{4})-W(\d{2})$').firstMatch(key);
-    if (m == null) return key;
-    if (key == current) return 'This week';
-    final c = current == null ? null : RegExp(r'^(\d{4})-W(\d{2})$').firstMatch(current);
-    if (c != null) {
-      final n = int.parse(c.group(2)!);
-      if (n > 1 && key == '${c.group(1)}-W${(n - 1).toString().padLeft(2, '0')}') {
-        return 'Last week';
-      }
-    }
-    return 'Week ${int.parse(m.group(2)!)}, ${m.group(1)}';
-  }
-
   Widget _weekPicker() {
     final data = _publicData;
     if (data == null) return const SizedBox.shrink();
@@ -168,11 +154,14 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
     final weeks = (data['available_weeks'] as List<dynamic>? ?? const [])
         .map((e) => e.toString())
         .toList();
-    if (shown != null && !weeks.contains(shown)) weeks.insert(0, shown);
+    for (final String? w in <String?>[shown, current]) {
+      if (w != null && !weeks.contains(w)) weeks.add(w);
+    }
+    weeks.sort((a, b) => b.compareTo(a));
     if (weeks.length < 2) {
       return shown == null
           ? const SizedBox.shrink()
-          : Text(weekLabel(shown, current), style: AppTypography.label13SemiBold);
+          : Text(weekText(shown, current), style: AppTypography.label13SemiBold);
     }
     return Row(
       children: [
@@ -186,7 +175,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
               for (final w in weeks)
                 DropdownMenuItem(
                   value: w,
-                  child: Text('${weekLabel(w, current)} ($w)'),
+                  child: Text(weekText(w, current)),
                 ),
             ],
             onChanged: (w) {
@@ -241,6 +230,11 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
       );
     }
     final members = _members;
+    final data = _canManageGuild && _advanced ? _advancedData : _publicData;
+    final String? latest = data?['latest_week']?.toString();
+    final String? shownWeek =
+        (data?['week_key'] ?? data?['base_week'])?.toString();
+    final String? olderWeek = latest == shownWeek ? null : latest;
     final heading =
         _canManageGuild && _advanced ? 'Advanced Roster' : 'Guild Overview';
     return RefreshIndicator(
@@ -333,11 +327,19 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
             ),
           const SizedBox(height: 12),
           if (members.isEmpty)
-            const EmptyState(
+            EmptyState(
               icon: Icons.groups_outlined,
-              title: 'No members yet',
-              message:
-                  'A guild screenshot is needed before the roster appears.',
+              title: 'No screenshots for these dates',
+              message: olderWeek == null
+                  ? 'A guild screenshot is needed before the roster appears.'
+                  : 'The roster fills up as members upload. The newest saved week is ${weekRangeText(olderWeek)}.',
+              actionLabel: olderWeek != null && !(_canManageGuild && _advanced)
+                  ? 'Show ${weekRangeText(olderWeek)}'
+                  : null,
+              onAction: () {
+                setState(() => _week = olderWeek);
+                _load();
+              },
             )
           else
             ...members.map(_memberTile),

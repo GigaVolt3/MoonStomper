@@ -1,3 +1,5 @@
+import 'reward_week.dart';
+
 /// One reward on the weekly list, with the player's own claim on it.
 class RewardChoice {
   final String campaignId;
@@ -86,7 +88,7 @@ class RewardChoice {
     final int left = ((item['quantity'] as num?)?.toInt() ?? 0) - filled;
     return RewardChoice(
       campaignId: '${campaign['id']}',
-      campaignTitle: '${campaign['title'] ?? 'Rewards'}',
+      campaignTitle: roundTitle(campaign),
       multiple: campaign['allow_multiple_rewards'] == true,
       campaign: campaign,
       item: item,
