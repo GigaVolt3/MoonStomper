@@ -96,6 +96,70 @@ R.lockWeeklySnapshot(S, last, 'a');
 const made = R.generateCampaignsForSchedule(schedule.id, S, { now });
 assert(made.length === 1 && made[0].week_key === last, 22, JSON.stringify(made));
 
+// Adding a reward asks to close the running week. It must stay open, and the
+// reward must be for that week, also on a Monday when the calendar is ahead.
+const post = async (p, body) => { const res = await fetch('http://127.0.0.1:' + server.address().port + api + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); return { status: res.status, data: await res.json() }; };
+const A = await import('./src/database/guildActivityDb.js');
+if (Date.now() < getSubmissionWindow(cur, {}).closes_at.getTime()) {
+  for (const weekKey of [undefined, cur, shiftWeekKey(cur, 1)]) {
+    const built = await post('/activity/weekly/build-lock', { weekKey });
+    assert(built.status === 200 && built.data.still_open === true, 30, JSON.stringify(built));
+    assert(built.data.targets.at(-1).week_key === cur, 31, JSON.stringify(built.data));
+    assert(!R.hasLockedSnapshot(G, cur), 32);
+  }
+}
+
+// A screenshot a leader accepts after the week was saved still counts, and the
+// wish of that player is judged. Points that are final do not change.
+db.prepare('INSERT INTO profiles (user_id, username, profile_data, updated_at) VALUES (?, ?, ?, ?)').run('u2', 'p2', JSON.stringify({ game_username: 'Mei', game_uid: '0019608922' }), Date.now());
+R.requestGuildMembership(G, 'u2', 'Mei', 'u2');
+R.reviewGuildMembership(G, 'u2', { approve: true }, 'a', 'admin');
+R.saveWeeklyConsensusRows(G, last, [{ user_id: 'u1', ign_registered: 'Volt-Z', weekly_activity_table: 5200, consensus_flags: [] }], 'a');
+R.lockWeeklySnapshot(G, last, 'a');
+const wish = R.claimReward({ campaignId: openRound.id, itemId: R.listRewardItems(openRound.id, G)[0].id, guildId: G, userId: 'u2', actorId: 'u2' });
+assert(wish.claim.status === 'not_eligible', 40, JSON.stringify(wish.claim));
+const inWeek = getSubmissionWindow(last, {}).opens_at.getTime() + day;
+const late = A.saveExtractorReport({
+  week_key: last, source: 'website', processing_location: 'server', trust_level: 'server_extracted',
+  extractor: { engine: 't', version: '1', template_profile: 'p' }, image_sha256: 'late', submitted_by: 'u2',
+  verification: { status: 'verified' }, page: { activity_kind: 'weekly_current' },
+  rows: [['u1', 'Volt-Z', 9999], ['u2', 'Mei', 6000]].map(([id, name, points], i) => ({ row_index: i, name_raw: name, matched_user_id: id, matched_name: name, activity_kind: 'weekly_current', activity_value: points, weekly_activity_table: points, last_week_activity: points })),
+}, { guildId: G, submittedBy: 'u2', source: 'website', status: 'flagged' });
+db.prepare('UPDATE guild_activity_reports SET created_at = ? WHERE id = ?').run(inWeek, late.reportId);
+const counted = A.countAcceptedReport(A.acceptReport(late.reportId, G, 'a', 'admin'), 'a');
+assert(counted.open === false && counted.added === 1, 41, JSON.stringify(counted));
+const rows = R.listWeeklyRows(G, last, { lockedOnly: true });
+assert(rows.find((r) => r.user_id === 'u1').weekly_activity_table === 5200, 42, JSON.stringify(rows));
+assert(rows.find((r) => r.user_id === 'u2')?.weekly_activity_table === 6000, 43, JSON.stringify(rows));
+const judged = R.listClaims(openRound.id, G, { userId: 'u2' })[0];
+assert(['reserved', 'applied'].includes(judged.status) && judged.eligibility_snapshot.values.weekly_activity_table === 6000, 44, JSON.stringify(judged));
+
+// Someone who leaves the guild gives up the place on the list.
+R.reviewGuildMembership(G, 'u2', { approve: false }, 'a', 'admin');
+assert(R.listClaims(openRound.id, G, { userId: 'u2' })[0].status === 'released', 45);
+assert(R.listClaims(doneRound.id, G, { userId: 'u1' })[0].status === 'received', 46);
+
+// A round that ends at the upload deadline is judged first, then closed.
+const C = 'guild-close';
+const deadline = getSubmissionWindow(last, {}).closes_at.getTime();
+R.requestGuildMembership(C, 'u1', 'Volt-Z', 'u1');
+R.reviewGuildMembership(C, 'u1', { approve: true }, 'a', 'admin');
+const atDeadline = R.createCampaign(C, { title: 'Guild Rewards', weekKey: last, status: 'open', items, closesAt: Date.now() + day }, 'a', 'admin');
+R.claimReward({ campaignId: atDeadline.id, itemId: R.listRewardItems(atDeadline.id, C)[0].id, guildId: C, userId: 'u1', actorId: 'u1' });
+db.prepare('UPDATE reward_campaigns SET closes_at = ? WHERE id = ?').run(deadline, atDeadline.id);
+const shot = A.saveExtractorReport({
+  week_key: last, source: 'website', processing_location: 'server', trust_level: 'server_extracted',
+  extractor: { engine: 't', version: '1', template_profile: 'p' }, image_sha256: 'close', submitted_by: 'u1',
+  verification: { status: 'verified' }, page: { activity_kind: 'weekly_current' },
+  rows: [{ row_index: 0, name_raw: 'Volt-Z', matched_user_id: 'u1', matched_name: 'Volt-Z', activity_kind: 'weekly_current', activity_value: 6000, weekly_activity_table: 6000, last_week_activity: 6000 }],
+}, { guildId: C, submittedBy: 'u1', source: 'website', status: 'accepted' });
+db.prepare('UPDATE guild_activity_reports SET created_at = ? WHERE id = ?').run(inWeek, shot.reportId);
+const { tickRewardScheduler } = await import('./src/services/rewardScheduler.js');
+await tickRewardScheduler({ now: new Date(deadline + 1000) });
+assert(R.getCampaign(atDeadline.id, C).status === 'closed', 50);
+const won = R.listClaims(atDeadline.id, C, { userId: 'u1' })[0];
+assert(won.status !== 'applied' || won.eligibility_snapshot?.requires_leader_confirmation, 51, JSON.stringify(won));
+
 server.close();
 process.exit(0);
 `;

@@ -15,7 +15,6 @@ import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_error_state.dart';
-import '../../widgets/app_overlay.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/skeleton_loader.dart';
@@ -250,7 +249,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
   String? _currentWeek;
   bool _playersLoading = false;
   String _playerSearch = '';
-  String _playerFilter = 'left';
+  String? _pickedPlayerFilter;
   final Map<String, Map<String, dynamic>> _playerDetails =
       <String, Map<String, dynamic>>{};
   final Map<String, Map<String, dynamic>> _playerHistory =
@@ -662,7 +661,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                               _busy(
                                 'report:$reportId',
                                 () => _svc.confirmReport(_guildId, reportId),
-                                'Screenshot accepted. It counts for this week.',
+                                'Screenshot accepted. It counts for its own week.',
                               );
                             },
                     ),
@@ -946,7 +945,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
   Widget _tabs() {
     const tabs = <(String, String)>[
       ('players', 'All players'),
-      ('rewards', 'This week'),
+      ('rewards', 'Open rewards'),
       ('schedules', 'Repeating'),
       ('history', 'History'),
     ];
@@ -1317,19 +1316,22 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
     // identity check, or never uploaded their own image yet (data still
     // present from others' screenshots).
     final unverified = _players.where((p) => !_verified(p)).length;
+    // Until a leader picks a filter: whoever still gets a reward, otherwise
+    // everyone.
+    final String playerFilter = _pickedPlayerFilter ?? (left > 0 ? 'left' : 'all');
     final filtered = _players.where((p) {
       final mine = _claimsOfUser(p['user_id']);
-      if (_playerFilter == 'left' &&
+      if (playerFilter == 'left' &&
           !(_verified(p) &&
               mine.any((c) => !_givenClaims.contains('${c['status']}')))) {
         return false;
       }
-      if (_playerFilter == 'given' &&
+      if (playerFilter == 'given' &&
           !(mine.isNotEmpty &&
               mine.every((c) => _givenClaims.contains('${c['status']}')))) {
         return false;
       }
-      if (_playerFilter == 'unverified' && _verified(p)) return false;
+      if (playerFilter == 'unverified' && _verified(p)) return false;
       final name = '${p['ign_registered'] ?? p['ign'] ?? p['user_id'] ?? ''}'
           .toLowerCase();
       return _playerSearch.isEmpty || name.contains(_playerSearch);
@@ -1392,17 +1394,17 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                         ]) ...<Widget>[
                           ChoiceChip(
                             label: Text('${f.$2} ${f.$3}'),
-                            selected: _playerFilter == f.$1,
+                            selected: playerFilter == f.$1,
                             selectedColor:
                                 AppColors.gold.withValues(alpha: 0.25),
                             labelStyle: TextStyle(
-                              color: _playerFilter == f.$1
+                              color: playerFilter == f.$1
                                   ? AppColors.gold
                                   : AppColors.textSecondary,
                               fontWeight: FontWeight.w600,
                             ),
                             onSelected: (_) =>
-                                setState(() => _playerFilter = f.$1),
+                                setState(() => _pickedPlayerFilter = f.$1),
                           ),
                           const SizedBox(width: AppSpacing.sm),
                         ],
@@ -1735,8 +1737,8 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
         }
         // The reward is also added for this week right away; the repeat
         // schedule only creates the following rounds.
-        // Lock this week's screenshots first, then reward the week they
-        // describe (same order as the website). Falls back to last week.
+        // The reward is for the newest week in the answer: the running one
+        // while uploads are open, otherwise the one that just closed.
         var target =
             isoWeekKeyOf(DateTime.now().subtract(const Duration(days: 7)));
         try {
@@ -1811,7 +1813,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
               ? 'Reward added for this week, and a repeating schedule now opens every Tuesday 00:00 UTC and closes Monday 15:00 UTC.'
               : opened
                   ? 'Reward added and now open for members.'
-                  : 'Reward added as a draft. Open the week from Close week when you are ready.',
+                  : 'Reward saved, but members cannot see it yet. Try again in a moment.',
         );
       }
       setState(() => _saving = false);
@@ -2236,20 +2238,6 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
     }, 'Reward deleted.');
   }
 
-  Future<void> _closeWeek() async {
-    final ok = await showDestructiveConfirm(
-      context,
-      title: 'Close this week?',
-      message:
-          'Scores for this week are locked. Players can then reserve their rewards.',
-      confirmLabel: 'Close week',
-    );
-    if (!ok || !mounted) return;
-    await _busy('close-week', () async {
-      await _svc.buildLock(_guildId, weekKey: isoWeekKeyOf(DateTime.now()));
-    }, 'Week closed. Players can reserve now.');
-  }
-
   Future<void> _giveBulk(List<Map<String, dynamic>> claims,
       {bool singlePlayer = false}) async {
     if (claims.isEmpty) return;
@@ -2613,18 +2601,6 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                       ),
                       const SizedBox(height: AppSpacing.md),
                     ],
-                  if (_entries.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: AppSpacing.sm),
-                    SizedBox(
-                      width: double.infinity,
-                      child: AppButton(
-                        label: 'Close week',
-                        variant: AppButtonVariant.secondary,
-                        isLoading: _busyKey == 'close-week',
-                        onPressed: _busyKey != null ? null : _closeWeek,
-                      ),
-                    ),
-                  ],
                   const SizedBox(height: AppSpacing.section),
                 ],
               ),
@@ -2820,7 +2796,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                     ],
                   const SizedBox(height: AppSpacing.sm),
                   Text(
-                    'A schedule creates the campaign; announce it from This week when you want it posted.',
+                    'A schedule creates the campaign; announce it from Open rewards when you want it posted.',
                     style: AppTypography.bodyMediumDark,
                   ),
                 ],
@@ -2906,7 +2882,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   Text(
-                    'Runs every Tuesday 00:00 UTC and closes Monday 15:00 UTC. The schedule creates the campaign; announce it from This week.',
+                    'Runs every Tuesday 00:00 UTC and closes Monday 15:00 UTC. The schedule creates the campaign; announce it from Open rewards.',
                     style: AppTypography.bodyMediumDark,
                   ),
                   if (errorText.isNotEmpty) ...<Widget>[

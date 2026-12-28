@@ -50,6 +50,13 @@ class UserResolverService {
     final String raw = rawInput.toString().trim();
     if (raw.isEmpty) return fallback;
 
+    // A 3v3 team is three players joined by "|".
+    if (raw.contains('|') && raw.contains('§')) {
+      return raw
+          .split('|')
+          .map((String player) => resolve(player, fallback: fallback))
+          .join(', ');
+    }
 
     if (raw.contains('§')) {
       final List<String> parts = raw.split('§');

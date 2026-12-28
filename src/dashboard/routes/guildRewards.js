@@ -1763,8 +1763,11 @@ export function registerGuildRewardRoutes(app, ctx) {
 
   app.post('/api/guilds/:guildId/activity/weekly/build-lock', requireGuildAccess, async (req, res) => {
     try {
-      const week = req.body?.weekKey || currentIsoWeek(req.params.guildId);
+      const running = currentSubmissionWeek(req.params.guildId);
+      let week = req.body?.weekKey || running;
       if (!parseWeekKey(week)) return res.status(400).json({ error: 'weekKey must look like 2026-W01' });
+      // On Mondays the calendar is a week ahead of the week being collected.
+      if (week > running) week = running;
       const stillOpen = submissionsOpen(week, req.params.guildId);
       const built = buildWeeklySnapshot(req.params.guildId, week, {
         // Locking a week that is still running made every later screenshot
@@ -1777,8 +1780,8 @@ export function registerGuildRewardRoutes(app, ctx) {
         // Clients pick the newest week in `targets` for a new reward: the
         // running one, also before the first screenshot arrives.
         const targets = (built.targets || []).filter((t) => t.week_key !== week);
-        const running = (built.targets || []).find((t) => t.week_key === week) || { week_key: week, rows: 0, locked_version: null };
-        return res.json({ ...built, targets: [...targets, running], still_open: true });
+        const own = (built.targets || []).find((t) => t.week_key === week) || { week_key: week, rows: 0, locked_version: null };
+        return res.json({ ...built, targets: [...targets, own], still_open: true });
       }
       const savedRows = (built.targets || []).reduce((n, t) => n + (t.rows || 0), 0);
       if (!savedRows) {

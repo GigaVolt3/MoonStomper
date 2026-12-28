@@ -22,5 +22,6 @@ describe('repeat days', () => {
   it('accept full names and ignore anything else', () => {
     expect(weekdaysToUtc(['Saturday', 'x', null], 0, INDIA)).toEqual(['Sat']);
     expect(weekdaysToUtc(undefined, 0, INDIA)).toEqual([]);
+    expect(weekdaysToLocal('["Sat","Sun"]', 0, INDIA)).toEqual(['Sat', 'Sun']);
   });
 });

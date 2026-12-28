@@ -97,7 +97,7 @@ describe('M6 Rewards admin: API-only features get a UI', () => {
   const src = readModule('guildRewardsManage.js');
 
   it('has this week, repeating, history and all-players sections', () => {
-    expect(src).toContain("t('rewards', 'This week')");
+    expect(src).toContain("t('rewards', 'Open rewards')");
     expect(src).toContain("t('schedules', 'Repeating')");
     expect(src).toContain("t('history', 'History')");
     expect(src).toContain("t('players', 'All players')");
@@ -113,8 +113,8 @@ describe('M6 Rewards admin: API-only features get a UI', () => {
     expect(src).toContain('/audit-reocr');
   });
 
-  it('players tab has only All / Left / Given / Unverified chips, defaulting to Left', () => {
-    expect(src).toContain("filter: 'left'");
+  it('players tab has only All / Left / Given / Unverified chips, starting on Left while someone is left', () => {
+    expect(src).toContain("const filter = pl.filter || (counts.left ? 'left' : 'all');");
     expect(src).toContain("chip('all', 'All', counts.all)");
     expect(src).toContain("chip('left', 'Left', counts.left)");
     expect(src).toContain("chip('given', 'Given', counts.given)");
@@ -124,11 +124,11 @@ describe('M6 Rewards admin: API-only features get a UI', () => {
     expect(src).toContain('const verified = (p) => Boolean(p.evidence?.ownVerified);');
     expect(src).toContain('const leftToReward = (p) => verified(p) && wantsList(p).length > 0;');
     expect(src).toContain('left: all.filter(leftToReward).length');
-    expect(src).toContain("if (pl.filter === 'left') list = list.filter(leftToReward);");
+    expect(src).toContain("if (filter === 'left') list = list.filter(leftToReward);");
     // Given = ALL rewards given, not just any given.
     expect(src).toContain('const allGiven = (p) => givenList(p).length > 0 && wantsList(p).length === 0;');
     expect(src).toContain('given: all.filter(allGiven).length');
-    expect(src).toContain("if (pl.filter === 'given') list = list.filter(allGiven);");
+    expect(src).toContain("if (filter === 'given') list = list.filter(allGiven);");
     expect(src).not.toContain("chip('uploaded'");
     expect(src).not.toContain("chip('wants'");
     expect(src).not.toContain("chip('todo'");

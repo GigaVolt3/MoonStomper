@@ -675,7 +675,7 @@ export async function renderGuildRewards() {
       {
         title: 'Claim',
         hint: hasActiveClaim ? 'Your choices are on the list. See the Rewards card.'
-          : !openCount ? (isAdmin ? 'No reward is open. Use Manage rewards, add a reward, then Close week.' : 'No reward is open yet. A leader adds them.')
+          : !openCount ? (isAdmin ? 'No reward is open. Open Manage, Rewards and add one.' : 'No reward is open yet. A leader adds them.')
             : nobodyCanWin ? 'Nobody has points for the open rewards. Upload this week to be in the next round.'
             : !hasScoreForRound ? 'Upload your screenshot first.'
               : 'Pick a reward you qualify for in the Rewards card.',
@@ -891,7 +891,7 @@ export async function renderGuildRewards() {
     const pointsHtml = hasPoints
       ? `<p style="color:var(--text-muted);margin:0;">This week (${dates})</p>
          <p style="font-size:44px;line-height:1.1;margin:4px 0 8px;"><b>${escapeHtml(Number(points).toLocaleString())}</b></p>
-         <p style="color:var(--text-muted);margin:0 0 12px;">Confirmed. ${escapeHtml(nameplate.ign || '')}</p>`
+         <p style="color:var(--text-muted);margin:0 0 12px;">Screenshot accepted. The points are final when the week closes.</p>`
       : `<p style="color:var(--text-muted);margin:0;">This week (${dates})</p>
          <p style="font-size:20px;line-height:1.3;margin:4px 0 8px;"><b>No screenshot yet</b></p>
          ${older ? `<p style="color:var(--text-muted);margin:0 0 12px;">Your last saved score: ${escapeHtml(Number(pointsOfRow(older.row)).toLocaleString())} for ${escapeHtml(weekRangeText(older.week))}.</p>` : ''}`;
@@ -1677,9 +1677,8 @@ export async function renderGuildRewards() {
       if (res) { toast(`Repeating reward created. First runs ${first.toUTCString()}.`, 'success'); } else return false;
     } else {
       if (!Number.isFinite(deadlineMs)) { toast('Choose a claim deadline.', 'warning'); return false; }
-      // Lock this week's submitted screenshots first, then reward the week
-      // they describe (weekly screenshots count for this week, "last week"
-      // screenshots for the previous one). Falls back to last week.
+      // The reward is for the newest week in the answer: the running one while
+      // uploads are open, otherwise the one that just closed.
       // The server knows this guild's own deadline; the rule in rewardsFlow.js
       // is the default one, for when it does not answer.
       const week = await api(`${base()}/activity/deadline`, { cache: false, silent: true }).catch(() => null);

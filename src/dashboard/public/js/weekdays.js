@@ -4,8 +4,14 @@
 
 export const WEEKDAY_IDS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+function asList(days) {
+  if (Array.isArray(days)) return days;
+  // Some answers carry the stored text, e.g. '["Sat","Sun"]'.
+  try { const parsed = JSON.parse(days); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
+}
+
 function move(days, by) {
-  const picked = new Set((Array.isArray(days) ? days : [])
+  const picked = new Set(asList(days)
     .map((d) => WEEKDAY_IDS.indexOf(String(d).slice(0, 3)))
     .filter((i) => i >= 0)
     .map((i) => WEEKDAY_IDS[(i + by + 7) % 7]));

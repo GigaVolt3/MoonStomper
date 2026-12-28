@@ -216,9 +216,9 @@ let flagReportId = null;
   assert(detail.status === 404, 128, JSON.stringify(detail));
 }
 
-// build-lock with no draft rows is a 409, not a 500.
+// build-lock of a finished week with no draft rows is a 409, not a 500.
 {
-  const r = await jpost('/activity/weekly/build-lock', asAdmin(), { weekKey: '2033-W01' });
+  const r = await jpost('/activity/weekly/build-lock', asAdmin(), { weekKey: '2025-W01' });
   assert(r.status === 409, 129, JSON.stringify(r));
 }
 

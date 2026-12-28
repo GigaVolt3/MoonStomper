@@ -61,7 +61,7 @@ export async function openManage(ctx) {
   const stillActive = () => container?._grManageOwner === owner && currentRoute() === entryRoute;
   let state = { entries: [], claims: [], requests: [], pts: new Map() };
   let tab = ['rewards', 'schedules', 'history', 'players'].includes(ctx.tab) ? ctx.tab : 'rewards';
-  let pl = { week: null, weeks: [], players: [], search: '', filter: 'left', details: {} };
+  let pl = { week: null, weeks: [], players: [], search: '', filter: '', details: {} };
   let schedules = [];
 
   function selectTab(next, focus = false) {
@@ -221,7 +221,7 @@ export async function openManage(ctx) {
 
   function tabsHtml() {
     const t = (id, label) => `<button class="gr-tab${tab === id ? ' on' : ''}" type="button" role="tab" aria-selected="${tab === id}" data-gr-tab="${id}">${label}</button>`;
-    return `<div class="gr-tabs" role="tablist" aria-label="Rewards sections">${t('players', 'All players')}${t('rewards', 'This week')}${t('schedules', 'Repeating')}${t('history', 'History')}</div>`;
+    return `<div class="gr-tabs" role="tablist" aria-label="Rewards sections">${t('players', 'All players')}${t('rewards', 'Open rewards')}${t('schedules', 'Repeating')}${t('history', 'History')}</div>`;
   }
 
   function wireTabs() {
@@ -411,7 +411,6 @@ export async function openManage(ctx) {
         <button class="btn btn-primary" type="button" data-gr-add>New reward</button>
         <button class="btn btn-secondary" type="button" data-gr-announce>Announce to channel</button>
         <button class="btn btn-secondary" type="button" data-gr-export>Export CSV</button>
-        ${state.entries.length ? '<button class="btn btn-secondary" type="button" data-gr-week-more aria-haspopup="menu" aria-expanded="false">⋯ More</button>' : ''}
       </div>
       ${rewardsHtml}
       ${isOwner ? `<section class="card gr-danger-zone" style="margin-top:24px;border-color:var(--danger);">
@@ -462,7 +461,7 @@ export async function openManage(ctx) {
       if (!(await showDestructiveConfirm({
         title: 'Delete this reward?',
         bodyText: `"${e.item.name}" is removed from the reward list.`,
-        losses: ['The reward item', 'Its remaining quantity', 'Any claim that has not started'],
+        losses: ['The reward item', 'Its remaining quantity', 'Everyone who registered for it loses their place'],
         confirmLabel: 'Delete reward',
         variant: 'sheet',
       }))) return;
@@ -495,25 +494,6 @@ export async function openManage(ctx) {
       });
       if (res) load();
     }));
-    q('[data-gr-week-more]')?.addEventListener('click', (ev) => {
-      const weekKey = state.entries[0]?.campaign?.week_key || '';
-      moreMenu(ev.currentTarget, [{
-        label: 'Close week',
-        danger: true,
-        onSelect: async () => {
-          const ok = await confirmAction({
-            title: weekKey ? `Close week ${weekKey}?` : 'Close this week?',
-            body: `Members can no longer upload screenshots${weekKey ? ` for week ${weekKey}` : ' for this week'}. You can still review players and mark rewards as given.`,
-            confirmLabel: 'Close week',
-            danger: true,
-          });
-          if (!ok) return;
-          const res = await api(`${base()}/activity/weekly/build-lock`, { method: 'POST', body: JSON.stringify({}) });
-          if (res) { toast('Week closed. Players can reserve now.', 'success'); load(); }
-          else toast(res?.error || 'Could not close the week', 'error');
-        },
-      }]);
-    });
   }
 
   // ---- Schedules tab: create, list, toggle and generate campaigns ----
@@ -750,6 +730,14 @@ export async function openManage(ctx) {
     await loadPlayers();
   }
 
+  // After the upload deadline the points are final, so say what accepting did.
+  const acceptedText = (counted) => {
+    if (!counted || counted.open) return 'Screenshot accepted. It counts when the week closes.';
+    return counted.added > 0
+      ? `Screenshot accepted. ${counted.added} player${counted.added === 1 ? '' : 's'} added to that week.`
+      : 'Screenshot accepted. The points of that week were already final, so nothing changed.';
+  };
+
   // Screenshots that did not pass the automatic check wait here for a leader.
   async function loadReportsToCheck() {
     const data = await api(`${base()}/activity/reports?limit=100`);
@@ -777,7 +765,7 @@ export async function openManage(ctx) {
       const res = await api(`${base()}/activity/reports/${encodeURIComponent(b.getAttribute('data-gr-check-accept'))}/confirm`, { method: 'POST', body: JSON.stringify({}) });
       if (!stillActive()) return;
       if (res?.report) {
-        toast('Screenshot accepted. It counts for this week.', 'success');
+        toast(acceptedText(res.counted), 'success');
         await loadReportsToCheck();
         await loadPlayers();
       } else if (b.isConnected) b.disabled = false;
@@ -818,16 +806,22 @@ export async function openManage(ctx) {
     const allGiven = (p) => givenList(p).length > 0 && wantsList(p).length === 0;
     const counts = { all: all.length, left: all.filter(leftToReward).length, given: all.filter(allGiven).length, unverified: all.filter(unverified).length };
     container.querySelector('#gr-pl-summary').textContent = `${all.length} player${all.length === 1 ? '' : 's'} · ${counts.left} left to reward · ${counts.given} given · ${counts.unverified} unverified`;
+    // Until a leader picks a filter: whoever still gets a reward, otherwise everyone.
+    const filter = pl.filter || (counts.left ? 'left' : 'all');
     const f = container.querySelector('#gr-pl-filters');
-    const chip = (id, label, n) => `<button class="gr-fchip${pl.filter === id ? ' on' : ''}" type="button" data-gr-filter="${id}">${label} ${n}</button>`;
+    const chip = (id, label, n) => `<button class="gr-fchip${filter === id ? ' on' : ''}" type="button" data-gr-filter="${id}">${label} ${n}</button>`;
     f.innerHTML = chip('all', 'All', counts.all) + chip('left', 'Left', counts.left) + chip('given', 'Given', counts.given) + chip('unverified', 'Unverified', counts.unverified);
     f.querySelectorAll('[data-gr-filter]').forEach((b) => b.addEventListener('click', () => { pl.filter = b.getAttribute('data-gr-filter'); paintPlayers(); }));
     let list = all;
-    if (pl.filter === 'left') list = list.filter(leftToReward);
-    if (pl.filter === 'given') list = list.filter(allGiven);
-    if (pl.filter === 'unverified') list = list.filter(unverified);
+    if (filter === 'left') list = list.filter(leftToReward);
+    if (filter === 'given') list = list.filter(allGiven);
+    if (filter === 'unverified') list = list.filter(unverified);
     if (pl.search) list = list.filter((p) => String(p.ign_registered || '').toLowerCase().includes(pl.search));
     list = [...list].sort((a, b) => (Number(ptsOfRow(b)) || 0) - (Number(ptsOfRow(a)) || 0));
+    if (!all.length) {
+      box.innerHTML = `<div class="card"><p class="gr-muted" style="margin:0;">No saved points for ${escapeHtml(weekRangeText(pl.week))} yet. Players appear here once members upload their screenshot.</p></div>`;
+      return;
+    }
     if (!list.length) {
       box.innerHTML = '<div class="card"><p class="gr-muted" style="margin:0 0 8px;">No players match.</p><button class="btn btn-secondary btn-sm" type="button" data-gr-reset-filters>Clear search and filters</button></div>';
       box.querySelector('[data-gr-reset-filters]')?.addEventListener('click', () => {

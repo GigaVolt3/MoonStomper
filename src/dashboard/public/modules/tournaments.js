@@ -116,7 +116,7 @@ function statusMeta(status) {
   return { label: 'UPCOMING', badge: 'badge-info' };
 }
 
-function cleanChampionName(raw) {
+export function cleanChampionName(raw) {
   if (!raw) return '';
   if (typeof raw === 'object') {
     const pick = raw.ign || raw.game_username || raw.display || raw.label || raw.username || raw.name || '';
@@ -124,6 +124,10 @@ function cleanChampionName(raw) {
   }
   const text = String(raw).trim();
   if (!text) return '';
+  // A 3v3 team is three players joined by "|".
+  if (text.includes('|') && text.includes('§')) {
+    return text.split('|').map(cleanChampionName).filter(Boolean).join(', ');
+  }
   const isId = (p) => /^\d{8,22}$/.test(p) || /^(?:user|team|player)[:_-]\d{8,22}$/i.test(p);
   if (text.includes('§')) {
     const parts = text.split('§').map((p) => p.trim()).filter(Boolean);
@@ -269,12 +273,14 @@ function renderTournamentCards() {
         </div>
         <div class="mp-chip-wrap">
           <span class="badge badge-gray">${Number(t.participant_count) || 0} participants</span>
-          <span class="badge badge-gray">${Number(t.match_count) || 0} matches</span>
+          <span class="badge badge-gray">${Number(t.match_count) || 0} ${Number(t.match_count) === 1 ? 'match' : 'matches'}</span>
           <span class="badge badge-gray">${Number(t.max_lives) || 1} ${Number(t.max_lives) === 1 ? 'life' : 'lives'}</span>
         </div>
         ${t.reward ? `<div class="mp-reward-line"><i data-lucide="gift" class="mp-icon-inline" aria-hidden="true"></i> Reward: ${escHtml(t.reward)}</div>` : ''}
         <div class="mp-tournament-desc${champion ? ' is-champion' : ' text-muted'}">
-          ${champion ? `Champion: ${escHtml(champion)}` : escHtml(t.description || (isClosed ? 'Results published.' : 'Bracket published when check-in closes.'))}
+          ${champion ? `Champion: ${escHtml(champion)}` : escHtml(t.description || (isRunning ? 'Matches are being played.'
+            : isClosed ? (hasBracket ? 'Results published.' : 'It has not been played.')
+              : 'The bracket appears when the organiser starts the tournament.'))}
         </div>
         <div class="event-card-actions mp-tournament-actions">
           ${actionsHtml}

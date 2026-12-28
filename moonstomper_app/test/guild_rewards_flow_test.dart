@@ -90,11 +90,11 @@ void main() {
   });
 
   group('manage players filter chips', () {
-    test('only All / Left / Given / Unverified, defaulting to Left', () {
+    test('only All / Left / Given / Unverified, starting on Left while someone is left', () {
       final src = File(
         'lib/features/guild_rewards/guild_rewards_manage_screen.dart',
       ).readAsStringSync();
-      expect(src, contains("String _playerFilter = 'left'"));
+      expect(src, contains("_pickedPlayerFilter ?? (left > 0 ? 'left' : 'all')"));
       expect(src, contains("('all', 'All', _players.length)"));
       expect(src, contains("('left', 'Left', left)"));
       expect(src, contains("('given', 'Given', given)"));
