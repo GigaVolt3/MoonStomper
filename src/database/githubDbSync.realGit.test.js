@@ -115,6 +115,25 @@ describe('saving and loading with real git', () => {
     expect(restCalls).toEqual([]);
   });
 
+  it('keeps both sides when the old server writes its final save over a newer one', async () => {
+    git(otherServer, 'pull', '-q', 'origin', 'main');
+    useCode('me', 'SAVED_HERE');
+    sync.setPersistedLastCommitSha(git(remote, 'rev-parse', 'main').trim());
+    expect(await sync.pushTablesToGithub(['code_usage'])).toMatchObject({ success: true });
+    // The old server does not know SAVED_HERE and replaces the file.
+    git(otherServer, 'pull', '-q', 'origin', 'main');
+    const file = path.join(otherServer, 'tables', 'code_usage.json');
+    const rows = JSON.parse(fs.readFileSync(file, 'utf8')).filter((r) => r.code !== 'SAVED_HERE');
+    fs.writeFileSync(file, JSON.stringify([...rows, { ...rows[0], code: 'OLD_SERVER' }]));
+    git(otherServer, 'commit', '-q', '-am', 'late final save');
+    git(otherServer, 'push', '-q', 'origin', 'HEAD:main');
+
+    expect(await sync.pullFromGithub({ addOnly: true })).toMatchObject({ success: true });
+    expect(localCodes()).toEqual(expect.arrayContaining(['SAVED_HERE', 'OLD_SERVER']));
+    expect(savedCodes()).toEqual(expect.arrayContaining(['SAVED_HERE', 'OLD_SERVER']));
+    expect(restCalls).toEqual([]);
+  });
+
   it('writes a full save', async () => {
     useCode('me', 'FULL_SAVE');
     expect(await sync.saveAllGithubTables()).toMatchObject({ success: true });

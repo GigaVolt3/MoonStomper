@@ -199,6 +199,12 @@ scheduler.addPhase('Services', [
   async () => {
     const { syncDatabases } = await import('./database/turso.js');
     await syncDatabases().catch(err => console.warn('[Startup] DB sync notice:', err.message));
+    // On a new release the old server still runs for a while and writes a final
+    // save when it stops. The sync above can be too early for it.
+    const lateSave = setTimeout(() => {
+      import('./database/githubDbSync.js').then((m) => m.pullFromGithub({ addOnly: true })).catch(() => null);
+    }, 2 * 60 * 1000);
+    lateSave.unref?.();
   },
 ], { concurrency: 2, delay: 500, dependsOn: ['Core'] });
 

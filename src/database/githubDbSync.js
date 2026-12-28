@@ -2967,7 +2967,10 @@ export async function applyIncrementalGitDiff(git, previousSha, remoteHeadSha, a
 
 
 
-export async function pullFromGithub() {
+// `addOnly` takes rows that only the remote copy has and changes nothing else,
+// then saves the result. For the time right after a start, when the old server
+// may have written its final save over a save of this one.
+export async function pullFromGithub({ addOnly = false } = {}) {
   if (!isGithubDbConfigured()) return { success: false, reason: 'unconfigured' };
   if (pullSyncInProgress || isFullSyncing || prioritySyncInProgress) return { success: false, reason: 'already_syncing' };
   pullSyncInProgress = true;
@@ -2999,15 +3002,20 @@ export async function pullFromGithub() {
 
 
     dirtyBeforePull = getDirtyTables();
+    let keepLocal = dirtyBeforePull;
+    if (addOnly) {
+      const { db } = await import('./memoryDb.js');
+      keepLocal = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map((t) => t.name);
+    }
 
     let res;
     if (previousSha && remoteHeadSha && previousSha !== remoteHeadSha) {
       const mod = await import('./memoryDb.js');
       // No lock here: it can fall back to a full restore, which takes the lock
       // itself. Every table is swapped in one transaction either way.
-      res = await applyIncrementalGitDiff(git, previousSha, remoteHeadSha, mod.db, dirtyBeforePull);
+      res = await applyIncrementalGitDiff(git, previousSha, remoteHeadSha, mod.db, keepLocal);
     } else {
-      res = await restoreFromGithubStructured(null, dirtyBeforePull);
+      res = await restoreFromGithubStructured(null, keepLocal);
     }
 
     if (res.success && remoteHeadSha) {
@@ -3035,7 +3043,9 @@ export async function pullFromGithub() {
   } finally {
     pullSyncInProgress = false;
   }
-  if (shouldRepush) {
+  if (addOnly && pullRes?.success) {
+    await saveAllGithubTables().catch(() => null);
+  } else if (shouldRepush) {
     console.log(`[GithubDbSync] ${dirtyBeforePull.length} locally-modified table(s) survived the pull (local wins). Re-pushing...`);
     await flushDirtyTables().catch(() => null);
   }
