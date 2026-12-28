@@ -17,6 +17,10 @@ on:
           - all
           - pc
           - mobile
+      build_only:
+        description: 'Only build. Publishes nothing and does not touch any release'
+        type: boolean
+        default: false
 
 # Read-only by default; only jobs that touch the staging draft / publish a
 # release get contents:write (set per job below).
@@ -64,6 +68,7 @@ jobs:
           fi
 
       - name: Create staging draft (and drop stale ones)
+        if: inputs.build_only != true
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -97,21 +102,21 @@ jobs:
     name: Build Android APK + BSDIFF Patches
     permissions:
       contents: write
-    needs: [determine-scope, verify]
+    # Does not wait for the tests. publish-release does, so nothing untested goes out.
+    needs: determine-scope
     if: needs.determine-scope.outputs.build_mobile == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - name: Free disk space for APK + patches
         run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL \
-            /usr/local/share/boost /usr/share/swift
-          sudo apt-get clean
-          df -h
+          df -h /
+          # In the background: the space is only needed later in the build.
+          nohup sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost /usr/share/swift > /dev/null 2>&1 &
       - uses: actions/setup-node@v5
         with:
           node-version: '22.12.0'
-          cache: npm
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -122,6 +127,19 @@ jobs:
           flutter-version: '3.41.9'
           channel: stable
           cache: true
+
+      # The build installs exactly these versions when they are missing, which took
+      # over a minute in every release. A new version only means that it installs
+      # them again: then change the paths and the key here.
+      - name: Keep Android build tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/lib/android/sdk/ndk/28.2.13676358
+            /usr/local/lib/android/sdk/ndk/27.0.12077973
+            /usr/local/lib/android/sdk/platforms/android-33
+            /usr/local/lib/android/sdk/cmake/3.22.1
+          key: android-tools-ndk28.2.13676358-ndk27.0.12077973-platform33-cmake3.22.1
 
       - name: Install bsdiff
         run: sudo apt-get update && sudo apt-get install -y bsdiff
@@ -151,17 +169,19 @@ jobs:
             echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
           } >> "$GITHUB_ENV"
 
-      # The private-repo runner has ~8 GB RAM. The project's gradle.properties
-      # asks for an 8 GB heap + 4 GB metaspace (fine on a dev PC), which ran the
-      # runner out of memory mid-build ("runner has received a shutdown
-      # signal"). User-home gradle.properties overrides the project's for CI only.
+      # The runner of a public repo has 4 cores and 16 GB RAM (a private one had
+      # 8 GB). The project's gradle.properties asks for an 8 GB heap + 4 GB
+      # metaspace (fine on a dev PC), which ran the runner out of memory mid-build
+      # ("runner has received a shutdown signal"). User-home gradle.properties
+      # overrides the project's for CI only.
       - name: Fit Gradle to runner memory
         run: |
           mkdir -p ~/.gradle
           cat > ~/.gradle/gradle.properties <<'PROPS'
-          org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -XX:ReservedCodeCacheSize=256m -XX:+UseParallelGC
-          kotlin.daemon.jvmargs=-Xmx1536m
-          org.gradle.workers.max=2
+          org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:ReservedCodeCacheSize=256m -XX:+UseParallelGC
+          kotlin.daemon.jvmargs=-Xmx2g
+          org.gradle.workers.max=4
+          org.gradle.parallel=true
           org.gradle.daemon=false
           PROPS
           sudo fallocate -l 6G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2 || true
@@ -182,7 +202,14 @@ jobs:
             --history-window 5 \
             --max-ratio 0.85
 
+      - name: List Android files
+        run: |
+          ls -la beta/mobile/patches
+          cat beta/mobile/patches/update-manifest.android.json
+          free -h
+
       - name: Stage Android build in draft release
+        if: inputs.build_only != true
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -195,7 +222,7 @@ jobs:
     name: Build Windows Velopack + Deltas
     permissions:
       contents: write
-    needs: [determine-scope, verify]
+    needs: determine-scope
     if: needs.determine-scope.outputs.build_pc == 'true'
     runs-on: windows-latest
     steps:
@@ -203,8 +230,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22.12.0'
-          cache: npm
-      - run: npm ci
+          # scripts/build-pc.mjs needs no npm packages.
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.41.9'
@@ -217,15 +243,8 @@ jobs:
       - run: dotnet tool install -g vpk
       # flutter_inappwebview's Windows plugin downloads WebView2 with nuget.exe at build time.
       - uses: nuget/setup-nuget@v2
-      # Free GitHub cache: skips recompiling the webview plugin and re-downloading
-      # WebView2 each release. Key changes with deps/CMake, so a stale build can't be reused.
-      - uses: actions/cache@v4
-        with:
-          path: |
-            moonstomper_app/build/windows
-            ~/.nuget/packages
-          key: win-build-${{ runner.os }}-${{ hashFiles('moonstomper_app/pubspec.lock', 'moonstomper_app/windows/**/CMakeLists.txt') }}
-          restore-keys: win-build-${{ runner.os }}-
+      # No cache for build/windows: it was 1.7 GB, took minutes to store, and the
+      # fresh checkout made MSBuild compile nearly everything again anyway.
       - run: choco install nsis --no-progress -y
 
       # Optional Authenticode signing: only when WINDOWS_PFX_BASE64 is configured.
@@ -247,9 +266,18 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+          # Flutter calls `cmake --build` without a number, which means one project at a time.
+          CMAKE_BUILD_PARALLEL_LEVEL: 4
         run: node scripts/build-pc.mjs --fetch-previous --velopack
 
+      - name: List Windows files
+        shell: bash
+        run: |
+          ls -la beta/pc/velopack beta/pc/MoonStomper-Setup.exe
+          ls -la moonstomper_app/build/windows/x64/runner/Release
+
       - name: Stage Windows build in draft release
+        if: inputs.build_only != true
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -263,7 +291,7 @@ jobs:
     permissions:
       contents: write
     needs: [determine-scope, verify, build-android, build-windows]
-    if: always() && (needs.determine-scope.result == 'success') && (needs.verify.result == 'success') && (needs.build-android.result == 'success' || needs.build-windows.result == 'success') && (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') && (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped')
+    if: always() && inputs.build_only != true && (needs.determine-scope.result == 'success') && (needs.verify.result == 'success') && (needs.build-android.result == 'success' || needs.build-windows.result == 'success') && (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') && (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
