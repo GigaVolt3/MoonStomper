@@ -162,10 +162,11 @@ export async function getActiveMediaRelease(config = getMediaConfig()) {
     method: 'GET'
   }, token);
 
-  let releases = [];
-  if (res.statusCode === 200) {
-    releases = res.json() || [];
+  // An unread list is not an empty one: creating a release here would fail or duplicate it.
+  if (res.statusCode !== 200) {
+    throw new Error(`Could not list media releases (HTTP ${res.statusCode}).`);
   }
+  const releases = res.json() || [];
 
   const mediaReleases = releases.filter((r) => r.tag_name && r.tag_name.startsWith('media-v'));
   let target = mediaReleases[0];

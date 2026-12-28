@@ -134,43 +134,6 @@ export async function getRenderEnvVars(serviceId, apiKey) {
   return await res.json();
 }
 
-
-
-
-
-
-
-export async function updateRenderEnvVars(serviceId, envVars, apiKey) {
-  const key = apiKey || process.env.RENDER_API_KEY;
-  if (!key) throw new Error('RENDER_API_KEY is not configured');
-  const targetServiceId = serviceId || getServiceId();
-
-
-
-  const results = [];
-  for (const [k, v] of Object.entries(envVars)) {
-    const res = await fetch(`${API_BASE}/services/${targetServiceId}/env-vars/${encodeURIComponent(k)}`, {
-      method: 'PUT',
-      headers: {
-        Authorization: `Bearer ${key}`,
-        'Content-Type': 'application/json',
-        Accept: 'application/json'
-      },
-      body: JSON.stringify({ value: String(v) }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-    });
-
-    if (!res.ok) throw new Error(`Failed to update Render env vars: ${res.status} ${res.statusText}`);
-    results.push(await res.json());
-  }
-  return results;
-}
-
-
-
-
-
-
 export async function suspendRenderService(serviceId, apiKey) {
   const key = apiKey || process.env.RENDER_API_KEY;
   if (!key) throw new Error('RENDER_API_KEY is not configured');

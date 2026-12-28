@@ -52,6 +52,7 @@ export async function execute(interaction) {
     const eventId = crypto.randomUUID();
     const startTime = Date.now();
 
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     createEvent({
       id: eventId,
       guild_id: interaction.guild.id,
@@ -68,15 +69,19 @@ export async function execute(interaction) {
       team_mode: teamMode
     });
 
-    const embed = await buildEventEmbed(eventId, interaction.guild);
-    const components = await buildEventComponents(eventId, interaction.guild);
-
-    const sentMsg = await interaction.channel.send({ embeds: [embed], components: components });
-    if (sentMsg) {
+    try {
+      const embed = await buildEventEmbed(eventId, interaction.guild);
+      const components = await buildEventComponents(eventId, interaction.guild);
+      const sentMsg = await interaction.channel.send({ embeds: [embed], components: components });
       updateEvent(eventId, { message_id: sentMsg.id });
+    } catch (err) {
+      // Without its message nobody could join it, but it would show as open on the website.
+      console.error('[Events] Could not post the new event:', err.message);
+      updateEvent(eventId, { status: 'cancelled' });
+      return interaction.editReply({ content: 'I could not post in this channel. Check that I may send messages and embeds here, then try again.' });
     }
 
-    return interaction.reply({ content: `**${format} tournament posted.**${format === '3v3' ? ` Team mode: **${teamMode === 'fixed' ? 'Fixed — register with your team name' : 'Random — teams redrawn every round'}**.` : ''}`, flags: MessageFlags.Ephemeral });
+    return interaction.editReply({ content: `**${format} tournament posted.**${format === '3v3' ? ` Team mode: **${teamMode === 'fixed' ? 'Fixed — register with your team name' : 'Random — teams redrawn every round'}**.` : ''}` });
   }
 
   if (subcommand === 'judge') {
@@ -95,11 +100,11 @@ export async function execute(interaction) {
 
     if (action === 'add') {
       addTournamentJudge(eventId, targetUser.id, interaction.user.id);
-      await syncEventDiscordEmbed(interaction.client, eventId);
+      syncEventDiscordEmbed(interaction.client, eventId).catch(() => null);
       return interaction.reply({ content: `Added <@${targetUser.id}> as a judge for **${event.title}**.`, flags: MessageFlags.Ephemeral });
     } else {
       removeTournamentJudge(eventId, targetUser.id);
-      await syncEventDiscordEmbed(interaction.client, eventId);
+      syncEventDiscordEmbed(interaction.client, eventId).catch(() => null);
       return interaction.reply({ content: `Removed <@${targetUser.id}> as a judge for **${event.title}**.`, flags: MessageFlags.Ephemeral });
     }
   }

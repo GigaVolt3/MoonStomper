@@ -637,6 +637,8 @@ function setupMedia(binding, connection) {
 
 
   const RECV_SILENCE_MS = 1000;
+  // Streams that keep failing are retried more and more slowly.
+  const recvFailures = new Map();
 
   const subscribeUser = (userId) => {
     if (!userId || userId === connection.joinConfig?.userId) return;
@@ -650,6 +652,7 @@ function setupMedia(binding, connection) {
       media.recv.set(userId, entry);
       stream.on('data', (packet) => {
         entry.last = Date.now();
+        recvFailures.delete(userId);
         sendDiscordFrame(packet, binding.guildId);
       });
 
@@ -660,13 +663,15 @@ function setupMedia(binding, connection) {
         media.recv.delete(userId);
         try { stream.destroy(); } catch {}
         if (resub && !binding.selfLeaving && bindings.get(binding.guildId) === binding) {
+          const failures = recvFailures.get(userId) || 0;
+          recvFailures.set(userId, failures + 1);
           setTimeout(() => {
             if (binding.selfLeaving || bindings.get(binding.guildId) !== binding) return;
             if (!receiver?.speaking?.users?.has?.(userId)) return;
             if (media.recv.has(userId)) return;
             console.log(`[VoiceBridge] Stream died mid-speech for ${userId} — resubscribing`);
             subscribeUser(userId);
-          }, 300);
+          }, Math.min(30000, 300 * 2 ** Math.min(failures, 7)));
         }
       };
       stream.on('end', () => clear(false));

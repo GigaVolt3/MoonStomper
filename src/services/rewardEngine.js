@@ -295,13 +295,13 @@ export function getSubmissionWindow(weekKey, config = {}) {
 export function submissionWeekAt(instant, config = {}) {
   const d = instant instanceof Date ? instant : new Date(instant);
   const calendar = isoWeekKeyFromYmd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
-  const previous = shiftWeekKey(calendar, -1);
-  if (!previous) return calendar;
-  const previousDeadline = getSubmissionDeadline(previous, config);
-  if (d.getTime() < previousDeadline.getTime()) return previous;
-  const calendarWindow = getSubmissionWindow(calendar, config);
-  if (d.getTime() < calendarWindow.opens_at.getTime()) return previous;
-  return calendar;
+  // The latest week whose window has opened. A deadline before Monday, or a
+  // time zone ahead of UTC, opens the next week before the UTC calendar does.
+  for (const delta of [1, 0]) {
+    const week = shiftWeekKey(calendar, delta);
+    if (week && d.getTime() >= getSubmissionWindow(week, config).opens_at.getTime()) return week;
+  }
+  return shiftWeekKey(calendar, -1) || calendar;
 }
 
 // Monday-before-the-deadline grace: "Last Week's Activity" screenshots are

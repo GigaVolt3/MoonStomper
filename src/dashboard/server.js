@@ -6,7 +6,7 @@ import { signAuthToken, verifyAuthToken } from './authTokens.js';
 import { computeGuildClaims, permissionBits, PERM_ADMINISTRATOR, PERM_MANAGE_GUILD } from './guildClaims.js';
 import { commandHistoryConditions, getCommandCount, getCommandDailyActivity, getRecentCommands, getCommandTotals, getTopCommands, getTopUsers } from '../utils/commandMetrics.js';
 import { participantsInState, turnoutSummary } from '../utils/turnout.js';
-import { isHealerRoleName, effectiveHealerFlag } from '../utils/healerRole.js';
+import { effectiveHealerFlag } from '../utils/healerRole.js';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import { LRUCache } from 'lru-cache';
 import path from 'path';
@@ -410,17 +410,18 @@ async function loadEventForGuild(req, res) {
   }
   return event;
 }
-import { isBotActive, getBotState, getBotRole, getLastHeartbeatTime } from '../utils/syncManager.js';
+import { getBotState, getBotRole, getLastHeartbeatTime } from '../utils/syncManager.js';
 import { clearDbCaches } from '../database/db.js';
 import { getCachedPrimaryUrl, getCachedStatus, getSelf, getClusterStatus, getClusterConfig, startClusterMonitor, isSelfPrimary } from '../utils/instanceRegistry.js';
+import { isSessionRevoked } from '../database/appChatDb.js';
 import { isValidClusterSecret, isLocalRequestHost, requestHostMatchesPrimary, isClusterInfoRequestAllowed } from '../utils/clusterHosts.js';
 import { INNER_WAYS_DB, WEAPONS_LIST, SECTS_LIST, findInnerWay } from '../utils/innerWays.js';
 import { wwmCatalogue } from '../wwm/catalogue.js';
 import { isSafeRedirectTarget } from '../utils/dashboardLinks.js';
-import { generateChatResponse, generateChatStreamResponse } from '../utils/groqChat.js';
+import { generateChatStreamResponse } from '../utils/groqChat.js';
 import { createBandwidthMiddleware, getBandwidthStats } from '../utils/bandwidthMeter.js';
-import { reindexWikiKnowledge, searchKnowledge, processKnowledgeDiscovery, approveProposal, rejectProposal, indexSingleWikiPage, unindexWikiPage } from '../services/knowledgeEngine.js';
-import { findWikiRecommendations, formatRecommendationCards, buildWikiGuideSynthesis, synthesizeWikiAnswerWithAI, findCoreKnowledgeRecommendations, extractQueryTokens, cleanExcerpt } from '../services/wikiRecommender.js';
+import { reindexWikiKnowledge, processKnowledgeDiscovery, approveProposal, rejectProposal, indexSingleWikiPage, unindexWikiPage } from '../services/knowledgeEngine.js';
+import { findWikiRecommendations, buildWikiGuideSynthesis, synthesizeWikiAnswerWithAI, findCoreKnowledgeRecommendations, extractQueryTokens } from '../services/wikiRecommender.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -559,7 +560,11 @@ export async function readCachedTextFile(filePath) {
   return text;
 }
 
-let APP_CACHE_VERSION = Date.now();
+// Render names the deployed commit. The same code keeps its version over the
+// daily restart, so browsers keep their files and nobody is asked to reload.
+const DEPLOYED_COMMIT = String(process.env.RENDER_GIT_COMMIT || '').slice(0, 12);
+const BUILD_VERSION = DEPLOYED_COMMIT || String(Date.now());
+let APP_CACHE_VERSION = BUILD_VERSION;
 
 
 
@@ -574,7 +579,7 @@ export function getAppCacheVersion() {
 }
 
 export function bumpAppCacheVersion() {
-  APP_CACHE_VERSION = Date.now();
+  APP_CACHE_VERSION = String(Date.now());
   broadcastWS({ event: 'cache_bump', version: APP_CACHE_VERSION });
   return APP_CACHE_VERSION;
 }
@@ -1245,8 +1250,10 @@ export function startDashboardServer(clientInstanceParam) {
       );
       const decoded = (() => {
         if (!bCookies.jwt_token) return null;
-        try { return verifyAuthToken(bCookies.jwt_token, { secret: JWT_SECRET, ownerId: OWNER_ID }); }
-        catch { return null; }
+        try {
+          const claims = verifyAuthToken(bCookies.jwt_token, { secret: JWT_SECRET, ownerId: OWNER_ID });
+          return isSessionRevoked(claims, bCookies.jwt_token) ? null : claims;
+        } catch { return null; }
       })();
       if (!decoded) {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
@@ -1343,7 +1350,7 @@ export function startDashboardServer(clientInstanceParam) {
 
     try {
       const decoded = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
-      if (decoded.role !== 'owner' || String(decoded.userId) !== String(OWNER_ID)) {
+      if (decoded.role !== 'owner' || String(decoded.userId) !== String(OWNER_ID) || isSessionRevoked(decoded, token)) {
         socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
         socket.destroy();
         return;
@@ -1437,7 +1444,9 @@ export function startDashboardServer(clientInstanceParam) {
     if (req.cookies?.jwt_token) candidates.push(req.cookies.jwt_token);
     for (const token of candidates) {
       try {
-        req.user = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
+        const decoded = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
+        if (isSessionRevoked(decoded, token)) continue;
+        req.user = decoded;
         return next();
       } catch {}
     }
@@ -1685,6 +1694,7 @@ a:hover{background:#2ea043}
     if (!token) return res.json({ loggedIn: false });
     try {
       const decoded = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
+      if (isSessionRevoked(decoded, token)) return res.json({ loggedIn: false });
       const features = decoded.isTestUser ? { ai: true, nameplate: true } : await getUserFeatures(decoded.role, decoded.sharedGuilds, decoded.managedGuilds);
 
       const { getProfile } = await import('../database/db.js');
@@ -1821,7 +1831,8 @@ a:hover{background:#2ea043}
     }
     if (!token) return null;
     try {
-      return verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
+      const decoded = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
+      return isSessionRevoked(decoded, token) ? null : decoded;
     } catch {
       return null;
     }
@@ -2172,7 +2183,8 @@ a:hover{background:#2ea043}
           cpuPercent: rm.cpu,
           rssMb: rm.ramMb,
         } : null,
-        voice: await voiceStatus(),
+        // Names servers and channels, so only the owner and cluster peers see it.
+        voice: isClusterInfoRequestAllowed(req) ? await voiceStatus() : null,
 
 
         peakRssMb: kernelPeak ? Math.round(kernelPeak / 1048576) : null,
@@ -3456,10 +3468,13 @@ a:hover{background:#2ea043}
     }
   });
 
+  const changedNothing = (result) => Number(result?.changes ?? result?.rowsAffected ?? 1) === 0;
+
   app.post('/api/owner/keys/:keyId/revoke', requireOwner, async (req, res) => {
     try {
       const { keyId } = req.params;
-      await memoryRun("UPDATE contributed_keys SET status = 'REVOKED' WHERE key_id = ?", [keyId]);
+      const changed = await memoryRun("UPDATE contributed_keys SET status = 'REVOKED' WHERE key_id = ?", [keyId]);
+      if (changedNothing(changed)) return res.status(404).json({ error: 'Key not found.' });
       await refreshKeyPool();
       res.json({ success: true, message: 'Key revoked successfully.' });
     } catch (e) {
@@ -3470,7 +3485,8 @@ a:hover{background:#2ea043}
   app.post('/api/owner/keys/:keyId/restore', requireOwner, async (req, res) => {
     try {
       const { keyId } = req.params;
-      await memoryRun("UPDATE contributed_keys SET status = 'ACTIVE' WHERE key_id = ?", [keyId]);
+      const changed = await memoryRun("UPDATE contributed_keys SET status = 'ACTIVE' WHERE key_id = ?", [keyId]);
+      if (changedNothing(changed)) return res.status(404).json({ error: 'Key not found.' });
       await refreshKeyPool();
       res.json({ success: true, message: 'Key restored successfully.' });
     } catch (e) {
@@ -3671,7 +3687,13 @@ a:hover{background:#2ea043}
       // keep the event loop (and the close event) moving on large tables.
       let clientGone = false;
       req.on('close', () => { clientGone = true; });
-      const yieldToLoop = () => new Promise((resolve) => setImmediate(resolve));
+      // A slow download must not pile the whole table up in memory.
+      const yieldToLoop = () => new Promise((resolve) => {
+        if (!res.writableNeedDrain || clientGone) return setImmediate(resolve);
+        const go = () => { res.off('drain', go); res.off('close', go); resolve(); };
+        res.on('drain', go);
+        res.on('close', go);
+      });
       if (format === 'json') {
         res.setHeader('Content-disposition', `attachment; filename=${tableName}_export_${Date.now()}.json`);
         res.setHeader('Content-type', 'application/json');
@@ -4107,7 +4129,6 @@ a:hover{background:#2ea043}
 
 
 
-  const BUILD_VERSION = Date.now();
 
   function bustAssetCache(html) {
     if (!html) return html;
@@ -4384,7 +4405,11 @@ a:hover{background:#2ea043}
 
 
 
-      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      // An address with the deployed commit always means this very file. During
+      // development files change while the server runs, so nothing is kept.
+      res.setHeader('Cache-Control', DEPLOYED_COMMIT && req.query.v === DEPLOYED_COMMIT
+        ? 'public, max-age=31536000, immutable'
+        : 'no-cache, must-revalidate');
     }
     res.setHeader('Content-Type', isHtml ? 'text/html; charset=utf-8' : 'application/javascript; charset=utf-8');
     res.send(src);
@@ -4488,7 +4513,8 @@ a:hover{background:#2ea043}
 
   app.delete('/api/wiki/categories/:id', requireAuth, requireWikiRole('admin'), async (req, res) => {
     try {
-      await memoryRun('DELETE FROM wiki_categories WHERE id = ?', [req.params.id]);
+      const changed = await memoryRun('DELETE FROM wiki_categories WHERE id = ?', [req.params.id]);
+      if (changedNothing(changed)) return res.status(404).json({ error: 'Category not found.' });
       res.json({ success: true });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
@@ -4496,7 +4522,8 @@ a:hover{background:#2ea043}
   app.put('/api/wiki/categories/:id', requireAuth, requireWikiRole('admin'), express.json(), async (req, res) => {
     try {
       const { name, description, icon, sort_order } = req.body;
-      await memoryRun('UPDATE wiki_categories SET name = COALESCE(?, name), description = COALESCE(?, description), icon = COALESCE(?, icon), sort_order = COALESCE(?, sort_order) WHERE id = ?', [name || null, description !== undefined ? description : null, icon !== undefined ? icon : null, sort_order !== undefined ? sort_order : null, req.params.id]);
+      const changed = await memoryRun('UPDATE wiki_categories SET name = COALESCE(?, name), description = COALESCE(?, description), icon = COALESCE(?, icon), sort_order = COALESCE(?, sort_order) WHERE id = ?', [name || null, description !== undefined ? description : null, icon !== undefined ? icon : null, sort_order !== undefined ? sort_order : null, req.params.id]);
+      if (changedNothing(changed)) return res.status(404).json({ error: 'Category not found.' });
       res.json({ success: true });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
@@ -4664,7 +4691,7 @@ a:hover{background:#2ea043}
 
       indexSingleWikiPage(id).catch(err => console.warn('[Wiki Sync] Error indexing new page:', err.message));
 
-      res.json({ success: true, id, slug });
+      res.json({ success: true, id, slug, status: initialStatus });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
@@ -4672,6 +4699,7 @@ a:hover{background:#2ea043}
     try {
       const page = await resolveWikiPage(req.params.id);
       if (!page) return res.status(404).json({error: 'Not found'});
+      if (!canReadWikiPage(page, await wikiReader(req))) return res.status(403).json({ error: 'This page is a draft of another author.' });
       if (page.locked) return res.status(403).json({error: 'Page is locked'});
 
       const { title, category, tags, game_version, summary, content, content_blocks, patch_version, reason, expected_version } = req.body;
@@ -4691,10 +4719,10 @@ a:hover{background:#2ea043}
 
       const updateStatements = [
         { sql: `
-          UPDATE guide_pages SET title = COALESCE(?, title), category = COALESCE(?, category), tags = COALESCE(?, tags), game_version = COALESCE(?, game_version), summary = COALESCE(?, summary), content = COALESCE(?, content), content_blocks = COALESCE(?, content_blocks), patch_version = COALESCE(?, patch_version), version = ?, updated_at = ? WHERE id = ?
+          UPDATE guide_pages SET title = COALESCE(?, title), category = COALESCE(?, category), tags = COALESCE(?, tags), game_version = COALESCE(?, game_version), summary = COALESCE(?, summary), content = COALESCE(?, content), content_blocks = COALESCE(?, content_blocks), patch_version = COALESCE(?, patch_version), version = ?, updated_at = ? WHERE id = ? AND version = ?
         `, args: [title || null, category || null, normalizedTags, game_version !== undefined ? game_version : null,
           summary !== undefined ? summary : null, content !== undefined ? content : null, blocksJson,
-          patch_version !== undefined ? patch_version : null, newVersion, now, page.id] },
+          patch_version !== undefined ? patch_version : null, newVersion, now, page.id, page.version], mustChange: true },
         { sql: `
           INSERT INTO guide_versions (id, guide_id, version, snapshot, snapshot_blocks, changed_by, changed_by_id, reason, game_version, created_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -4712,6 +4740,9 @@ a:hover{background:#2ea043}
           await memoryBatch(updateStatements);
           break;
         } catch (dbErr) {
+          if (dbErr.code === 'NOTHING_CHANGED') {
+            return res.status(409).json({ error: 'Page was modified by someone else. Reload and reapply your changes.' });
+          }
           if (dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied')) {
             retries--;
             if (retries === 0) throw dbErr;
@@ -4905,13 +4936,24 @@ a:hover{background:#2ea043}
         if (typeof once === 'string') blocksJson = once;
       } catch {}
 
-      await memoryRun('UPDATE guide_pages SET content = ?, content_blocks = COALESCE(?, content_blocks), version = ?, updated_at = ? WHERE id = ?', [target.snapshot, blocksJson, newVersion, now, page.id]);
-
-      await memoryRun(`
-        INSERT INTO guide_versions (id, guide_id, version, snapshot, snapshot_blocks, changed_by, changed_by_id, approved_by, reason, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `, [globalThis.crypto.randomUUID(), page.id, newVersion, target.snapshot, blocksJson, req.user.username, req.user.userId, req.user.username, `Rollback to v${target_version}`, now]);
-
+      try {
+        await memoryBatch([
+          {
+            sql: 'UPDATE guide_pages SET content = ?, content_blocks = COALESCE(?, content_blocks), version = ?, updated_at = ? WHERE id = ? AND version = ?',
+            args: [target.snapshot, blocksJson, newVersion, now, page.id, page.version],
+            mustChange: true
+          },
+          {
+            sql: `INSERT INTO guide_versions (id, guide_id, version, snapshot, snapshot_blocks, changed_by, changed_by_id, approved_by, reason, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            args: [globalThis.crypto.randomUUID(), page.id, newVersion, target.snapshot, blocksJson, req.user.username, req.user.userId, req.user.username, `Rollback to v${target_version}`, now]
+          }
+        ]);
+      } catch (dbErr) {
+        if (dbErr.code !== 'NOTHING_CHANGED') throw dbErr;
+        return res.status(409).json({ error: 'Page was modified by someone else. Reload and try again.' });
+      }
+      invalidateTursoCache('guide_pages');
 
       indexSingleWikiPage(page.id).catch(err => console.warn('[Wiki Sync] Error updating rollback index:', err.message));
 
@@ -5361,9 +5403,17 @@ a:hover{background:#2ea043}
     const referenced = new Set();
     for (const r of memoryDb.prepare('SELECT url FROM wiki_media').all()) if (r.url) referenced.add(path.basename(r.url));
     for (const r of memoryDb.prepare('SELECT image_url FROM custom_stickers').all()) if (r.image_url) referenced.add(path.basename(r.image_url));
-    for (const f of fs.readdirSync(MEDIA_DIR)) {
+    // Only files left over from an earlier day: a new one may be an upload that
+    // is still being saved, here or by another process that shares the folder.
+    const oldest = Date.now() - 24 * 60 * 60 * 1000;
+    for (const f of process.env.NODE_ENV === 'test' ? [] : fs.readdirSync(MEDIA_DIR)) {
+      const file = path.join(MEDIA_DIR, f);
       if (!referenced.has(f)) {
-        try { fs.unlinkSync(path.join(MEDIA_DIR, f)); console.log('[Media] Removed orphan upload file:', f); } catch {  }
+        try {
+          if (fs.statSync(file).mtimeMs > oldest) continue;
+          fs.unlinkSync(file);
+          console.log('[Media] Removed orphan upload file:', f);
+        } catch {  }
       }
     }
   } catch (e) { console.error('[Media] Orphan sweep failed:', e.message); }
@@ -5756,8 +5806,11 @@ a:hover{background:#2ea043}
       }
       sql += ' ORDER BY updated_at ASC';
       const pages = await memoryAll(sql, params);
+      // Deleted and hidden guides are not in "pages"; the app drops what is not listed here.
+      const listed = await memoryAll(`SELECT slug FROM guide_pages WHERE ${visible.sql}`, visible.params);
       res.json({
         pages,
+        slugs: listed.map((row) => row.slug),
         server_time: Date.now(),
         count: pages.length
       });
@@ -5886,9 +5939,6 @@ a:hover{background:#2ea043}
 
 
 
-  app.get('/api/version', (req, res) => {
-    res.json({ version: BUILD_VERSION });
-  });
 
 
 
@@ -6682,7 +6732,9 @@ a:hover{background:#2ea043}
       if (!event) return;
       const { removeTournamentJudge } = await loadEventsDb();
       const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
-      await removeTournamentJudge(req.params.eventId, req.params.userId);
+      if (!(await removeTournamentJudge(req.params.eventId, req.params.userId))) {
+        return res.status(404).json({ error: 'That judge was not found.' });
+      }
       const botClient = getClientInstance() || clientInstance;
       await syncEventDiscordEmbed(botClient, req.params.eventId);
       res.json({ success: true });
@@ -7237,10 +7289,11 @@ a:hover{background:#2ea043}
   const EMOJI_MAX_BYTES = 256 * 1024;
   const EMOJI_OK_FORMATS = new Set(['png', 'jpeg', 'gif', 'webp']);
 
-  app.post('/api/emoji/upload', requireAuth, (req, res) => {
+  app.post('/api/emoji/upload', requireAuth, wikiUploadLimiter, (req, res) => {
     emojiUploadMiddleware(req, res, async function (err) {
       const fail = (status, message) => res.status(status).json({ error: message });
       let diskPath = null;
+      let holdsSlot = false;
       try {
         if (err instanceof multer.MulterError) {
           return fail(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400,
@@ -7263,6 +7316,8 @@ a:hover{background:#2ea043}
         if (!process.env.DISCORD_TOKEN) {
           return fail(503, 'Discord bot token is not configured.');
         }
+        holdsSlot = await waitForUploadSlot(res);
+        if (!holdsSlot) return fail(429, 'Uploads are busy right now. Please try again in a moment.');
 
 
 
@@ -7426,8 +7481,10 @@ a:hover{background:#2ea043}
         }
         res.status(status || 500).json({ error: 'Failed to create emoji. Please try again in a moment.' });
       } finally {
-        if (diskPath) {
-          try { if (fs.existsSync(diskPath)) fs.unlinkSync(diskPath); } catch {}
+        if (holdsSlot) wikiUploadsInFlight--;
+        // The file is on disk before the permission check, so remove it on every way out.
+        for (const leftover of new Set([diskPath, req.file?.path].filter(Boolean))) {
+          try { if (fs.existsSync(leftover)) fs.unlinkSync(leftover); } catch {}
         }
       }
     });
@@ -7789,8 +7846,9 @@ a:hover{background:#2ea043}
     try {
       const { saveTemplate } = await loadEventsDb();
       const { randomUUID } = await import('crypto');
+      // Always a new id: an id from the client could belong to another server.
       const templateData = {
-        id: req.body.id || randomUUID(),
+        id: randomUUID(),
         guild_id: req.params.guildId,
         name: req.body.name || 'New Template',
         roles: req.body.roles || [],
@@ -7827,7 +7885,8 @@ a:hover{background:#2ea043}
 
   app.delete('/api/guild/:guildId/event-templates/:templateId', requireGuildAccess, async (req, res) => {
     try {
-      await memoryRun(`DELETE FROM event_templates WHERE id = ? AND guild_id = ?`, [req.params.templateId, req.params.guildId]);
+      const changed = await memoryRun(`DELETE FROM event_templates WHERE id = ? AND guild_id = ?`, [req.params.templateId, req.params.guildId]);
+      if (changedNothing(changed)) return res.status(404).json({ error: 'Template not found' });
       res.json({ success: true });
     } catch (e) {
       res.status(500).json({ error: 'Failed to delete template' });
@@ -7835,9 +7894,9 @@ a:hover{background:#2ea043}
   });
 
 
-  app.get('/messages', (req, res) => {
+  app.get('/messages', async (req, res) => {
     const messagesPath = path.join(__dirname, 'public', 'messages.html');
-    let html = fs.readFileSync(messagesPath, 'utf8');
+    let html = await readCachedTextFile(messagesPath);
     html = bustAssetCache(html);
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
     res.setHeader('Pragma', 'no-cache');
@@ -7876,7 +7935,7 @@ a:hover{background:#2ea043}
 
   app.get(['/guild/:guildId', '/guild-overview/:guildId'], async (req, res) => {
     const guildPath = path.join(__dirname, 'public', 'guild-overview.html');
-    let html = fs.readFileSync(guildPath, 'utf8');
+    let html = await readCachedTextFile(guildPath);
     html = bustAssetCache(html);
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
     res.setHeader('Pragma', 'no-cache');
@@ -7886,7 +7945,7 @@ a:hover{background:#2ea043}
 
   app.get('/roster/:eventId', async (req, res) => {
     const rosterPath = path.join(__dirname, 'public', 'roster.html');
-    let html = fs.readFileSync(rosterPath, 'utf8');
+    let html = await readCachedTextFile(rosterPath);
     html = bustAssetCache(html);
     const adsEnabled = await getAdsEnabled();
     html = injectAdsenseScript(html, {
@@ -7904,7 +7963,7 @@ a:hover{background:#2ea043}
 
   app.get('/tournament/:eventId', async (req, res) => {
     const tourneyPath = path.join(__dirname, 'public', 'tournament.html');
-    let html = fs.readFileSync(tourneyPath, 'utf8');
+    let html = await readCachedTextFile(tourneyPath);
     html = bustAssetCache(html);
     const adsEnabled = await getAdsEnabled();
     html = injectAdsenseScript(html, {
@@ -7918,6 +7977,20 @@ a:hover{background:#2ea043}
     res.setHeader('Expires', '0');
     res.type('html').send(html);
   });
+
+  // How the tournament page names a person: "Game name (Discord name)".
+  function tournamentPersonName(uid, discordUsersMap, participants) {
+    const cached = discordUsersMap.get(String(uid));
+    if (cached) {
+      const label = cached.ign && cached.ign !== cached.username
+        ? `${cached.ign} (${cached.username})`
+        : (cached.username || `User ${uid}`);
+      return { discordName: cached.username, ign: cached.ign, label };
+    }
+    const participant = participants.find(p => String(p.user_id) === String(uid));
+    const discordName = participant?.username || `User ${uid}`;
+    return { discordName, ign: discordName, label: discordName };
+  }
 
   async function checkCanManageEvent(user, event, judges = []) {
     if (!user || !user.userId || !event) return false;
@@ -8072,19 +8145,7 @@ a:hover{background:#2ea043}
       const discordUsersMap = await getDiscordUsersMap([...rawUserIds]);
 
 
-      function resolveUserId(uid) {
-        const cached = discordUsersMap.get(String(uid));
-        if (cached) {
-          const label = cached.ign && cached.ign !== cached.username
-            ? `${cached.ign} (${cached.username})`
-            : (cached.username || `User ${uid}`);
-          return { discordName: cached.username, ign: cached.ign, label };
-        }
-
-        const participant = participants.find(p => String(p.user_id) === String(uid));
-        const discordName = participant?.username || `User ${uid}`;
-        return { discordName, ign: discordName, label: discordName };
-      }
+      const resolveUserId = (uid) => tournamentPersonName(uid, discordUsersMap, participants);
 
 
       function parsePlayerKey(key) {
@@ -8259,6 +8320,7 @@ a:hover{background:#2ea043}
         },
         participants: enrichedParticipants,
         judges: enrichedJudges,
+        ...(canManage ? { judge_ids: (judges || []).map(String) } : {}),
         matches: enrichedMatches,
         audit_logs: canManage ? auditLogs : [],
         action_logs: canManage ? actionLogs : []
@@ -8286,7 +8348,10 @@ a:hover{background:#2ea043}
       }
 
       const ALLOWED_PARTICIPANT_STATUSES = new Set(['accepted', 'waitlist', 'tentative', 'declined', 'absent', 'late']);
-      const updates = Array.isArray(req.body?.participants) ? req.body.participants : [];
+      if (!Array.isArray(req.body?.participants)) {
+        return res.status(400).json({ error: 'The list of players is missing. Nothing was saved.' });
+      }
+      const updates = req.body.participants;
       const changedBy = req.user ? (req.user.username || req.user.userId) : 'Host/Admin';
       const existing = await getParticipants(req.params.eventId);
 
@@ -8683,7 +8748,7 @@ a:hover{background:#2ea043}
   app.delete('/api/tournament/:eventId/judges/:judgeUserId', optionalAuth, requireSignedIn, async (req, res) => {
     try {
       const { judgeUserId } = req.params;
-      const { getEvent, getTournamentJudges, removeTournamentJudge } = await loadEventsDb();
+      const { getTournamentJudges, removeTournamentJudge, getDiscordUsersMap, getParticipants } = await loadEventsDb();
       const event = await getEventWithPullRecovery(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
@@ -8692,7 +8757,17 @@ a:hover{background:#2ea043}
         return res.status(403).json({ error: 'You do not have permission to remove judges. Only the event creator, judges, server admins, or the bot owner can.' });
       }
 
-      await removeTournamentJudge(req.params.eventId, judgeUserId);
+      // Released apps only know the name on the page, not the id.
+      let judgeId = judges.map(String).find((id) => id === judgeUserId);
+      if (!judgeId) {
+        const users = await getDiscordUsersMap(judges.map(String));
+        const participants = (await getParticipants(req.params.eventId)) || [];
+        const sameName = judges.map(String).filter((id) => tournamentPersonName(id, users, participants).label === judgeUserId);
+        if (sameName.length === 1) judgeId = sameName[0];
+      }
+      if (!judgeId || !(await removeTournamentJudge(req.params.eventId, judgeId))) {
+        return res.status(404).json({ error: 'That judge was not found. Reload the page and try again.' });
+      }
       const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
       const botClient = getClientInstance() || clientInstance;
       syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
@@ -8895,6 +8970,22 @@ a:hover{background:#2ea043}
 
 
   let _shuttingDown = false;
+  // Stops new requests and gives running ones 3 seconds; open event streams
+  // would never end by themselves. The host process waits for this before its
+  // last backup, so a request that is still writing is part of it.
+  let httpClosed = null;
+  const closeHttp = () => {
+    if (!httpClosed) {
+      try { closeBetaStreams(); } catch {}
+      try { closeMessagingHub(); } catch {}
+      httpClosed = Promise.race([
+        new Promise((resolve) => { server.close(() => resolve()); }),
+        new Promise((resolve) => { setTimeout(resolve, 3000); })
+      ]).then(() => { server.closeAllConnections?.(); });
+    }
+    return httpClosed;
+  };
+  globalThis.__closeDashboardHttp = closeHttp;
   const gracefulShutdown = (signal) => {
     const embedded = Boolean(globalThis.__embeddedDashboard);
     if (_shuttingDown) { if (!embedded) process.exit(0); return; }
@@ -8903,16 +8994,8 @@ a:hover{background:#2ea043}
     try { clearInterval(telemetryTimer); } catch {}
     try { clearInterval(wsHeartbeat); } catch {}
     try { wss?.close(); } catch {}
-    try { closeBetaStreams(); } catch {}
     shutdownVoice().catch(() => {});
-    try { closeMessagingHub(); } catch {}
-
-    // No new requests from here on. Those already running get 3 seconds before
-    // the databases close; open event streams would never end by themselves.
-    const httpClosed = Promise.race([
-      new Promise((resolve) => { server.close(() => resolve()); }),
-      new Promise((resolve) => { setTimeout(resolve, 3000); })
-    ]).then(() => { server.closeAllConnections?.(); });
+    closeHttp();
 
     if (!beginShutdown()) return;
     globalThis.__setExitReason?.(`dashboard-signal:${signal}`);
@@ -8939,7 +9022,7 @@ a:hover{background:#2ea043}
         closeAppDb();
       } catch {}
     };
-    httpClosed.catch(() => null).then(finalize).finally(() => {
+    closeHttp().catch(() => null).then(finalize).finally(() => {
       if (embedded) {
         console.log('[Dashboard] HTTP closed (embedded mode — process exit owned by host process).');
         return;

@@ -869,6 +869,8 @@ describe('G9 judge diff routes and template payloads', () => {
     expect(res.status).toBe(200);
     expect(h.events.addTournamentJudge).toHaveBeenCalledWith('evt-1', '123456789012345678', 'creator-1');
 
+    h.events.getTournamentJudges.mockResolvedValue(['judge-1']);
+    h.events.removeTournamentJudge.mockResolvedValue(true);
     res = await api('/api/tournament/evt-1/judges/judge-1', { method: 'DELETE', token: creatorToken() });
     expect(res.status).toBe(200);
     expect(h.events.removeTournamentJudge).toHaveBeenCalledWith('evt-1', 'judge-1');

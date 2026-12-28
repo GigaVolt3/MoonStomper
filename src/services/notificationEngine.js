@@ -1144,7 +1144,9 @@ export function createNotificationEngine({
         if (userSettings.masterEnabled === false && rowPriority !== 'urgent' && rowPriority !== 'critical') return;
         const sr = userSettings.smartRules || {};
 
-        if (row.channelId && row.guildId && isChannelOpen(uid, row.guildId, row.channelId)) return;
+        const rowGuildId = row.guildId || row.guild_id;
+        const rowChannelId = row.channelId || row.channel_id;
+        if (rowChannelId && rowGuildId && isChannelOpen(uid, rowGuildId, rowChannelId)) return;
 
 
         if (row.priority !== 'urgent' && rowPriority !== 'urgent' && !isDirect) {
@@ -1158,7 +1160,7 @@ export function createNotificationEngine({
         }
 
 
-        if (!isDirect && sr.suppressWhenDiscordActive !== false && row.channelId && row.priority !== 'urgent' && rowPriority !== 'urgent') {
+        if (!isDirect && sr.suppressWhenDiscordActive !== false && rowChannelId && row.priority !== 'urgent' && rowPriority !== 'urgent') {
           try {
             if (await isUserActive(uid)) return;
           } catch {}

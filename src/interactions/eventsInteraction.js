@@ -147,14 +147,14 @@ export async function handleEventIgnModal(interaction) {
   }
 
 
+  // Discord waits 3 seconds for an answer; saving the name can take longer.
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => null);
   const { updateNameplate } = await import('../services/profileService.js');
   await updateNameplate(interaction.user.id, interaction.user.username, { game_username: ign });
-  await updateOriginalProfileMessage(interaction.client, interaction.user.id, interaction.guild).catch(() => null);
+  // Updates the profile card in every shared server. The sign-up does not wait for it.
+  updateOriginalProfileMessage(interaction.client, interaction.user.id, interaction.guild).catch(() => null);
 
   if (statusChoice === 'checkin') {
-    if (!interaction.deferred && !interaction.replied) {
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => null);
-    }
     const event = eventInThisServer(interaction, eventId);
     if (!event) return interaction.editReply({ content: 'Event not found.' }).catch(() => null);
 
@@ -256,6 +256,13 @@ export async function handleEventModal(interaction) {
     const existingTeamP = getParticipants(eventId).find(p => String(p.user_id) === String(interaction.user.id));
     if (!existingTeamP) {
       return interaction.reply({ content: 'Register for the tournament first, then set your team name.', flags: MessageFlags.Ephemeral });
+    }
+    // The teams are drawn from these names, so they are fixed once matches exist.
+    const teamsFixed = ['completed', 'cancelled', 'deleted'].includes(event.status) || getTournamentMatches(eventId).some(m =>
+      !(m.player_ids || []).every(pid => String(pid).toUpperCase().includes('BYE'))
+    );
+    if (teamsFixed) {
+      return interaction.reply({ content: 'Teams can no longer be changed: the bracket has started or the tournament has ended.', flags: MessageFlags.Ephemeral });
     }
 
     upsertParticipant({
@@ -404,6 +411,8 @@ export async function handleEventModal(interaction) {
   await refreshWizardAfterModal(interaction, eventId);
 }
 
+const clip = (text, max) => (String(text).length > max ? `${String(text).slice(0, max - 1)}…` : String(text));
+
 async function refreshWizardAfterModal(interaction, eventId) {
   const event = eventInThisServer(interaction, eventId);
   if (!event) return;
@@ -429,13 +438,13 @@ async function refreshWizardAfterModal(interaction, eventId) {
     .setTitle('Event Creation Wizard')
     .setDescription('Select an option from the menu below to configure your event. Click **Publish** when ready.');
   embed.addFields(
-    { name: 'Title', value: event.title, inline: true },
+    { name: 'Title', value: clip(event.title || 'Untitled', 1024), inline: true },
     { name: 'Start Time', value: `<t:${startSec}:F> (\`${formatUtcTime(event.start_time || event.timestamp)}\`)`, inline: true },
     { name: 'Active Duration', value: durationStr, inline: true },
     { name: 'Recurrence', value: recurrenceStr, inline: true },
     { name: '@everyone Ping', value: event.ping_everyone ? 'Enabled' : 'Disabled', inline: true },
     { name: 'Max Capacity', value: event.max_participants > 0 ? `${event.max_participants} users` : 'Unlimited', inline: true },
-    { name: 'Description', value: event.description || 'No description provided.' }
+    { name: 'Description', value: clip(event.description || 'No description provided.', 1024) }
   );
 
   if (event.banner_url) {
@@ -709,7 +718,8 @@ export async function handleEventButton(interaction) {
       .setCustomId('podium_1st')
       .setLabel('1st place (in-game name or team)')
       .setPlaceholder('Enter 1st place winner name/IGN')
-      .setValue(event.podium?.['1st'] || '')
+      .setValue(String(event.podium?.['1st'] || '').slice(0, 100))
+      .setMaxLength(100)
       .setStyle(TextInputStyle.Short)
       .setRequired(true);
 
@@ -717,7 +727,8 @@ export async function handleEventButton(interaction) {
       .setCustomId('podium_2nd')
       .setLabel('2nd place (in-game name or team)')
       .setPlaceholder('Enter 2nd place runner-up name/IGN')
-      .setValue(event.podium?.['2nd'] || '')
+      .setValue(String(event.podium?.['2nd'] || '').slice(0, 100))
+      .setMaxLength(100)
       .setStyle(TextInputStyle.Short)
       .setRequired(false);
 
@@ -725,7 +736,8 @@ export async function handleEventButton(interaction) {
       .setCustomId('podium_3rd')
       .setLabel('3rd place (in-game name or team)')
       .setPlaceholder('Enter 3rd place winner name/IGN')
-      .setValue(event.podium?.['3rd'] || '')
+      .setValue(String(event.podium?.['3rd'] || '').slice(0, 100))
+      .setMaxLength(100)
       .setStyle(TextInputStyle.Short)
       .setRequired(false);
 

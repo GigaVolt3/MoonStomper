@@ -35,6 +35,8 @@ function initWorker() {
   worker.on('error', (err) => {
     console.error('Image Worker Error:', err);
 
+    // A late error from a replaced worker must not fail the new worker's images.
+    if (worker !== current) return;
     drainPendingTasks(new Error('Image worker crashed: ' + err.message));
     worker = null;
   });

@@ -284,37 +284,3 @@ export async function renderNameplatePNG(profile, username) {
   const svg = renderNameplateSVG(profile, username);
   return await processSVGToPNG(svg);
 }
-
-
-
-
-export async function runLayoutStressTest() {
-  const testProfile = {
-    bio: 'This is an extremely long biography quote that spans way beyond the normal 80 characters limit and is meant to overflow the layout boundaries if not properly truncated by the smartTruncate logic.',
-    sect: 'The Ancient Imperial Golden Dragon Cultivation Sect of Kaifeng Outskirts',
-    loadout: { primary: 'Dragon-Slaying Divine Sword of Legends', secondary: 'None' }
-  };
-  const testUsername = 'GrandmasterCultivatorWindsMeet';
-
-  const svg = renderNameplateSVG(testProfile, testUsername);
-
-
-  const displayUsername = smartTruncate(testUsername, 20);
-  const displaySect = smartTruncate(testProfile.sect, 30);
-  const displayBio = smartTruncate(testProfile.bio, 80);
-
-  if (displayUsername.length > 20) throw new Error('Username smart truncation failed');
-  if (displaySect.length > 30) throw new Error('Sect smart truncation failed');
-  if (displayBio.length > 80) throw new Error('Bio smart truncation failed');
-
-
-  const pngBuffer = await processSVGToPNG(svg);
-
-  return {
-    success: true,
-    displayUsername,
-    displaySect,
-    displayBio,
-    pngBufferLength: pngBuffer.length
-  };
-}

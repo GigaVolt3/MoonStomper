@@ -1635,15 +1635,22 @@ export function parsePngTextKeywords(buffer) {
 // editor signatures flag files last saved by an image editor, JPEG
 // recompression difference (ELA-lite) is stored as a metric for admins.
 // PNG screenshots carry no JPEG artifacts, so ELA only applies to JPEGs.
+const ELA_MAX_PIXELS = 10_000_000;
+
 export async function analyzeImageIntegrity(buffer) {
   const head = Buffer.from(buffer).subarray(0, 262144).toString('latin1').toLowerCase();
   const editorSignatures = EDITOR_SIGNATURES.filter((s) => head.includes(s));
   let format = null;
+  let pixels = 0;
   try {
-    format = (await sharp(buffer).metadata()).format || null;
+    const meta = await sharp(buffer).metadata();
+    format = meta.format || null;
+    pixels = (meta.width || 0) * (meta.height || 0);
   } catch {}
   let jpegElaMeanAbsDiff = null;
-  if (format === 'jpeg') {
+  // Holds two raw copies of the picture: about 60 MB at this limit. Phone and
+  // 4K screenshots fit; camera photos do not and skip this extra signal.
+  if (format === 'jpeg' && pixels <= ELA_MAX_PIXELS) {
     try {
       const orig = await sharp(buffer).raw().toBuffer({ resolveWithObject: true });
       const recompressed = await sharp(buffer).jpeg({ quality: 90 }).toBuffer();

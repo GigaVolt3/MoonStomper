@@ -1,5 +1,5 @@
 import { memoryGet, memoryAll, memoryRun, memoryBatch, invalidateTursoCache } from '../database/turso.js';
-import { db as memoryDb } from '../database/memoryDb.js';
+import '../database/memoryDb.js';
 import { createHash } from 'node:crypto';
 import { LRUCache } from 'lru-cache';
 
@@ -13,6 +13,33 @@ function synthesisHash(page) {
   return createHash('sha256')
     .update(`${page?.title || ''}\n${page?.summary || ''}\n${page?.content || ''}`)
     .digest('hex');
+}
+
+// All entries of a run, or none. An entry keeps its id when its title changes,
+// so the row under the old title goes first.
+async function saveEntities(entities) {
+  if (!entities.length) return;
+  await memoryBatch(entities.flatMap((ent) => [
+    {
+      sql: 'DELETE FROM wiki_knowledge_entities WHERE id = ? AND canonical_name <> ?',
+      args: [ent.id, ent.canonical_name]
+    },
+    {
+      sql: `
+        INSERT INTO wiki_knowledge_entities (id, canonical_name, entity_type, category, page_id, block_id, attributes_json, aliases_json, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(canonical_name) DO UPDATE SET
+          entity_type = excluded.entity_type,
+          category = excluded.category,
+          page_id = excluded.page_id,
+          block_id = excluded.block_id,
+          attributes_json = excluded.attributes_json,
+          aliases_json = excluded.aliases_json,
+          updated_at = excluded.updated_at
+      `,
+      args: [ent.id, ent.canonical_name, ent.entity_type, ent.category, ent.page_id, ent.block_id, ent.attributes_json, ent.aliases_json, ent.created_at, ent.updated_at]
+    }
+  ]));
 }
 
 const likeContains = (text) => `%${String(text).replace(/[\\%_]/g, '\\$&')}%`;
@@ -246,40 +273,6 @@ export const WUXIA_CORE_KNOWLEDGE_BLOCKS = [
   }
 ];
 
-
-
-
-export function preprocessBlockKnowledge(block, page) {
-  if (!block || !block.data) return null;
-  const pageTitle = page?.title || 'Where Winds Meet Guide';
-
-  if (block.type === 'tabs' && Array.isArray(block.data.tabs)) {
-    return block.data.tabs.map(tab => {
-      const label = tab.label || '';
-      return {
-        title: `${pageTitle} - ${label}`,
-        type: 'build_tab',
-        context: `Wiki build section covering ${label} in ${pageTitle}.`,
-        content: JSON.stringify(tab.blocks || []).slice(0, 500)
-      };
-    });
-  }
-
-  if (block.type === 'table' && block.data) {
-    return [{
-      title: block.data.title || `${pageTitle} Data Table`,
-      type: 'data_table',
-      context: `Wiki statistical table for ${pageTitle}.`,
-      content: `Headers: ${(block.data.headers || []).join(', ')}. Sample rows: ${(block.data.rows || []).slice(0, 5).map(r => Array.isArray(r) ? r.join(' | ') : JSON.stringify(r)).join('; ')}`
-    }];
-  }
-
-  return null;
-}
-
-
-
-
 export async function unindexWikiPage(pageId) {
   if (!pageId) return;
   try {
@@ -432,20 +425,7 @@ export async function indexSingleWikiPage(pageId) {
       }
     }
 
-    for (const ent of entities) {
-      await memoryRun(`
-        INSERT INTO wiki_knowledge_entities (id, canonical_name, entity_type, category, page_id, block_id, attributes_json, aliases_json, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(canonical_name) DO UPDATE SET
-          entity_type = excluded.entity_type,
-          category = excluded.category,
-          page_id = excluded.page_id,
-          block_id = excluded.block_id,
-          attributes_json = excluded.attributes_json,
-          aliases_json = excluded.aliases_json,
-          updated_at = excluded.updated_at
-      `, [ent.id, ent.canonical_name, ent.entity_type, ent.category, ent.page_id, ent.block_id, ent.attributes_json, ent.aliases_json, ent.created_at, ent.updated_at]);
-    }
+    await saveEntities(entities);
 
     invalidateTursoCache('wiki_knowledge_entities');
     console.log(`🧠 [KnowledgeEngine] Live-indexed page "${page.title}" (${entities.length} entities)`);
@@ -604,20 +584,7 @@ export async function reindexWikiKnowledge() {
     }
 
 
-    for (const ent of entities) {
-      await memoryRun(`
-        INSERT INTO wiki_knowledge_entities (id, canonical_name, entity_type, category, page_id, block_id, attributes_json, aliases_json, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(canonical_name) DO UPDATE SET
-          entity_type = excluded.entity_type,
-          category = excluded.category,
-          page_id = excluded.page_id,
-          block_id = excluded.block_id,
-          attributes_json = excluded.attributes_json,
-          aliases_json = excluded.aliases_json,
-          updated_at = excluded.updated_at
-      `, [ent.id, ent.canonical_name, ent.entity_type, ent.category, ent.page_id, ent.block_id, ent.attributes_json, ent.aliases_json, ent.created_at, ent.updated_at]);
-    }
+    await saveEntities(entities);
 
     console.log(`✅ [KnowledgeEngine] Successfully indexed ${entities.length} entities across ${pages.length} pages.`);
     return { totalIndexed: entities.length, pagesCount: pages.length };

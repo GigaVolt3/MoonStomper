@@ -321,16 +321,17 @@ export async function handleSelect(interaction) {
 
 
   if (customId.startsWith('select_lookup_result_')) {
+    await interaction.deferUpdate();
     const memberId = interaction.values[0];
     const member = await interaction.guild?.members.fetch(memberId).catch(() => null);
     if (!member) {
-      return interaction.update({ content: 'Could not find that member.', components: [] });
+      return interaction.editReply({ content: 'Could not find that member.', components: [] });
     }
     const profile = getProfile(memberId);
     const isReg = hasProfile(memberId);
     const { createNameplateEmbed } = await import('../utils/nameplate.js');
     const embed = createNameplateEmbed(profile, member.user, isReg, false);
-    return interaction.update({ content: null, embeds: [embed], components: [] });
+    return interaction.editReply({ content: null, embeds: [embed], components: [] });
   }
 
   const parts = customId.split('_');

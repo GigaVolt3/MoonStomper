@@ -1,6 +1,6 @@
 import { MessageFlags } from '../utils/discordConstants.js';
 import { isBotActive } from '../utils/syncManager.js';
-import { waitForDb, isDbLocked } from '../utils/dbLock.js';
+import { waitForDb } from '../utils/dbLock.js';
 import { getGuildApproval } from '../database/db.js';
 import { db as memoryDb } from '../database/memoryDb.js';
 import { handleButton } from '../interactions/buttons.js';

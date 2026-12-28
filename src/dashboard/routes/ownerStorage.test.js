@@ -10,6 +10,7 @@ vi.mock('../../services/githubMediaStore.js', () => ({
 }));
 
 import { registerOwnerStorageRoutes } from './ownerStorage.js';
+import { getMediaConfig } from '../../services/githubMediaStore.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
 
 const JWT_SECRET = 'owner-storage-test-secret-0123456789';
@@ -23,7 +24,7 @@ const auth = createAuthMiddleware({
   tursoHelpers: {}
 });
 
-function mount() {
+function mount({ files = [] } = {}) {
   const routes = { get: {}, post: {}, delete: {} };
   const app = {
     get: (p, ...h) => { routes.get[p] = h; },
@@ -33,7 +34,7 @@ function mount() {
   registerOwnerStorageRoutes(app, {
     requireAuth: auth.requireAuth,
     memoryGet: async () => null,
-    memoryAll: async () => [],
+    memoryAll: async () => files,
     memoryRun: async () => ({ changes: 0 }),
     memoryBatch: async () => ({ success: true }),
     markTableDirty: () => {}
@@ -86,5 +87,14 @@ describe('GET /api/owner/storage/overview auth chain', () => {
     const routes = mount();
     const res = await run(routes.get['/api/owner/storage/overview']);
     expect(res.statusCode).toBe(401);
+  });
+});
+
+describe('GET /api/owner/storage/files', () => {
+  it('links private files to the server, because the worker refuses them', async () => {
+    getMediaConfig.mockReturnValueOnce({ workerBaseUrl: 'https://worker.test' });
+    const routes = mount({ files: [{ id: 'm_1_aa', visibility: 'private' }, { id: 'm_2_bb', visibility: 'public' }] });
+    const res = await run(routes.get['/api/owner/storage/files'], bearer(token({ userId: 'owner-1', role: 'owner' })));
+    expect(res.body.items.map((file) => file.url)).toEqual(['/api/media/m_1_aa', 'https://worker.test/v1/media/m_2_bb']);
   });
 });

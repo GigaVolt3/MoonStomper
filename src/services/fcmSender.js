@@ -177,13 +177,13 @@ export async function sendFcmPush({ token, title, message, hidden = false, data 
     const init = {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(FCM_TIMEOUT_MS),
       body: JSON.stringify(buildPushBody({ token, title, message, hidden, data }))
     };
     const attempts = (Array.isArray(retryDelaysMs) ? retryDelaysMs : []).length + 1;
     for (let attempt = 0; attempt < attempts; attempt++) {
       if (attempt > 0) await sleepMs(retryDelaysMs[attempt - 1] + Math.random() * 100);
-      const res = await fetchImpl(url, init);
+      // Each try gets its own time limit; a slow first one must not cancel the retry.
+      const res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(FCM_TIMEOUT_MS) });
       if (res.ok) return { ok: true };
       let errJson = null;
       try { errJson = await res.json(); } catch {}

@@ -9,6 +9,12 @@ import {
 import { storageQuota } from '../../services/storageQuota.js';
 import { writeOwnerAuditLog } from './owner.js';
 
+// The worker hands private files to nobody. The server shows them to the owner.
+function fileUrl(config, file) {
+  if (file.visibility === 'private') return `/api/media/${encodeURIComponent(file.id)}`;
+  return `${config.workerBaseUrl || ''}/v1/media/${file.id}`;
+}
+
 export function registerOwnerStorageRoutes(app, deps) {
   const requireOwner = (req, res, next) => {
     const checkOwner = () => {
@@ -94,9 +100,7 @@ export function registerOwnerStorageRoutes(app, deps) {
       const rows = await deps.memoryAll(sql, params);
       const items = (rows || []).map((row) => ({
         ...row,
-        url: config.workerBaseUrl
-          ? `${config.workerBaseUrl}/v1/media/${row.id}`
-          : `/v1/media/${row.id}`
+        url: fileUrl(config, row)
       }));
 
       res.json({
@@ -125,9 +129,7 @@ export function registerOwnerStorageRoutes(app, deps) {
       const config = getMediaConfig();
       res.json({
         ...media,
-        url: config.workerBaseUrl
-          ? `${config.workerBaseUrl}/v1/media/${media.id}`
-          : `/v1/media/${media.id}`
+        url: fileUrl(config, media)
       });
     } catch (err) {
       res.status(500).json({ error: 'Failed to retrieve media file details' });

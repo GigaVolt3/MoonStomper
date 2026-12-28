@@ -44,6 +44,7 @@ logs/
 *.sqlite-wal
 *.sqlite-shm
 src/database/memory.db*.bak.*
+*.db.bak*
 src/database/.github_db_store/
 src/database/backup_pre_optimization/
 src/database/.bot_control.json

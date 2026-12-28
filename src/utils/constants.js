@@ -18,50 +18,6 @@ export const OPTIONAL_ENV_VARS = {
   ENCRYPTION_SECRET: ''
 };
 
-
-
-
-
-export function validateEnv() {
-  const missing = [];
-
-  for (const varName of REQUIRED_ENV_VARS) {
-    const value = process.env[varName];
-    if (!value || value === `YOUR_${varName}_HERE` || value === 'YOUR_DISCORD_BOT_TOKEN_HERE') {
-      missing.push(varName);
-    }
-  }
-
-  if (missing.length > 0) {
-    console.error('❌ [Config] Missing required environment variables:');
-    for (const v of missing) {
-      console.error(`   - ${v}`);
-    }
-    console.error('\nPlease configure your .env file. See .env.example for reference.');
-    process.exit(1);
-  }
-
-
-  const jwtSecret = process.env.JWT_SECRET;
-  if (jwtSecret && jwtSecret.length < 32) {
-    console.error('❌ [Security] JWT_SECRET must be at least 32 characters long');
-    process.exit(1);
-  }
-
-
-  const ownerId = process.env.BOT_OWNER_ID;
-  if (ownerId && !/^\d{17,19}$/.test(ownerId)) {
-    console.error('❌ [Security] BOT_OWNER_ID must be a valid Discord snowflake (17-19 digits)');
-    process.exit(1);
-  }
-
-  console.log('✅ [Config] All required environment variables validated');
-}
-
-
-
-
-
 /** True for the bot owner, who may use every option. Never throws. */
 export function isBotOwner(userId) {
   const ownerId = process.env.BOT_OWNER_ID?.trim();

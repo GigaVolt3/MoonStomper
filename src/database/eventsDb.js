@@ -1012,6 +1012,7 @@ export function saveTemplate(templateData) {
       name = excluded.name,
       roles_json = excluded.roles_json,
       layout_config = excluded.layout_config
+    WHERE event_templates.guild_id = excluded.guild_id
   `);
   stmt.run(
     templateData.id,
@@ -1079,9 +1080,9 @@ export function addTournamentJudge(eventId, userId, assignedBy) {
 
 export function removeTournamentJudge(eventId, userId) {
   markTableDirty('tournament_judges');
-  const stmt = db.prepare(`DELETE FROM tournament_judges WHERE event_id = ? AND user_id = ?`);
-  stmt.run(eventId, userId);
+  const info = db.prepare(`DELETE FROM tournament_judges WHERE event_id = ? AND user_id = ?`).run(eventId, userId);
   triggerAsyncTursoSync();
+  return info.changes > 0;
 }
 
 export function getTournamentJudges(eventId) {
@@ -1148,11 +1149,10 @@ export function clearPlacementMatches(eventId) {
   markTableDirty('tournament_matches');
   markTableDirty('event_participants');
   try {
-    const stmt = db.prepare(`DELETE FROM tournament_matches WHERE event_id = ? AND is_placement_match = 1`);
-    stmt.run(eventId);
-    try { db.exec("ALTER TABLE event_participants ADD COLUMN final_placement INTEGER DEFAULT 0;"); } catch {}
-    const resetStmt = db.prepare(`UPDATE event_participants SET final_placement = 0 WHERE event_id = ?`);
-    resetStmt.run(eventId);
+    db.transaction(() => {
+      db.prepare(`DELETE FROM tournament_matches WHERE event_id = ? AND is_placement_match = 1`).run(eventId);
+      db.prepare(`UPDATE event_participants SET final_placement = 0 WHERE event_id = ?`).run(eventId);
+    })();
     triggerAsyncTursoSync();
   } catch (err) {
     console.error('❌ Failed to clear placement matches:', err);
@@ -1243,11 +1243,10 @@ export function resetMatchWinner(matchId) {
 export function clearTournamentMatches(eventId) {
   markTableDirty('tournament_matches');
   markTableDirty('event_participants');
-  const stmt = db.prepare(`DELETE FROM tournament_matches WHERE event_id = ?`);
-  stmt.run(eventId);
-  try { db.exec("ALTER TABLE event_participants ADD COLUMN final_placement INTEGER DEFAULT 0;"); } catch {}
-  const resetStmt = db.prepare(`UPDATE event_participants SET final_placement = 0 WHERE event_id = ?`);
-  resetStmt.run(eventId);
+  db.transaction(() => {
+    db.prepare(`DELETE FROM tournament_matches WHERE event_id = ?`).run(eventId);
+    db.prepare(`UPDATE event_participants SET final_placement = 0 WHERE event_id = ?`).run(eventId);
+  })();
   triggerAsyncTursoSync();
 }
 
@@ -1376,6 +1375,9 @@ export function backfillDiscordUsersFromProfiles() {
         ign        = CASE WHEN excluded.ign != '' THEN excluded.ign ELSE discord_users.ign END,
         game_uid   = CASE WHEN excluded.game_uid != '' THEN excluded.game_uid ELSE discord_users.game_uid END,
         updated_at = excluded.updated_at
+      WHERE (excluded.username != '' AND excluded.username IS NOT discord_users.username)
+         OR (excluded.ign != '' AND excluded.ign IS NOT discord_users.ign)
+         OR (excluded.game_uid != '' AND excluded.game_uid IS NOT discord_users.game_uid)
     `);
 
     const now = Date.now();

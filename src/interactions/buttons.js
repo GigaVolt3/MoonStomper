@@ -9,6 +9,11 @@ import { isEmptyName } from '../utils/wwmNames.js';
 
 // Discord select menus hold at most 25 options; keep the user's current pick
 // in the list even when the catalogue is longer.
+// Discord refuses messages over 2000 characters; the answer gives way to the note.
+function withNote(content, note) {
+  return String(content || '').slice(0, 2000 - note.length) + note;
+}
+
 function wwmMenuNames(type, current, limit) {
   const names = listWwmNamesSync(type);
   const pick = current && !isEmptyName(current) ? canonicalWwmNameSync(type, current) : '';
@@ -879,7 +884,7 @@ export async function handleButton(interaction) {
 
     try {
       await interaction.update({
-        content: interaction.message.content + "\n\n*(Regenerating...)*",
+        content: withNote(interaction.message.content, "\n\n*(Regenerating...)*"),
         components: []
       });
     } catch (updateErr) {
@@ -896,7 +901,7 @@ export async function handleButton(interaction) {
 
       if (userIdx === -1) {
         return interaction.editReply({
-          content: interaction.message.content + "\n\n*Could not regenerate: conversation history not found.*",
+          content: withNote(interaction.message.content, "\n\n*Could not regenerate: conversation history not found.*"),
           components: [interaction.message.components[0] || null].filter(Boolean)
         });
       }
@@ -932,7 +937,7 @@ export async function handleButton(interaction) {
       const replyText = botResponse.text;
       if (!replyText || replyText.trim() === '[IGNORE]') {
         return interaction.editReply({
-          content: interaction.message.content + "\n\n*Could not regenerate: the model returned no response.*",
+          content: withNote(interaction.message.content, "\n\n*Could not regenerate: the model returned no response.*"),
           components: [interaction.message.components[0] || null].filter(Boolean)
         });
       }

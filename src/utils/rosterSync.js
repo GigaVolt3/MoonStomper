@@ -59,6 +59,36 @@ export async function syncActiveMemberThreads(guild) {
   return enqueueGuildTask(guild.id, () => performSyncActiveMemberThreads(guild));
 }
 
+const ROSTER_TITLE = '🏯 MoonStomper — Active Roster';
+
+// Discord refuses an embed with more than 25 fields or 6000 characters, which
+// a server reaches at about 80 players. Longer rosters continue in the next message.
+export function buildRosterPages(fields, playerCount) {
+  const groups = [[]];
+  let size = 0;
+  for (const field of fields) {
+    const length = field.name.length + field.value.length;
+    if (groups.at(-1).length >= 25 || (groups.at(-1).length > 0 && size + length > 5400)) {
+      groups.push([]);
+      size = 0;
+    }
+    groups.at(-1).push(field);
+    size += length;
+  }
+  return groups.map((group, index) => ({
+    color: 0x5865F2,
+    title: groups.length > 1 ? `${ROSTER_TITLE} (${index + 1}/${groups.length})` : ROSTER_TITLE,
+    ...(index === 0 ? {
+      description: playerCount > 0
+        ? `Total Active Players: **${playerCount}**\n\nThis channel shows all active server members registered with their nameplates. Use \`/profile\` to set up yours!`
+        : 'There are currently no active registered players on this server.'
+    } : {}),
+    fields: group,
+    timestamp: new Date().toISOString(),
+    footer: { text: 'MoonStomper • Roster Panel' }
+  }));
+}
+
 async function performSyncActiveMemberThreads(guild) {
   if (!guild) return;
 
@@ -156,36 +186,32 @@ async function performSyncActiveMemberThreads(guild) {
       }
     }
 
-    const rosterEmbed = {
-      color: 0x5865F2,
-      title: '🏯 MoonStomper — Active Roster',
-      description: activeProfiles.length > 0
-        ? `Total Active Players: **${activeProfiles.length}**\n\nThis channel shows all active server members registered with their nameplates. Use \`/profile\` to set up yours!`
-        : 'There are currently no active registered players on this server.',
-      fields: fields,
-      timestamp: new Date().toISOString(),
-      footer: { text: 'MoonStomper • Roster Panel' }
-    };
-
     const fetchedMessages = await channel.messages.fetch({ limit: 100 }).catch(() => new Map());
     const botMessages = Array.from(fetchedMessages.values()).filter(m => m.author.id === guild.client.user.id && !m.system);
 
-    let rosterMsg = botMessages.find(m => m.embeds.length > 0 && m.embeds[0].title === '🏯 MoonStomper — Active Roster');
-
-    if (rosterMsg) {
-      await rosterMsg.edit({ embeds: [rosterEmbed] }).catch(err => {
-        console.error('❌ Failed to edit active roster message:', err.message);
-      });
-    } else {
-      console.log('✉️ Sending new active roster dashboard message...');
-      rosterMsg = await channel.send({ embeds: [rosterEmbed] }).catch(err => {
-        console.error('❌ Failed to send active roster message:', err.message);
-        return null;
-      });
+    const pages = buildRosterPages(fields, activeProfiles.length);
+    const existingPages = botMessages
+      .filter(m => String(m.embeds[0]?.title || '').startsWith(ROSTER_TITLE))
+      // Discord ids grow with time, also within the same millisecond.
+      .sort((a, b) => a.id.length - b.id.length || (a.id < b.id ? -1 : 1));
+    const keptIds = new Set();
+    for (const [index, embed] of pages.entries()) {
+      const known = existingPages[index];
+      if (known) {
+        keptIds.add(known.id);
+        await known.edit({ embeds: [embed] }).catch(err => {
+          console.error('❌ Failed to edit active roster message:', err.message);
+        });
+      } else {
+        const sent = await channel.send({ embeds: [embed] }).catch(err => {
+          console.error('❌ Failed to send active roster message:', err.message);
+          return null;
+        });
+        if (sent) keptIds.add(sent.id);
+      }
     }
 
-    const rosterMsgId = rosterMsg ? rosterMsg.id : '';
-    const otherBotMsgs = botMessages.filter(m => m.id !== rosterMsgId);
+    const otherBotMsgs = botMessages.filter(m => !keptIds.has(m.id));
     const nonBotMsgs = Array.from(fetchedMessages.values()).filter(m => m.author.id !== guild.client.user.id || m.system);
 
     await bulkDeleteMessages(channel, [...otherBotMsgs, ...nonBotMsgs]);

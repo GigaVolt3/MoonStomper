@@ -4,7 +4,6 @@ import { fileURLToPath } from 'url';
 import fs from 'fs';
 import { randomBytes } from 'crypto';
 import { encryptApiKey, decryptApiKey, isEncryptionConfigured } from '../utils/crypto.js';
-import { logSecurityAlert } from '../utils/clientInstance.js';
 import { getMonthlyWriteCount, registerMemoryDb, registerSyncDbs, recordMemorySync } from './turso.js';
 import dotenv from 'dotenv';
 import { applySchemaMigrations, ensureGuideContributorsPk } from './schema/index.js';
@@ -352,7 +351,7 @@ export async function initMemoryDb() {
       try {
         const { execFile } = await import('child_process');
         const childOut = await new Promise((resolve) => {
-          execFile(process.execPath, ['scripts/restore-child.mjs'], {
+          execFile(process.execPath, [path.join(__dirname, '../../scripts/restore-child.mjs')], {
             cwd: process.cwd(),
             env: { ...process.env, MEM_DB_PATH: DB_PATH },
             timeout: 5 * 60 * 1000,

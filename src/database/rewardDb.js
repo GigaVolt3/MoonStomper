@@ -1445,7 +1445,7 @@ export function expireDueClaims({ now = new Date() } = {}) {
       expired++;
     } catch {}
   }
-  dirty('reward_claims', 'reward_audit_log');
+  if (expired > 0) dirty('reward_claims', 'reward_audit_log');
   return expired;
 }
 
@@ -1508,9 +1508,13 @@ export function generateCampaignsForSchedule(scheduleId, guildId, { now = new Da
   const existing = db.prepare('SELECT id FROM reward_campaigns WHERE guild_id = ? AND occurrence_key = ?').get(guildId, occurrenceKey);
   const next = nextOccurrence(normalized, new Date(now.getTime() + 1000));
   if (existing) {
-    db.prepare('UPDATE reward_schedules SET next_run_at = ?, occurrence_count = ?, updated_at = ? WHERE id = ?')
-      .run(next ? next.opens_at.getTime() : null, occurrence.occurrence_index, Date.now(), scheduleId);
-    dirty('reward_schedules');
+    // Runs every minute. Writing an unchanged row would upload the table to GitHub each time.
+    const nextRunAt = next ? next.opens_at.getTime() : null;
+    const info = db.prepare(`
+      UPDATE reward_schedules SET next_run_at = ?, occurrence_count = ?, updated_at = ?
+      WHERE id = ? AND (next_run_at IS NOT ? OR occurrence_count IS NOT ?)
+    `).run(nextRunAt, occurrence.occurrence_index, Date.now(), scheduleId, nextRunAt, occurrence.occurrence_index);
+    if (info.changes > 0) dirty('reward_schedules');
     return [];
   }
   const locked = snapshotLockedForWeek

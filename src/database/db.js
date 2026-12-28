@@ -693,112 +693,6 @@ export function getPendingDmUserIds(allMemberIds) {
   return pending;
 }
 
-
-
-export async function syncPlayerProfilesAndPaths() {
-  initDb();
-  const profilesDir = path.join(__dirname, 'profiles');
-  try {
-    await fs.promises.access(profilesDir);
-  } catch {
-    await fs.promises.mkdir(profilesDir, { recursive: true });
-  }
-
-
-  try {
-    const files = await fs.promises.readdir(profilesDir);
-    const existsStmt = db.prepare('SELECT 1 FROM profiles WHERE user_id = ?');
-    for (const file of files) {
-      if (file.endsWith('.json')) {
-        const userId = file.replace('.json', '');
-
-        if (!existsStmt.get(userId)) {
-          await fs.promises.unlink(path.join(profilesDir, file));
-          console.log(`🧹 Deleted orphaned profile file: ${file}`);
-        }
-      }
-    }
-  } catch (err) {
-    console.warn("Failed to cleanup orphaned profiles:", err.message);
-  }
-
-  const pathsIndex = { players: {} };
-  const stmt = db.prepare('SELECT user_id, profile_data FROM profiles');
-  const rows = stmt.all();
-
-
-
-  const memoriesByUser = new Map();
-  try {
-    for (const m of db.prepare('SELECT user_id, facts FROM user_memories').all()) {
-      memoriesByUser.set(m.user_id, m.facts);
-    }
-  } catch (memErr) {
-    console.warn('[ProfileSync] Batch memory fetch failed, exporting profiles without memory facts:', memErr.message);
-  }
-
-  for (const row of rows) {
-    try {
-      const profile = JSON.parse(row.profile_data);
-      if (profile.game_username || (profile.sect && profile.sect !== "None")) {
-        const memoryFacts = memoriesByUser.get(row.user_id) || "";
-        const fullProfile = {
-          ...profile,
-          memory_facts: memoryFacts || ""
-        };
-
-        const filename = `${row.user_id}.json`;
-        const filePath = path.join(profilesDir, filename);
-
-
-        const newContent = JSON.stringify(fullProfile, null, 2);
-        let shouldWrite = true;
-        try {
-          const existingContent = await fs.promises.readFile(filePath, 'utf-8');
-          if (existingContent === newContent) {
-            shouldWrite = false;
-          }
-        } catch (e) {
-
-        }
-
-        if (shouldWrite) {
-          await fs.promises.writeFile(filePath, newContent, 'utf-8');
-        }
-
-        pathsIndex.players[row.user_id] = {
-          username: profile.username || "unknown",
-          game_username: profile.game_username || "None",
-          sect: profile.sect || "None",
-          path: `src/database/profiles/${filename}`
-        };
-      }
-    } catch (e) {
-      console.error(`Error syncing player profile ${row.user_id}:`, e.message);
-    }
-  }
-
-  const indexPath = path.join(__dirname, 'player_paths.json');
-  const newIndexContent = JSON.stringify(pathsIndex, null, 2);
-  let shouldWriteIndex = true;
-  try {
-    const existingIndexContent = await fs.promises.readFile(indexPath, 'utf-8');
-    if (existingIndexContent === newIndexContent) {
-      shouldWriteIndex = false;
-    }
-  } catch (e) {
-
-  }
-
-  if (shouldWriteIndex) {
-    await fs.promises.writeFile(indexPath, newIndexContent, 'utf-8');
-  }
-}
-
-
-
-
-
 registerMemoryChangeCallback((_userId) => {
 
 });
@@ -930,7 +824,7 @@ export function saveGuildApproval(guildId, guildName, status, approvedBy, module
     const modulesStr = JSON.stringify(modules || { game: true, nameplate: true, ai: true });
     const stmt = db.prepare(`
       INSERT INTO guild_approval (guild_id, guild_name, status, approved_by, modules, updated_at)
-      VALUES (?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(guild_id) DO UPDATE SET
         guild_name = excluded.guild_name,
         status = excluded.status,

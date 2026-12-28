@@ -96,12 +96,13 @@ export function createMessagingHub({ JWT_SECRET, OWNER_ID } = {}) {
     let data;
     try { data = JSON.parse(raw.toString()); } catch { return; }
     if (!data || typeof data.type !== 'string') return;
-    touch(ws.userId);
 
+    // Sent by a timer on every open page, so it says nothing about the person.
     if (data.type === 'ping') {
       send(ws, { type: 'pong', ts: Date.now() });
       return;
     }
+    touch(ws.userId);
 
     if (data.type === 'typing') {
       const conversationId = String(data.conversationId || '');
@@ -193,7 +194,7 @@ export function createMessagingHub({ JWT_SECRET, OWNER_ID } = {}) {
     touch(userId);
     touchAppUserPresence(userId).catch(() => null);
 
-    ws.on('pong', () => { ws.isAlive = true; touch(ws.userId); });
+    ws.on('pong', () => { ws.isAlive = true; });
     ws.on('message', (raw) => { handleMessage(ws, raw).catch(() => null); });
     ws.on('error', () => { try { ws.terminate(); } catch {} });
     ws.on('close', async () => {

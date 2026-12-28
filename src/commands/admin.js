@@ -357,17 +357,18 @@ export async function execute(interaction) {
     if (guildConfig && guildConfig.leave_channel_id) {
       const channel = interaction.guild.channels.cache.get(guildConfig.leave_channel_id);
       if (channel && channel.isTextBased()) {
-        const publicReason = isPrivate ? "Private reason" : reason;
+        const publicReason = isPrivate ? "Private reason" : reason.slice(0, 1000);
         await channel.send({
-          content: `**Leave recorded:** <@${targetUser.id}> is on leave. Recorded by <@${interaction.user.id}>.\n• **Expected return:** ${duration} (approx. ${endDate.toLocaleDateString()})\n• **Reason:** ${publicReason}`,
-          allowedMentions: { parse: ['users'] }
+          content: `**Leave recorded:** <@${targetUser.id}> is on leave. Recorded by <@${interaction.user.id}>.\n• **Expected return:** ${duration.slice(0, 100)} (approx. ${endDate.toLocaleDateString()})\n• **Reason:** ${publicReason}`,
+          // Only these two: a mention typed into the reason must not ping anyone.
+          allowedMentions: { users: [...new Set([targetUser.id, interaction.user.id])] }
         }).catch(err => console.error("Failed to send admin file-leave notice to LOA channel:", err));
       }
     }
 
 
     await targetUser.send(
-      `**Leave recorded:** A leader in **${interaction.guild.name}** recorded leave for you.\n• **Expected return:** ${duration} (approx. ${endDate.toLocaleDateString()})\n• **Reason:** ${isPrivate ? 'Private' : reason}\n\n*When you return, select **Return from Leave** on your profile.*`
+      `**Leave recorded:** A leader in **${interaction.guild.name}** recorded leave for you.\n• **Expected return:** ${duration.slice(0, 100)} (approx. ${endDate.toLocaleDateString()})\n• **Reason:** ${isPrivate ? 'Private' : reason.slice(0, 1000)}\n\n*When you return, select **Return from Leave** on your profile.*`
     ).catch(() => null);
 
     return interaction.editReply({
@@ -378,9 +379,9 @@ export async function execute(interaction) {
         fields: [
           { name: 'Member', value: `<@${targetUser.id}>`, inline: true },
           { name: 'In-Game Name', value: `\`${profile.game_username || 'None'}\``, inline: true },
-          { name: 'Expected return', value: `${duration} (approx. ${endDate.toLocaleDateString()})`, inline: true },
+          { name: 'Expected return', value: `${duration.slice(0, 100)} (approx. ${endDate.toLocaleDateString()})`, inline: true },
           { name: 'Privacy', value: isPrivate ? 'Private' : 'Public', inline: true },
-          { name: 'Reason', value: reason, inline: false }
+          { name: 'Reason', value: reason.slice(0, 1024), inline: false }
         ],
         timestamp: new Date().toISOString()
       }]

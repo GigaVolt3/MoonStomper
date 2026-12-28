@@ -129,21 +129,20 @@ async function startWeb() {
     globalThis.__embeddedDashboard = true;
     const { startDashboardServer } = await import('./dashboard/server.js');
 
+    // An empty Map answers every lookup and loop the routes make; discord.js
+    // caches also have reduce().
+    const emptyCache = () => Object.assign(new Map(), { reduce: (fn, start) => start });
     const dummyClient = {
       isDummy: true,
       ws: { ping: 0, readyStatus: 0 },
       guilds: {
-        cache: {
-          get: () => null,
-          size: 0,
-          reduce: () => 0
-        }
+        cache: emptyCache()
       },
       channels: {
-        cache: { size: 0 }
+        cache: emptyCache()
       },
       users: {
-        cache: { get: () => null },
+        cache: emptyCache(),
         fetch: async () => null
       },
       user: {
@@ -187,6 +186,9 @@ async function handleShutdown(signal) {
   globalThis.__shutdownInProgress = true;
   globalThis.__setExitReason?.(`signal:${signal}`);
   console.log(`\n🛑 Received signal ${signal}. Shutting down gracefully...`);
+
+  // Requests that are still writing must finish before the last backup.
+  try { await globalThis.__closeDashboardHttp?.(); } catch {}
 
   // flushAllBeforeExit runs executeShutdownBackup (main DB) plus
   // flushAppChatOnShutdown for the encrypted app-chat snapshot.

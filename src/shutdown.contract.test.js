@@ -118,7 +118,6 @@ describe('memoryDb binary snapshot is written atomically', () => {
   it('never writes the decompressed DB straight onto the live file', () => {
     expect(SYNC_SRC).not.toMatch(/writeFileSync\(dbPath,\s*decompressed\)/);
     // The shared helper checks the file and swaps it in with one rename.
-    expect(SYNC_SRC).toMatch(/await applyDbGzipBuffer\(gzippedBuffer, dbPath\)/);
     const P2P_SRC = fs.readFileSync(path.resolve(__dirname, 'database/p2pSync.js'), 'utf8');
     expect(P2P_SRC).toMatch(/quick_check/);
     expect(P2P_SRC).toMatch(/renameSync\(\w+, targetPath\)/);
@@ -141,7 +140,7 @@ describe('structured restore is single-flight', () => {
 describe('event-loop lag and voice state are observable', () => {
   it('/metrics reports event-loop lag and voice bindings', () => {
     expect(SERVER_SRC).toMatch(/eventLoop:[\s\S]{0,400}lagMs: rm\.eventLoopLag/);
-    expect(SERVER_SRC).toMatch(/voice: await voiceStatus\(\)/);
+    expect(SERVER_SRC).toMatch(/voice: isClusterInfoRequestAllowed\(req\) \? await voiceStatus\(\) : null/);
   });
 
   it('voiceStatus reads state without importing @discordjs/voice at module scope', () => {

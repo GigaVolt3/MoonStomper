@@ -5,7 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import { randomInt } from 'crypto';
 import { fileURLToPath } from 'url';
-import { getEvent, updateEvent, getParticipants, getTemplate, getCustomFields, createTournamentMatch, getTournamentMatches, updateMatchWinner, cancelTournamentMatch, clearTournamentMatches, clearTournamentMatchesFromRound, clearPlacementMatches, resetMatchWinner, updateParticipantPlacement, updateParticipantStatus } from '../database/eventsDb.js';
+import { getEvent, updateEvent, getParticipants, getTemplate, getCustomFields } from '../database/eventsDb.js';
 import { getEventRoles } from '../database/eventRolesDb.js';
 import { getClientInstance } from '../utils/clientInstance.js';
 import { isImageEmoji, ensureGuildEmoji } from '../utils/emojiManager.js';
@@ -2082,10 +2082,14 @@ export async function generateInitialTournamentMatches(client, eventId, options 
 // round as finished and draw the next round twice.
 let lastMatchResult = Promise.resolve();
 
-export function setAndAdvanceMatchWinner(...args) {
-  const result = lastMatchResult.then(() => applyMatchWinner(...args));
+function inMatchOrder(job) {
+  const result = lastMatchResult.then(job);
   lastMatchResult = result.catch(() => null);
   return result;
+}
+
+export function setAndAdvanceMatchWinner(...args) {
+  return inMatchOrder(() => applyMatchWinner(...args));
 }
 
 async function applyMatchWinner(client, eventId, matchId, winnerId, declaredByUserId) {
@@ -2157,7 +2161,11 @@ async function applyMatchWinner(client, eventId, matchId, winnerId, declaredByUs
 
 
 
-export async function cancelTournamentMatchById(client, eventId, matchId, declaredBy) {
+export function cancelTournamentMatchById(...args) {
+  return inMatchOrder(() => applyMatchCancel(...args));
+}
+
+async function applyMatchCancel(client, eventId, matchId, declaredBy) {
   const event = await tdb('getEvent', eventId);
   if (!event) return { success: false, error: 'Event not found' };
   if (['completed', 'cancelled', 'deleted'].includes(event.status)) {
@@ -2637,32 +2645,6 @@ export async function advanceTournamentRoundCore(eventId, currentRound, winnerId
   let matchNum = maxMatchNum + 1;
   const nextRound = currentRound + 1;
 
-  async function spawnMatch(p1, p2, isLosersBracket = false) {
-    if (!p2) {
-      await tdb('createTournamentMatch', {
-        id: `match_${eventId}_${nextRound}_${matchNum}`,
-        event_id: eventId,
-        match_number: matchNum,
-        round: nextRound,
-        is_consolation: isLosersBracket ? 1 : 0,
-        player_ids: [p1, BYE],
-        winner_id: p1,
-        status: 'completed',
-        declared_by: 'System (BYE)'
-      });
-    } else {
-      await tdb('createTournamentMatch', {
-        id: `match_${eventId}_${nextRound}_${matchNum}`,
-        event_id: eventId,
-        match_number: matchNum,
-        round: nextRound,
-        is_consolation: isLosersBracket ? 1 : 0,
-        player_ids: [p1, p2],
-        status: 'pending'
-      });
-    }
-    matchNum++;
-  }
 
   const format = event?.tournament_format || '1v1';
   const groupSize = format === '1v1v1' ? 3 : 2;
@@ -2990,7 +2972,11 @@ export async function endTournament(client, eventId) {
 
 
 
-export async function restartTournamentRound(client, eventId, roundTarget) {
+export function restartTournamentRound(...args) {
+  return inMatchOrder(() => applyRoundRestart(...args));
+}
+
+async function applyRoundRestart(client, eventId, roundTarget) {
   const event = await tdb('getEvent', eventId);
   if (!event) return { success: false, error: 'Event not found' };
 
@@ -3033,7 +3019,11 @@ export async function restartTournamentRound(client, eventId, roundTarget) {
 
 
 
-export async function reopenOrChangeMatchWinner(client, eventId, matchId, newWinnerId, declaredByUserId) {
+export function reopenOrChangeMatchWinner(...args) {
+  return inMatchOrder(() => applyMatchReopen(...args));
+}
+
+async function applyMatchReopen(client, eventId, matchId, newWinnerId, declaredByUserId) {
   const event = await tdb('getEvent', eventId);
   if (!event) return { success: false, error: 'Event not found' };
   if (event.status === 'cancelled' || event.status === 'deleted') {
@@ -3063,7 +3053,7 @@ export async function reopenOrChangeMatchWinner(client, eventId, matchId, newWin
     await tdb('resetMatchWinner', matchId);
 
     if (newWinnerId) {
-      return await setAndAdvanceMatchWinner(client, eventId, matchId, newWinnerId, declaredByUserId);
+      return await applyMatchWinner(client, eventId, matchId, newWinnerId, declaredByUserId);
     }
     syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
     return { success: true };
@@ -3075,7 +3065,7 @@ export async function reopenOrChangeMatchWinner(client, eventId, matchId, newWin
   await tdb('resetMatchWinner', matchId);
 
   if (newWinnerId) {
-    return await setAndAdvanceMatchWinner(client, eventId, matchId, newWinnerId, declaredByUserId);
+    return await applyMatchWinner(client, eventId, matchId, newWinnerId, declaredByUserId);
   }
   syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
   return { success: true };

@@ -402,10 +402,6 @@ function wsBroadcast(roomId, event, data, exceptPeerId = '') {
 }
 
 
-function wsPeerLeft(roomId, peerId) {
-  wsBroadcast(roomId, 'voice:peer-left', { roomId, peerId }, peerId);
-  wsUnsubscribe(roomId, peerId);
-}
 
 
 
@@ -443,6 +439,11 @@ function attachVoiceSocket(ws, user) {
   const session = {
     userId: String(user.userId),
     username: String(user.username || 'Member'),
+    // Needed later: the owner is not always a server member, and a sign-out
+    // must also end calls that are already open.
+    role: user.role,
+    jti: user.jti,
+    iat: user.iat,
     memberships: new Map(),
     alive: true,
     misses: 0,
@@ -455,6 +456,10 @@ function attachVoiceSocket(ws, user) {
   ws.on('error', () => { try { ws.terminate(); } catch {  } });
 
   const recheckSessionAccess = () => {
+    if (isSessionRevoked(session)) {
+      try { ws.close(4401, 'Signed out'); } catch {  }
+      return;
+    }
     if (session.checkingAccess || !routeContext) return;
     session.checkingAccess = true;
     (async () => {
@@ -1179,6 +1184,13 @@ export function registerBetaVoiceRoutes(app, ctx) {
       const bot = guild.members.me || guild.members.cache.get(client.user?.id);
       if (bot && !channel.permissionsFor(bot)?.has([PermissionFlagsBits.Connect, PermissionFlagsBits.Speak])) {
         return deny(res, 403, `Bot lacks Connect or Speak permissions in #${channel.name}`);
+      }
+      // Moving the bot ends the call it is in, so only managers and people in
+      // that call may do it while someone is still there.
+      const current = (await vb()).getBinding?.(guildId);
+      if (current && String(current.channelId) !== String(channelId) && current.humans?.size > 0
+        && !isGuildManager(guild, member, req.user) && !memberInBridge(guild, current, req.user.userId)) {
+        return res.status(409).json({ error: `The bot is in use in #${current.channelObj?.name || 'another voice channel'}. Ask someone there, or a server manager, to move it.` });
       }
       const binding = await (await vb()).bindVoiceChannel(guild, channelId);
       res.json({

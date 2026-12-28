@@ -1111,21 +1111,6 @@ export function healWorktreeFileIfConflicted(activeDb, tableFilePath, tableName)
   return { healed: true, rows: rec.rows.length };
 }
 
-function processTableDiffSmart(activeDb, tableName, filePath) {
-
-  if (fileHasConflictMarkers(filePath)) {
-    const rawJson = fs.readFileSync(filePath, 'utf8');
-    const rows = JSON.parse(rawJson);
-    if (tableName === BETA_TABLE) {
-      if (Array.isArray(rows)) { syncBetaTable(rows); return rows.length; }
-      return 0;
-    }
-    if (Array.isArray(rows)) { syncTableDiffSmart(activeDb, tableName, rows); return rows.length; }
-    return 0;
-  }
-  const r = streamRestoreTableFile(activeDb, tableName, filePath);
-  return r.rows;
-}
 
 // Restore a whole table from either its single JSON file or all of its shard
 // files. Deletions are reconciled once against the union of all files so a
@@ -2007,45 +1992,6 @@ export async function commitGithubTree(files, commitMessage) {
   throw new Error(`Failed to update ref: remote kept moving after ${MAX_ATTEMPTS} attempts (parent ${parentCommitSha})`);
 }
 
-
-
-
-export async function commitGithubFile(filePath, textContent, commitMessage) {
-  const config = getGithubDbConfig();
-  if (!config.configured) return { success: false, reason: 'unconfigured' };
-
-  const base64Content = Buffer.from(textContent, 'utf8').toString('base64');
-
-  let existingSha = null;
-  try {
-    const getRes = await githubApiRequest(`contents/${filePath}?ref=${config.branch}`, 'GET');
-    if (getRes.ok) {
-      const getData = await getRes.json();
-      existingSha = getData.sha || null;
-    }
-  } catch {}
-
-  const putBody = {
-    message: commitMessage,
-    content: base64Content,
-    branch: config.branch,
-    ...(existingSha ? { sha: existingSha } : {})
-  };
-
-  const res = await githubApiRequest(`contents/${filePath}`, 'PUT', putBody);
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`GitHub commit failed (${res.status}): ${errText}`);
-  }
-
-  const data = await res.json();
-  return { success: true, sha: data.commit?.sha };
-}
-
-
-
-
-
 // Binary files (e.g. compressed guild activity screenshots). Content-addressed
 // callers pass unique paths, so an existing file means "already stored".
 export async function commitGithubBinary(filePath, buffer, commitMessage) {
@@ -2254,9 +2200,6 @@ const REST_COMMIT_BATCH = Math.max(1, parseInt(process.env.GHDB_REST_BATCH ?? '1
 
 const REST_MAX_FILE_MB = Math.max(1, parseInt(process.env.GHDB_REST_MAX_MB ?? '30', 10));
 const MAX_BLOB_UPLOAD_BYTES = Math.max(1, parseInt(process.env.GHDB_BLOB_MAX_MB ?? '30', 10)) * 1048576;
-function restFileTooBig(content) {
-  return Buffer.byteLength(content, 'utf8') > REST_MAX_FILE_MB * 1048576;
-}
 function isRestBackedOff() {
   return Date.now() < _restBackoffUntil;
 }
@@ -2785,12 +2728,6 @@ export function stopPriorityDbSyncScheduler() {
 
 
 
-async function refreshLocalCloneToOrigin() {
-  const config = getGithubDbConfig();
-  const git = await ensureLocalGitRepo();
-  await git.fetch('origin', config.branch, { '--depth': '2' }).catch(() => null);
-  await git.reset(['hard', `origin/${config.branch}`]).catch(() => null);
-}
 
 let _lastPulledCommitSha = null;
 const SHA_FILE = path.join(LOCAL_STORE_DIR, '.last_synced_sha');
@@ -3851,7 +3788,10 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
 
 
 
-        const createStmts = schemaSql.match(/CREATE TABLE[\s\S]*?;/gi) || [];
+        const createStmts = [
+          ...(schemaSql.match(/CREATE TABLE[\s\S]*?;/gi) || []),
+          ...(schemaSql.match(/CREATE (?:UNIQUE )?INDEX[\s\S]*?;/gi) || []),
+        ];
         let created = 0;
         for (const stmt of createStmts) {
           try { activeDb.exec(stmt); created++; }
@@ -4050,87 +3990,6 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
     structuredRestoreInFlight = false;
   }
 }
-
-
-
-
-export async function restoreFromGithubIfConfigured(dbPath) {
-  const config = getGithubDbConfig();
-  if (!config.configured) return { success: false, reason: 'unconfigured' };
-
-  try {
-    const mod = await import('./memoryDb.js');
-    if (mod.db) {
-      const structRes = await restoreFromGithubStructured(mod.db);
-      if (structRes.success) return structRes;
-    }
-  } catch {}
-
-  try {
-    const res = await githubApiRequest(`contents/memory.db.gz?ref=${config.branch}`, 'GET');
-    if (!res.ok) return { success: false, reason: `http_${res.status}` };
-
-    const data = await res.json();
-    let gzippedBuffer;
-    if (data.content) {
-      const cleanB64 = data.content.replace(/\s/g, '');
-      gzippedBuffer = Buffer.from(cleanB64, 'base64');
-    } else if (data.download_url || data.sha) {
-      const blobUrl = data.download_url || `https://api.github.com/repos/${config.repo}/git/blobs/${data.sha}`;
-      const blobRes = await fetch(blobUrl, {
-        headers: {
-          'Accept': 'application/vnd.github.v3.raw',
-          'Authorization': `Bearer ${config.token}`,
-          'User-Agent': 'MoonStomper-DbSync/1.0'
-        },
-        signal: AbortSignal.timeout(30000)
-      });
-      if (!blobRes.ok) throw new Error(`Blob download failed: ${blobRes.status}`);
-      const arrayBuf = await blobRes.arrayBuffer();
-      gzippedBuffer = Buffer.from(arrayBuf);
-    } else {
-      return { success: false, reason: 'no_content' };
-    }
-
-    const { applyDbGzipBuffer } = await import('./p2pSync.js');
-    const activePath = process.env.MEM_DB_PATH
-      ? path.resolve(process.env.MEM_DB_PATH)
-      : path.resolve(__dirname, process.env.IS_WEB === 'true' ? 'memory.web.db' : 'memory.db');
-    let mem = null;
-    let closedActive = false;
-    if (path.resolve(dbPath) === activePath) {
-      try {
-        mem = await import('./memoryDb.js');
-        if (typeof mem.closeMemoryDbForFileReplace === 'function') {
-          mem.closeMemoryDbForFileReplace();
-          closedActive = true;
-        }
-      } catch {}
-    }
-    try {
-      await applyDbGzipBuffer(gzippedBuffer, dbPath);
-    } catch (applyErr) {
-      if (closedActive) { try { mem.reopenMemoryDb(); } catch {} }
-      throw applyErr;
-    }
-    if (closedActive) { try { mem.reopenMemoryDb(); } catch {} }
-    const size = fs.statSync(dbPath).size;
-    console.log(`✅ [GithubDbSync] Successfully restored binary database from GitHub (${size} bytes).`);
-    return { success: true, size };
-  } catch (err) {
-    console.warn('[GithubDbSync] Binary snapshot restore skipped:', err.message);
-    return { success: false, error: err.message };
-  }
-}
-
-
-
-
-
-
-
-
-
 
 export async function syncGithubDatabaseBidirectional() {
   if (!isGithubDbConfigured()) return { success: false, reason: 'unconfigured' };

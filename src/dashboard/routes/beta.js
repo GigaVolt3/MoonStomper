@@ -4,17 +4,14 @@
 import { EventEmitter } from 'events';
 import { ChannelType, PermissionFlagsBits } from '../../utils/discordConstants.js';
 import { ensureBetaSchema, betaGet, betaAll, betaRun } from '../../database/betaChatDb.js';
-import {
-  authorizeGuildAccess,
+import { authorizeGuildAccess,
   authorizeChannelAccess,
   isBotOwner,
   TEXT_CHANNEL_TYPES,
-  fetchGuild,
-  fetchMember,
-  getBotMember
-} from './betaAuth.js';
+  fetchGuild } from './betaAuth.js';
 import { translate, LANGS } from '../../services/translate.js';
 import { checkRateLimit } from '../../utils/rateLimiter.js';
+import { isSessionRevoked } from '../../database/appChatDb.js';
 import { recordMessageActivity } from '../../services/discordPresence.js';
 import { applyBetaCors } from './betaCors.js';
 
@@ -22,6 +19,8 @@ export const bus = new EventEmitter();
 const MAX_BETA_STREAMS = 100;
 const MAX_BETA_STREAMS_PER_USER = 5;
 const MAX_BETA_STREAMS_PER_CHANNEL = 25;
+// How often an open channel stream checks that its reader may still read it.
+const BETA_STREAM_ACCESS_CHECK_MS = 5 * 60 * 1000;
 bus.setMaxListeners(MAX_BETA_STREAMS + 20);
 
 const activeBetaStreams = new Set();
@@ -564,13 +563,7 @@ async function getGuild(client, guildId) {
   return fetchGuild(client, guildId);
 }
 
-async function getMember(guild, userId) {
-  return fetchMember(guild, userId);
-}
 
-function botMember(guild, client) {
-  return getBotMember(guild, client);
-}
 
 export async function visibleGuild(client, guildId, userId, needHistory = true, userRole = null) {
   const auth = await authorizeGuildAccess(client, guildId, { userId, role: userRole });
@@ -1571,14 +1564,14 @@ export function registerBetaRoutes(app, ctx) {
     if (hit && !hit.negative && Date.now() - hit.at < 600000) return res.json(hit.body);
     // Negative cache: repeated bad/broken URLs do not re-hit the network for a minute.
     if (hit?.negative && Date.now() - hit.at < 60000) return res.status(502).json({ error: 'Unfurl failed' });
+    // Covers reading the body too, so a host that stalls half-way cannot hold this open.
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 4000);
     try {
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 4000);
       const endpoint = host.includes('giphy')
         ? 'https://giphy.com/services/oembed?url=' + encodeURIComponent(raw)
         : 'https://tenor.com/oembed?url=' + encodeURIComponent(raw);
       const r = await fetch(endpoint, { signal: ctrl.signal, headers: { 'User-Agent': 'MoonStomperBeta/1.0' } });
-      clearTimeout(t);
       if (!r.ok) {
         unfurlCache.set(raw, { at: Date.now(), negative: true });
         return res.status(502).json({ error: 'Unfurl failed' });
@@ -1602,6 +1595,8 @@ export function registerBetaRoutes(app, ctx) {
     } catch {
       unfurlCache.set(raw, { at: Date.now(), negative: true });
       res.status(502).json({ error: 'Unfurl failed' });
+    } finally {
+      clearTimeout(t);
     }
   });
 
@@ -1680,9 +1675,29 @@ export function registerBetaRoutes(app, ctx) {
         }
       } catch {}
     };
+    let lastAccessCheck = Date.now();
+    let notFound = 0;
+    const recheckAccess = async () => {
+      if (Date.now() - lastAccessCheck < BETA_STREAM_ACCESS_CHECK_MS) return;
+      lastAccessCheck = Date.now();
+      try {
+        let allowed = !isSessionRevoked(req.user);
+        if (allowed) {
+          const live = botClient(deps);
+          if (!live) return; // Discord is away: keep the reader connected.
+          const g = await authorizeGuildAccess(live, guildId, req.user);
+          const c = g.ok ? await authorizeChannelAccess(g, channelId, { checkSend: false }) : g;
+          // "Not found" can also be Discord not answering, so it has to repeat.
+          notFound = c.status === 404 ? notFound + 1 : 0;
+          allowed = c.ok || (![401, 403].includes(c.status) && notFound < 2);
+        }
+        if (!allowed) streamEntry.close();
+      } catch {}
+    };
     const streamEntry = {
       ping: () => {
         if (closed || res.writableEnded) return;
+        recheckAccess();
         try {
           res.write(': ping\n\n');
           res.flush?.();

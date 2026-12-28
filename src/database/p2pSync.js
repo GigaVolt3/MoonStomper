@@ -1,10 +1,9 @@
 import fs from 'fs';
-import path from 'path';
 import zlib from 'zlib';
 import { Transform, Writable } from 'stream';
 import { pipeline } from 'stream/promises';
 import Database from 'libsql';
-import { getClusterStatus, getSelf } from '../utils/instanceRegistry.js';
+import { getSelf } from '../utils/instanceRegistry.js';
 import { RENDER_ACCOUNTS, OTHER_NODES } from '../utils/renderLifecycleManager.js';
 import { getClusterSecret } from '../utils/clusterHosts.js';
 

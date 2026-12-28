@@ -32,6 +32,7 @@ export async function execute(interaction) {
     const eventId = crypto.randomUUID();
     const startTime = Date.now();
 
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     createEvent({
       id: eventId,
       guild_id: interaction.guild.id,
@@ -47,14 +48,18 @@ export async function execute(interaction) {
       winner_count: Math.max(1, winnerCount)
     });
 
-    const embed = await buildEventEmbed(eventId, interaction.guild);
-    const components = await buildEventComponents(eventId, interaction.guild);
-
-    const sentMsg = await interaction.channel.send({ embeds: [embed], components: components });
-    if (sentMsg) {
+    try {
+      const embed = await buildEventEmbed(eventId, interaction.guild);
+      const components = await buildEventComponents(eventId, interaction.guild);
+      const sentMsg = await interaction.channel.send({ embeds: [embed], components: components });
       updateEvent(eventId, { message_id: sentMsg.id });
+    } catch (err) {
+      // Without its message nobody could join it, but it would show as open on the website.
+      console.error('[Events] Could not post the new event:', err.message);
+      updateEvent(eventId, { status: 'cancelled' });
+      return interaction.editReply({ content: 'I could not post in this channel. Check that I may send messages and embeds here, then try again.' });
     }
 
-    return interaction.reply({ content: '**Giveaway posted to this channel.**', flags: MessageFlags.Ephemeral });
+    return interaction.editReply({ content: '**Giveaway posted to this channel.**' });
   }
 }

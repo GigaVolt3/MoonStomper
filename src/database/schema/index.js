@@ -222,13 +222,46 @@ export const SCHEMA_MIGRATIONS = [
         DROP INDEX IF EXISTS idx_beta_channel_reads_user;
       `, 'secondary-lookup-indexes');
     }
+  },
+  {
+    // The event scheduler looks for due reminders on every tick.
+    version: 18,
+    name: 'event_reminder_due_index',
+    up(handle) {
+      execSchemaSql(handle, 'CREATE INDEX IF NOT EXISTS idx_event_reminders_status_remind ON event_reminders (status, remind_at);', 'event-reminder-index');
+    }
   }
 ];
+
+// Columns added to one of these lists after its migration already ran would
+// never reach that database, so the lists are checked on every start.
+const COLUMN_LISTS = [
+  CORE_COLUMN_MIGRATIONS,
+  GUIDE_WIKI_COLUMN_MIGRATIONS,
+  NOTIFICATION_COLUMN_MIGRATIONS,
+  APP_LINK_CODE_COLUMN_MIGRATIONS,
+  WWM_RESULT_COLUMN_MIGRATIONS
+];
+
+export function addMissingColumns(handle) {
+  const added = [];
+  for (const column of COLUMN_LISTS.flat()) {
+    try {
+      if (ensureSchemaColumn(handle, column, 'column-check') === 'added') added.push(`${column.table}.${column.col}`);
+    } catch (err) {
+      console.error(`[SchemaMigration] ${err.message}`);
+    }
+  }
+  if (added.length) console.log(`[SchemaMigration] Added missing columns: ${added.join(', ')}`);
+  return added;
+}
 
 export const SCHEMA_VERSION = SCHEMA_MIGRATIONS[SCHEMA_MIGRATIONS.length - 1].version;
 
 export function applySchemaMigrations(handle, opts = {}) {
-  return runSchemaMigrations(handle, { migrations: SCHEMA_MIGRATIONS, ...opts });
+  const result = runSchemaMigrations(handle, { migrations: SCHEMA_MIGRATIONS, ...opts });
+  if (!opts.migrations) addMissingColumns(handle);
+  return result;
 }
 
 export {

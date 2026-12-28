@@ -1,4 +1,3 @@
-import { LRUCache } from 'lru-cache';
 import { deny } from './routeHelpers.js';
 
 import crypto from 'crypto';
@@ -25,6 +24,9 @@ export {
 };
 
 const MAX_STREAMS_PER_USER = 8;
+const MAX_STREAMS_TOTAL = 1000;
+const MAX_SETTINGS_JSON_CHARS = 32_000;
+const MAX_RULES_TEXT_CHARS = 4000;
 
 export function registerNotificationRoutes(app, deps) {
   const { requireAuth, optionalAuth, requireGuildAccess, memoryGet, memoryAll, memoryRun, markTableDirty } = deps;
@@ -410,6 +412,7 @@ export function registerNotificationRoutes(app, deps) {
       const merged = mergeSettings(mergeSettings(DEFAULT_SERVER_NOTIFICATION_SETTINGS, current), raw);
       const now = Date.now();
       const settingsStr = JSON.stringify(merged);
+      if (settingsStr.length > MAX_SETTINGS_JSON_CHARS) return res.status(413).json({ error: 'These settings are too large to save.' });
 
       await memoryRun(
         `INSERT INTO user_server_notification_settings (user_id, guild_id, settings_json, updated_at)
@@ -464,6 +467,7 @@ export function registerNotificationRoutes(app, deps) {
       const merged = mergeSettings(mergeSettings(DEFAULT_SERVER_NOTIFICATION_POLICY, current), raw);
       const now = Date.now();
       const policyStr = JSON.stringify(merged);
+      if (policyStr.length > MAX_SETTINGS_JSON_CHARS) return res.status(413).json({ error: 'These settings are too large to save.' });
 
       await memoryRun(
         `INSERT INTO guild_notification_policy (guild_id, policy_json, updated_at)
@@ -514,6 +518,12 @@ export function registerNotificationRoutes(app, deps) {
       }
       const rulesText = String(req.body?.rules_text || '');
       const autoChannelId = String(req.body?.auto_invite_channel_id || '');
+      if (rulesText.length > MAX_RULES_TEXT_CHARS) {
+        return res.status(400).json({ error: `Rules can have at most ${MAX_RULES_TEXT_CHARS} characters.` });
+      }
+      if (autoChannelId && !/^[\w-]{1,64}$/.test(autoChannelId)) {
+        return res.status(400).json({ error: 'Choose a valid invite channel.' });
+      }
       const now = Date.now();
 
       await memoryRun(
@@ -640,7 +650,15 @@ export function registerNotificationRoutes(app, deps) {
   });
 
 
+  // One join request per person and server at a time: adding the member and
+  // creating the invite both wait on Discord, so a double tap would do it twice.
+  const joinRequestsInFlight = new Set();
   app.post('/api/servers/:guildId/join-request', requireAuth, async (req, res) => {
+    const flightKey = `${req.params.guildId}:${req.user.userId}`;
+    if (joinRequestsInFlight.has(flightKey)) {
+      return res.status(409).json({ error: 'Your request is already being sent.' });
+    }
+    joinRequestsInFlight.add(flightKey);
     try {
       const { guildId } = req.params;
       const userId = req.user.userId;
@@ -767,6 +785,8 @@ export function registerNotificationRoutes(app, deps) {
     } catch (err) {
       console.error('[Servers] Join request submission failed:', err);
       res.status(500).json({ error: 'Failed to submit join request' });
+    } finally {
+      joinRequestsInFlight.delete(flightKey);
     }
   });
 
@@ -972,10 +992,14 @@ export function registerNotificationRoutes(app, deps) {
       if (row.status !== 'pending') return res.status(400).json({ error: `Cannot cancel a ${row.status} request` });
 
       const now = Date.now();
-      await memoryRun(
-        "UPDATE server_join_requests SET status = 'cancelled', updated_at = ? WHERE id = ?",
+      // An approval can land between the check above and this write.
+      const cancelled = await memoryRun(
+        "UPDATE server_join_requests SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'pending'",
         [now, requestId]
       );
+      if (cancelled && Number(cancelled.changes ?? cancelled.rowsAffected ?? 1) === 0) {
+        return res.status(409).json({ error: 'This request was already answered. Reload to see the decision.' });
+      }
       try { markTableDirty?.('server_join_requests'); } catch {}
       res.json({ success: true });
     } catch (err) {
@@ -1055,9 +1079,11 @@ export function registerNotificationRoutes(app, deps) {
   app.delete('/api/notifications/history', requireAuth, async (req, res) => {
     try {
       const userId = req.user.userId;
-      const { id, all } = req.body || req.query || {};
+      // A client may send the id in the address and an empty JSON body.
+      const id = req.body?.id ?? req.query?.id;
+      const all = req.body?.all ?? req.query?.all;
 
-      if (all || (!id && req.method === 'DELETE')) {
+      if (all || !id) {
         await memoryRun('DELETE FROM user_notifications WHERE user_id = ?', [userId]);
       } else if (id) {
         await memoryRun('DELETE FROM user_notifications WHERE user_id = ? AND id = ?', [userId, id]);
@@ -1227,12 +1253,19 @@ export function registerNotificationRoutes(app, deps) {
 
 
 
-  const openStreams = new LRUCache({ max: 5000 });
+  const openStreams = new Map();
+  let openStreamCount = 0;
   app.get('/api/notifications/stream', requireAuth, async (req, res) => {
     const userId = String(req.user.userId);
     // Each open page holds a timer and a listener. The oldest page gives way.
     const mine = openStreams.get(userId) || [];
-    while (mine.length >= MAX_STREAMS_PER_USER) mine.shift().end();
+    const full = openStreamCount >= MAX_STREAMS_TOTAL;
+    if (full && mine.length === 0) {
+      return res.status(503).json({ error: 'Too many live connections. Alerts still arrive when you reload.' });
+    }
+    // When the server is full, a new page takes the place of the person's oldest one.
+    while (mine.length >= (full ? 1 : MAX_STREAMS_PER_USER)) mine.shift().end();
+    openStreamCount++;
     mine.push(res);
     openStreams.set(userId, mine);
     res.setHeader('Content-Type', 'text/event-stream');
@@ -1258,6 +1291,7 @@ export function registerNotificationRoutes(app, deps) {
       if (closed) return;
       closed = true;
       clearInterval(hb);
+      openStreamCount--;
       const left = (openStreams.get(userId) || []).filter((stream) => stream !== res);
       if (left.length) openStreams.set(userId, left); else openStreams.delete(userId);
       try { unsubscribe(); } catch {}

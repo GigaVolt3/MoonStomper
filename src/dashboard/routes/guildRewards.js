@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import { readFile as readFileAsync } from 'node:fs/promises';
 import multer from 'multer';
 import sharp from 'sharp';
 import { tuneSharp } from '../../utils/nativeMemory.js';
@@ -72,11 +71,6 @@ const upload = multerFactory({
   },
 }).single('screenshot');
 
-async function uploadedBuffer(req) {
-  if (req.file?.buffer) return req.file.buffer;
-  if (req.file?.path) return readFileAsync(req.file.path);
-  return null;
-}
 
 function handleUpload(req, res, next) {
   upload(req, res, (err) => {
@@ -130,6 +124,8 @@ function currentSubmissionWeek(guildId, date = new Date()) {
 function currentIsoWeek(guildId, date = new Date()) {
   return submissionWeekAt(date, resolveGuildDeadlineConfig(guildId));
 }
+
+const MAX_CLIENT_REPORT_ROWS = 200;
 
 export function registerGuildRewardRoutes(app, ctx) {
   const { requireAuth, requireGuildAccess, getClientInstance } = ctx;
@@ -347,7 +343,7 @@ export function registerGuildRewardRoutes(app, ctx) {
     return { week, rows, locked };
   }
 
-  function collectPlayerEvidence(guildId, week) {
+  function collectPlayerEvidence(guildId, week, loadReports = listAcceptedReports) {
     const byUser = new Map();
     const seenReports = new Set();
     const entryFor = (userId) => {
@@ -362,7 +358,7 @@ export function registerGuildRewardRoutes(app, ctx) {
     };
     const rank = { verified: 4, partial: 3, unverifiable: 2, not_found: 1, mismatch: 0 };
     for (const subWeek of [week, shiftWeekKey(week, 1)]) {
-      for (const { report, rows } of listAcceptedReports(guildId, subWeek)) {
+      for (const { report, rows } of loadReports(guildId, subWeek)) {
         if (seenReports.has(report.id)) continue;
         seenReports.add(report.id);
         const kind = report.raw_extraction?.page?.activity_kind || rows[0]?.activity_kind || 'unknown';
@@ -590,6 +586,9 @@ export function registerGuildRewardRoutes(app, ctx) {
         timezone: cfg.submission_deadline_timezone,
         source,
         scheduleId,
+        // The week uploads count for now, and the week rewards are given for.
+        submissionWeek: currentSubmissionWeek(guildId),
+        rewardWeek: shiftWeekKey(currentSubmissionWeek(guildId), -1),
       });
     } catch (err) {
       return sendError(res, err);
@@ -877,6 +876,10 @@ export function registerGuildRewardRoutes(app, ctx) {
       } catch {
         return res.status(400).json({ error: 'extraction_json must be valid JSON from the inbuilt app/exe extractor.' });
       }
+      // A guild page lists at most a few dozen names; anything larger is not a screenshot.
+      if (!extraction || !Array.isArray(extraction.rows) || extraction.rows.length > MAX_CLIENT_REPORT_ROWS) {
+        return res.status(400).json({ error: `The reading must have a list of at most ${MAX_CLIENT_REPORT_ROWS} rows.` });
+      }
       const identity = resolveIdentity(
         req,
         String(req.body?.ign || extraction.verification?.claimed_ign || '').trim() || null,
@@ -1124,8 +1127,14 @@ export function registerGuildRewardRoutes(app, ctx) {
       if (!weeks.some((w) => w.week_key === currentTarget)) {
         weeks.unshift({ week_key: currentTarget, locked: false, players: 0, lockedAt: null, reports: 0, images: 0 });
       }
+      // Neighbouring weeks read the same reports: load each week once.
+      const loaded = new Map();
+      const loadOnce = (gid, wk) => {
+        if (!loaded.has(wk)) loaded.set(wk, listAcceptedReports(gid, wk));
+        return loaded.get(wk);
+      };
       for (const w of weeks) {
-        const evidence = collectPlayerEvidence(guildId, w.week_key);
+        const evidence = collectPlayerEvidence(guildId, w.week_key, loadOnce);
         let reports = 0;
         let images = 0;
         for (const ev of evidence.values()) {

@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import { deny } from './routeHelpers.js';
 import { flushAllBeforeExit } from '../../utils/shutdown.js';
+import { getSyncStatus } from '../../database/turso.js';
 
 
 
@@ -122,7 +123,7 @@ export function registerOwnerRoutes(app, ctx) {
             });
           });
         });
-        return res.json({ success: true, message: 'Bot updating and installing dependencies. Restarting soon...' });
+        return res.json({ success: true, message: 'Update started. The bot restarts when it is done. If it does not restart within a few minutes, look in the console log.' });
       }
       if (action === 'npm-audit-fix') {
 
@@ -222,8 +223,19 @@ export function registerOwnerRoutes(app, ctx) {
         if (syncResult && syncResult.success) {
           return res.json({ success: true, message: `Database synced to GitHub (${syncResult.tablesCount} tables, ${syncResult.rowsCount} rows, SHA: ${syncResult.commitSha?.substring(0, 7)})!` });
         }
+        if (syncResult?.reason === 'unconfigured') {
+          return res.status(503).json({ error: 'GitHub backup is not set up on this server.' });
+        }
+        if (syncResult?.reason === 'already_syncing') {
+          return res.status(409).json({ error: 'A backup is already running. Try again in a minute.' });
+        }
+        // A push can fail because GitHub has newer data: pull first, then push.
         await syncDatabases();
-        return res.json({ success: true, message: 'Database replication triggered!' });
+        const state = getSyncStatus().memory;
+        if (state.status !== 'success') {
+          return res.status(502).json({ error: `Backup failed: ${state.error || syncResult?.error || syncResult?.reason || 'unknown reason'}` });
+        }
+        return res.json({ success: true, message: 'Database synced to GitHub.' });
       }
       if (action === 'github-restore') {
         // Released app versions ask the owner on screen but send no confirm field.

@@ -1,4 +1,4 @@
-import { AUDIO_MODEL, AUDIO_FALLBACK, VISION_MODEL, fetchWithTimeout, callGroqAPIWithChain, GROQ_BASE_URL, readJsonWithDeadline, getAPIKeysPool, selectBestKey, classifyGroqError, markKeyRateLimited, markKeyFailure } from './modelRouter.js';
+import { AUDIO_MODEL, AUDIO_FALLBACK, fetchWithTimeout, callGroqAPIWithChain, GROQ_BASE_URL, readJsonWithDeadline, readTextWithDeadline, rateLimitWaitMs, getAPIKeysPool, selectBestKey, classifyGroqError, markKeyRateLimited, markKeyFailure } from './modelRouter.js';
 import { promptData } from './chatPrompt.js';
 import { getImageDescription, saveImageDescription, incrementDailyModelUsage } from '../database/memoryDb.js';
 
@@ -38,8 +38,10 @@ async function runWhisperTranscription(arrayBuffer, contentType, model, apiKey) 
   });
 
   if (!groqRes.ok) {
-    const errText = await groqRes.text();
-    throw new Error(`Groq Audio API returned HTTP ${groqRes.status}: ${errText}`);
+    const errText = await readTextWithDeadline(groqRes).catch(() => '');
+    const err = new Error(`Groq Audio API returned HTTP ${groqRes.status}: ${errText}`);
+    err.retryMs = rateLimitWaitMs(groqRes.headers);
+    throw err;
   }
 
   const transcript = (await readJsonWithDeadline(groqRes)).text || '';
@@ -61,25 +63,30 @@ export async function transcribeAudio(audioUrl, contentType = 'audio/ogg', guild
   // Downloaded once, not once per model.
   const audio = await downloadAudio(audioUrl);
   const sttChain = [...new Set([AUDIO_MODEL, AUDIO_FALLBACK])].filter(Boolean);
-  const usedKeyIds = new Set();
 
+  // Limits count per model, so a busy key may still work for the next one. A refused key does not.
+  const refusedKeyIds = new Set();
   for (const model of sttChain) {
-    const key = selectBestKey(keysPool, 'transcribe', usedKeyIds);
-    try {
-      const text = await runWhisperTranscription(audio, contentType, model, key.key);
-      if (model !== sttChain[0]) console.log(`✅ [Audio] Transcribed with fallback model "${model}"`);
-      return text;
-    } catch (err) {
-      const { isRateLimit, isUnauthorized, isBlocked } = classifyGroqError(err.message);
-      if (isRateLimit) {
-        markKeyRateLimited(key.id);
-        usedKeyIds.add(key.id);
-      } else if (isUnauthorized) {
-        markKeyFailure(key.id);
-        usedKeyIds.add(key.id);
+    const usedKeyIds = new Set(refusedKeyIds);
+    // Another key helps only when this one is busy or refused; any other error is the model's.
+    while (usedKeyIds.size < keysPool.length) {
+      const key = selectBestKey(keysPool, 'transcribe', usedKeyIds);
+      usedKeyIds.add(key.id);
+      try {
+        const text = await runWhisperTranscription(audio, contentType, model, key.key);
+        if (model !== sttChain[0]) console.log(`✅ [Audio] Transcribed with fallback model "${model}"`);
+        return text;
+      } catch (err) {
+        const { isRateLimit, isUnauthorized, isBlocked } = classifyGroqError(err.message);
+        if (isRateLimit) markKeyRateLimited(key.id, err.retryMs || undefined);
+        else if (isUnauthorized) {
+          markKeyFailure(key.id);
+          refusedKeyIds.add(key.id);
+        }
+        const reason = isRateLimit ? 'rate limited' : isUnauthorized ? 'key refused' : isBlocked ? 'blocked' : err.message;
+        console.warn(`⚠️ [Audio] STT model "${model}" failed (${reason}). Trying next in chain...`);
+        if (!isRateLimit && !isUnauthorized) break;
       }
-      const reason = isRateLimit ? 'rate limited' : isUnauthorized ? 'key refused' : isBlocked ? 'blocked' : err.message;
-      console.warn(`⚠️ [Audio] STT model "${model}" failed (${reason}). Trying next in chain...`);
     }
   }
 

@@ -585,6 +585,8 @@ async function handleShutdown(signal) {
   hardExit.unref?.();
 
   resourceManager.stop();
+  // Requests that are still writing must finish before the last backup.
+  try { await globalThis.__closeDashboardHttp?.(); } catch {}
   try {
     const { stopBotDreamsScheduler } = await import('./utils/botDreams.js');
     stopBotDreamsScheduler();

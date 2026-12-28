@@ -3,25 +3,15 @@ const { ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder  } = _di
 import { LRUCache } from 'lru-cache';
 import { isBotActive, handleSyncCommand } from '../utils/syncManager.js';
 import { waitForDb } from '../utils/dbLock.js';
-import {
-  saveProfile,
-  hasProfile,
+import { hasProfile,
   getProfile,
   clearVacationStatus,
-  getGuildApproval,
-  getLastKeyPromptTime,
-  markKeyPromptSent,
-  getLastGuildKeyPromptTime,
-  markGuildKeyPromptSent
-} from '../database/db.js';
-import {
-  addPendingConversation,
+  getGuildApproval } from '../database/db.js';
+import { addPendingConversation,
   getAllPendingConversations,
-  getContributorKeys,
   addHistoryMessage,
   getRecentHistory,
-  incrementPersonalityMessageCount
-} from '../database/memoryDb.js';
+  incrementPersonalityMessageCount } from '../database/memoryDb.js';
 import { syncMemberProfileInAllGuilds } from '../utils/activeMemberSync.js';
 import { isBotMentioned } from '../utils/discordUtils.js';
 import { splitDiscordMessage } from '../utils/discordChunk.js';
