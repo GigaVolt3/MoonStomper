@@ -13,17 +13,30 @@ import {
 
 import { resetClusterCache } from './instanceRegistry.js';
 
+// Crossing a threshold starts wake-up and handover work in the background.
+// Without these mocks the tests would probe the live servers, and logs written
+// after the last test would fail the whole run.
+vi.mock('./renderLifecycleManager.js', () => ({
+  wakeNextStagingNode: vi.fn(async () => ({ awakened: false })),
+  handleMonthRolloverClusterReset: vi.fn(async () => {})
+}));
+vi.mock('./syncManager.js', () => ({ notifyOwner: vi.fn(async () => {}) }));
+
 describe('bandwidthMeter — 5 GB tracking & 500 MB graceful drain', () => {
   const FIVE_GB = 5 * 1024 * 1024 * 1024;
   const FOUR_POINT_FIVE_GB = 4.5 * 1024 * 1024 * 1024;
 
   beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network is off in tests'); }));
     delete process.env.INSTANCE_PRIORITY;
     resetClusterCache();
     resetBandwidthMeter(0, FIVE_GB, FOUR_POINT_FIVE_GB);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    // Let the background handover finish before the file ends.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    vi.unstubAllGlobals();
     delete process.env.INSTANCE_PRIORITY;
     resetClusterCache();
   });
