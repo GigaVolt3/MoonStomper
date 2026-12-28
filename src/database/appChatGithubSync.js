@@ -1083,6 +1083,8 @@ export async function restoreAppChatDbIfNeeded(opts = {}) {
  * and only after upload succeeds, delete older snapshot assets beyond retention.
  */
 export async function syncAppChatBackupNow(opts = {}) {
+  // A development server reads the live accounts but must never replace them.
+  if (process.env.GITHUB_DB_READ_ONLY === 'true') return { success: false, reason: 'read_only' };
   const config = getAppChatBackupConfig();
   if (!config.configured) {
     warnDisabledOnce(config.missingReason);

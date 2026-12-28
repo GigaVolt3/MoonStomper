@@ -649,6 +649,48 @@ void main() {
     expect(cache.pending, isEmpty);
   });
 
+  test('used codes go to the end of the active list, in every sort order', () async {
+    Map<String, dynamic> code(String name, int seen, {String? usage}) => <String, dynamic>{
+          'code': name,
+          'status': 'active',
+          'firstSeenAt': seen,
+          'usageState': usage,
+        };
+    final RedeemCodesController ctrl = RedeemCodesController(
+      isAuthenticatedFn: () => true,
+      repository: CodeRepository(
+        cache: _MemoryCodesCacheStore(),
+        transport: (String path,
+                {required String method,
+                Map<String, String>? queryParams,
+                dynamic body,
+                bool useCache = true}) async =>
+            path == '/api/codes'
+                ? <String, dynamic>{
+                    'authenticated': true,
+                    'codes': <Map<String, dynamic>>[
+                      code('AAAA-USED', 900, usage: 'used'),
+                      code('BBBB-OPEN', 100),
+                      code('CCCC-USED', 800, usage: 'used'),
+                      code('DDDD-OPEN', 200),
+                    ],
+                  }
+                : <String, dynamic>{'ok': true},
+      ),
+    );
+    await ctrl.load();
+    List<String> shown() =>
+        ctrl.filteredActiveCodes.map((RedeemCodeEntry c) => c.code).toList();
+
+    expect(shown(), <String>['DDDD-OPEN', 'BBBB-OPEN', 'AAAA-USED', 'CCCC-USED']);
+    ctrl.setSort(CodeSort.az);
+    expect(shown(), <String>['BBBB-OPEN', 'DDDD-OPEN', 'AAAA-USED', 'CCCC-USED']);
+
+    // Marking one moves it to the used ones at once.
+    await ctrl.markUsed('BBBB-OPEN');
+    expect(shown(), <String>['DDDD-OPEN', 'AAAA-USED', 'BBBB-OPEN', 'CCCC-USED']);
+  });
+
   test('sorts by newest, expiring and A-Z and keeps a saved timestamp for offline', () async {
     final _MemoryCodesCacheStore cache = _MemoryCodesCacheStore();
     final Map<String, dynamic> payload = <String, dynamic>{

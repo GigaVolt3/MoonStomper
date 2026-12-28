@@ -1652,6 +1652,14 @@ export function getGithubDbConfig() {
   };
 }
 
+/**
+ * True for a development server. It loads the live data but must never save:
+ * it would put older data from a developer's PC over the live backup.
+ */
+export function isBackupReadOnly() {
+  return process.env.GITHUB_DB_READ_ONLY === 'true';
+}
+
 export function isGithubDbConfigured() {
   return getGithubDbConfig().configured;
 }
@@ -1914,6 +1922,7 @@ export async function uploadGithubBlobFile(filePath) {
 }
 
 export async function commitGithubTree(files, commitMessage) {
+  if (isBackupReadOnly()) return { success: false, reason: 'read_only' };
   const config = getGithubDbConfig();
   if (!config.configured) return { success: false, reason: 'unconfigured' };
 
@@ -2002,6 +2011,7 @@ export async function commitGithubTree(files, commitMessage) {
 // Binary files (e.g. compressed guild activity screenshots). Content-addressed
 // callers pass unique paths, so an existing file means "already stored".
 export async function commitGithubBinary(filePath, buffer, commitMessage) {
+  if (isBackupReadOnly()) return { success: false, reason: 'read_only' };
   const config = getGithubDbConfig();
   if (!config.configured) return { success: false, reason: 'unconfigured' };
   try {
@@ -2084,6 +2094,7 @@ export async function fetchGithubFile(filePath, opts = {}) {
 
 
 export async function syncTableToGithub(tableName, dbInstance = null, deps = {}) {
+  if (isBackupReadOnly()) return { success: false, reason: 'read_only' };
   const config = getGithubDbConfig();
   if (!config.configured) return { success: false, reason: 'unconfigured' };
   if (exportBlocked) return { success: false, reason: 'boot_restore_failed', table: tableName };
@@ -2241,6 +2252,7 @@ function checkTmpSizeCap(table, tmpFiles) {
 export async function pushTablesToGithub(tableNames, dbInstance = null) {
   const config = getGithubDbConfig();
   if (!config.configured) return { success: false, reason: 'unconfigured' };
+  if (isBackupReadOnly()) return { success: false, reason: 'read_only' };
   if (exportBlocked) return { success: false, reason: 'boot_restore_failed', results: tableNames.map(t => ({ table: t, success: false, guarded: true, code: 'boot_restore_failed' })) };
   if (!tableNames.length) return { success: true, results: [] };
 
@@ -2504,6 +2516,7 @@ export function isParkedGuardResult(res) {
 }
 
 export async function flushDirtyTables(deps = {}) {
+  if (isBackupReadOnly()) return { success: false, reason: 'read_only' };
   if (!isGithubDbConfigured()) return { success: false, reason: 'unconfigured' };
   if (exportBlocked) return { success: false, reason: 'boot_restore_failed' };
 
@@ -2715,7 +2728,7 @@ async function runAdaptiveFlushTick() {
 export function startPriorityDbSyncScheduler(intervalMs = 75000) {
   void intervalMs;
   if (_adaptiveFlushStarted) return;
-  if (!isGithubDbConfigured()) return;
+  if (!isGithubDbConfigured() || isBackupReadOnly()) return;
   _adaptiveFlushStarted = true;
   const env = getAdaptiveEnvOptions();
   console.log(`[GithubDbSync] Started adaptive database flush controller (priority ${Math.round(env.priorityDelayMs / 1000)}s, normal ${Math.round(env.normalDelayMs / 1000)}s, gaps ${Math.round(env.gapLowMs / 1000)}s/${Math.round(env.gapMidMs / 1000)}s/${Math.round(env.gapHighMs / 1000)}s, cap gap ${Math.round(env.gapOverCapMs / 1000)}s, staleness ${Math.round(env.maxStalenessMs / 60000)}min).`);
@@ -3124,6 +3137,7 @@ export function pruneHighGrowthTables(activeDb) {
 export async function saveAllGithubTables(dbInstance = null) {
   const config = getGithubDbConfig();
   if (!config.configured) return { success: false, reason: 'unconfigured' };
+  if (isBackupReadOnly()) return { success: false, reason: 'read_only' };
   if (exportBlocked) return { success: false, reason: 'boot_restore_failed' };
 
 

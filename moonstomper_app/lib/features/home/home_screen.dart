@@ -15,6 +15,7 @@ import '../../features/events/events_dialogs.dart';
 import '../../features/events/events_logic.dart';
 import '../../features/guild_rewards/guild_rewards_service.dart';
 import '../../features/redeem_codes/code_repository.dart';
+import '../../features/redeem_codes/redeem_codes_logic.dart' show doneCodesLast;
 import '../../features/wwm/widgets/wwm_home_card.dart';
 import '../../models/event_model.dart';
 import '../../models/tournament_model.dart';
@@ -302,8 +303,8 @@ class _HomeScreenState extends State<HomeScreen> {
           await CodeRepository().fetchCodes(status: 'all');
       if (!mounted) return;
       setState(() {
-        _codes = snapshot.codes
-            .where((RedeemCodeEntry code) => !code.isExpired)
+        _codes = doneCodesLast(snapshot.codes
+                .where((RedeemCodeEntry code) => !code.isExpired))
             .take(3)
             .toList();
         _codesLoading = false;

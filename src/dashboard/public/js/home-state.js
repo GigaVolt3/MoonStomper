@@ -1,6 +1,8 @@
 // HOME-W: pure data selection for the Home hub. No DOM access so the
 // cards' rules can be unit-tested without a browser.
 
+import { doneCodesLast, isDoneCode } from './code-order.js';
+
 const KILLED_EVENT_STATUSES = new Set(['cancelled', 'deleted', 'completed']);
 
 function startOfEvent(ev) {
@@ -85,15 +87,14 @@ export function pickLiveTournament(tournaments) {
 /** Active codes, newest first, limited for the hub card. */
 export function latestCodes(codes, limit = 3) {
   const list = Array.isArray(codes) ? codes : [];
-  return list
+  const newestFirst = list
     .filter((code) => String(code?.status || '').toLowerCase() !== 'expired')
-    .slice()
     .sort((a, b) => {
       const aTime = Date.parse(a?.addedAt || a?.verifiedAt || '') || Number(a?.firstSeenAt) || 0;
       const bTime = Date.parse(b?.addedAt || b?.verifiedAt || '') || Number(b?.firstSeenAt) || 0;
       return bTime - aTime;
-    })
-    .slice(0, Math.max(0, limit));
+    });
+  return doneCodesLast(newestFirst, isDoneCode).slice(0, Math.max(0, limit));
 }
 
 /** Wiki pages sorted by their last update, newest first. */

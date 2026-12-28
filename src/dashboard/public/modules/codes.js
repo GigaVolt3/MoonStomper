@@ -4,6 +4,7 @@ import { $, escHtml, toast, setLoading, openOverlay } from '../core.js';
 import { getNavigationSignal, openLoginScreen } from '../app.js';
 import { parseDateMs, sortNewestFirst } from './dateSort.js';
 import { isTemporaryStatus, sendWaiting } from '../js/waiting-marks.js';
+import { doneCodesLast } from '../js/code-order.js';
 
 const STORAGE_KEY = 'moonstomper_codes_local';
 const SCROLL_STORAGE_KEY = 'moonstomper_codes_scroll';
@@ -667,7 +668,10 @@ function renderView() {
   const expiredSummary = $('expired-summary');
   const expiredList = $('expired-codes-list');
 
-  const filteredActive = sortCodes(allActive.filter((c) => matchesSearch(c) && matchesTab(c)));
+  const filteredActive = doneCodesLast(
+    sortCodes(allActive.filter((c) => matchesSearch(c) && matchesTab(c))),
+    (c) => statusOf(c) === 'used'
+  );
   const filteredExpired = sortNewestFirst(
     allExpired.filter(matchesSearch),
     codeSeenMs,

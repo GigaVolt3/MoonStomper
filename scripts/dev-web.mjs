@@ -24,6 +24,10 @@ if (process.env.INSTANCES === undefined) {
 if (process.env.DEV_MODE === undefined) {
   process.env.DEV_MODE = 'true';
 }
+// It loads the live data, but older data from this computer must not replace it.
+if (process.env.GITHUB_DB_READ_ONLY === undefined) {
+  process.env.GITHUB_DB_READ_ONLY = 'true';
+}
 
 
 

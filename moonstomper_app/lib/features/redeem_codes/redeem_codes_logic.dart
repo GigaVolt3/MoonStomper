@@ -40,6 +40,20 @@ class CarouselCopyResult {
   });
 }
 
+/// Codes that are done go to the end, in the same order among themselves.
+/// Without [isDone] these are the used and the reported ones.
+List<RedeemCodeEntry> doneCodesLast(
+  Iterable<RedeemCodeEntry> codes, {
+  bool Function(RedeemCodeEntry code)? isDone,
+}) {
+  final bool Function(RedeemCodeEntry) done = isDone ??
+      (RedeemCodeEntry c) => c.isUsed || c.isReported || c.isReportedExpired;
+  return <RedeemCodeEntry>[
+    ...codes.where((RedeemCodeEntry c) => !done(c)),
+    ...codes.where(done),
+  ];
+}
+
 class RedeemCodesController extends ChangeNotifier {
   final CodeRepository _repo;
   final int Function() _nowFn;
@@ -224,7 +238,7 @@ class RedeemCodesController extends ChangeNotifier {
       if (q.isNotEmpty && !c.code.toLowerCase().contains(q)) return false;
       return _matchesTab(c);
     }).toList();
-    return _sorted(filtered);
+    return doneCodesLast(_sorted(filtered), isDone: (RedeemCodeEntry c) => statusOf(c) == 'used');
   }
 
   List<RedeemCodeEntry> get filteredExpiredCodes {

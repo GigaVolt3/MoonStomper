@@ -151,6 +151,25 @@ describe('saving and loading with real git', () => {
     expect(saved()).toBe(20);
   });
 
+  it('a development server loads, but never saves', async () => {
+    const before = git(remote, 'rev-parse', 'main');
+    process.env.GITHUB_DB_READ_ONLY = 'true';
+    try {
+      useCode('me', 'ONLY_ON_THIS_PC');
+      sync.markTableDirty('code_usage');
+      const refused = { success: false, reason: 'read_only' };
+      expect(await sync.flushDirtyTables()).toMatchObject(refused);
+      expect(await sync.pushTablesToGithub(['code_usage'])).toMatchObject(refused);
+      expect(await sync.saveAllGithubTables()).toMatchObject(refused);
+      expect(await sync.syncTableToGithub('code_usage')).toMatchObject(refused);
+      expect((await import('./appChatGithubSync.js').then((m) => m.syncAppChatBackupNow({ force: true })))).toMatchObject(refused);
+      expect((await sync.pullFromGithub()).success).toBe(true);
+    } finally {
+      delete process.env.GITHUB_DB_READ_ONLY;
+    }
+    expect(git(remote, 'rev-parse', 'main')).toBe(before);
+  });
+
   it('writes a full save', async () => {
     useCode('me', 'FULL_SAVE');
     expect(await sync.saveAllGithubTables()).toMatchObject({ success: true });
