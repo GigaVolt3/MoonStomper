@@ -2,6 +2,12 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.85] - 2026-12-28
+
+### ✨ New Features
+- PC app: "Auto claim" on the redeem codes page enters all your open codes in Where Winds Meet and marks them as used. Start the game first; Windows asks for permission once.
+- Auto claim pauses when you switch to another window and goes on when you return to the game. The game's rules may not allow automatic input, so use it at your own risk.
+
 ## [1.0.84] - 2026-12-28
 
 ### 🚀 Improvements
