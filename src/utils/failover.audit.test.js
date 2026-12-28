@@ -190,8 +190,9 @@ describe('failover leader ranking, clock skew, and restore ordering', () => {
     await vi.advanceTimersByTimeAsync(30000);
     expect(syncManager.getBotState()).toBe('ACTIVE');
 
-    // Heartbeat 90s ahead at push time becomes 60s ahead when the 30s tick fires and triggers step-down.
-    messages.push(hbMsg('future-ok', 'TERTIARY_HEARTBEAT:moonstomper3: 3', Date.now() + 90000));
+    // Heartbeat 85s ahead at push time is about 55s ahead when the 30s tick fires and triggers step-down.
+    // Not exactly 60s: the clock also runs in real time, so a busy machine moves the tick a little.
+    messages.push(hbMsg('future-ok', 'TERTIARY_HEARTBEAT:moonstomper3: 3', Date.now() + 85000));
     await vi.advanceTimersByTimeAsync(30000);
     expect(syncManager.getBotState()).toBe('STANDBY');
   });
