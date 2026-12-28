@@ -288,6 +288,40 @@ test('private media fails closed (503) when MEDIA_PROXY_SIGNING_SECRET is unset'
   }
 });
 
+test('a private file is refused without a token, whichever part of its name is in the address', async () => {
+  const originalCaches = globalThis.caches;
+  const originalFetch = globalThis.fetch;
+  const id = 'm_1700000000000_a1b2c3d4e5f6';
+  const release = [{ assets: [
+    { name: `${id}__private__photo.png`, url: 'https://api.github.com/asset/1', content_type: 'image/png' },
+    { name: 'm_1700000000001_ffffffffffff__open.png', url: 'https://api.github.com/asset/2', content_type: 'image/png' },
+  ] }];
+  globalThis.caches = { default: { match: async () => null, put: async () => {} } };
+  globalThis.fetch = async (url) => (String(url).includes('/releases?')
+    ? new Response(JSON.stringify(release), { status: 200 })
+    : new Response('bytes', { status: 200 }));
+  const ctx = { waitUntil() {} };
+  const get = (mediaId) => handleMediaDelivery(new Request(`https://example.test/v1/media/${mediaId}`), {}, ctx, mediaId);
+  try {
+    for (const address of [id, `${id}__private`, `${id}__private__photo.png`]) {
+      const res = await get(address);
+      assert.equal(res.status, 403, address);
+      assert.equal(res.headers.get('Cache-Control'), 'no-store');
+    }
+    assert.equal((await get('m_1700000000001_ffffffffffff')).status, 200);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
+  }
+});
+
+test('a half-written percent code in the address is answered, not thrown', async () => {
+  const res = await worker.fetch(new Request('https://example.test/v1/media/%E0%A4%A'), {}, { waitUntil() {} });
+  assert.equal(res.status, 400);
+  assert.deepEqual(matchInstallerRoute('/pc/%E0%A4%A', new URL('https://example.test/pc/x')), { platform: 'pc', version: null });
+});
+
 test('verifyMediaSignature: valid token passes; wrong-length, malformed and wrong-secret tokens fail', async () => {
   const secret = 'test-signing-secret';
   const mediaId = 'media-abc';

@@ -73,7 +73,13 @@ export default {
 
     const mediaMatch = path.match(/^\/v1\/media\/([^/]+)/);
     if (mediaMatch) {
-      const mediaId = decodeURIComponent(mediaMatch[1]);
+      const mediaId = safeDecode(mediaMatch[1]);
+      if (mediaId === null) {
+        return new Response(JSON.stringify({ error: 'Malformed address' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       return handleMediaDelivery(request, env, ctx, mediaId);
     }
 
@@ -877,6 +883,11 @@ const PLATFORM_ALIASES = {
   android: 'mobile', mobile: 'mobile', apk: 'mobile',
 };
 
+// A half-written percent code makes decodeURIComponent throw.
+function safeDecode(text) {
+  try { return decodeURIComponent(text); } catch { return null; }
+}
+
 export function normalizePlatform(platform) {
   return PLATFORM_ALIASES[String(platform || '').toLowerCase()] || 'pc';
 }
@@ -886,7 +897,7 @@ export function matchInstallerRoute(pathname, url) {
   if (!match) return null;
   let version = null;
   if (match[2]) {
-    version = decodeURIComponent(match[2]);
+    version = safeDecode(match[2]);
   } else if (url && url.searchParams) {
     version = url.searchParams.get('v') || url.searchParams.get('version');
   }
@@ -1164,7 +1175,8 @@ export async function handleMediaDelivery(request, env, ctx, mediaId) {
       });
     }
 
-    if (!isPrivate && targetAsset.name.startsWith(`${mediaId}__private__`)) {
+    // Checked on the stored name: the address may hold more than the id and still match.
+    if (!isPrivate && isPrivateAssetName(targetAsset.name)) {
       return new Response(JSON.stringify({ error: 'Unauthorized: this file needs a signed media token' }), {
         status: 403,
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
@@ -1223,6 +1235,10 @@ export async function handleMediaDelivery(request, env, ctx, mediaId) {
       headers: { 'Content-Type': 'application/json' },
     });
   }
+}
+
+export function isPrivateAssetName(name) {
+  return /^m_[0-9]+_[a-f0-9]+__private__/i.test(String(name || ''));
 }
 
 export async function verifyMediaSignature(mediaId, token, secret) {
