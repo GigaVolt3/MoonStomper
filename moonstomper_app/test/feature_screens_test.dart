@@ -114,7 +114,8 @@ void main() {
       expect(find.text('Continue with Discord'), findsOneWidget);
       expect(find.text('Use password'), findsOneWidget);
       expect(find.text('Browse codes and wiki'), findsOneWidget);
-      expect(find.text('Get the app'), findsOneWidget);
+      expect(find.text('App updates'), findsOneWidget);
+      expect(find.text('Get the app'), findsNothing);
 
       await tester.tap(find.text('Use password'));
       await tester.pumpAndSettle();

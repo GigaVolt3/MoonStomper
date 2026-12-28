@@ -687,9 +687,9 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
             TextButton.icon(
-              onPressed: () => context.go('/downloads'),
-              icon: const Icon(Icons.download_outlined, size: 15),
-              label: const Text('Get the app'),
+              onPressed: () => context.go('/me/updates'),
+              icon: const Icon(Icons.system_update_alt, size: 15),
+              label: const Text('App updates'),
             ),
             if (_showDemoLogin)
               TextButton.icon(

@@ -58,9 +58,9 @@ const List<NavDestinationItem> allNavDestinations = <NavDestinationItem>[
       icon: Icons.person_search,
       section: 'EXPLORE'),
   NavDestinationItem(
-      route: '/downloads',
-      label: 'Get apps',
-      icon: Icons.download,
+      route: '/me/updates',
+      label: 'App updates',
+      icon: Icons.system_update_alt,
       section: 'EXPLORE'),
   NavDestinationItem(
       route: '/guild-rewards',
@@ -869,7 +869,7 @@ class GlobalUpdateBanner extends StatelessWidget {
         if (manifest == null) return const SizedBox.shrink();
         final bool isMandatory = manifest.effectiveMandatory;
         if (svc.bannerDismissed && !isMandatory) return const SizedBox.shrink();
-        if (currentRoute == '/settings' || currentRoute == '/me/settings') {
+        if (currentRoute == '/me/updates') {
           return const SizedBox.shrink();
         }
 
@@ -931,7 +931,7 @@ class GlobalUpdateBanner extends StatelessWidget {
                       if (ready && !svc.isCriticalOperationActive) {
                         svc.installUpdate();
                       } else {
-                        context.go('/settings');
+                        context.go('/me/updates');
                       }
                     },
                     child: Text(ready && !svc.isCriticalOperationActive
