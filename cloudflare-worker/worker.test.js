@@ -23,6 +23,7 @@ import worker, {
   handleMediaDelivery,
   verifyMediaSignature,
   fetchWithTimeout,
+  isGitHubStorageUrl,
 } from './worker.js';
 
 import {
@@ -457,17 +458,19 @@ test('buildAndroidManifestPayload rewrites URLs to Worker gateway and aggregates
   assert.equal(manifest.patches[1].url, 'https://moonstepdownload.voltz-01.workers.dev/android/patches/MoonStomper-1.0.29-to-1.0.30.bsdiff');
 });
 
-test('Worker streams patches with Range 206, SHA-256 header, immutable cache and zero token leaks', async () => {
+test('a file goes straight to GitHub, and through the Worker when the device asks again', async () => {
   const originalFetch = globalThis.fetch;
   const originalCaches = globalThis.caches;
   const patchBytes = new TextEncoder().encode('BSDIFF40_PARTIAL_CHUNK_TEST');
   const patchSha = 'e'.repeat(64);
   const seenAuth = [];
 
+  const kept = new Map();
   globalThis.caches = {
     default: {
-      match: async () => null,
-      put: async () => {},
+      match: async (key) => kept.get(typeof key === 'string' ? key : key.url)?.clone() ?? undefined,
+      put: async (key, res) => { kept.set(typeof key === 'string' ? key : key.url, res); },
+      delete: async (key) => kept.delete(typeof key === 'string' ? key : key.url),
     },
   };
 
@@ -507,10 +510,27 @@ test('Worker streams patches with Range 206, SHA-256 header, immutable cache and
   };
 
   try {
-    const req = new Request('https://moonstepdownload.voltz-01.workers.dev/android/patches/MoonStomper-1.0.30-to-1.0.31.bsdiff', {
-      headers: { Range: 'bytes=5-' },
-    });
-    const res = await worker.fetch(req, { GITHUB_MEDIA_TOKEN: 'ghp_super_secret' }, { waitUntil: () => {} });
+    const ask = (range, ip = '192.0.2.1', method = 'GET') => worker.fetch(
+      new Request('https://moonstepdownload.voltz-01.workers.dev/android/patches/MoonStomper-1.0.30-to-1.0.31.bsdiff', {
+        method,
+        headers: { Range: range, 'cf-connecting-ip': ip },
+      }),
+      { GITHUB_MEDIA_TOKEN: 'ghp_super_secret' },
+      { waitUntil: () => {} },
+    );
+
+    const direct = await ask('bytes=5-');
+    assert.equal(direct.status, 302);
+    assert.equal(direct.headers.get('Location'), 'https://objects.githubusercontent.com/private-cdn/patch.bsdiff');
+    assert.equal(direct.headers.get('Cache-Control'), 'no-store');
+    assert.equal(direct.headers.get('X-Checksum-Sha256'), patchSha);
+    assert.equal(JSON.stringify([...direct.headers]).includes('ghp_super_secret'), false);
+    assert.deepEqual(seenAuth, []);
+    // Another device, or the next part after a break, is not a second try.
+    assert.equal((await ask('bytes=5-', '192.0.2.2')).status, 302);
+    assert.equal((await ask('bytes=9-')).status, 302);
+
+    const res = await ask('bytes=5-');
     assert.equal(res.status, 206);
     assert.equal(res.headers.get('Accept-Ranges'), 'bytes');
     assert.equal(res.headers.get('Content-Range'), `bytes 5-${patchBytes.length - 1}/${patchBytes.length}`);
@@ -521,11 +541,25 @@ test('Worker streams patches with Range 206, SHA-256 header, immutable cache and
     const bodyText = await res.text();
     assert.equal(bodyText, new TextDecoder().decode(patchBytes.slice(5)));
     assert.equal(bodyText.includes('ghp_super_secret'), false);
+    // Only that one retry. The next person behind the same address goes direct.
+    assert.equal((await ask('bytes=5-')).status, 302);
   } finally {
     globalThis.fetch = originalFetch;
     if (originalCaches === undefined) delete globalThis.caches;
     else globalThis.caches = originalCaches;
   }
+});
+
+test('only addresses of the GitHub storage are given out', () => {
+  assert.equal(isGitHubStorageUrl('https://release-assets.githubusercontent.com/a?sig=x'), true);
+  assert.equal(isGitHubStorageUrl('https://objects.githubusercontent.com/a'), true);
+  for (const other of [
+    'https://api.github.com/repos/a/b/releases/assets/1',
+    'http://objects.githubusercontent.com/a',
+    'https://objects.githubusercontent.com.example.test/a',
+    'https://token@objects.githubusercontent.com/a',
+    '/relative', '', null,
+  ]) assert.equal(isGitHubStorageUrl(other), false, String(other));
 });
 
 test('buildWindowsFeedPayload merges Velopack feeds and rewrites package URLs', () => {

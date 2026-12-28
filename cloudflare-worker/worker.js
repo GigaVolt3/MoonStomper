@@ -286,7 +286,49 @@ async function fetchReleaseAssetJson(asset, ghToken, ctx) {
   }
 }
 
-async function streamGitHubAsset(request, targetAsset, ghToken, extraHeaders = {}) {
+// The address of a file in GitHub's storage, signed for about an hour. Only such
+// an address may go to the outside: any other one could need our token.
+export function isGitHubStorageUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:'
+      && !url.username
+      && /^(?:release-assets|objects)\.githubusercontent\.com$/.test(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when this device was sent to GitHub for the same part of the same file a
+ * moment ago. It asks again because that did not work, for example in a network
+ * that blocks GitHub. Works for every app version, they all try again.
+ *
+ * Many people can share one address at a mobile provider and look like one
+ * device. So this counts for a short time and for one request only.
+ */
+async function wasJustSentToGitHub(request, assetName, ctx, cache = globalThis.caches?.default) {
+  if (!cache) return false;
+  const device = [
+    request.headers.get('cf-connecting-ip') || '',
+    request.headers.get('user-agent') || '',
+    assetName,
+    request.headers.get('range') || '',
+  ].join('|');
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(device));
+  const id = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const key = new Request(`https://moonstomper-internal.cache/sent-to-github/${id}`);
+  if (await cache.match(key).catch(() => null)) {
+    await cache.delete(key).catch(() => {});
+    return true;
+  }
+  const mark = cache.put(key, new Response('1', { headers: { 'Cache-Control': 'max-age=30' } })).catch(() => {});
+  if (ctx?.waitUntil) ctx.waitUntil(mark);
+  else await mark;
+  return false;
+}
+
+async function streamGitHubAsset(request, targetAsset, ghToken, extraHeaders = {}, ctx = null) {
   const assetHeaders = {
     'User-Agent': 'MoonStomper-Worker-Installer',
     Accept: 'application/octet-stream',
@@ -311,6 +353,22 @@ async function streamGitHubAsset(request, targetAsset, ghToken, extraHeaders = {
     );
   }
   const cdnUrl = location || targetAsset.url;
+
+  // Straight from GitHub a file arrives in seconds. Passed on by this worker it
+  // took 20 to 60 times as long, because GitHub is slow towards Cloudflare.
+  if (request.method === 'GET' && location && isGitHubStorageUrl(location)
+      && !(await wasJustSentToGitHub(request, targetAsset.name, ctx))) {
+    const headers = new Headers({
+      Location: location,
+      // The address expires, so nobody may keep this answer.
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+    });
+    if (extraHeaders.version) headers.set('X-MoonStomper-Version', extraHeaders.version);
+    if (extraHeaders.platform) headers.set('X-MoonStomper-Platform', extraHeaders.platform);
+    if (extraHeaders.sha256) headers.set('X-Checksum-Sha256', extraHeaders.sha256);
+    return new Response(null, { status: 302, headers });
+  }
 
   const streamReqHeaders = new Headers();
   streamReqHeaders.set('User-Agent', 'MoonStomper-Worker-Installer');
@@ -392,7 +450,7 @@ async function handleNamedReleaseAsset(request, env, ctx, opts) {
       version: found.version,
       platform: opts.platform,
       sha256: sha,
-    });
+    }, ctx);
   } catch (err) {
     return new Response(JSON.stringify({ error: `Asset gateway error: ${err.message}` }), {
       status: 500,
@@ -813,7 +871,7 @@ async function handleInstaller(request, env, ctx, targetPlatform, requestedVersi
       version: resolved.version,
       platform: resolved.platform,
       sha256: sha,
-    });
+    }, ctx);
   } catch (err) {
     return new Response(`Failed to stream installer: ${err.message}`, { status: 500 });
   }
