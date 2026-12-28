@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   DEFAULT_MAX_PATCH_RATIO,
@@ -119,26 +119,54 @@ function detectDiffBackend() {
   return null;
 }
 
-function runBsdiffAndVerify(backend, oldApk, newApk, patchFile) {
-  const verifyOut = path.join(os.tmpdir(), `moonstomper-verify-${process.pid}-${Date.now()}.apk`);
+function run(command, args) {
+  return new Promise((resolve, reject) => {
+    execFile(command, args, { maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (stdout) process.stdout.write(stdout);
+      if (stderr) process.stderr.write(stderr);
+      if (err) reject(err);
+      else resolve();
+    });
+  });
+}
+
+// bsdiff keeps about 18 times the size of the APK in memory. Leave a third of
+// the memory free, so several patches at once do not push the machine to swap.
+export function patchesAtOnce(apkSize, totalMemory = os.totalmem()) {
+  return Math.max(1, Math.floor((totalMemory * 0.67) / (apkSize * 18)));
+}
+
+// Runs `work` for every item, at most `limit` at a time. Results keep the order.
+export async function mapLimited(items, limit, work) {
+  const results = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await work(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+async function runBsdiffAndVerify(backend, oldApk, newApk, patchFile) {
+  // Several of these run at once, so the name comes from the patch.
+  const verifyOut = path.join(os.tmpdir(), `moonstomper-verify-${process.pid}-${path.basename(patchFile)}.apk`);
   try {
     if (backend === 'bsdiff-cli') {
-      execFileSync('bsdiff', [oldApk, newApk, patchFile], { stdio: 'inherit' });
-      execFileSync('bspatch', [oldApk, verifyOut, patchFile], { stdio: 'inherit' });
+      await run('bsdiff', [oldApk, newApk, patchFile]);
+      await run('bspatch', [oldApk, verifyOut, patchFile]);
     } else if (backend && backend.startsWith('python:')) {
       const py = backend.split(':')[1];
-      execFileSync(
-        py,
-        [
-          '-c',
-          'import sys, bsdiff4; bsdiff4.file_diff(sys.argv[1], sys.argv[2], sys.argv[3]); bsdiff4.file_patch(sys.argv[1], sys.argv[4], sys.argv[3])',
-          oldApk,
-          newApk,
-          patchFile,
-          verifyOut,
-        ],
-        { stdio: 'inherit' },
-      );
+      await run(py, [
+        '-c',
+        'import sys, bsdiff4; bsdiff4.file_diff(sys.argv[1], sys.argv[2], sys.argv[3]); bsdiff4.file_patch(sys.argv[1], sys.argv[4], sys.argv[3])',
+        oldApk,
+        newApk,
+        patchFile,
+        verifyOut,
+      ]);
     } else {
       throw new Error('No bsdiff/bspatch binary or Python bsdiff4 module found');
     }
@@ -315,11 +343,11 @@ export async function generateAndroidPatches(opts) {
       );
     }
 
-    for (const prev of prevFiles) {
+    const made = await mapLimited(prevFiles, patchesAtOnce(fullSize), async (prev) => {
       const patchName = androidPatchFilename(prev.version, version);
       const patchPath = path.join(opts.outDir, patchName);
       console.log(`[AndroidPatch] Generating & verifying ${patchName}...`);
-      runBsdiffAndVerify(backend, prev.file, targetApkDest, patchPath);
+      await runBsdiffAndVerify(backend, prev.file, targetApkDest, patchPath);
 
       const patchSize = fs.statSync(patchPath).size;
       if (!shouldPublishPatch(patchSize, fullSize, opts.maxRatio)) {
@@ -327,7 +355,7 @@ export async function generateAndroidPatches(opts) {
           `[AndroidPatch] Skipping ${patchName}: size ${patchSize} >= ${(opts.maxRatio * 100).toFixed(0)}% of full APK (${fullSize})`,
         );
         fs.unlinkSync(patchPath);
-        continue;
+        return null;
       }
 
       const patchSha = sha256File(patchPath);
@@ -337,7 +365,7 @@ export async function generateAndroidPatches(opts) {
         `[AndroidPatch] Verified ${patchName}: ${patchSize} bytes (${savings}% smaller than full APK)`,
       );
 
-      patches.push({
+      return {
         fromVersion: prev.version,
         toVersion: version,
         toVersionCode: versionCode,
@@ -347,8 +375,9 @@ export async function generateAndroidPatches(opts) {
         sha256: patchSha,
         targetSha256: fullSha,
         sourceSha256: sourceSha,
-      });
-    }
+      };
+    });
+    patches.push(...made.filter(Boolean));
   } else {
     console.log('[AndroidPatch] No previous APKs found; emitting manifest with full APK only.');
   }
