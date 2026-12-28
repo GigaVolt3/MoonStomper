@@ -2,6 +2,22 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.84] - 2026-12-28
+
+### 🚀 Improvements
+- The website opens faster and uses much less data when you come back.
+- When a new version is out, the website asks you to reload instead of doing it while you type.
+- A message that could not be sent goes back into the box, with its files.
+- Rewards: leaders can open every screenshot that needs a check, not only the first eight.
+
+### 🐛 Bug Fixes
+- Events created in the app keep the hour you picked. If you made events in the app before, check their time once.
+- The app no longer signs you out when the server is slow to answer.
+- Alerts, private messages and voice come back by themselves after a short interruption.
+- Tournaments: 3v3 roles, check-ins and teams are saved again, and judges can be removed.
+- Servers can be added and approved again.
+- Rewards: you can upload right after the weekly change, whatever day your server uses.
+
 ## [1.0.83] - 2026-12-22
 
 ### ✨ New Features

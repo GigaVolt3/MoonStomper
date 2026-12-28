@@ -1,6 +1,6 @@
 # Release review, 28 December 2026
 
-Branch `polish/production-readiness-2026-12`, based on v1.0.83. Nothing is committed, deployed or published yet.
+The changes are part of v1.0.84. "Before" always means v1.0.83.
 
 The review covered the bot, the website and its API, the databases and their GitHub backup, the Android and Windows app, the Cloudflare download worker, the release scripts and the documentation. Each reported defect was checked in the code before it was fixed. Reports that turned out to be wrong are listed at the end.
 
@@ -10,7 +10,7 @@ The review covered the bot, the website and its API, the databases and their Git
 |---|---|---|
 | Saving a server approval wrote 4 values into 6 columns (`src/database/db.js`), since v1.0.82 | A new server joining, `/register`, and the owner's approve, block and module buttons all failed | Corrected. A new test compiles every fixed SQL statement in the code, so this kind of mistake now fails the build |
 | The tournament page sent its saves without a content type (`js/tournament.js`) | 3v3 roles, check-ins, teams, disqualify and reinstate said "saved" and saved nothing | Header added. The server now also refuses a save without a player list. Confirmed in a browser before and after |
-| Private uploads could be read without a token (`cloudflare-worker/worker.js`) | Anyone who knew a file's id could add `__private` to the address and download it | The stored file name decides, not the address. **Needs a worker deployment** |
+| Private uploads could be read without a token (`cloudflare-worker/worker.js`) | The worker that was online did not check at all, and the newer code could be passed by adding `__private` to the address | The stored file name decides, not the address. **Needs a worker deployment** |
 | The app sent event times without a time zone (`event_editor_dialog.dart`) | An event set to 18:00 in India was stored as 18:00 UTC and shown at 23:30. Every later edit moved it again | Times are sent in UTC. **Needs an app release** |
 
 ## High priority
@@ -108,7 +108,7 @@ Measured on the same computer, signed in, opening Home:
 - The checks ran on Node 26. The server uses Node 22.12, which CI will test when the branch is pushed.
 - Three independent reviews looked for mistakes in these changes. They found ten, and all of them are fixed.
 
-## Before you release
+## Release steps
 
 1. Deploy the Cloudflare worker (`cloudflare-worker/`). The private file fix only works after that.
 2. Release a new app version. Until people update, events they create or edit in the app get the wrong hour.
