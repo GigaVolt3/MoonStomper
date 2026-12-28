@@ -161,6 +161,8 @@ function wireDrag(handle) {
         const rectNow = root.getBoundingClientRect();
         persistPosition(rectNow.left, rectNow.top);
       }
+      // The click that ends a drag comes first; later clicks are real ones.
+      setTimeout(() => { dragged = false; }, 0);
     };
     handle.addEventListener('pointermove', move);
     handle.addEventListener('pointerup', up);

@@ -917,11 +917,16 @@ export async function openManage(ctx) {
     if (!reportId) return;
     const lb = document.createElement('div');
     lb.className = 'gr-lightbox';
+    lb.setAttribute('role', 'dialog');
+    lb.setAttribute('aria-modal', 'true');
+    lb.setAttribute('aria-label', 'Guild screenshot');
+    const opener = document.activeElement;
     lb.innerHTML = `<button class="btn btn-secondary" type="button" data-gr-lb-close aria-label="Close screenshot" style="position:absolute;top:14px;right:14px;z-index:1;">Close</button>
       <img alt="Guild screenshot" src="${base()}/activity/reports/${encodeURIComponent(reportId)}/image">`;
     const closeLightbox = () => {
       document.removeEventListener('keydown', onKey);
       lb.remove();
+      if (opener?.isConnected) opener.focus?.();
     };
     const onKey = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); closeLightbox(); }
@@ -939,6 +944,7 @@ export async function openManage(ctx) {
     lb.querySelector('[data-gr-lb-close]')?.addEventListener('click', closeLightbox);
     document.addEventListener('keydown', onKey);
     document.body.appendChild(lb);
+    lb.querySelector('[data-gr-lb-close]')?.focus();
   }
 
   async function rerunOcrReport(reportId, button) {

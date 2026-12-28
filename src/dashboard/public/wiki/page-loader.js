@@ -1,11 +1,11 @@
-import { getActiveWikiPage, setActiveWikiPage, getActiveWikiBlocks, setActiveWikiBlocks, getWikiUserRole, setWikiUserRole } from './state.js';
+import { getActiveWikiPage, setActiveWikiPage, setActiveWikiBlocks, getWikiUserRole, setWikiUserRole } from './state.js';
 import { $, api, toast, getState, showConfirmDialog } from './context.js';
-import { wikiEscape, wikiInlineText, wikiDate, wikiRelativeTime, wikiAvatarColor, wikiAvatarInitials, isWikiRouteActive, wikiParseTags, wikiInitIcons } from './helpers.js';
+import { wikiEscape, wikiInlineText, wikiDate, wikiRelativeTime, isWikiRouteActive, wikiParseTags, wikiInitIcons } from './helpers.js';
 import { delegate } from '../js/delegated.js';
 import { wikiGetTemplate } from './templates.js';
 import { wikiRenderBlocks, wikiInitLazyBlocks } from './render.js';
 import { wikiExtractTOC } from './helpers.js';
-import { registry } from './blocks/registry.js';
+import './blocks/registry.js';
 import { migrateBlocks } from './blocks/schema.js';
 import { recordVisit, addBookmark, removeBookmark, isBookmarked } from './bookmarks.js';
 import { renderRelatedPages } from './related.js';
@@ -40,6 +40,8 @@ export async function wikiLoadPageContent(page, offlineInfo) {
     api('/api/wiki/pages/' + page.id + '/comments'),
     api('/api/wiki/pages/' + page.id + '/reactions').catch(function() { return null; })
   ]);
+  // Another guide was opened while this one loaded.
+  if (getActiveWikiPage()?.id !== page.id) return;
   setWikiUserRole(currentUser ? (roleRes?.role || 'viewer') : '');
   var wikiUserRole = getWikiUserRole();
   var commentTimeMs = function(c) { return firstDateMs(c, ['created_at', 'createdAt', 'timestamp']); };
@@ -366,28 +368,6 @@ function wikiInitTableSort(container) {
   });
 }
 
-function wikiInitCopyButtons(root) {
-  var pres = root.querySelectorAll('pre');
-  pres.forEach(function(pre) {
-    if (pre.parentElement.classList.contains('wiki-code-wrap')) return;
-    var wrap = document.createElement('div');
-    wrap.className = 'wiki-code-wrap';
-    pre.parentNode.insertBefore(wrap, pre);
-    wrap.appendChild(pre);
-    var btn = document.createElement('button');
-    btn.className = 'wiki-copy-btn';
-    btn.textContent = 'Copy';
-    btn.addEventListener('click', function() {
-      var text = pre.textContent;
-      navigator.clipboard.writeText(text).then(function() {
-        btn.textContent = 'Copied!';
-        btn.classList.add('copied');
-        setTimeout(function() { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 1500);
-      }).catch(function() {});
-    });
-    wrap.appendChild(btn);
-  });
-}
 
 export async function wikiLoadNavPage(page, btn) {
   const urlParams = window.location.search || (window.location.hash.split('?')[1] || '');

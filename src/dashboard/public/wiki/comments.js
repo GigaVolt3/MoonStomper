@@ -1,5 +1,5 @@
 import { getActiveWikiPage } from './state.js';
-import { api, toast, showConfirmDialog } from './context.js';
+import { api, toast, showConfirmDialog, getState } from './context.js';
 import { wikiLoadPageContent } from './page-loader.js';
 import { wikiEscape, isWikiRouteActive, wikiAttachOverlay, wikiCloseOverlay } from './helpers.js';
 import { delegate } from '../js/delegated.js';
@@ -59,7 +59,7 @@ window.wikiSubmitReply = async function(pageId, parentId, btn) {
 
 window.wikiRenderComments = function(comments, container) {
   if (!comments || !comments.length) { container.innerHTML = '<p class="wiki-empty">No comments yet. Be the first to comment!</p>'; return; }
-  var currentUserId = window.getState ? (window.getState().user ? window.getState().user.userId : null) : null;
+  var currentUserId = getState()?.user?.userId || null;
   const commentTime = c => firstDateMs(c, ['created_at', 'createdAt', 'timestamp']);
   const commentId = c => String(c?.id ?? '');
   const sorted = sortNewestFirst(comments, commentTime, commentId);

@@ -1,4 +1,4 @@
-import { wikiInlineText, wikiRenderRichText } from './helpers.js';
+import { wikiRenderRichText } from './helpers.js';
 import {
   wikiParseLabels, wikiClassifyLabel,
   wikiRenderRoleCard, wikiRenderWeaponsCard, wikiRenderGearCard,

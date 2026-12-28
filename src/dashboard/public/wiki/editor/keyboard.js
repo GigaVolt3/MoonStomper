@@ -27,6 +27,16 @@ export function destroyKeyboardShortcuts() {
 }
 
 function handleKeydown(e) {
+  // The listener outlives the editor. Outside edit mode, and in text fields,
+  // the browser's own undo and redo belong to the person typing.
+  var open = document.getElementById('wiki-slash-menu') || document.getElementById('wiki-block-edit-overlay');
+  if (e.key === 'Escape') {
+    if (!open) return;
+  } else {
+    if (!getWikiEditMode()) return;
+    var field = e.target && e.target.closest && e.target.closest('input, textarea, select');
+    if (field && e.key.toLowerCase() !== 's') return;
+  }
   var isCtrl = e.ctrlKey || e.metaKey;
   for (var i = 0; i < shortcuts.length; i++) {
     var s = shortcuts[i];

@@ -53,11 +53,7 @@
     async function tnOverlay() {
       return import('/js/overlay.js');
     }
-    async function tnConfirm(opts) {
-      const { confirmAction } = await tnOverlay();
-      return confirmAction(opts);
-    }
-    async function tnDestructive(opts) {
+        async function tnDestructive(opts) {
       const { showDestructiveConfirm } = await tnOverlay();
       return showDestructiveConfirm(opts);
     }
@@ -201,6 +197,8 @@
       const headers = {
         'Cache-Control': 'no-cache, no-store, must-revalidate',
         'Pragma': 'no-cache',
+        // Without it the server ignores the body and still answers "saved".
+        ...(typeof opts.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
         ...(opts.headers || {})
       };
       return fetch(targetUrl, { credentials: 'include', cache: 'no-store', ...opts, headers });
@@ -317,9 +315,14 @@
     }
 
     function renderPodium(podium, participants) {
-      if (!podium || Object.keys(podium).length === 0) return;
       const container = document.getElementById('podium-container');
       const grid = document.getElementById('podium-grid');
+      if (!podium || Object.keys(podium).length === 0) {
+        // A reopened final takes its winners off the page.
+        container.style.display = 'none';
+        grid.innerHTML = '';
+        return;
+      }
       container.style.display = 'block';
 
       const medals = [
@@ -1375,17 +1378,17 @@
     }
 
 
-    function renderJudges(judges) {
+    function renderJudges(judges, judgeIds = []) {
       const el = document.getElementById('judges-grid');
       if (!judges || judges.length === 0) {
         el.innerHTML = tourEmptyHtml('scale', 'No judges assigned yet.', true);
         return;
       }
-      el.innerHTML = judges.map(j => {
+      el.innerHTML = judges.map((j, index) => {
         const rawId = typeof j === 'object' ? (j.user_id || '') : String(j);
         const resolved = (window.UserNamesCache && window.UserNamesCache[rawId]) || (typeof j === 'object' ? j.display : null);
         const label = resolved || (RegExp('^\\d{17,21}$').test(rawId) ? 'Judge' : rawId);
-        const userId = typeof j === 'object' ? j.user_id : j;
+        const userId = judgeIds[index] || (typeof j === 'object' ? j.user_id : j);
         const removeBtn = canManageTournament ? `<button type="button" class="btn-remove-judge" data-jid="${esc(userId)}" style="background:none; border:none; color:var(--ds-danger); cursor:pointer; font-weight:700; margin-left:6px;" title="Remove Judge">&times;</button>` : '';
         return `<span class="pill judge">${esc(label)} ${removeBtn}</span>`;
       }).join('');
@@ -1715,7 +1718,7 @@
     async function openOrganizerJudges(parentClose, openOverlay, showDestructiveConfirm) {
       const data = _lastTournamentData || {};
       const listHtml = (data.judges || []).length
-        ? data.judges.map(j => `<div class="row-i"><div class="grow"><div class="t">${esc(j)}</div><div class="xs muted">Judge</div></div><button type="button" class="btn btn-ghost btn-sm" data-org-remove-judge="${esc(j)}" aria-label="Remove judge ${esc(j)}">Remove</button></div>`).join('')
+        ? data.judges.map((j, index) => `<div class="row-i"><div class="grow"><div class="t">${esc(j)}</div><div class="xs muted">Judge</div></div><button type="button" class="btn btn-ghost btn-sm" data-org-remove-judge="${esc(data.judge_ids?.[index] || j)}" data-judge-name="${esc(j)}" aria-label="Remove judge ${esc(j)}">Remove</button></div>`).join('')
         : '<p class="text-muted">No judges assigned yet.</p>';
       const handle = openOverlay({
         title: 'Judges',
@@ -1740,7 +1743,7 @@
         const judgeId = btn.getAttribute('data-org-remove-judge');
         const ok = await showDestructiveConfirm({
           title: 'Remove this judge?',
-          bodyText: `${judgeId} loses access to declare winners, skip cooldowns and manage this tournament.`,
+          bodyText: `${btn.getAttribute('data-judge-name') || judgeId} loses access to declare winners, skip cooldowns and manage this tournament.`,
           losses: ['Their judge access on this tournament'],
           confirmLabel: 'Remove judge'
         });
@@ -1990,8 +1993,10 @@
 
           if (localVer !== 'undefined' && localVer !== 'null' && localVer !== serverVer) {
             localStorage.setItem('app_cache_version', serverVer);
-            console.log(`🚀 New web cache version detected (${serverVer})! Reloading...`);
-            location.reload(true);
+            // Viewers get the new version at once. An organizer may be in the
+            // middle of roles, teams or a dialog, so they choose the moment.
+            if (canManageTournament && !document.hidden) showToast('MoonStomper was updated. Save your changes, then reload this page.');
+            else location.reload();
             return;
           }
           localStorage.setItem('app_cache_version', serverVer);
@@ -2015,7 +2020,7 @@
           confirmLabel: 'Remove judge'
         });
         if (!ok) return;
-        const res = await apiFetch(`/api/tournament/${eventId}/judges/${jId}`, { method: 'DELETE' });
+        const res = await apiFetch(`/api/tournament/${eventId}/judges/${encodeURIComponent(jId)}`, { method: 'DELETE' });
         const data = await parseJsonResponse(res);
         if (res.ok && data.success) {
           _lastMatchHash = '';
@@ -2262,7 +2267,8 @@
         _lastTournamentData = data;
         for (const opKey of Object.keys(_pendingOps)) {
           const m = (data.matches || []).find(x => String(x.id) === String(opKey));
-          if (!m || m.status === 'cancelled' || m.winnerKey || m.winner_id) delete _pendingOps[opKey];
+          const reopened = _pendingOps[opKey].kind === 'reopen' && m && m.status !== 'completed' && !m.winnerKey && !m.winner_id;
+          if (!m || reopened || m.status === 'cancelled' || m.winnerKey || m.winner_id) delete _pendingOps[opKey];
         }
 
         const newHash = fullDataFingerprint(data);
@@ -2296,7 +2302,7 @@
           render3v3RolePanel(data);
           renderPodium(data.event.podium, data.participants);
           renderBracket(data.matches);
-          renderJudges(data.judges);
+          renderJudges(data.judges, data.judge_ids);
           renderPlayers(data.participants);
           renderScoreboard(data.matches, data.participants, data.event?.podium || {});
           renderRounds(data.matches);

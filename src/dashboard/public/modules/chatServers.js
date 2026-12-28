@@ -1,4 +1,5 @@
 import { State, $, toast, escHtml, initIcons } from '../core.js';
+import { getNavigationSignal } from '../app.js';
 import { showDestructiveConfirm } from '../js/overlay.js';
 import { skeletonHtml, emptyStateHtml, errorStateHtml, offlineBannerHtml, isOffline } from '../js/list-state.js';
 
@@ -66,7 +67,7 @@ let editId = '';
 let lastReadId = '0';
 let evtSource = null;
 let markReadTimer = null;
-let langsLoaded = false;
+let langEntries = null;
 const translateLangKey = 'ms_cs_translate_lang';
 let translateLang = (() => { try { return localStorage.getItem(translateLangKey) || 'en'; } catch { return 'en'; } })();
 const translateCache = new Map();
@@ -641,6 +642,8 @@ function startStream() {
   try {
     evtSource = new EventSource(streamUrl(guildId, channelId), { withCredentials: true });
   } catch { return; }
+  // Leaving the page ends the stream; it would otherwise stay open until the next message.
+  getNavigationSignal()?.addEventListener('abort', stopChatServersStream, { once: true });
   evtSource.onmessage = (ev) => {
     if (!$('cs-messages')) { stopChatServersStream(); return; }
     let msg = null;
@@ -814,12 +817,14 @@ function wireRetry(root, fn) {
 }
 
 async function loadLangs(selectEl) {
-  if (langsLoaded || !selectEl) return;
-  langsLoaded = true;
+  if (!selectEl) return;
   try {
-    const data = await fetchJson('/api/beta/translate/langs');
-    const langs = data.langs || {};
-    const entries = Array.isArray(langs) ? langs.map((l) => [l.code || l, l.name || l]) : Object.entries(langs);
+    if (!langEntries?.length) {
+      const data = await fetchJson('/api/beta/translate/langs');
+      const langs = data.langs || {};
+      langEntries = Array.isArray(langs) ? langs.map((l) => [l.code || l, l.name || l]) : Object.entries(langs);
+    }
+    const entries = langEntries;
     if (entries.length) {
       const saved = entries.some(([code]) => String(code) === String(translateLang)) ? translateLang : 'en';
       translateLang = saved;

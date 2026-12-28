@@ -66,7 +66,8 @@ const state = {
     makingOffer: new Map(),
     events: null,
     pollTimer: null,
-    lastSigId: 0
+    lastSigId: 0,
+    seenSigIds: new Set()
   },
   scrollUnread: 0,
   searchTimer: null
@@ -555,8 +556,13 @@ async function handleVoiceSignal(sig) {
   const vc = state.vc;
   if (!vc.joined || !sig || sig.from === vc.peerId) return;
   const idNum = Number(sig.id) || 0;
-  if (idNum && idNum <= vc.lastSigId) return;
-  if (idNum) vc.lastSigId = idNum;
+  // Signals can arrive out of order, so remember the ones already handled.
+  if (idNum) {
+    if (vc.seenSigIds.has(idNum)) return;
+    vc.seenSigIds.add(idNum);
+    while (vc.seenSigIds.size > 1000) vc.seenSigIds.delete(vc.seenSigIds.values().next().value);
+    vc.lastSigId = Math.max(vc.lastSigId, idNum);
+  }
   const { pc } = getOrCreatePeer(sig.from);
   const polite = String(vc.peerId) < String(sig.from);
   try {
@@ -594,7 +600,7 @@ async function pollVoiceInbox() {
   const vc = state.vc;
   if (!vc.joined || !vc.room || !vc.peerId) return;
   try {
-    const data = await api('/api/beta/voice/' + encodeURIComponent(vc.room) + '/inbox?peerId=' + encodeURIComponent(vc.peerId) + '&since=' + vc.lastSigId);
+    const data = await api('/api/beta/voice/' + encodeURIComponent(vc.room) + '/inbox?peerId=' + encodeURIComponent(vc.peerId) + '&since=' + Math.max(0, vc.lastSigId - 100));
     if (Array.isArray(data.peers)) syncVoiceRoster(data.peers);
     for (const sig of data.signals || []) {
       await handleVoiceSignal(sig);
@@ -613,6 +619,7 @@ async function leavePrivateVoice() {
   vc.muted = false;
   vc.deafened = false;
   vc.lastSigId = 0;
+  vc.seenSigIds.clear();
   vc.peers.clear();
   if (vc.pollTimer) { clearInterval(vc.pollTimer); vc.pollTimer = null; }
   if (vc.events) { try { vc.events.close(); } catch {} vc.events = null; }
@@ -668,6 +675,7 @@ async function joinPrivateVoice(conversationId) {
     state.vc.peerId = joined.peerId;
     state.vc.stream = stream;
     state.vc.lastSigId = 0;
+    state.vc.seenSigIds.clear();
     syncVoiceRoster(joined.peers || []);
 
     const ev = new EventSource('/api/beta/voice/' + encodeURIComponent(room) + '/events?peerId=' + encodeURIComponent(joined.peerId), { withCredentials: true });
@@ -919,6 +927,7 @@ async function loadMessages(conversationId, before) {
   }
   const query = before ? '?before=' + encodeURIComponent(before) + '&limit=50' : '?limit=50';
   const data = await api('/api/messages/conversations/' + encodeURIComponent(conversationId) + '/messages' + query);
+  if (String(state.activeId) !== String(conversationId)) return;
   const messages = Array.isArray(data.messages) ? data.messages : [];
   if (before) {
     mergeMessages(messages);
@@ -937,6 +946,8 @@ async function loadMessages(conversationId, before) {
 
 async function loadConversationDetails(conversationId) {
   const data = await api('/api/messages/conversations/' + encodeURIComponent(conversationId));
+  // Another chat was opened while this one loaded.
+  if (String(state.activeId) !== String(conversationId)) return;
   state.activeConversation = data.conversation;
   state.members = Array.isArray(data.members) ? data.members : [];
   state.myRole = data.myRole || 'member';
@@ -983,6 +994,7 @@ async function selectConversation(conversationId, options) {
   try {
     await loadConversationDetails(conversationId);
     await loadMessages(conversationId, null);
+    if (String(state.activeId) !== String(conversationId)) return;
     markConversationRead();
     if (!opts.noFocus) {
       const input = $('composer-input');
@@ -1590,13 +1602,27 @@ async function sendMessage() {
     markConversationRead();
     sendTyping(false);
   } catch (error) {
-    const failed = state.messages.find(item => String(item.id) === tempId);
-    if (failed) {
-      failed.pending = false;
-      failed.failed = true;
+    const sameChat = String(state.activeId) === String(targetConversationId);
+    if (sameChat && input && !input.value.trim() && !state.pendingAttachments.length && !state.editing) {
+      // Everything goes back into the box, so Send tries the same message again.
+      state.messages = state.messages.filter(item => String(item.id) !== tempId);
+      input.value = content;
+      state.pendingAttachments = attachmentsSnapshot;
+      state.replyTo = replySnapshot;
+      renderPendingAttachments();
+      renderComposerContext();
+      autoGrow();
+      renderMessages();
+      toast('Not sent: ' + error.message + ' Your message is still in the box.', 'error');
+    } else {
+      const failed = state.messages.find(item => String(item.id) === tempId);
+      if (failed) {
+        failed.pending = false;
+        failed.failed = true;
+      }
+      renderMessages();
+      toast(error.message, 'error');
     }
-    renderMessages();
-    toast(error.message, 'error');
   } finally {
     state.sending = false;
     setComposerBusy(false);

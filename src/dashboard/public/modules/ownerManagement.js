@@ -1,9 +1,10 @@
-import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showPromptDialog, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, initIcons } from '../core.js';
+import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, initIcons } from '../core.js';
 import { navigate, escHtml, appendLogLine, updateTelemetryDisplay, renderSparkline } from '../app.js';
-import { wikiEscape } from '../wiki/helpers.js';
+import '../wiki/helpers.js';
 import { delegate } from '../js/delegated.js';
 import { syncRouteAdsState } from '../js/ads-guard.js';
 import { confirmAction } from '../js/ui-kit.js';
+import { errorStateHtml } from '../js/list-state.js';
 import { sortNewestFirst, firstDateMs } from './dateSort.js';
 
 
@@ -27,6 +28,13 @@ function isOnOwnerRoute(...routes) {
   if (!raw) return true;
   const current = OWNER_PAGE_ALIASES[raw] || raw;
   return routes.includes(current);
+}
+
+function showOwnerLoadError(title, retry) {
+  const root = $('page-content');
+  if (!root) return;
+  root.innerHTML = `<div class="card">${errorStateHtml({ title, detail: 'The server did not answer. Nothing was changed.', retryAction: 'owner.retry-load' })}</div>`;
+  root.querySelector('[data-click="owner.retry-load"]')?.addEventListener('click', () => retry());
 }
 
 const AVATAR_FALLBACK_SVG = "data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22%236366F1%22><circle cx=%2212%22 cy=%2212%22 r=%2210%22 fill=%22%23312E81%22/><text x=%2212%22 y=%2216%22 font-size=%2212%22 font-weight=%22bold%22 text-anchor=%22middle%22 fill=%22%23FFFFFF%22>MS</text></svg>";
@@ -559,7 +567,8 @@ window.executeConsoleCommand = async function() {
 async function renderOwnerDatabase() {
   setLoading();
   const stats = await api('/api/database/stats');
-  if (!stats) return;
+  if (!isOnOwnerRoute('admin-data')) return;
+  if (!stats) return showOwnerLoadError('Could not load the database', renderOwnerDatabase);
 
   const { memory } = stats;
   const dbType = State.dbBrowser.dbType;
@@ -632,13 +641,18 @@ window.loadTable = async function(tableName, page = 1) {
 
   const tablePath = encodeURIComponent(tableName);
   const data = await api(`/api/database/tables/${State.dbBrowser.dbType}/${tablePath}?page=${page}&limit=15${search ? '&search=' + encodeURIComponent(search) : ''}`);
-  if (!data) return;
+  if (!data) {
+    if (!view.isConnected) return;
+    view.innerHTML = errorStateHtml({ title: 'Could not load this table', detail: 'The server did not answer.', retryAction: 'owner.retry-load' });
+    view.querySelector('[data-click="owner.retry-load"]')?.addEventListener('click', () => window.loadTable(tableName, page));
+    return;
+  }
 
   view.innerHTML = `
     <div class="db-table-toolbar flex gap-1 mb-2">
       <div class="search-field">
         <i data-lucide="search"></i>
-        <input class="form-control" id="db-search" placeholder="Search rows..." value="${escHtml(search)}" />
+        <input class="form-control" id="db-search" aria-label="Search rows" placeholder="Search rows..." value="${escHtml(search)}" />
       </div>
       <button class="btn btn-secondary btn-sm" id="db-search-btn">Search</button>
       <div class="flex-1"></div>
@@ -918,7 +932,8 @@ function ownerClusterPanelHtml(status) {
 async function renderOwnerControls() {
   setLoading();
   const status = await api('/api/bot/status');
-  if (!status) return;
+  if (!isOnOwnerRoute('admin-controls')) return;
+  if (!status) return showOwnerLoadError('Could not load the controls', renderOwnerControls);
 
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
@@ -952,7 +967,7 @@ async function renderOwnerControls() {
       <div class="card">
         <div class="card-title mb-2"><i data-lucide="bot"></i> Bot Presence</div>
         <div class="form-group">
-          <label class="form-label">Status</label>
+          <label class="form-label" for="ctrl-status-type">Status</label>
           <select class="form-control" id="ctrl-status-type">
             <option value="online">Online</option>
             <option value="idle">Idle</option>
@@ -1319,7 +1334,8 @@ window.bumpWebCacheVersion = async function() {
 async function renderOwnerKeys() {
   setLoading();
   const data = await api('/api/owner/keys');
-  if (!data) return;
+  if (!isOnOwnerRoute('admin-keys')) return;
+  if (!data) return showOwnerLoadError('Could not load the keys', renderOwnerKeys);
 
   const keys = sortNewestFirst(
     data.keys || [],
@@ -1492,8 +1508,10 @@ window.wakeRenderNode = async function(nodeId) {
 };
 
 
+let nodeManagerOpener = null;
 window.manageRenderNode = async function(nodeId) {
   window.closeNodeManager();
+  nodeManagerOpener = document.activeElement;
   const overlay = document.createElement('div');
   overlay.id = 'node-manager-overlay';
   overlay.className = 'modal-backdrop';
@@ -1508,6 +1526,7 @@ window.manageRenderNode = async function(nodeId) {
   overlay.addEventListener('click', (e) => { if (e.target === overlay) window.closeNodeManager(); });
   document.body.appendChild(overlay);
   document.addEventListener('keydown', window.closeNodeManagerOnEscape);
+  overlay.querySelector('.modal-close')?.focus();
   await window.refreshNodeManager(nodeId);
   if (typeof initIcons === 'function') initIcons();
 };
@@ -1515,6 +1534,8 @@ window.manageRenderNode = async function(nodeId) {
 window.closeNodeManager = function() {
   document.getElementById('node-manager-overlay')?.remove();
   document.removeEventListener('keydown', window.closeNodeManagerOnEscape);
+  if (nodeManagerOpener?.isConnected) nodeManagerOpener.focus?.();
+  nodeManagerOpener = null;
 };
 
 window.closeNodeManagerOnEscape = function(e) {

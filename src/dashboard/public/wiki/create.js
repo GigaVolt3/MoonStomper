@@ -384,10 +384,11 @@ window.wikiSubmitCreate = async function() {
     summary: document.getElementById('wiki-create-summary')?.value || '',
     content_blocks: importedBlocks || [{ id: 'blk_default_1', type: 'text', data: { content: 'Start writing your content here...' } }]
   };
-  delete window._wikiJsonImportBlocks;
 
   const res = await api('/api/wiki/pages', { method: 'POST', body: JSON.stringify(data) });
   if (res?.success) {
+    // Kept until now so that a failed save can be tried again.
+    delete window._wikiJsonImportBlocks;
     wikiCloseOverlay('wiki-create-overlay');
     toast('Draft saved successfully', 'success');
     if (isWikiRouteActive()) renderWiki();

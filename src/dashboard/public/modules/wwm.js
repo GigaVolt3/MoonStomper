@@ -3,6 +3,7 @@
 // builds are imported and calculated in the app.
 import { $, api, State } from '../core.js';
 import { escapeHtml } from '../js/render-safe.js';
+import { errorStateHtml } from '../js/list-state.js';
 
 const esc = escapeHtml;
 const PAGE = 'wwm';
@@ -196,14 +197,22 @@ function renderList() {
   root.innerHTML = `<div class="wwm-list">${_builds.map((b) => cardHtml(b, best)).join('')}</div>`;
 }
 
+function showLoadError(title, retry) {
+  const root = $('wwm-body');
+  if (!root) return;
+  root.innerHTML = `<div class="card">${errorStateHtml({ title, detail: 'The server did not answer. Your builds are not affected.', retryAction: 'wwm.retry' })}</div>`;
+  root.querySelector('[data-click="wwm.retry"]')?.addEventListener('click', retry);
+}
+
 async function loadList() {
   const root = $('wwm-body');
   if (root) root.innerHTML = '<div class="card wwm-empty">Loading builds…</div>';
   try {
     const data = await api(`/api/wwm/builds?sort=${encodeURIComponent(_sort)}`);
-    _builds = Array.isArray(data?.builds) ? data.builds : [];
-  } catch (err) {
-    if ($('wwm-body')) $('wwm-body').innerHTML = `<div class="card wwm-empty">Could not load builds: ${esc(err?.message || 'error')}</div>`;
+    if (!data) throw new Error('No answer from the server');
+    _builds = Array.isArray(data.builds) ? data.builds : [];
+  } catch {
+    if (State.currentPage === PAGE) showLoadError('Could not load your builds', loadList);
     return;
   }
   if (State.currentPage !== PAGE) return;
@@ -267,9 +276,10 @@ async function showDetail(id) {
   let b;
   try {
     const data = await api(`/api/wwm/builds/${encodeURIComponent(id)}`);
-    b = data?.build;
-  } catch (err) {
-    root.innerHTML = `<div class="card wwm-empty">Could not load the build: ${esc(err?.message || 'error')}</div>`;
+    if (!data?.build) throw new Error('No answer from the server');
+    b = data.build;
+  } catch {
+    if (State.currentPage === PAGE) showLoadError('Could not load this build', () => showDetail(id));
     return;
   }
   if (State.currentPage !== PAGE || !b) return;

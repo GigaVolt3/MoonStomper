@@ -23,7 +23,7 @@ function installStepsForDevice() {
   if (isIOS) step2 = 'Tap the Share button, then Add to Home Screen.';
   else if (isAndroid) step2 = 'Open the browser menu and choose Add to Home screen.';
   else if (isFirefox) step2 = 'Open the browser menu and choose Install.';
-  else if (isEdge) step2 = 'Open the browser menu and choose Apps &gt; Install this site as an app.';
+  else if (isEdge) step2 = 'Open the browser menu and choose Apps > Install this site as an app.';
   else if (isChrome) step2 = 'Open the browser menu and choose Install page as app.';
   else if (isSafari) step2 = 'Open the Share menu and choose Add to Dock or Add to Home Screen.';
   return { step1: 'Open this site in your browser', step2, step3: 'Confirm to install the app' };

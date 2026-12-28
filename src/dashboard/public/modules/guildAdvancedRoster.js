@@ -62,7 +62,7 @@ export async function renderAdvancedRoster(root, { showHeader = true } = {}) {
             <input id="ar-all" type="checkbox" ${includeAll ? 'checked' : ''} />
             <span>Show all names (admin)</span>
           </label>
-          ${period === 'weekly' ? `<select id="ar-week" class="input" style="max-width:210px;margin-left:auto;">
+          ${period === 'weekly' ? `<select id="ar-week" class="input" aria-label="Week" style="max-width:210px;margin-left:auto;">
             <option value="">Latest tracked week</option>
             ${weeks.map((w) => `<option value="${escHtml(w)}"${w === week ? ' selected' : ''}>${escHtml(w)}</option>`).join('')}
           </select>` : `<span class="text-secondary" style="margin-left:auto;font-size:var(--fs-85);">Base: ${escHtml(data.base_week || '—')} · ${escHtml(data.weeks?.length || 0)} week(s)</span>`}

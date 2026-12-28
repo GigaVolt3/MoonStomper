@@ -63,9 +63,6 @@ function itemId(item) {
   return String(raw);
 }
 
-function compareIds(a, b) {
-  return itemId(a).localeCompare(itemId(b));
-}
 
 export function compareNewestFirst(getTime, getId = itemId) {
   return (a, b) => {

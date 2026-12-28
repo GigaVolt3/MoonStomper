@@ -37,16 +37,6 @@ function policyChip(policy) {
   return '<span class="chip chip-warning">Request</span>';
 }
 
-function stepList(status) {
-  const requested = ['pending', 'approved'].includes(status) || status === 'member';
-  const approved = ['approved', 'member'].includes(status);
-  const member = status === 'member';
-  return `<ol class="me-steps" aria-label="Membership progress">
-    <li class="${requested ? 'done' : ''}"><span class="n">${requested ? '&#10003;' : '1'}</span>Requested</li>
-    <li class="${approved ? 'done' : ''}"><span class="n">${approved ? '&#10003;' : '2'}</span>Approved</li>
-    <li class="${member ? 'cur' : ''}" ${member ? 'aria-current="step"' : ''}><span class="n">3</span>Member</li>
-  </ol>`;
-}
 
 function ignBlockHtml(ign, inputId, editAttr) {
   const value = String(ign || '').trim();

@@ -1,4 +1,4 @@
-import { State, $, el, fmt, ago, fmtBytes, showModal, showOverlayConfirm, showDestructiveConfirm, closeModal, toast, api, setLoading, badge, initIcons } from '../core.js';
+import { State, $, fmt, ago, fmtBytes, showOverlayConfirm, showDestructiveConfirm, toast, api, setLoading, badge, initIcons } from '../core.js';
 import { escHtml } from '../app.js';
 import { moreMenu } from '../js/ui-kit.js';
 
@@ -120,10 +120,10 @@ export async function renderOwnerStorage() {
       </div>
       <div style="display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; justify-content: space-between;">
         <div style="display: flex; gap: 0.5rem; flex: 1; max-width: 400px;">
-          <input type="text" id="storage-search-input" class="form-input" placeholder="Search filenames..." value="${escHtml(currentSearch)}" />
+          <input type="text" id="storage-search-input" class="form-input" aria-label="Search file names" placeholder="Search filenames..." value="${escHtml(currentSearch)}" />
         </div>
-        <div style="display: flex; gap: 0.5rem; align-items: center;">
-          <select id="storage-sort-select" class="form-control" style="padding: 0.4rem 0.6rem;">
+        <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
+          <select id="storage-sort-select" class="form-control" aria-label="Sort files" style="padding: 0.4rem 0.6rem; width: auto; min-width: 9rem;">
             <option value="created_at_desc" ${currentSortBy === 'created_at' && currentSortOrder === 'desc' ? 'selected' : ''}>Newest First</option>
             <option value="created_at_asc" ${currentSortBy === 'created_at' && currentSortOrder === 'asc' ? 'selected' : ''}>Oldest First</option>
             <option value="file_size_desc" ${currentSortBy === 'file_size' && currentSortOrder === 'desc' ? 'selected' : ''}>Largest Size</option>
@@ -208,9 +208,10 @@ function bindEvents() {
   const sortSelect = $('storage-sort-select');
   if (sortSelect) {
     sortSelect.addEventListener('change', () => {
-      const [field, order] = sortSelect.value.split('_');
-      currentSortBy = field === 'file' ? 'file_size' : field === 'original' ? 'original_filename' : 'created_at';
-      currentSortOrder = order || 'desc';
+      // Values are "<column>_<direction>" and the column has underscores itself.
+      const split = sortSelect.value.lastIndexOf('_');
+      currentSortBy = sortSelect.value.slice(0, split);
+      currentSortOrder = sortSelect.value.slice(split + 1);
       currentPage = 0;
       loadFiles();
     });

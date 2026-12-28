@@ -32,9 +32,13 @@ function emptyState() {
   return out;
 }
 
+// The saved page belongs to one account; another account on this device starts fresh.
+const cacheOwner = () => String(State.user?.userId || '');
+
 function readCache() {
   try {
     const parsed = JSON.parse(localStorage.getItem(HOME_CACHE_KEY) || 'null');
+    if ((parsed?.userId || '') !== cacheOwner()) return null;
     return isFreshHomeCache(parsed) ? parsed : null;
   } catch {
     return null;
@@ -42,7 +46,7 @@ function readCache() {
 }
 
 function writeCache(state) {
-  const payload = { savedAt: Date.now() };
+  const payload = { savedAt: Date.now(), userId: cacheOwner() };
   if (state.events.status === 'ok' && state.events.data) payload.events = { next: state.events.data.next || null, carousel: state.events.data.carousel || [] };
   if (state.rewards.status === 'ok' && state.rewards.data) payload.rewards = state.rewards.data;
   if (state.tournament.status === 'ok' && state.tournament.data) payload.tournament = { live: state.tournament.data.live || null };

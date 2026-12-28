@@ -1,7 +1,7 @@
-import { registry } from '../blocks/registry.js';
-import { getActiveWikiBlocks, setActiveWikiBlocks, getWikiEditMode } from '../state.js';
+import '../blocks/registry.js';
+import { getActiveWikiBlocks, setActiveWikiBlocks } from '../state.js';
 import { pushHistory } from './core.js';
-import { $ } from '../context.js';
+import '../context.js';
 import { wikiRenderEditBlocks } from '../editor.js';
 
 var INLINE_TYPES = ['text', 'heading', 'quote', 'code_block', 'markdown'];

@@ -3,6 +3,7 @@ const CACHE_PREFIX = 'moonstomper-';
 const CACHE_NAME = CACHE_PREFIX + BUILD_VERSION;
 const RE_NO_CACHE = /^\/(?:api|auth)\//;
 const WIKI_GET_CACHE = /^\/api\/wiki\/pages(?:\/[^/]+)?\/?$/;
+const SESSION_CHANGE = /^\/auth\/(?:logout|callback)\/?$/;
 const SHELL_URLS = ['/', '/index.html'];
 
 self.addEventListener('install', (event) => {
@@ -112,6 +113,15 @@ async function findCachedWiki(req, cache) {
   return null;
 }
 
+async function forgetSavedWiki() {
+  try {
+    const cache = await caches.open(CACHE_NAME);
+    for (const key of await cache.keys()) {
+      if (WIKI_GET_CACHE.test(new URL(key.url).pathname)) await cache.delete(key);
+    }
+  } catch {}
+}
+
 async function wikiNetworkFirst(req) {
   const cache = await caches.open(CACHE_NAME);
   try {
@@ -134,6 +144,11 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // The next person on this device must not read guides saved for this one (drafts included).
+  if (SESSION_CHANGE.test(url.pathname)) {
+    event.waitUntil(forgetSavedWiki());
+    return;
+  }
   if (WIKI_GET_CACHE.test(url.pathname)) {
     event.respondWith(wikiNetworkFirst(req));
     return;

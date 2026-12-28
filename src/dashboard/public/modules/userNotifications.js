@@ -502,9 +502,6 @@ function toggleButton(path, label, desc, checked, { icon = 'bell', danger = fals
   </button>`;
 }
 
-function miniToggle(path, label, checked) {
-  return `<button type="button" class="btn ${checked ? 'btn-secondary' : 'btn-ghost'} btn-sm" data-ns-toggle="${escHtml(path)}" data-mini="1" aria-pressed="${checked}">${escHtml(label)} ${checked ? 'On' : 'Off'}</button>`;
-}
 
 function nearestOptionValue(options, value) {
   if (options.some(([val]) => String(val) === String(value))) return String(value);

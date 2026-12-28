@@ -331,49 +331,6 @@
     }
   }
 
-  async function submitSignup() {
-    var discordId = (document.getElementById('su-discord') || {}).value || '';
-    var username = (document.getElementById('su-username') || {}).value || '';
-    var displayName = (document.getElementById('su-display') || {}).value || '';
-    var password = (document.getElementById('su-password') || {}).value || '';
-    var password2 = (document.getElementById('su-password2') || {}).value || '';
-    if (!discordId.trim()) return setAlert('Enter your Discord User ID or username.');
-    if (!username.trim()) return setAlert('Choose an app username.');
-    if (password.length < 8) return setAlert('Password must be at least 8 characters.');
-    if (password !== password2) return setAlert('Passwords do not match.');
-    var payload = { discordId: discordId.trim(), username: username.trim(), displayName: displayName.trim(), password: password };
-    var button = document.getElementById('su-submit');
-    setBusy(button, true, 'Sending code...');
-    clearAlert();
-    try {
-      var data = await request('/api/account/signup/request', {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      });
-      openOtp({
-        kind: 'signup',
-        pending: { form: payload, discordUserId: data.discordUser && data.discordUser.discordUserId, discordUser: data.discordUser },
-        title: 'Check your Discord DMs',
-        subtitle: 'Enter the 6-digit code we sent to your Discord account.',
-        resendAfter: data.resendAfterSeconds || 60
-      });
-    } catch (error) {
-      if (error.data && (error.data.inviteUrl || error.data.code === 'DM_CLOSED')) {
-        state.pending = { form: payload };
-        openOtp({
-          kind: 'signup',
-          title: 'Discord DM not delivered',
-          subtitle: 'Join the server or enable DMs, then resend your code.',
-          error: error,
-          resendAfter: 0
-        });
-      } else {
-        setAlert(error.message);
-      }
-    } finally {
-      setBusy(button, false);
-    }
-  }
 
   async function submitLogin() {
     var identifier = (document.getElementById('si-identifier') || {}).value || '';

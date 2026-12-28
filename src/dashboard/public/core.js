@@ -987,8 +987,10 @@ function ErrorState(title, detail) {
 // (250 ms) from the existing search APIs, capped at 5 each. A player hit
 // opens Player Search pre-filtered to that player, where the card opens the
 // player card (modules/playerSearch.js).
+var _paletteOpener = null;
 function showCommandPalette() {
   if (document.getElementById('cmd-palette-overlay')) return;
+  _paletteOpener = document.activeElement;
   var model = getNavModel(State.user ? State.user.role : null);
   var allItems = [];
   model.forEach(function(dest) {
@@ -1220,6 +1222,8 @@ function showCommandPalette() {
 function closeCommandPalette() {
   var el = document.getElementById('cmd-palette-overlay');
   if (!el) return;
+  if (_paletteOpener && _paletteOpener.isConnected && _paletteOpener !== document.body) _paletteOpener.focus();
+  _paletteOpener = null;
   if (_reducedMotion()) { el.remove(); return; }
   el.classList.add('closing');
   setTimeout(function() { if (el.isConnected) el.remove(); }, 160);
@@ -1304,7 +1308,8 @@ if (typeof document !== 'undefined') {
 }
 
 
-async function checkGlobalWebCacheVersion() {
+// New versions are announced by the poller in app.js, with a button to reload.
+async function syncAdsState() {
   try {
     const res = await fetch(`/api/system/version?_t=${Date.now()}`, {
       cache: 'no-store',
@@ -1319,29 +1324,11 @@ async function checkGlobalWebCacheVersion() {
       State.adsEnabled = data.adsEnabled;
       syncRouteAdsState({ baseRoute: State.currentPage, adsEnabled: data.adsEnabled });
     }
-    if (data && data.version && (typeof data.version === 'number' || typeof data.version === 'string')) {
-      const serverVer = String(data.version);
-      if (!serverVer || serverVer === 'undefined' || serverVer === 'null') return;
-
-      const localVer = localStorage.getItem('app_cache_version');
-      if (!localVer) {
-        localStorage.setItem('app_cache_version', serverVer);
-        return;
-      }
-
-      if (localVer !== 'undefined' && localVer !== 'null' && localVer !== serverVer) {
-        localStorage.setItem('app_cache_version', serverVer);
-        console.log(`🚀 New website version detected (${serverVer})! Reloading fresh site code...`);
-        location.reload(true);
-        return;
-      }
-      localStorage.setItem('app_cache_version', serverVer);
-    }
   } catch {}
 }
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  checkGlobalWebCacheVersion();
-  setInterval(checkGlobalWebCacheVersion, 45000);
+  syncAdsState();
+  setInterval(syncAdsState, 45000);
 }
 
 

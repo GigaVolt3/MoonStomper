@@ -132,7 +132,7 @@ function render(data) {
       · ${esc(data.counts?.screenshots ?? 0)} screenshot(s) read
       <label class="go-search">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg>
-        <input id="go-search" type="search" placeholder="Search member by name" autocomplete="off" />
+        <input id="go-search" type="search" aria-label="Search member by name" placeholder="Search member by name" autocomplete="off" />
       </label>
     </div>
     <div class="go-layout">

@@ -382,17 +382,6 @@ function isValidHttpUrl(value) {
   if (!str) return false;
   try { const u = new URL(str); return u.protocol === 'http:' || u.protocol === 'https:'; } catch { return false; }
 }
-function parseJsonObject(value) {
-  if (isPlainObject(value)) return { ok: true, value: clone(value) };
-  if (typeof value !== 'string') return { ok: false, value: null };
-  const str = value.trim();
-  if (!str) return { ok: true, value: null };
-  try {
-    const parsed = JSON.parse(str);
-    if (!isPlainObject(parsed)) return { ok: false, value: null };
-    return { ok: true, value: parsed };
-  } catch { return { ok: false, value: null }; }
-}
 function normalizeValidationRules(value) {
   if (value === null || value === undefined || value === '') return {};
   if (isPlainObject(value)) return clone(value);

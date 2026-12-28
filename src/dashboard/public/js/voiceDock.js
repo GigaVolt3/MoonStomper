@@ -104,6 +104,7 @@ const state = {
   stream: null,
   outStream: null,
   audioCtx: null,
+  remoteCtx: null,
   inputNode: null,
   inputGain: null,
   inputAnalyser: null,
@@ -588,7 +589,9 @@ function attachRemoteAnalyser(entry, stream) {
   const Ctx = window.AudioContext || window.webkitAudioContext;
   if (!Ctx) return;
   try {
-    const ctx = state.audioCtx || new Ctx();
+    // One for all listeners: browsers allow only a few audio contexts per page.
+    if (!state.audioCtx && !state.remoteCtx) state.remoteCtx = new Ctx();
+    const ctx = state.audioCtx || state.remoteCtx;
     const source = ctx.createMediaStreamSource(stream);
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 512;
@@ -956,6 +959,7 @@ async function leave() {
     state.stream = null;
   }
   closeInputGraph();
+  if (state.remoteCtx) { try { state.remoteCtx.close(); } catch {} state.remoteCtx = null; }
   state.sheetOpen = false;
   pushLog('left voice');
   emitChange();

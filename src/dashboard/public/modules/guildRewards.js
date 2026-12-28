@@ -470,9 +470,6 @@ export async function renderGuildRewards() {
   // Players only ever see their own result: verification + their own points.
   // Everything else read from the screenshot stays on the server.
   // R3: problems with fixes come from rewardsFlow.js (shared reason map).
-  function problemLines(report, rows) {
-    return rewardProblems(report, rows, nameplate.ign).map((p) => `${p.title} ${p.fix}`);
-  }
 
   function renderReportInto(report, rows) {
     const box = $('gr-report');
@@ -1617,9 +1614,6 @@ export async function renderGuildRewards() {
     };
     $('gr-manage-btn')?.addEventListener('click', () => window.navigate?.('manage-rewards'));
     if (manageMode) openLeaderTools('rewards');
-    // Same rule as the server (submissionWeekAt), see rewardsFlow.js.
-    const submissionWeekKey = () => submissionWeekKeyAt(new Date());
-    const targetWeekKey = () => submissionWeekKeyAt(new Date(), -1);
 
     async function createReward({ name, points, qty, deadlineMs, startsAtMs, repeatOpts }) {
     const item = {
@@ -1665,9 +1659,12 @@ export async function renderGuildRewards() {
       // Lock this week's submitted screenshots first, then reward the week
       // they describe (weekly screenshots count for this week, "last week"
       // screenshots for the previous one). Falls back to last week.
-      let target = targetWeekKey();
+      // The server knows this guild's own deadline; the rule in rewardsFlow.js
+      // is the default one, for when it does not answer.
+      const week = await api(`${base()}/activity/deadline`, { cache: false, silent: true }).catch(() => null);
+      let target = week?.rewardWeek || submissionWeekKeyAt(new Date(), -1);
       try {
-        const built = await api(`${base()}/activity/weekly/build-lock`, { method: 'POST', body: JSON.stringify({ weekKey: submissionWeekKey() }) });
+        const built = await api(`${base()}/activity/weekly/build-lock`, { method: 'POST', body: JSON.stringify({ weekKey: week?.submissionWeek || submissionWeekKeyAt(new Date()) }) });
         const weeks = (built?.targets || []).map((t) => t.week_key).filter(Boolean).sort();
         if (weeks.length) target = weeks[weeks.length - 1];
       } catch {}

@@ -1,5 +1,5 @@
-import { State, $, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, initIcons, openOverlay, showDestructiveConfirm } from '../core.js';
-import { escHtml, navigate } from '../app.js';
+import { State, $, toast, api, setLoading, resolveUserNames, UserNamesCache, initIcons, openOverlay, showDestructiveConfirm } from '../core.js';
+import { escHtml } from '../app.js';
 import { delegate } from '../js/delegated.js';
 import { validateIgn, prefillIgn, IGN_MAX_LENGTH } from '../js/ign.js';
 import { confirmAction, pageHeader } from '../js/ui-kit.js';
@@ -444,7 +444,7 @@ async function renderUserProfile() {
 
       <div class="me-grid">
         <section class="me-card" id="profile-basics-card">
-          <div class="me-sec-head"><h2>Basics</h2><span class="chip ${prof.game_uid && /^\\d{10}$/.test(prof.game_uid) ? 'chip-success' : 'chip-warning'}">${prof.game_uid && /^\\d{10}$/.test(prof.game_uid) ? 'UID looks good' : 'UID needs fixing'}</span></div>
+          <div class="me-sec-head"><h2>Basics</h2><span class="chip ${prof.game_uid && /^\d{10}$/.test(prof.game_uid) ? 'chip-success' : 'chip-warning'}">${prof.game_uid && /^\d{10}$/.test(prof.game_uid) ? 'UID looks good' : 'UID needs fixing'}</span></div>
           <div class="me-list">
             <div class="me-row"><span class="me-row-main"><span class="me-row-title">In-game name</span><span class="me-row-desc">${escHtml(prof.game_username || 'Not set')}</span></span></div>
             <div class="me-row"><span class="me-row-main"><span class="me-row-title">UID</span><span class="me-row-desc me-code">${prof.game_uid ? escHtml(prof.game_uid) : 'Not set'}</span></span></div>

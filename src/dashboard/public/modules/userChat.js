@@ -1,4 +1,4 @@
-import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, initIcons, showDestructiveConfirm } from '../core.js';
+import { State, $, toast, api, setLoading, resolveUserNames, UserNamesCache, initIcons, showDestructiveConfirm } from '../core.js';
 import { navigate, escHtml, getNavigationSignal } from '../app.js';
 import { delegate } from '../js/delegated.js';
 
@@ -434,6 +434,8 @@ var RCMD_MARKER = '**Recommended wiki guide sections:**';
 
 
 var RCMD_ALLOWED_TAGS = { DIV: 1, SPAN: 1, P: 1, STRONG: 1, EM: 1, BR: 1, SMALL: 1, CODE: 1, A: 1, BUTTON: 1 };
+// Where a recommendation card leads. Read back as plain text only.
+var RCMD_ALLOWED_DATA = ['data-slug', 'data-section', 'data-block', 'data-title', 'data-page-slug', 'data-section-id', 'data-block-id'];
 var RCMD_ALLOWED_CLASS = /^[\w\s-]*$/;
 
 function sanitizeRcmdCards(html) {
@@ -464,6 +466,10 @@ function sanitizeRcmdCards(html) {
       var el = document.createElement(tag.toLowerCase());
       var cls = node.getAttribute ? node.getAttribute('class') : null;
       if (tag !== 'A' && cls && RCMD_ALLOWED_CLASS.test(cls)) el.setAttribute('class', cls);
+      for (var d = 0; d < RCMD_ALLOWED_DATA.length; d++) {
+        var value = node.getAttribute(RCMD_ALLOWED_DATA[d]);
+        if (value) el.setAttribute(RCMD_ALLOWED_DATA[d], value.slice(0, 200));
+      }
       if (tag === 'A') {
         var href = node.getAttribute('href') || '';
 

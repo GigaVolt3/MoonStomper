@@ -1,8 +1,8 @@
-import { initContext } from './context.js';
+import './context.js';
 import { $ } from './context.js';
 import { api, toast } from './context.js';
 import { getState } from './context.js';
-import { ensureWikiV2Css, wikiEscape, wikiInlineText, wikiDate, wikiRelativeTime, wikiJsArg, wikiAvatarColor, wikiAvatarInitials, isWikiRouteActive, wikiInitIcons, wikiAttachOverlay, wikiCloseOverlay } from './helpers.js';
+import { ensureWikiV2Css, wikiEscape, isWikiRouteActive, wikiInitIcons, wikiAttachOverlay, wikiCloseOverlay } from './helpers.js';
 import { wikiNavItemHtml } from '../js/render-safe.js';
 import { wikiCategoryIcon } from './hub.js';
 import './theme.js';
@@ -46,9 +46,9 @@ import './blocks/spoiler.js';
 import './blocks/timeline.js';
 import './blocks/hero.js';
 
-import { wikiRenderBlocks } from './render.js';
-import { registry } from './blocks/registry.js';
-import { wikiGetTemplate } from './templates.js';
+import './render.js';
+import './blocks/registry.js';
+import './templates.js';
 import { wikiRenderHub } from './hub.js';
 
 import './media-library.js';
@@ -64,9 +64,8 @@ import './theme.js';
 import './bookmarks.js';
 import './related.js';
 import './content-sync.js';
-import './migrate-content.js';
 import './version-timeline.js';
-import { wikiLoadPageContent, wikiLoadNavPage, wikiNavigateAndHighlight } from './page-loader.js';
+import { wikiLoadNavPage, wikiNavigateAndHighlight } from './page-loader.js';
 
 delegate('click', {
   'wiki.index.create-page': function () { window.wikiShowCreateForm(); },

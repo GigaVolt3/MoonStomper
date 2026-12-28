@@ -1,4 +1,4 @@
-import { getActiveWikiBlocks, setActiveWikiBlocks } from '../state.js';
+import { setActiveWikiBlocks } from '../state.js';
 
 var history = [];
 var historyIndex = -1;

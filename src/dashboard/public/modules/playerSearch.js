@@ -1,4 +1,4 @@
-import { $, el, fmt, badge, api, openOverlay, toast, State } from '../core.js';
+import { $, badge, api, openOverlay, toast, State } from '../core.js';
 import { delegate } from '../js/delegated.js';
 import { escapeHtml } from '../js/render-safe.js';
 
@@ -234,7 +234,7 @@ async function renderPlayerSearch() {
     <div class="card mb-2">
       <div class="ps-searchbar">
         <div class="ps-search-field" style="position:relative;flex:1;display:flex;align-items:center;min-width:0">
-          <input type="text" id="ps-input" class="input" style="padding-right:2.6rem" placeholder="Type an IGN or Discord username… (leave empty to browse everyone)" autocomplete="off" spellcheck="false" />
+          <input type="text" id="ps-input" class="input" aria-label="Search players by in-game name or Discord username" style="padding-right:2.6rem" placeholder="Type an IGN or Discord username… (leave empty to browse everyone)" autocomplete="off" spellcheck="false" />
           <button type="button" id="ps-clear" class="btn btn-ghost btn-sm" aria-label="Clear search" title="Clear search" hidden style="position:absolute;right:4px;min-height:32px;padding:0 .5rem">&times;</button>
         </div>
       </div>

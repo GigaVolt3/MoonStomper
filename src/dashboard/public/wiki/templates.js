@@ -1,5 +1,5 @@
-import { registry } from './blocks/registry.js';
-import { wikiRenderNestedBlocks, createRenderContext } from './render.js';
+import './blocks/registry.js';
+import './render.js';
 
 var templates = {};
 

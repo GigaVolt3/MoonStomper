@@ -1,14 +1,15 @@
 'use strict';
 
 import { initContext } from './wiki/context.js';
-import { State, UserNamesCache, resolveUserNames, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, showPromptDialog, closeModal, toast, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, registerShortcut, showCommandPalette, showShortcutsHelp, animateStats, setTextAnimated, ErrorState, escHtml, getNavModel, getDestinationForRoute, getRouteMeta, getRouteAccess, getSectionTabs, breadcrumbHtml } from './core.js';
+import { State, $, el, fmtUptime, fmtBytes, showConfirmDialog, showPromptDialog, toast, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, registerShortcut, showCommandPalette, showShortcutsHelp, animateStats, setTextAnimated, ErrorState, escHtml, getNavModel, getDestinationForRoute, getRouteMeta, getRouteAccess, getSectionTabs, breadcrumbHtml } from './core.js';
 import { confirmAction } from './js/ui-kit.js';
 import { delegate } from './js/delegated.js';
 import { isNavigationStale } from './js/nav-state.js';
+import { forgetPreviousAccount } from './js/account-change.js';
 import { loadWikiVendor } from './js/wiki-vendor.js';
 import { syncRouteAdsState } from './js/ads-guard.js';
 import { resolveRouteAlias, destinationForRoute as redirectDestinationForRoute, entryForRoute } from './js/route-redirects.js';
-import { syncManageChrome, sectionForRoute, MANAGE_SECTIONS } from './modules/manageShell.js';
+import { syncManageChrome, MANAGE_SECTIONS } from './modules/manageShell.js';
 import { syncAdminChrome, ADMIN_LEGACY_ROUTES, ADMIN_ROUTES, adminPageLabel } from './modules/adminShell.js';
 import { initLiveNotifications, stopLiveNotifications } from './js/liveNotifications.js';
 
@@ -17,7 +18,14 @@ if (typeof window !== 'undefined') window.escapeHtml = escHtml;
 
 
 delegate('click', {
-  'app.navigate': (element) => navigate(element.dataset.page),
+  'app.navigate': (element, event) => {
+    // Links keep their address so they open in a new tab with Ctrl or the middle button.
+    if (element.tagName === 'A') {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button > 0) return;
+      event.preventDefault();
+    }
+    navigate(element.dataset.page);
+  },
 });
 
 
@@ -280,6 +288,8 @@ async function init() {
   $('app').classList.remove('hidden');
 
   const data = await api('/auth/user');
+  // Without an answer nothing is known about the account, so nothing is removed.
+  if (data) await forgetPreviousAccount(data.loggedIn ? data.user?.userId : '');
   const rawUrlPageId = getPageIdFromUrl();
   const urlPageId = rawUrlPageId ? resolveRouteAlias(rawUrlPageId) : rawUrlPageId;
   const urlBase = urlPageId ? urlPageId.split('?')[0].toLowerCase() : '';
@@ -305,7 +315,7 @@ async function init() {
 
 
   buildNav();
-  preloadAllDashboardModules();
+  preloadCommonPages();
   initLiveNotifications(State.user, { navigate });
   refreshInviteBadge();
 
@@ -470,12 +480,6 @@ function getShellEntries() {
     .map((dest) => ({ ...dest, entry: dest.entry, destination: dest.id }));
 }
 
-function applyTheme(next) {
-  document.documentElement.setAttribute('data-theme', next);
-  localStorage.setItem('theme', next);
-  // M5: a manual toggle overrides the Settings "System" preference.
-  localStorage.setItem('moonstomper_theme_pref', next);
-}
 
 function renderSectionTabs(pageId) {
   const host = $('section-tabs');
@@ -955,15 +959,28 @@ async function renderNow(fn, pageId, navId, navSignal) {
   if (document.startViewTransition && !_prefersReducedMotion() && !_vtActive) {
     _vtActive = true;
     document.body.classList.add('vt-running');
-    let started = false;
+    let job = null;
     try {
-      const vt = document.startViewTransition(() => { started = true; return run(); });
+      // The browser shows a frozen picture of the old page until this callback
+      // ends, so a slow answer must not hold it: the loading page shows instead.
+      const vt = document.startViewTransition(() => {
+        job = run();
+        return Promise.race([job, new Promise((resolve) => setTimeout(resolve, 200))]);
+      });
+      // The next click does not wait for this animation.
+      navSignal?.addEventListener('abort', () => vt.skipTransition(), { once: true });
+      vt.ready.catch(() => {});
+      vt.updateCallbackDone.catch(() => {});
       await vt.finished;
     } catch (e) {
-      if (!started) await run();
+      // A skipped animation (hidden tab, for example) still has to draw the page.
     } finally {
-      document.body.classList.remove('vt-running');
-      _vtActive = false;
+      try {
+        await (job || run());
+      } finally {
+        document.body.classList.remove('vt-running');
+        _vtActive = false;
+      }
     }
     return !renderFailed;
   }
@@ -1003,28 +1020,20 @@ function announceRoute(label) {
   }
 }
 
-function preloadAllDashboardModules() {
+// Loads the pages most people open next while the browser is idle. Everything
+// else (wiki, event editor, owner pages) loads when it is opened.
+function preloadCommonPages() {
   const preload = () => {
-    import('./modules/home.js').catch(() => {});
-    import('./modules/userEvents.js').catch(() => {});
-    import('./modules/codes.js').catch(() => {});
-    import('./modules/userProfile.js').catch(() => {});
-    import('./modules/userChat.js').catch(() => {});
-    import('./modules/chat.js').catch(() => {});
-    import('./modules/me.js').catch(() => {});
-    import('./modules/userMemory.js').catch(() => {});
-    import('./modules/userActivity.js').catch(() => {});
-    import('./modules/userKeys.js').catch(() => {});
-    import('./modules/guildManagement.js').catch(() => {});
-    import('./modules/guildEvents.js').catch(() => {});
-    import('./modules/ownerManagement.js').catch(() => {});
-    import('./wiki/index.js').catch(() => {});
+    for (const load of [
+      () => import('./modules/home.js'),
+      () => import('./modules/userEvents.js'),
+      () => import('./modules/codes.js'),
+      () => import('./modules/me.js'),
+    ]) load().catch(() => {});
   };
-  if ('requestIdleCallback' in window) {
-    requestIdleCallback(preload);
-  } else {
-    setTimeout(preload, 100);
-  }
+  if (navigator.connection?.saveData) return;
+  if ('requestIdleCallback' in window) requestIdleCallback(preload);
+  else setTimeout(preload, 100);
 }
 
 
@@ -1198,7 +1207,7 @@ registerShortcut('?', 'Keyboard shortcuts', function() { showShortcutsHelp(); })
         knownVersion = version;
       } else if (version !== knownVersion) {
         console.log('[MoonStomper] New version detected. Please refresh.');
-        toast('MoonStomper was updated. Save your work, then refresh this page to get the latest version.', 'info');
+        toast('MoonStomper was updated. Save your work, then reload.', 'info', { label: 'Reload', fn: () => window.location.reload() }, 60000);
         knownVersion = version;
       }
     } catch {}

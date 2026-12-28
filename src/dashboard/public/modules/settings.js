@@ -1,3 +1,4 @@
+import { forgetSavedWikiPages } from '../js/account-change.js';
 import { State, $, escHtml, api, initIcons, toast, setLoading } from '../core.js';
 import { navigate } from '../app.js';
 import { offlineBannerHtml, isOffline } from '../js/list-state.js';
@@ -209,8 +210,8 @@ function clearLocalCache(scope) {
     } catch { return 0; }
   };
   if (scope === 'messages') return removeKeys(['msg_cache_']);
-  if (scope === 'wiki') return removeKeys(['wiki_json_draft_', 'wiki_cache_']);
-  return removeKeys(['msg_cache_', 'wiki_json_draft_', 'wiki_cache_']);
+  if (scope === 'wiki') return removeKeys(['wiki_json_draft_', 'wiki_cache_', 'wiki_offline_pages_']);
+  return removeKeys(['msg_cache_', 'wiki_json_draft_', 'wiki_cache_', 'wiki_offline_pages_']);
 }
 
 async function clearServiceWorkerCaches() {
@@ -420,10 +421,11 @@ export async function renderSettings() {
       if (!ok) return;
       const removed = clearLocalCache(scope);
       if (scope === 'all') await clearServiceWorkerCaches();
+      else if (scope === 'wiki') await forgetSavedWikiPages();
       else if ('caches' in window) {
         const keys = await caches.keys();
         for (const key of keys) {
-          if ((scope === 'messages' && key.includes('media')) || (scope === 'wiki' && key.includes('wiki'))) await caches.delete(key);
+          if (key.includes('media')) await caches.delete(key);
         }
       }
       toast(`${label.charAt(0).toUpperCase() + label.slice(1)} cleared (${removed} item${removed === 1 ? '' : 's'}).`, 'success');

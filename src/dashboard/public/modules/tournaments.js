@@ -72,6 +72,8 @@ async function fetchAndDisplayTournaments(token) {
   try {
     const res = await api('/api/tournaments');
     if (token !== renderToken) return;
+    // api() answers null when the request failed; that is not an empty list.
+    if (!res) throw new Error('No answer from the server');
     cachedTournaments = Array.isArray(res) ? res : (Array.isArray(res?.items) ? res.items : []);
     renderTournamentCards();
   } catch (err) {

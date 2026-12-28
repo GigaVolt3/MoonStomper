@@ -1,15 +1,15 @@
 import { registry } from './blocks/registry.js';
 import { getActiveWikiPage, getActiveWikiBlocks, setActiveWikiBlocks, getWikiEditMode, setWikiEditMode, getWikiUserRole } from './state.js';
 import { wikiEscape, isWikiRouteActive, wikiAttachOverlay, wikiCloseOverlay, wikiInitIcons } from './helpers.js';
-import { $, toast, showConfirmDialog } from './context.js';
-import { createRenderContext, wikiRenderBlockWithContext, wikiRenderBlocks, wikiInitLazyBlocks } from './render.js';
-import { pushHistory, undo, redo, clearHistory } from './editor/core.js';
+import { $, toast } from './context.js';
+import { wikiRenderBlocks, wikiInitLazyBlocks } from './render.js';
+import { pushHistory, clearHistory } from './editor/core.js';
 import { showSlashMenu, hideSlashMenu } from './editor/slash-commands.js';
 import { scheduleAutoSave, loadDraft, clearDraft, hasDraft, showDraftSavedIndicator } from './editor/auto-save.js';
 import { isWikiOffline } from './offline-cache.js';
 import { initKeyboardShortcuts } from './editor/keyboard.js';
 import { wikiInitDragDropUpload, wikiPasteImageHandler } from './media-library.js';
-import { initInlineEditor, isInlineType, getActiveInlineIndex, wikiEditBlockInline, wikiSaveBlockInline, wikiCancelBlockInline } from './editor/inline-editor.js';
+import { initInlineEditor, isInlineType, getActiveInlineIndex, wikiEditBlockInline } from './editor/inline-editor.js';
 import { showFormattingToolbar, hideFormattingToolbar } from './editor/formatting-toolbar.js';
 import { esc, validateJsonContent as sharedValidate, generateDiff, getMediaField } from './json-editor-shared.js';
 import { delegate } from '../js/delegated.js';
@@ -525,53 +525,9 @@ function removeDropIndicators() {
   document.querySelectorAll('.wiki-drop-indicator').forEach(function(el) { el.remove(); });
 }
 
-function showDropIndicator(targetBlock, position) {
-  removeDropIndicators();
-  var indicator = document.createElement('div');
-  indicator.className = 'wiki-drop-indicator';
-  var wrap = targetBlock.closest('.wiki-block-insert-wrap');
-  var insertTarget = wrap || targetBlock;
-  if (position === 'top') {
-    indicator.style.top = '0';
-    indicator.style.left = '0';
-    indicator.style.right = '0';
-    insertTarget.style.marginTop = '4px';
-    insertTarget.style.marginBottom = '';
-    insertTarget.parentNode.insertBefore(indicator, insertTarget);
-  } else {
-    indicator.style.bottom = '0';
-    indicator.style.left = '0';
-    indicator.style.right = '0';
-    insertTarget.style.marginBottom = '4px';
-    insertTarget.style.marginTop = '';
-    insertTarget.parentNode.insertBefore(indicator, insertTarget.nextSibling);
-  }
-  activeDropIndicator = indicator;
-}
 
-function clearBlockMargins() {
-  document.querySelectorAll('.wiki-block').forEach(function(b) {
-    b.style.marginTop = '';
-    b.style.marginBottom = '';
-  });
-  document.querySelectorAll('.wiki-block-insert-wrap').forEach(function(b) {
-    b.style.marginTop = '';
-    b.style.marginBottom = '';
-  });
-}
 
-function getBlockIndicesFromEvent(e) {
-  var block = findBlockFromEvent(e);
-  if (!block) return null;
-  return parseInt(block.dataset.blockIndex);
-}
 
-function isInRange(idx, set) {
-  if (set.size === 0) return false;
-  var min = Math.min.apply(null, Array.from(set));
-  var max = Math.max.apply(null, Array.from(set));
-  return idx >= min && idx <= max;
-}
 
 function updateSelectionVisuals() {
   var container = $('wiki-content');
@@ -669,25 +625,6 @@ function _doRenderEditBlocks() {
   scheduleAutoSave();
 }
 
-function findBlockFromEvent(e) {
-  var canvasBlock = e.target.closest('.wiki-canvas-block');
-  if (canvasBlock) return canvasBlock;
-  var flowWrap = e.target.closest('.wiki-flow-block-wrap');
-  if (flowWrap) return flowWrap;
-  var blockEl = e.target.closest('.wiki-block');
-  if (blockEl) return blockEl;
-  return null;
-}
-
-function findBlockIndexFromEvent(e) {
-  var canvasBlock = e.target.closest('.wiki-canvas-block');
-  if (canvasBlock) return parseInt(canvasBlock.dataset.blockIndex);
-  var flowWrap = e.target.closest('.wiki-flow-block-wrap');
-  if (flowWrap) return parseInt(flowWrap.dataset.blockIndex);
-  var blockEl = e.target.closest('.wiki-block');
-  if (blockEl) return parseInt(blockEl.dataset.blockIndex);
-  return -1;
-}
 
 var autoScrollInterval = null;
 function getAutoScrollContainer() {
@@ -720,155 +657,11 @@ function stopAutoScroll() {
   if (autoScrollInterval) { clearInterval(autoScrollInterval); autoScrollInterval = null; }
 }
 
-function autoAssignLayout(blocks) {
-  var editContainer = document.getElementById('wiki-edit-container');
-  var canvasWidth = editContainer ? editContainer.offsetWidth - 40 : 760;
-  if (canvasWidth < 200) canvasWidth = 760;
-  var y = 20;
-  for (var i = 0; i < blocks.length; i++) {
-    var block = blocks[i];
-    if (!block.data) block.data = {};
-    if (!block.data.layout) {
-      block.data.layout = { x: 20, y: y, w: canvasWidth, h: null, z: 0 };
-      y += 180;
-    } else {
-      if (block.data.layout.x == null) block.data.layout.x = 20;
-      if (block.data.layout.y == null) block.data.layout.y = y;
-      if (block.data.layout.w == null) block.data.layout.w = canvasWidth;
-      y = block.data.layout.y + (block.data.layout.h || 150) + 20;
-    }
-  }
-}
 
 function snapToGrid(val) {
   return Math.round(val / 20) * 20;
 }
 
-function attachDragHandlers(container) {
-  var canvas = container.querySelector('.wiki-canvas');
-  if (!canvas) return;
-
-  container.querySelectorAll('.wiki-block-drag').forEach(function(handle) {
-    handle.addEventListener('pointerdown', function(e) {
-      e.preventDefault();
-      e.stopPropagation();
-
-      var blockIndex = parseInt(handle.dataset.blockIndex);
-      var blocks = getActiveWikiBlocks();
-      var block = blocks[blockIndex];
-      if (!block) return;
-
-      var canvasBlock = handle.closest('.wiki-canvas-block');
-      if (!canvasBlock) return;
-
-      var canvasRect = canvas.getBoundingClientRect();
-      var startX = e.clientX;
-      var startY = e.clientY;
-      var layout = block.data.layout || {};
-      var startLeft = layout.x || 0;
-      var startTop = layout.y || 0;
-      var useSnap = !e.shiftKey;
-      var isMultiDrag = selectedBlockIndices.has(blockIndex) && selectedBlockIndices.size > 1;
-      var dragOffsets = [];
-
-      if (isMultiDrag) {
-        selectedBlockIndices.forEach(function(idx) {
-          if (idx === blockIndex) return;
-          var otherBlock = blocks[idx];
-          if (otherBlock && otherBlock.data && otherBlock.data.layout) {
-            dragOffsets.push({
-              index: idx,
-              dx: otherBlock.data.layout.x - startLeft,
-              dy: otherBlock.data.layout.y - startTop
-            });
-          }
-        });
-      }
-
-      var ghost = document.createElement('div');
-      ghost.className = 'wiki-canvas-drop-ghost';
-      ghost.textContent = (block.type || 'block').replace(/_/g, ' ');
-      document.body.appendChild(ghost);
-
-      canvasBlock.classList.add('wiki-canvas-dragging');
-      document.body.style.cursor = 'grabbing';
-      document.body.style.userSelect = 'none';
-
-      function onMove(ev) {
-        var dx = ev.clientX - startX;
-        var dy = ev.clientY - startY;
-        var newX = startLeft + dx;
-        var newY = startTop + dy;
-
-        startAutoScroll(ev);
-
-        if (useSnap) {
-          newX = snapToGrid(newX);
-          newY = snapToGrid(newY);
-        }
-        newX = Math.max(0, newX);
-        newY = Math.max(0, newY);
-
-        canvasBlock.style.left = newX + 'px';
-        canvasBlock.style.top = newY + 'px';
-
-        ghost.style.left = (ev.clientX + 12) + 'px';
-        ghost.style.top = (ev.clientY + 12) + 'px';
-        ghost.style.display = 'block';
-
-        dragOffsets.forEach(function(d) {
-          var otherEl = container.querySelector('.wiki-canvas-block[data-block-index="' + d.index + '"]');
-          if (otherEl) {
-            otherEl.style.left = (newX + d.dx) + 'px';
-            otherEl.style.top = (newY + d.dy) + 'px';
-          }
-        });
-      }
-
-      function onUp() {
-        stopAutoScroll();
-        ghost.remove();
-        canvasBlock.classList.remove('wiki-canvas-dragging');
-        document.body.style.cursor = '';
-        document.body.style.userSelect = '';
-        document.removeEventListener('pointermove', onMove);
-        document.removeEventListener('pointerup', onUp);
-
-        var finalX = parseInt(canvasBlock.style.left) || 0;
-        var finalY = parseInt(canvasBlock.style.top) || 0;
-
-        if (!block.data.layout) block.data.layout = {};
-        block.data.layout.x = finalX;
-        block.data.layout.y = finalY;
-
-        dragOffsets.forEach(function(d) {
-          var otherBlock = blocks[d.index];
-          if (otherBlock) {
-            if (!otherBlock.data.layout) otherBlock.data.layout = {};
-            otherBlock.data.layout.x = finalX + d.dx;
-            otherBlock.data.layout.y = finalY + d.dy;
-          }
-        });
-
-        setActiveWikiBlocks(blocks);
-        pushHistory(blocks);
-      }
-
-      document.addEventListener('pointermove', onMove);
-      document.addEventListener('pointerup', onUp);
-    });
-  });
-
-  canvas.addEventListener('click', function(e) {
-    if (e.target === canvas || e.target.classList.contains('wiki-canvas-grid')) {
-      container.querySelectorAll('.wiki-canvas-block-selected').forEach(function(el) {
-        el.classList.remove('wiki-canvas-block-selected');
-      });
-      selectedBlockIndices.clear();
-      lastClickedIndex = -1;
-    }
-  });
-}
 
 function attachFlowDragHandlers(container) {
   if (!container) return;
@@ -1314,90 +1107,6 @@ function attachFlowResizeHandlers(container) {
         var finalY = parseInt(floatingBlock.style.top) || 0;
         var finalW = parseInt(floatingBlock.style.width) || startWidth;
         var finalH = parseInt(floatingBlock.style.height) || startHeight;
-
-        if (!block.data.layout) block.data.layout = {};
-        block.data.layout.x = finalX;
-        block.data.layout.y = finalY;
-        block.data.layout.w = finalW;
-        block.data.layout.h = finalH;
-
-        setActiveWikiBlocks(blocks);
-        pushHistory(blocks);
-      }
-
-      document.addEventListener('pointermove', onMove);
-      document.addEventListener('pointerup', onUp);
-    });
-  });
-}
-function attachResizeHandlers(container) {
-  container.querySelectorAll('.wiki-canvas-resize').forEach(function(handle) {
-    handle.addEventListener('pointerdown', function(e) {
-      e.preventDefault();
-      e.stopPropagation();
-
-      var canvasBlock = handle.closest('.wiki-canvas-block');
-      if (!canvasBlock) return;
-      var blockIndex = parseInt(canvasBlock.dataset.blockIndex);
-      var direction = handle.dataset.direction;
-      var blocks = getActiveWikiBlocks();
-      var block = blocks[blockIndex];
-      if (!block || !block.data) return;
-
-      var layout = block.data.layout || {};
-      var startX = e.clientX;
-      var startY = e.clientY;
-      var startLeft = layout.x || 0;
-      var startTop = layout.y || 0;
-      var startWidth = canvasBlock.offsetWidth;
-      var startHeight = canvasBlock.offsetHeight;
-      var useSnap = !e.shiftKey;
-      var MIN_W = 80;
-      var MIN_H = 60;
-
-      canvasBlock.classList.add('wiki-canvas-resizing');
-      document.body.style.cursor = direction + '-resize';
-      document.body.style.userSelect = 'none';
-
-      function onMove(ev) {
-        var dx = ev.clientX - startX;
-        var dy = ev.clientY - startY;
-        var newLeft = startLeft;
-        var newTop = startTop;
-        var newWidth = startWidth;
-        var newHeight = startHeight;
-
-        if (direction.indexOf('e') !== -1) { newWidth = Math.max(MIN_W, startWidth + dx); }
-        if (direction.indexOf('w') !== -1) { newWidth = Math.max(MIN_W, startWidth - dx); newLeft = startLeft + startWidth - newWidth; }
-        if (direction.indexOf('s') !== -1) { newHeight = Math.max(MIN_H, startHeight + dy); }
-        if (direction.indexOf('n') !== -1) { newHeight = Math.max(MIN_H, startHeight - dy); newTop = startTop + startHeight - newHeight; }
-
-        if (useSnap) {
-          newLeft = snapToGrid(newLeft);
-          newTop = snapToGrid(newTop);
-          newWidth = Math.max(MIN_W, snapToGrid(newWidth));
-          newHeight = Math.max(MIN_H, snapToGrid(newHeight));
-        }
-        newLeft = Math.max(0, newLeft);
-        newTop = Math.max(0, newTop);
-
-        canvasBlock.style.left = newLeft + 'px';
-        canvasBlock.style.top = newTop + 'px';
-        canvasBlock.style.width = newWidth + 'px';
-        canvasBlock.style.height = newHeight + 'px';
-      }
-
-      function onUp() {
-        canvasBlock.classList.remove('wiki-canvas-resizing');
-        document.body.style.cursor = '';
-        document.body.style.userSelect = '';
-        document.removeEventListener('pointermove', onMove);
-        document.removeEventListener('pointerup', onUp);
-
-        var finalX = parseInt(canvasBlock.style.left) || 0;
-        var finalY = parseInt(canvasBlock.style.top) || 0;
-        var finalW = parseInt(canvasBlock.style.width) || startWidth;
-        var finalH = parseInt(canvasBlock.style.height) || startHeight;
 
         if (!block.data.layout) block.data.layout = {};
         block.data.layout.x = finalX;

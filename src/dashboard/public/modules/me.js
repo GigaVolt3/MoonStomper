@@ -1,4 +1,4 @@
-import { State, $, escHtml, api, initIcons, toast } from '../core.js';
+import { State, $, escHtml, api, initIcons } from '../core.js';
 import { navigate } from '../app.js';
 import { confirmAction } from '../js/ui-kit.js';
 

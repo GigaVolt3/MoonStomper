@@ -162,6 +162,7 @@ function loadSanitizer(file) {
     extractVar(src, 'RCMD_MARKER'),
     extractVar(src, 'RCMD_ALLOWED_TAGS'),
     extractVar(src, 'RCMD_ALLOWED_CLASS'),
+    extractVar(src, 'RCMD_ALLOWED_DATA'),
     extractFunction(src, 'sanitizeRcmdCards'),
     rendererFn,
   ].join('\n');
@@ -221,6 +222,13 @@ describe('recommendation-card XSS regression', () => {
         expect(out).toContain('ms-chat-rcmd-card');
         expect(out).toContain('href="https://wiki.example/x"');
         expect(out).toContain('Section');
+      });
+
+      it('keeps where a card leads, and no other data', () => {
+        const out = mod.sanitizeRcmdCards('<button class="ms-rcmd-btn" data-slug="gear" data-section="s1" data-click="owner.navigate">Open</button>');
+        expect(out).toContain('data-slug="gear"');
+        expect(out).toContain('data-section="s1"');
+        expect(out).not.toContain('data-click');
       });
 
       it('strips script tags', () => {

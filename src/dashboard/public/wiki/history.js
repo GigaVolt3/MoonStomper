@@ -1,6 +1,6 @@
 import { getActiveWikiPage, getWikiUserRole, getActiveWikiBlocks } from './state.js';
 import { api, toast } from './context.js';
-import { wikiEscape, wikiDate, isWikiRouteActive, wikiAttachOverlay, wikiCloseOverlay } from './helpers.js';
+import { wikiEscape, isWikiRouteActive, wikiAttachOverlay, wikiCloseOverlay } from './helpers.js';
 import { wikiLoadPageContent } from './page-loader.js';
 import { renderVersionTimeline } from './version-timeline.js';
 import { wikiRenderBlocks, wikiInitLazyBlocks } from './render.js';

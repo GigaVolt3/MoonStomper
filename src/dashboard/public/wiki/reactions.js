@@ -1,5 +1,5 @@
 import { api, toast, getState } from './context.js';
-import { getActiveWikiPage } from './state.js';
+import './state.js';
 import { wikiEscape, wikiInitIcons } from './helpers.js';
 import { delegate } from '../js/delegated.js';
 
