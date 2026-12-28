@@ -92,7 +92,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                       runSpacing: 8,
                       children: [
                         const Text(
-                          'Application updates & version control',
+                          'Version',
                           style: AppTypography.heading16Bold,
                         ),
                         Wrap(
@@ -114,135 +114,130 @@ class SettingsUpdatesTab extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 16),
-                    Row(
+                    _VersionBoxes(
                       children: [
-                        Expanded(
-                          child: Container(
-                            padding: AppSpacing.all14,
-                            decoration: BoxDecoration(
-                              color: AppColors.cardHover,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: AppColors.border),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      updateService.isAndroidPlatform
-                                          ? Icons.android
-                                          : Icons.desktop_windows,
-                                      size: 16,
-                                      color: AppColors.azure,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      'Installed version',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColors.textSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  'v$installedVersion',
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.text,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Build #${AppVersion.buildNumber} • Running',
-                                  style: AppTypography.caption11Muted,
-                                ),
-                              ],
-                            ),
+                        Container(
+                          padding: AppSpacing.all14,
+                          decoration: BoxDecoration(
+                            color: AppColors.cardHover,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: AppColors.border),
                           ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Container(
-                            padding: AppSpacing.all14,
-                            decoration: BoxDecoration(
-                              color: isUpdateAvailable
-                                  ? AppColors.gold.withValues(alpha: 0.08)
-                                  : AppColors.cardHover,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: isUpdateAvailable
-                                    ? AppColors.gold.withValues(alpha: 0.4)
-                                    : AppColors.border,
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      isUpdateAvailable
-                                          ? Icons.new_releases
-                                          : Icons.cloud_done,
-                                      size: 16,
-                                      color: isUpdateAvailable
-                                          ? AppColors.gold
-                                          : AppColors.jade,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      'Latest available',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColors.textSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  'v$latestVersion',
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w800,
-                                    color: isUpdateAvailable
-                                        ? AppColors.gold
-                                        : AppColors.text,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    updateService.isAndroidPlatform
+                                        ? Icons.android
+                                        : Icons.desktop_windows,
+                                    size: 16,
+                                    color: AppColors.azure,
                                   ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  isUpdateAvailable
-                                      ? _sizeSummaryText(dlBytes, fullBytes, savedBytes)
-                                      : 'Up to date with MoonStomper Releases',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: isUpdateAvailable
-                                        ? AppColors.gold
-                                        : AppColors.textMuted,
-                                  ),
-                                ),
-                                if (isUpdateAvailable &&
-                                    updateService.deliveryMode ==
-                                        UpdateDeliveryMode.migration) ...[
-                                  const SizedBox(height: 4),
+                                  const SizedBox(width: 6),
                                   Text(
-                                    'One-time switch to the faster update system. This download is larger than usual — future updates will be small patches.',
+                                    'Installed version',
                                     style: TextStyle(
                                       fontSize: 12,
-                                      color: AppColors.textMuted,
-                                      height: 1.35,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.textSecondary,
                                     ),
                                   ),
                                 ],
-                              ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'v$installedVersion',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.text,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Build #${AppVersion.buildNumber} • Running',
+                                style: AppTypography.caption11Muted,
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: AppSpacing.all14,
+                          decoration: BoxDecoration(
+                            color: isUpdateAvailable
+                                ? AppColors.gold.withValues(alpha: 0.08)
+                                : AppColors.cardHover,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: isUpdateAvailable
+                                  ? AppColors.gold.withValues(alpha: 0.4)
+                                  : AppColors.border,
                             ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    isUpdateAvailable
+                                        ? Icons.new_releases
+                                        : Icons.cloud_done,
+                                    size: 16,
+                                    color: isUpdateAvailable
+                                        ? AppColors.gold
+                                        : AppColors.jade,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Latest available',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'v$latestVersion',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  color: isUpdateAvailable
+                                      ? AppColors.gold
+                                      : AppColors.text,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                isUpdateAvailable
+                                    ? _sizeSummaryText(dlBytes, fullBytes, savedBytes)
+                                    : 'Up to date with MoonStomper Releases',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: isUpdateAvailable
+                                      ? AppColors.gold
+                                      : AppColors.textMuted,
+                                ),
+                              ),
+                              if (isUpdateAvailable &&
+                                  updateService.deliveryMode ==
+                                      UpdateDeliveryMode.migration) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  'One-time switch to the faster update system. This download is larger than usual — future updates will be small patches.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.textMuted,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                       ],
@@ -595,7 +590,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                     SwitchListTile(
                       title: const Text('Automatically check for updates'),
                       subtitle: const Text(
-                        'Runs lightweight background checks on startup without delaying launch.',
+                        'Looks for a new version when the app starts.',
                       ),
                       value: updateService.autoCheck,
                       onChanged: onAutoCheckChanged,
@@ -603,16 +598,16 @@ class SettingsUpdatesTab extends StatelessWidget {
                     SwitchListTile(
                       title: const Text('Automatically download updates'),
                       subtitle: const Text(
-                        'Pre-downloads compatible delta patches or packages in the background.',
+                        'Gets new versions in the background, so they are ready to install.',
                       ),
                       value: updateService.autoDownload,
                       onChanged: onAutoDownloadChanged,
                     ),
                     if (updateService.isWindowsPlatform)
                       SwitchListTile(
-                        title: const Text('Apply update without immediate restart'),
+                        title: const Text('Install at the next start'),
                         subtitle: const Text(
-                          'Stages the update silently via Velopack without immediately relaunching.',
+                          'Installs when you open the app again instead of restarting it right away.',
                         ),
                         value: updateService.installOnRestart,
                         onChanged: (bool v) => updateService.installOnRestart = v,
@@ -629,19 +624,15 @@ class SettingsUpdatesTab extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Row(
-                            children: [
-                              Icon(Icons.history_edu, size: 18, color: AppColors.gold),
-                              SizedBox(width: 8),
-                              Text(
-                                'Release notes & version history',
-                                style: AppTypography.heading16Bold,
-                              ),
-                            ],
+                          Icon(Icons.history_edu, size: 18, color: AppColors.gold),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              'What changed',
+                              style: AppTypography.heading16Bold,
+                            ),
                           ),
-                          AppBadge(label: 'Changelog', variant: AppBadgeVariant.gold),
                         ],
                       ),
                       const SizedBox(height: 14),
@@ -779,5 +770,47 @@ class SettingsUpdatesTab extends StatelessWidget {
       return '${Formatters.formatBytes(dlBytes)} patch (saves $pct% vs ${Formatters.formatBytes(fullBytes)})';
     }
     return '${Formatters.formatBytes(dlBytes)} download';
+  }
+}
+
+/// The installed and the latest version: next to each other when there is
+/// room, under each other on a phone.
+class _VersionBoxes extends StatelessWidget {
+  final List<Widget> children;
+
+  const _VersionBoxes({required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        if (constraints.maxWidth < 480) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              for (final Widget child in children)
+                Padding(
+                  padding: EdgeInsets.only(top: child == children.first ? 0 : 12),
+                  child: child,
+                ),
+            ],
+          );
+        }
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              for (final Widget child in children)
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(left: child == children.first ? 0 : 14),
+                    child: child,
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
   }
 }

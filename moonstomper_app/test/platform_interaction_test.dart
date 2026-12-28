@@ -19,7 +19,7 @@ void main() {
         '/wiki',
         '/wiki-admin',
         '/search',
-        '/downloads',
+        '/me/updates',
         '/profile',
         '/ai-chat',
         '/community-chat',

@@ -210,6 +210,11 @@ class UpdateService extends ChangeNotifier {
   void initStartupCheck() {
     if (_isWindows) {
       unawaited(_windowsUpdater.runOneTimeNsisMigrationIfNeeded());
+      // Not during the start itself, that is busy enough.
+      Timer(
+        const Duration(seconds: 30),
+        () => _windowsUpdater.removeOldPackages(installedVersion: AppVersion.version),
+      );
     }
     if (autoCheck) {
       Timer(const Duration(seconds: 3), () => checkForUpdates(isManual: false));

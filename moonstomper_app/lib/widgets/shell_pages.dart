@@ -69,6 +69,7 @@ class ShellPage {
     '/me/settings/link-device': ShellPage('Link a device',
         parent: '/me/settings', width: ShellWidth.form),
     '/me/personal': ShellPage('Advanced', parent: '/me/settings'),
+    '/me/updates': ShellPage('App updates', parent: '/me'),
     '/me/downloads': ShellPage('Get the app', parent: '/me'),
     '/me/wwm': ShellPage('My builds', parent: '/me'),
     '/me/wwm/link': ShellPage('Link game character',

@@ -8,12 +8,9 @@ import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/cache/cache_database.dart';
 import '../../core/cache/sync_service.dart';
-import '../../core/constants/app_version.dart';
 import '../../core/storage/local_storage.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
-import '../../core/updates/update_service.dart';
-import '../../core/utils/formatters.dart';
 import '../../core/utils/responsive.dart';
 import '../../state/auth_controller.dart';
 import '../wiki/wiki_offline_cache.dart';
@@ -22,11 +19,11 @@ import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import 'settings_logic.dart';
-import 'settings_updates_tab.dart';
 import 'settings_widgets.dart';
 
 /// M5: one Settings list. Appearance, a Notifications link, Chat
-/// translation, Data and offline, Updates, Account and devices. Owner
+/// translation, Data and offline, Account and devices. Updates have their
+/// own page (/me/updates). Owner
 /// storage stays in Admin but remains reachable for owners.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -36,7 +33,6 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  final UpdateService _updateService = UpdateService.instance;
   final CacheDatabase _cacheDb = CacheDatabase.instance;
 
   int _cacheSize = 0;
@@ -60,7 +56,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _updateService.addListener(_onUpdateChanged);
     _loadCacheStats();
     _loadQuickNotificationSettings();
     _loadTranslateLangs();
@@ -69,23 +64,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _translateOut = LocalStorage.instance.getString('chat_translate_out') ?? '';
     _autoTranslate =
         LocalStorage.instance.getBool('chat_translate_auto') ?? false;
-    if (_updateService.manifest == null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          _updateService.checkForUpdates(isManual: false);
-        }
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _updateService.removeListener(_onUpdateChanged);
-    super.dispose();
-  }
-
-  void _onUpdateChanged() {
-    if (mounted) setState(() {});
   }
 
   Future<void> _loadTranslateLangs() async {
@@ -330,202 +308,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  void _showUpdateSettings() {
-    showDialog<void>(
-      context: context,
-      builder: (BuildContext ctx) => Dialog(
-        insetPadding: const EdgeInsets.all(16),
-        child: SizedBox(
-          width: 760,
-          height: MediaQuery.sizeOf(ctx).height * 0.78,
-          child: Column(
-            children: <Widget>[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 8, 8),
-                child: Row(
-                  children: <Widget>[
-                    const Expanded(
-                      child: Text(
-                        'Update settings',
-                        style: AppTypography.heading16Bold,
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close),
-                      tooltip: 'Close',
-                      onPressed: () => Navigator.of(ctx).pop(),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-              Expanded(
-                child: SettingsUpdatesTab(
-                  updateService: _updateService,
-                  onAutoCheckChanged: (bool v) => _updateService.autoCheck = v,
-                  onAutoDownloadChanged: (bool v) =>
-                      _updateService.autoDownload = v,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildUpdatesSectionCard() {
-    final UpdateStatus status = _updateService.status;
-    final UpdateManifest? manifest = _updateService.manifest;
-    final bool hasNewerVersion = manifest != null &&
-        (manifest.updateAvailable ||
-            UpdateService.compareVersions(
-                    manifest.latestVersion, AppVersion.version) >
-                0);
-    final bool isBusy = status == UpdateStatus.checking ||
-        status == UpdateStatus.downloading ||
-        status == UpdateStatus.reconstructing ||
-        status == UpdateStatus.verifying ||
-        status == UpdateStatus.installing;
-
-    String trailing = 'Up to date';
-    if (status == UpdateStatus.checking) {
-      trailing = 'Checking...';
-    } else if (status == UpdateStatus.downloading) {
-      trailing =
-          'Downloading ${(_updateService.downloadProgress * 100).round()}%';
-    } else if (status == UpdateStatus.reconstructing) {
-      trailing =
-          'Preparing ${(_updateService.reconstructionProgress * 100).round()}%';
-    } else if (status == UpdateStatus.verifying) {
-      trailing = 'Verifying...';
-    } else if (status == UpdateStatus.readyToInstall) {
-      trailing = 'Ready to install';
-    } else if (status == UpdateStatus.installing) {
-      trailing = 'Installing...';
-    } else if (status == UpdateStatus.failed) {
-      trailing = 'Update failed';
-    } else if (hasNewerVersion) {
-      trailing = '${manifest.latestVersion} available';
-    }
-
-    final int dlTotal = _updateService.totalBytes > 0
-        ? _updateService.totalBytes
-        : _updateService.plannedDownloadBytes;
-
-    return _sectionCard(
-      'Updates',
-      <Widget>[
-        Text(
-          manifest != null
-              ? 'Current version ${AppVersion.version} - latest ${manifest.latestVersion}'
-              : 'Current version ${AppVersion.version}',
-          style: AppTypography.body13Primary,
-        ),
-        if (status == UpdateStatus.downloading) ...<Widget>[
-          const SizedBox(height: 10),
-          LinearProgressIndicator(
-            value: _updateService.downloadProgress,
-            backgroundColor: AppColors.canvas,
-            color: AppColors.gold,
-            minHeight: 6,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            dlTotal > 0
-                ? 'Downloading ${Formatters.formatBytes(_updateService.downloadedBytes)} / ${Formatters.formatBytes(dlTotal)}'
-                : 'Downloading ${Formatters.formatBytes(_updateService.downloadedBytes)}...',
-            style: AppTypography.caption12Muted,
-          ),
-        ] else if (status == UpdateStatus.reconstructing ||
-            status == UpdateStatus.verifying) ...<Widget>[
-          const SizedBox(height: 10),
-          LinearProgressIndicator(
-            value: status == UpdateStatus.verifying
-                ? null
-                : _updateService.reconstructionProgress,
-            backgroundColor: AppColors.canvas,
-            color: AppColors.cyan,
-            minHeight: 6,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            status == UpdateStatus.verifying
-                ? 'Verifying package signature and integrity...'
-                : 'Preparing update package...',
-            style: AppTypography.caption12Muted,
-          ),
-        ] else if (status == UpdateStatus.failed &&
-            _updateService.errorMessage != null) ...<Widget>[
-          const SizedBox(height: 8),
-          Text(
-            _updateService.errorMessage!,
-            style: AppTypography.caption12Crimson,
-          ),
-        ],
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: <Widget>[
-            AppButton(
-              label: 'Check for updates',
-              icon: Icons.refresh,
-              variant: AppButtonVariant.secondary,
-              isLoading: status == UpdateStatus.checking,
-              onPressed: isBusy
-                  ? null
-                  : () => _updateService.checkForUpdates(isManual: true),
-            ),
-            if (_updateService.canCancel)
-              AppButton(
-                label: 'Cancel',
-                icon: Icons.close,
-                variant: AppButtonVariant.danger,
-                onPressed: _updateService.cancelUpdate,
-              )
-            else if (status == UpdateStatus.readyToInstall) ...<Widget>[
-              if (_updateService.needsInstallPermission)
-                AppButton(
-                  label: 'Allow unknown apps',
-                  icon: Icons.admin_panel_settings,
-                  variant: AppButtonVariant.secondary,
-                  onPressed: _updateService.openInstallPermissionSettings,
-                ),
-              AppButton(
-                label: Platform.isAndroid
-                    ? 'Install Update'
-                    : (_updateService.installOnRestart
-                        ? 'Stage Update'
-                        : 'Install & Restart Now'),
-                icon: Icons.system_update_alt,
-                variant: AppButtonVariant.primary,
-                onPressed: () => _updateService.installUpdate(
-                  forceDuringCriticalOperation: false,
-                ),
-              ),
-            ] else if (hasNewerVersion && !isBusy)
-              AppButton(
-                label: dlTotal > 0
-                    ? 'Download Update (${Formatters.formatBytes(dlTotal)})'
-                    : 'Download Update',
-                icon: Icons.download,
-                variant: AppButtonVariant.primary,
-                onPressed: _updateService.downloadUpdate,
-              ),
-            AppButton(
-              label: 'Open update settings',
-              icon: Icons.system_update,
-              variant: AppButtonVariant.ghost,
-              onPressed: _showUpdateSettings,
-            ),
-          ],
-        ),
-      ],
-      trailing: trailing,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     // Icons would push the labels into breaking inside words.
@@ -718,7 +500,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ]),
-        _buildUpdatesSectionCard(),
         _sectionCard('Account and devices', <Widget>[
           const AccountPasswordCard(),
           const SizedBox(height: 8),

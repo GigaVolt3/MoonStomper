@@ -97,6 +97,9 @@ void main() {
       expect(AppRouter.redirectFor(auth, '/wiki'), isNull);
       expect(AppRouter.redirectFor(auth, '/downloads'), isNull);
       expect(AppRouter.redirectFor(auth, '/me/downloads'), isNull);
+      // An old version may be the reason why signing in fails.
+      expect(AppRouter.redirectFor(auth, '/me/updates'), isNull);
+      expect(AppRouter.redirectFor(auth, '/me/settings'), '/login');
     });
 
     test('signed-in users on /login go to /home unless ?next is valid', () {

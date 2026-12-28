@@ -22,6 +22,7 @@ import '../../features/owner/owner_screen.dart';
 import '../../features/owner/owner_tools_screen.dart';
 import '../../features/personal/personal_screen.dart';
 import '../../features/settings/settings_screen.dart';
+import '../../features/settings/updates_screen.dart';
 import '../../features/profile/profile_screen.dart';
 import '../../features/redeem_codes/redeem_codes_screen.dart';
 import '../../features/search/global_search_screen.dart';
@@ -61,11 +62,13 @@ class AppRouter {
       '/codes',
       '/home',
       '/home/codes',
-      // H1: guests can open the wiki and Get the app (downloads legacy
+      // H1: guests can open the wiki and the downloads page (downloads legacy
       // path redirects to /me/downloads, so both spellings are public).
       '/wiki',
       '/downloads',
       '/me/downloads',
+      // An old version may be the reason why signing in fails.
+      '/me/updates',
     };
     if (auth.isLoading) return null;
     if (!auth.isAuthenticated) {
@@ -370,6 +373,10 @@ class AppRouter {
                     GoRoute(
                       path: 'personal',
                       builder: (context, state) => const PersonalScreen(),
+                    ),
+                    GoRoute(
+                      path: 'updates',
+                      builder: (context, state) => const UpdatesScreen(),
                     ),
                     GoRoute(
                       path: 'downloads',

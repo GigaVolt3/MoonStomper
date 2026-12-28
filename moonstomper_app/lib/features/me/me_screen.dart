@@ -5,12 +5,14 @@ import '../../core/api/api_client.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/updates/update_service.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_error_state.dart';
 import '../../widgets/skeleton_loader.dart';
+import '../settings/updates_screen.dart';
 import '../wwm/models/wwm_models.dart';
 import '../wwm/wwm_controller.dart';
 import '../wwm/widgets/wwm_formatters.dart';
@@ -337,11 +339,15 @@ class _MeScreenState extends State<MeScreen> {
               subtitle: 'Assistant memory, command history and API keys',
               onTap: () => context.go('/me/personal'),
             ),
-            _row(
-              icon: Icons.download_outlined,
-              title: 'Get the app',
-              subtitle: 'For PC, Android and the web',
-              onTap: () => context.go('/me/downloads'),
+            ListenableBuilder(
+              listenable: UpdateService.instance,
+              builder: (BuildContext context, Widget? _) => _row(
+                icon: Icons.system_update_alt,
+                title: 'App updates',
+                subtitle: appUpdateSummary(UpdateService.instance),
+                count: hasAppUpdate(UpdateService.instance) ? 1 : 0,
+                onTap: () => context.go('/me/updates'),
+              ),
             ),
           ]),
           AppButton(

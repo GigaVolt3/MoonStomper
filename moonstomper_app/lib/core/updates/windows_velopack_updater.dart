@@ -629,6 +629,42 @@ class WindowsVelopackUpdater {
     }
   }
 
+  static final RegExp _packageName = RegExp(
+      r'^MoonStomper-(?:Setup-)?(\d+\.\d+\.\d+)(?:-full\.nupkg|-delta\.nupkg|\.exe)$',
+      caseSensitive: false);
+
+  /// Deletes update files older than the running version. They were kept
+  /// forever, about 30 MB for each update.
+  ///
+  /// The package of the running version stays: the next small update is built
+  /// from it. Newer ones may be waiting to be installed.
+  Future<int> removeOldPackages({
+    required String installedVersion,
+    Directory? directory,
+  }) async {
+    final Directory dir = directory ?? detectEnvironment().packagesDir;
+    int removed = 0;
+    try {
+      if (!await dir.exists()) return 0;
+      await for (final FileSystemEntity entry in dir.list(followLinks: false)) {
+        if (entry is! File) continue;
+        final RegExpMatch? match =
+            _packageName.firstMatch(entry.uri.pathSegments.last);
+        if (match == null ||
+            compareSemanticVersions(match.group(1)!, installedVersion) >= 0) {
+          continue;
+        }
+        try {
+          await entry.delete();
+          removed++;
+        } catch (_) {
+          // In use right now. The next start tries again.
+        }
+      }
+    } catch (_) {}
+    return removed;
+  }
+
   File? _findLocalBaseNupkg(Directory packagesDir, String packageId, String version) {
     if (!packagesDir.existsSync()) return null;
     final File exact = File(
