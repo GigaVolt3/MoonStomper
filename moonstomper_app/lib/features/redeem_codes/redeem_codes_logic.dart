@@ -291,6 +291,12 @@ class RedeemCodesController extends ChangeNotifier {
     return false;
   }
 
+  /// The server did not say no, it could not answer: it restarts, is overloaded
+  /// or wants a pause. What the player did waits and is sent again.
+  static bool isTemporaryError(Object err) =>
+      isNetworkError(err) ||
+      (err is ApiException && (err.statusCode == 429 || err.statusCode >= 500));
+
   static bool isUnavailableError(Object err) {
     if (err is ApiException) {
       if (err.statusCode == 503) return true;
@@ -588,11 +594,12 @@ class RedeemCodesController extends ChangeNotifier {
 
   Future<int> _flushPendingQueueInternal() async {
     if (_pendingActions.isEmpty) return 0;
-    final List<PendingCodeAction> remaining = List<PendingCodeAction>.from(_pendingActions);
+    final List<PendingCodeAction> waiting = List<PendingCodeAction>.from(_pendingActions);
+    final List<PendingCodeAction> remaining = <PendingCodeAction>[];
     int replayed = 0;
 
-    while (remaining.isNotEmpty) {
-      final PendingCodeAction next = remaining.first;
+    while (waiting.isNotEmpty) {
+      final PendingCodeAction next = waiting.removeAt(0);
       try {
         if (next.action == 'mark_used') {
           await _repo.markUsed(next.code);
@@ -601,14 +608,17 @@ class RedeemCodesController extends ChangeNotifier {
         } else if (next.action == 'report_expired') {
           await _repo.reportExpired(next.code, reason: next.reason ?? 'expired');
         }
-        remaining.removeAt(0);
         replayed++;
       } catch (err) {
-        if (isNetworkError(err)) {
-          break;
-        }
-        // Drop invalid/unknown-code/rate-limited queued action instead of wedging the queue forever.
-        remaining.removeAt(0);
+        // The server refused it, for example an unknown code: asking again
+        // would not help. Everything else stays until the server has it.
+        if (!isTemporaryError(err)) continue;
+        remaining.add(next);
+        // An error with only this one must not hold up the others. Without an
+        // answer at all, the others would fail as well.
+        if (err is ApiException && err.statusCode == 500) continue;
+        remaining.addAll(waiting);
+        break;
       }
     }
 
@@ -683,7 +693,7 @@ class RedeemCodesController extends ChangeNotifier {
       _isOffline = false;
       return null;
     } catch (err) {
-      if (isNetworkError(err)) {
+      if (isTemporaryError(err)) {
         _isOffline = true;
         await _enqueueAction(code, markAsUsed ? 'mark_used' : 'unmark_used');
         await _repo.cache.writeSnapshot(_currentSnapshot());
@@ -732,7 +742,8 @@ class RedeemCodesController extends ChangeNotifier {
       _isOffline = false;
       return null;
     } catch (err) {
-      if (isNetworkError(err)) {
+      // 429 is the pause between two reports. The player should know about it.
+      if (isTemporaryError(err) && !(err is ApiException && err.statusCode == 429)) {
         _isOffline = true;
         await _enqueueAction(code, 'report_expired', reason: normalizedReason);
         await _repo.cache.writeSnapshot(_currentSnapshot());

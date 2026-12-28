@@ -144,7 +144,7 @@ void main() {
           return <String, dynamic>{'used': 0, 'left': 2, 'total': 2, 'aggregateUsersUsed': 0};
         }
         if (path.endsWith('/used') && failPost) {
-          throw ApiException(statusCode: 500, message: 'Server error');
+          throw ApiException(statusCode: 400, message: 'Server error');
         }
         if (path.endsWith('/report')) {
           throw ApiException(statusCode: 429, message: 'Rate limited');
@@ -171,6 +171,45 @@ void main() {
     expect(okErr, isNull);
     expect(ctrl.usedActiveCount, 1);
     expect(ctrl.allActiveCodes.first.isUsed, isTrue);
+  });
+
+  test('a restarting server does not lose what the player marked', () async {
+    final _MemoryCodesCacheStore cache = _MemoryCodesCacheStore();
+    int? answer = 503;
+    final List<String> saved = <String>[];
+    final RedeemCodesController ctrl = RedeemCodesController(
+      isAuthenticatedFn: () => true,
+      repository: CodeRepository(
+        cache: cache,
+        transport: (String path,
+            {required String method,
+            Map<String, String>? queryParams,
+            dynamic body,
+            bool useCache = true}) async {
+          if (path == '/api/codes') return _samplePayload();
+          if (path.endsWith('/used')) {
+            if (answer != null) throw ApiException(statusCode: answer!, message: 'No');
+            saved.add(path.split('/')[3]);
+          }
+          return <String, dynamic>{'ok': true};
+        },
+      ),
+    );
+    await ctrl.load();
+    expect(await ctrl.markUsed('YM4HTEP6H8'), isNull);
+    expect(await ctrl.markUsed('WEJQM7HX8P'), isNull);
+    expect(ctrl.usedActiveCount, 2);
+
+    // Still restarting, then busy, then an error of its own: nothing is dropped.
+    for (final int status in <int>[502, 429, 500]) {
+      answer = status;
+      expect(await ctrl.flushPendingQueue(), 0);
+      expect(cache.pending, hasLength(2));
+    }
+    answer = null;
+    expect(await ctrl.flushPendingQueue(), 2);
+    expect(saved, <String>['YM4HTEP6H8', 'WEJQM7HX8P']);
+    expect(cache.pending, isEmpty);
   });
 
   test('serves cached codes offline, queues actions, and replays on reconnect', () async {
