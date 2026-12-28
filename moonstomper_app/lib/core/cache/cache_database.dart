@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../storage/safe_json_file.dart';
+
 
 
 
@@ -10,7 +12,7 @@ class CacheDatabase {
 
   CacheDatabase._();
 
-  File? _file;
+  SafeJsonFile? _file;
   bool _initialized = false;
   final Map<String, dynamic> _store = <String, dynamic>{
     'messages': <String, dynamic>{},
@@ -20,6 +22,8 @@ class CacheDatabase {
     'outbox': <String, dynamic>{},
     'preferences': <String, dynamic>{},
     'redeem_codes': <String, dynamic>{},
+    // When each channel, guide and comment list was last opened or changed.
+    'last_used': <String, dynamic>{},
   };
 
   Future<void> init() async {
@@ -30,21 +34,17 @@ class CacheDatabase {
       if (!dir.existsSync()) {
         dir.createSync(recursive: true);
       }
-      _file = File('${dir.path}${Platform.pathSeparator}moonstomper_cache_db.json');
-
-      if (_file!.existsSync()) {
-        final String raw = await _file!.readAsString();
-        if (raw.isNotEmpty) {
-          final dynamic parsed = jsonDecode(raw);
-          if (parsed is Map<String, dynamic>) {
-            for (final String key in _store.keys) {
-              if (parsed[key] is Map<String, dynamic>) {
-                _store[key] = Map<String, dynamic>.from(parsed[key] as Map);
-              }
-            }
+      final SafeJsonFile file = SafeJsonFile(
+          File('${dir.path}${Platform.pathSeparator}moonstomper_cache_db.json'));
+      final Map<String, dynamic>? saved = await file.read();
+      if (saved != null) {
+        for (final String key in _store.keys) {
+          if (saved[key] is Map<String, dynamic>) {
+            _store[key] = Map<String, dynamic>.from(saved[key] as Map);
           }
         }
       }
+      _file = file;
     } catch (_) {
 
     } finally {
@@ -53,6 +53,9 @@ class CacheDatabase {
   }
 
   Directory _resolveCacheDirectory() {
+    if (isRunningInTest) {
+      return Directory.systemTemp.createTempSync('moonstomper_cache_');
+    }
     if (Platform.isWindows) {
       final Directory? portableCache = _resolvePortableCacheDir();
       if (portableCache != null) return portableCache;
@@ -89,19 +92,17 @@ class CacheDatabase {
     return null;
   }
 
-  Future<void> _persist() async {
-    if (_file == null) return;
-    try {
-      final String encoded = jsonEncode(_store);
-      await _file!.writeAsString(encoded, flush: true);
-    } catch (_) {}
-  }
+  Future<void> _persist() async => _file?.write(() => _store);
+
+  void _touch(String kind, String id) =>
+      _store['last_used']['$kind/$id'] = DateTime.now().millisecondsSinceEpoch;
 
 
 
   List<Map<String, dynamic>> getCachedMessages(String channelId) {
     final dynamic list = _store['messages'][channelId];
     if (list is List) {
+      _touch('messages', channelId);
       return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
     }
     return <Map<String, dynamic>>[];
@@ -113,6 +114,7 @@ class CacheDatabase {
         ? messages.sublist(messages.length - maxMessages)
         : messages;
     _store['messages'][channelId] = bounded;
+    _touch('messages', channelId);
     await _persist();
   }
 
@@ -126,8 +128,9 @@ class CacheDatabase {
 
   Map<String, dynamic>? getCachedWikiPage(String slug) {
     final dynamic page = _store['wiki_pages'][slug];
-    if (page is Map) return Map<String, dynamic>.from(page);
-    return null;
+    if (page is! Map) return null;
+    _touch('wiki_pages', slug);
+    return Map<String, dynamic>.from(page);
   }
 
   List<Map<String, dynamic>> getAllCachedWikiPages() {
@@ -137,6 +140,7 @@ class CacheDatabase {
 
   Future<void> saveCachedWikiPage(String slug, Map<String, dynamic> data) async {
     _store['wiki_pages'][slug] = data;
+    _touch('wiki_pages', slug);
     await _persist();
   }
 
@@ -150,6 +154,7 @@ class CacheDatabase {
   List<Map<String, dynamic>> getCachedComments(String pageId) {
     final dynamic list = _store['comments'][pageId];
     if (list is List) {
+      _touch('comments', pageId);
       return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
     }
     return <Map<String, dynamic>>[];
@@ -157,6 +162,7 @@ class CacheDatabase {
 
   Future<void> saveCachedComments(String pageId, List<Map<String, dynamic>> comments) async {
     _store['comments'][pageId] = comments;
+    _touch('comments', pageId);
     await _persist();
   }
 
@@ -251,24 +257,97 @@ class CacheDatabase {
 
 
 
-  int getCacheSizeBytes() {
-    if (_file != null && _file!.existsSync()) {
-      return _file!.lengthSync();
+  /// Copies of what the server has. Everything else in here exists only on this
+  /// device: unsent messages, code marks that still wait, and preferences.
+  static const List<String> _copies = <String>['messages', 'wiki_pages', 'comments'];
+
+  static int _bytes(Object? value) => utf8.encode(jsonEncode(value)).length;
+
+  static int _size(Object? part) => part is Map && part.isEmpty ? 0 : _bytes(part);
+
+  int get messageBytes => _size(_store['messages']);
+  int get guideBytes => _size(_store['wiki_pages']) + _size(_store['comments']);
+  int get codeBytes => _size(<String, dynamic>{
+        for (final MapEntry<String, dynamic> e in (_store['redeem_codes'] as Map<String, dynamic>).entries)
+          if (e.key.startsWith('payload_')) e.key: e.value,
+      });
+
+  /// Messages and code marks that the server does not have yet.
+  int get unsentCount {
+    int count = getPendingOutboxMessages().length;
+    for (final MapEntry<String, dynamic> e
+        in (_store['redeem_codes'] as Map<String, dynamic>).entries) {
+      if (e.key.startsWith('queue_') && e.value is List) {
+        count += (e.value as List<dynamic>).length;
+      }
     }
-    return utf8.encode(jsonEncode(_store)).length;
+    return count;
   }
 
-  Future<void> clearMessageCache() async {
-    _store['messages'].clear();
+  /// Removes copies that were not opened for [maxUnused], and then the least
+  /// recently opened ones until the rest fits into [maxBytes].
+  Future<void> trim({
+    required int maxBytes,
+    Duration maxUnused = const Duration(days: 30),
+    DateTime? now,
+  }) async {
+    final int today = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final Map<String, dynamic> lastUsed = _store['last_used'] as Map<String, dynamic>;
+    final List<({String kind, String id, int used, int bytes})> entries =
+        <({String kind, String id, int used, int bytes})>[];
+    bool changed = false;
+    for (final String kind in _copies) {
+      for (final MapEntry<String, dynamic> e in (_store[kind] as Map<String, dynamic>).entries) {
+        final dynamic used = lastUsed['$kind/${e.key}'];
+        if (used is! int) {
+          // From a version that did not write it down. Its time starts now.
+          lastUsed['$kind/${e.key}'] = today;
+          changed = true;
+        }
+        entries.add((
+          kind: kind,
+          id: e.key,
+          used: used is int ? used : today,
+          bytes: _bytes(e.key) + _bytes(e.value) + 2,
+        ));
+      }
+    }
+    entries.sort((a, b) => a.used.compareTo(b.used));
+    int total = entries.fold(0, (int sum, e) => sum + e.bytes);
+    bool guidesRemoved = false;
+    for (final e in entries) {
+      final bool tooOld = today - e.used > maxUnused.inMilliseconds;
+      if (!tooOld && total <= maxBytes) break;
+      (_store[e.kind] as Map<String, dynamic>).remove(e.id);
+      lastUsed.remove('${e.kind}/${e.id}');
+      total -= e.bytes;
+      changed = true;
+      if (e.kind == 'wiki_pages') guidesRemoved = true;
+    }
+    if (guidesRemoved) _forgetGuideSync();
+    if (changed) await _persist();
+  }
+
+  /// Without this the next sync asks only for guides that changed since the
+  /// last one, and the removed guides would never come back.
+  void _forgetGuideSync() {
+    _store['metadata'].remove('sync_wiki_cursor');
+    _store['metadata'].remove('sync_wiki');
+  }
+
+  /// Removes every copy of what the server has. Unsent things stay.
+  Future<void> clearCopies() async {
+    for (final String kind in _copies) {
+      _store[kind].clear();
+    }
+    _store['last_used'].clear();
+    (_store['redeem_codes'] as Map<String, dynamic>)
+        .removeWhere((String key, dynamic _) => key.startsWith('payload_'));
+    _forgetGuideSync();
     await _persist();
   }
 
-  Future<void> clearWikiCache() async {
-    _store['wiki_pages'].clear();
-    _store['comments'].clear();
-    await _persist();
-  }
-
+  /// For another account or a sign-out: nothing of the person may stay.
   Future<void> clearAllCache() async {
     for (final String key in _store.keys) {
       if (key != 'preferences') {

@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'safe_json_file.dart';
+
 
 
 
@@ -49,7 +51,7 @@ class LocalStorage {
   final Map<String, String> _secureTokens = <String, String>{};
   SecureTokenBackend _secureBackend = const FlutterSecureTokenBackend();
   bool _secureTokensLoaded = false;
-  File? _file;
+  SafeJsonFile? _file;
   bool _initialized = false;
 
   Future<void> init() async {
@@ -60,17 +62,10 @@ class LocalStorage {
       if (!dir.existsSync()) {
         dir.createSync(recursive: true);
       }
-      _file = File('${dir.path}${Platform.pathSeparator}moonstomper_storage.json');
-
-      if (_file!.existsSync()) {
-        final String content = await _file!.readAsString();
-        if (content.isNotEmpty) {
-          final dynamic parsed = jsonDecode(content);
-          if (parsed is Map<String, dynamic>) {
-            _data.addAll(parsed);
-          }
-        }
-      }
+      final SafeJsonFile file = SafeJsonFile(
+          File('${dir.path}${Platform.pathSeparator}moonstomper_storage.json'));
+      _data.addAll(await file.read() ?? const <String, dynamic>{});
+      _file = file;
     } catch (e) {
 
     } finally {
@@ -128,6 +123,7 @@ class LocalStorage {
   }
 
   Directory _resolveStorageDirectory() {
+    if (isRunningInTest) return Directory.systemTemp.createTempSync('moonstomper_');
     if (Platform.isWindows) {
       final Directory? portableDir = _resolvePortableDataDir();
       if (portableDir != null) return portableDir;
@@ -267,12 +263,5 @@ class LocalStorage {
     await _persist();
   }
 
-  Future<void> _persist() async {
-    if (_file == null) return;
-    try {
-      await _file!.writeAsString(jsonEncode(_data), flush: true);
-    } catch (_) {
-
-    }
-  }
+  Future<void> _persist() async => _file?.write(() => _data);
 }

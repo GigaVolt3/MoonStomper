@@ -630,38 +630,50 @@ class WindowsVelopackUpdater {
   }
 
   static final RegExp _packageName = RegExp(
-      r'^MoonStomper-(?:Setup-)?(\d+\.\d+\.\d+)(?:-full\.nupkg|-delta\.nupkg|\.exe)$',
+      r'^MoonStomper-(?:Setup-)?(\d+\.\d+\.\d+)(?:-full\.nupkg|-delta\.nupkg|\.exe)'
+      r'(?:\.part(?:\.meta)?)?$',
       caseSensitive: false);
 
-  /// Deletes update files older than the running version. They were kept
-  /// forever, about 30 MB for each update.
+  /// Update files older than the running version. They were kept forever,
+  /// about 30 MB for each update.
   ///
-  /// The package of the running version stays: the next small update is built
-  /// from it. Newer ones may be waiting to be installed.
-  Future<int> removeOldPackages({
+  /// The package of the running version is not one of them: the next small
+  /// update is built from it. Newer ones may be waiting to be installed.
+  Future<List<File>> oldPackages({
     required String installedVersion,
     Directory? directory,
   }) async {
     final Directory dir = directory ?? detectEnvironment().packagesDir;
-    int removed = 0;
+    final List<File> old = <File>[];
     try {
-      if (!await dir.exists()) return 0;
+      if (!await dir.exists()) return old;
       await for (final FileSystemEntity entry in dir.list(followLinks: false)) {
         if (entry is! File) continue;
         final RegExpMatch? match =
             _packageName.firstMatch(entry.uri.pathSegments.last);
-        if (match == null ||
-            compareSemanticVersions(match.group(1)!, installedVersion) >= 0) {
-          continue;
-        }
-        try {
-          await entry.delete();
-          removed++;
-        } catch (_) {
-          // In use right now. The next start tries again.
+        if (match != null &&
+            compareSemanticVersions(match.group(1)!, installedVersion) < 0) {
+          old.add(entry);
         }
       }
     } catch (_) {}
+    return old;
+  }
+
+  Future<int> removeOldPackages({
+    required String installedVersion,
+    Directory? directory,
+  }) async {
+    int removed = 0;
+    for (final File file in await oldPackages(
+        installedVersion: installedVersion, directory: directory)) {
+      try {
+        await file.delete();
+        removed++;
+      } catch (_) {
+        // In use right now. The next start tries again.
+      }
+    }
     return removed;
   }
 

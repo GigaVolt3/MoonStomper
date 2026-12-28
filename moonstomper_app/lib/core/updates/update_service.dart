@@ -207,14 +207,27 @@ class UpdateService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Size of update files that are no longer needed, in bytes.
+  Future<int> oldUpdateFilesBytes() async {
+    if (!_isWindows) return 0;
+    int bytes = 0;
+    for (final File file in await _windowsUpdater.oldPackages(
+        installedVersion: AppVersion.version)) {
+      try {
+        bytes += await file.length();
+      } catch (_) {}
+    }
+    return bytes;
+  }
+
+  Future<void> removeOldUpdateFiles() async {
+    if (!_isWindows) return;
+    await _windowsUpdater.removeOldPackages(installedVersion: AppVersion.version);
+  }
+
   void initStartupCheck() {
     if (_isWindows) {
       unawaited(_windowsUpdater.runOneTimeNsisMigrationIfNeeded());
-      // Not during the start itself, that is busy enough.
-      Timer(
-        const Duration(seconds: 30),
-        () => _windowsUpdater.removeOldPackages(installedVersion: AppVersion.version),
-      );
     }
     if (autoCheck) {
       Timer(const Duration(seconds: 3), () => checkForUpdates(isManual: false));

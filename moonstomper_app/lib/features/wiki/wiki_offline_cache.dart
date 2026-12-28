@@ -135,6 +135,28 @@ class WikiOfflineCache {
     await LocalStorage.instance.setString(articlesKey, jsonEncode(trimmed));
   }
 
+  /// Size of the guides kept here, in bytes.
+  static int get bytes => <String>[snapshotKey, articlesKey].fold(
+      0,
+      (int sum, String key) =>
+          sum + utf8.encode(LocalStorage.instance.getString(key) ?? '').length);
+
+  /// Guides older than [maxAge] are not shown any more, so they need no room.
+  static Future<void> removeExpired({DateTime? now}) async {
+    if (LocalStorage.instance.getString(snapshotKey) != null &&
+        loadSnapshot(now: now) == null) {
+      await LocalStorage.instance.remove(snapshotKey);
+    }
+    final Map<String, dynamic> articles = _readArticles();
+    final int before = articles.length;
+    for (final String slug in articles.keys.toList()) {
+      if (loadArticle(slug, now: now) == null) articles.remove(slug);
+    }
+    if (articles.length != before) {
+      await LocalStorage.instance.setString(articlesKey, jsonEncode(articles));
+    }
+  }
+
   static Future<void> clear() async {
     await LocalStorage.instance.remove(snapshotKey);
     await LocalStorage.instance.remove(articlesKey);

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'core/api/api_client.dart';
+import 'core/cache/app_storage.dart';
 import 'core/cache/cache_database.dart';
 import 'core/cache/sync_service.dart';
 import 'core/notifications/notification_display_service.dart';
@@ -50,6 +51,8 @@ void main(List<String> args) async {
     () => VoiceCallService.instance.isConnected,
   );
   UpdateService.instance.initStartupCheck();
+  // Not during the start itself, that is busy enough.
+  Timer(const Duration(seconds: 30), () => AppStorage.instance.cleanUp());
 
 
   if (Platform.isWindows) {

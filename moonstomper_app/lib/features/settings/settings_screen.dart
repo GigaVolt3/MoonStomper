@@ -6,20 +6,19 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
-import '../../core/cache/cache_database.dart';
 import '../../core/cache/sync_service.dart';
 import '../../core/storage/local_storage.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/responsive.dart';
 import '../../state/auth_controller.dart';
-import '../wiki/wiki_offline_cache.dart';
 import '../../state/theme_controller.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import 'settings_logic.dart';
 import 'settings_widgets.dart';
+import 'storage_card.dart';
 
 /// M5: one Settings list. Appearance, a Notifications link, Chat
 /// translation, Data and offline, Account and devices. Updates have their
@@ -33,10 +32,8 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  final CacheDatabase _cacheDb = CacheDatabase.instance;
 
-  int _cacheSize = 0;
-  bool _isClearingCache = false;
+  int _syncs = 0;
   bool _isManualSyncing = false;
   bool _startMinimized = false;
 
@@ -56,7 +53,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _loadCacheStats();
     _loadQuickNotificationSettings();
     _loadTranslateLangs();
     _startMinimized = LocalStorage.instance.getBool('start_minimized') ?? false;
@@ -153,71 +149,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _loadCacheStats() async {
-    await _cacheDb.init();
-    if (mounted) {
-      setState(() {
-        _cacheSize = _cacheDb.getCacheSizeBytes();
-      });
-    }
-  }
-
-  Future<void> _clearCache(String type) async {
-    if (type == 'all') {
-      final bool? ok = await showDialog<bool>(
-        context: context,
-        builder: (BuildContext ctx) => AlertDialog(
-          title: const Text('Clear all saved data?'),
-          content: const Text(
-              'Messages, guides, drafts and images stored on this device are removed. Drafts that were not published cannot be restored.'),
-          actions: <Widget>[
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancel')),
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Clear all')),
-          ],
-        ),
-      );
-      if (ok != true) return;
-    }
-    setState(() => _isClearingCache = true);
-    try {
-      if (type == 'messages') {
-        await _cacheDb.clearMessageCache();
-      } else if (type == 'wiki') {
-        await _cacheDb.clearWikiCache();
-        await WikiOfflineCache.clear();
-      } else {
-        await _cacheDb.clearAllCache();
-        await WikiOfflineCache.clear();
-      }
-      await _loadCacheStats();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Saved data cleared.')),
-        );
-      }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Could not clear the saved data. Try again.')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isClearingCache = false);
-    }
-  }
-
   Future<void> _manualSyncNow() async {
     setState(() => _isManualSyncing = true);
     try {
       await SyncService.instance.syncWikiPages(throwOnError: true);
       await SyncService.instance.processOutbox(throwOnError: true);
-      await _loadCacheStats();
       if (mounted) {
+        setState(() => _syncs++);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Everything is up to date.')),
         );
@@ -233,13 +171,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } finally {
       if (mounted) setState(() => _isManualSyncing = false);
     }
-  }
-
-  String _sizeLabel() {
-    if (_cacheSize <= 0) return 'Empty';
-    if (_cacheSize < 1024 * 1024)
-      return '${(_cacheSize / 1024).toStringAsFixed(1)} KB';
-    return '${(_cacheSize / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
   Widget _sectionCard(String title, List<Widget> children, {String? trailing}) {
@@ -461,43 +392,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
               style: AppTypography.caption12Muted),
         ]),
         _sectionCard('Data and offline', <Widget>[
-          Text('Saved on this device: ${_sizeLabel()}',
-              style: AppTypography.body13Primary),
+          // A new key after a sync, so it shows the new size.
+          StorageSection(key: ValueKey<int>(_syncs)),
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: <Widget>[
-              AppButton(
-                label: 'Sync now',
-                icon: Icons.sync,
-                variant: AppButtonVariant.secondary,
-                isLoading: _isManualSyncing,
-                onPressed: _isManualSyncing ? null : _manualSyncNow,
-              ),
-              AppButton(
-                label: 'Clear messages',
-                icon: Icons.message_outlined,
-                variant: AppButtonVariant.outline,
-                isLoading: _isClearingCache,
-                onPressed:
-                    _isClearingCache ? null : () => _clearCache('messages'),
-              ),
-              AppButton(
-                label: 'Clear wiki',
-                icon: Icons.menu_book_outlined,
-                variant: AppButtonVariant.outline,
-                isLoading: _isClearingCache,
-                onPressed: _isClearingCache ? null : () => _clearCache('wiki'),
-              ),
-              AppButton(
-                label: 'Clear all',
-                icon: Icons.delete_outline,
-                variant: AppButtonVariant.danger,
-                isLoading: _isClearingCache,
-                onPressed: _isClearingCache ? null : () => _clearCache('all'),
-              ),
-            ],
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: AppButton(
+              label: 'Sync now',
+              icon: Icons.sync,
+              variant: AppButtonVariant.secondary,
+              isLoading: _isManualSyncing,
+              onPressed: _isManualSyncing ? null : _manualSyncNow,
+            ),
           ),
         ]),
         _sectionCard('Account and devices', <Widget>[
