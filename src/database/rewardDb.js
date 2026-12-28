@@ -219,6 +219,18 @@ export function reviewGuildMembership(guildId, userId, { approve, reason = null 
     targetUserId: String(userId), beforeStatus: existing.status, afterStatus: status, reason,
   });
   dirty('guild_memberships', 'reward_audit_log');
+  // Someone who is no longer a member must not keep a place on the list.
+  if (!approve && existing.status === 'approved') {
+    const open = db.prepare(`
+      SELECT id FROM reward_claims WHERE guild_id = ? AND user_id = ?
+        AND status IN ('applied', 'not_eligible', 'waitlisted', 'reserved', 'pending_confirmation')
+    `).all(String(guildId), String(userId)) || [];
+    for (const claim of open) {
+      try { releaseClaim(claim.id, String(guildId), actorId, actorRole, { reason: 'left_guild' }); } catch (err) {
+        console.warn(`[rewards] could not release claim ${claim.id}:`, err.message);
+      }
+    }
+  }
   return { ...getGuildMembership(guildId, userId), transitioned: true };
 }
 
@@ -235,7 +247,7 @@ export function listGuildMemberships(guildId, { status = null } = {}) {
 // Weekly consensus snapshot helpers (consumed by rewards)
 // ---------------------------------------------------------------------------
 
-export function saveWeeklyConsensusRows(guildId, weekKey, rows, actorId = null, { inTransaction = false, submissionWeek = null } = {}) {
+export function saveWeeklyConsensusRows(guildId, weekKey, rows, actorId = null, { inTransaction = false, submissionWeek = null, keepLocked = false } = {}) {
   const now = Date.now();
   let saved = 0;
   const run = () => {
@@ -248,6 +260,8 @@ export function saveWeeklyConsensusRows(guildId, weekKey, rows, actorId = null, 
             ? db.prepare('SELECT id, consensus_status FROM guild_activity_weekly WHERE guild_id = ? AND week_key = ? AND user_id IS NULL AND lower(trim(ign_registered)) = lower(trim(?))').get(guildId, weekKey, ign)
             : null);
       if (existing && existing.consensus_status === 'locked') {
+        // Final points stay as they are; only players without any are added.
+        if (keepLocked) continue;
         throw fail('WEEK_LOCKED', `Weekly snapshot ${weekKey} is locked`);
       }
       const values = [
@@ -381,9 +395,12 @@ export function lockWeeklySnapshot(guildId, weekKey, actorId = null, actorRole =
 
 function evaluateAppliedClaimsTx(guildId, weekKey, version, actorId = 'system', onlyCampaignId = null) {
   const now = Date.now();
+  // A round that ended before its week was saved has not been judged yet. Its
+  // players would otherwise stay on "applied" for good.
   const campaigns = (db.prepare(`
     SELECT * FROM reward_campaigns
-    WHERE guild_id = ? AND week_key = ? AND status IN ('open', 'distributing')
+    WHERE guild_id = ? AND week_key = ?
+      AND (status IN ('open', 'distributing') OR (status = 'closed' AND snapshot_version IS NULL))
   `).all(guildId, weekKey) || []).map(parseCampaignRow)
     .filter((c) => !onlyCampaignId || c.id === onlyCampaignId);
   let evaluated = 0;

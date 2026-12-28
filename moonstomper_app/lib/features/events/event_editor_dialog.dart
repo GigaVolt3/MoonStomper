@@ -348,6 +348,10 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
       setState(() => _errorMessage = 'Event Title is required.');
       return;
     }
+    if (_eventType == 'giveaway' && _rewardCtrl.text.trim().isEmpty) {
+      setState(() => _errorMessage = 'Enter what people can win.');
+      return;
+    }
     if (_selectedGuildId.isEmpty) {
       setState(() =>
           _errorMessage = 'Please select a Server / Guild for this event.');
@@ -387,16 +391,13 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
     }
 
     if (_eventType == 'giveaway') {
-      payload['reward'] = _rewardCtrl.text.trim().isNotEmpty
-          ? _rewardCtrl.text.trim()
-          : 'Server Giveaway Prize';
+      payload['reward'] = _rewardCtrl.text.trim();
       payload['winner_count'] = int.tryParse(_winnerCountCtrl.text.trim()) ?? 1;
     } else if (_eventType == 'tournament') {
       payload['tournament_format'] = _tournamentFormat;
       payload['max_lives'] = _maxLives;
-      payload['reward'] = _rewardCtrl.text.trim().isNotEmpty
-          ? _rewardCtrl.text.trim()
-          : 'Grand Jianghu Championship Prize';
+      payload['reward'] =
+          _rewardCtrl.text.trim().isEmpty ? null : _rewardCtrl.text.trim();
     }
 
     try {

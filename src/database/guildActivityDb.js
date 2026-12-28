@@ -597,7 +597,7 @@ export function buildWeeklySnapshot(guildId, submissionWeekKey, options = {}) {
   }
 
   const summaries = [];
-  const saveOptions = { inTransaction: Boolean(options.inTransaction), submissionWeek: submissionWeekKey };
+  const saveOptions = { inTransaction: Boolean(options.inTransaction), submissionWeek: submissionWeekKey, keepLocked: Boolean(options.keepLocked) };
   // Reports of this submission week can fill this week and the one before.
   // Visit both, so drafts of a withdrawn report are cleared as well.
   for (const week of [submissionWeekKey, shiftWeekKey(submissionWeekKey, -1)]) {
@@ -630,6 +630,19 @@ export function buildWeeklySnapshot(guildId, submissionWeekKey, options = {}) {
     summaries.push({ week_key: targetWeek, rows: saved, locked_version: lockedVersion });
   }
   return { submission_week: submissionWeekKey, reports: entries.length, excluded_late: excludedLate, targets: summaries };
+}
+
+/**
+ * A leader accepted a screenshot. While its week is open it is counted at the
+ * end like every other one. After that the points are final already, so the
+ * players it adds are saved now and their rewards judged at once.
+ * Returns { open, added }.
+ */
+export function countAcceptedReport(report, actorId = null) {
+  const config = resolveGuildDeadlineConfig(report.guild_id);
+  if (isSubmissionOpenAt(new Date(), report.week_key, config)) return { open: true, added: 0 };
+  const built = buildWeeklySnapshot(report.guild_id, report.week_key, { deadlineConfig: config, lock: true, keepLocked: true, actorId });
+  return { open: false, added: built.targets.reduce((n, t) => n + (t.locked_version ? t.rows : 0), 0) };
 }
 
 export function autoBuildAndLockDueWeeks(guildId, { now = new Date(), deadlineConfig = null, actorId = 'system' } = {}) {

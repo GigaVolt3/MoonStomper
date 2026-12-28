@@ -5,6 +5,7 @@ import { delegate } from '../js/delegated.js';
 import { listErrorHtml } from '../js/list-state.js';
 import { confirmAction, moreMenu } from '../js/ui-kit.js';
 import { getItemTimeMs, sortNewestFirst, sortSoonestFirst } from './eventSort.js';
+import { weekdaysToLocal } from '../js/weekdays.js';
 import {
   FIELDS, EVENT_TYPES, TYPE_LABELS, MESSAGES,
   defaults, stepHeading, isFieldVisible, computePhase, lockReason, getFieldLocks,
@@ -877,7 +878,7 @@ function buildInitialEditorValues(bootstrap, mode, createType = 'standard') {
   v.reg_close_time = ev.reg_close_time ? formatDateTimeLocal(ev.reg_close_time) : null;
   v.recurrence_type = ev.recurrence_type || 'none';
   const recDays = parseJsonValue(ev.recurrence_days);
-  v.recurrence_days = Array.isArray(recDays) ? recDays.map(String) : [];
+  v.recurrence_days = weekdaysToLocal(recDays, getItemTimeMs(ev));
   const weeks = Number(ev.recurrence_weeks) || 0;
   v.recurrence_weeks = weeks;
   v.recurrence_weeks_indefinite = weeks === 0;
@@ -1870,7 +1871,7 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
       const isCompleted = phase === 'P4' || displayStatusValue(serverEvent ? serverEvent.status : '') === 'completed';
       const acceptedCount = acceptedPoolCount();
       let drawDisabledReason = '';
-      if (winners.length > 0 || isCompleted) drawDisabledReason = 'Winners already drawn - a completed giveaway cannot be drawn again.';
+      if (winners.length > 0) drawDisabledReason = 'The winners were already drawn.';
       else if (acceptedCount <= 0) drawDisabledReason = 'No accepted entrants yet.';
       else if (isDirty()) drawDisabledReason = 'Save changes before drawing winners.';
       const drawPanel = mode === 'edit' ? `
@@ -2264,7 +2265,7 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
     const winners = parseEventWinnerList(serverEvent);
     const isCompleted = phase === 'P4' || displayStatusValue(serverEvent ? serverEvent.status : '') === 'completed';
     let reason = '';
-    if (winners.length > 0 || isCompleted) reason = 'Winners already drawn - a completed giveaway cannot be drawn again.';
+    if (winners.length > 0) reason = 'The winners were already drawn.';
     else if (acceptedPoolCount() <= 0) reason = 'No accepted entrants yet.';
     else if (isDirty()) reason = 'Save changes before drawing winners.';
     const btn = panel.querySelector('#evt-giveaway-draw');

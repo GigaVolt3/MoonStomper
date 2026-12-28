@@ -26,6 +26,8 @@ const h = vi.hoisted(() => ({
     logRoleChange: vi.fn(),
     logEventAction: vi.fn(),
     updateParticipantApproval: vi.fn(),
+    approvalBlockedReason: vi.fn(() => null),
+    fillFromWaitlist: vi.fn(() => []),
     updateParticipantStatus: vi.fn(),
     upsertParticipant: vi.fn(),
     registerParticipantTx: vi.fn(),

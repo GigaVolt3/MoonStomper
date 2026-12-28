@@ -311,7 +311,7 @@ export async function buildEventEmbed(eventId, guild = null) {
     const judgesStr = judges.length > 0 ? judges.map(j => `<@${j}>`).join(', ') : '*None assigned yet*';
 
     addEmbedFields(embed, 
-      { name: 'Reward', value: event.reward || '*Championship Prize*', inline: true },
+      { name: 'Reward', value: event.reward || '*No prize set*', inline: true },
       { name: 'Host', value: `<@${event.leader_id}>`, inline: true },
       { name: 'Format', value: `\`${event.tournament_format || '1v1'}\``, inline: true },
       { name: 'Date & Time', value: buildEventTimeString(event), inline: false },
@@ -570,10 +570,13 @@ export async function buildEventComponents(eventId, guild) {
   const isClosed = isPaused || event.status === 'completed' || event.status === 'cancelled' || event.status === 'deleted' || !!((event.reg_close_time && now > event.reg_close_time) || (event.reg_open_time && now < event.reg_open_time));
 
   if (event.event_type === 'giveaway') {
+    // Closed sign-ups are exactly when winners get drawn, so only a drawn or
+    // cancelled giveaway switches the button off.
+    const drawOver = ['cancelled', 'deleted'].includes(event.status) || safeJsonList(event.winners ?? event.winners_json).length > 0;
     const row1 = new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`event_signup_accepted_${eventId}`).setLabel('Enter Giveaway').setStyle(ButtonStyle.Success).setDisabled(isClosed),
       new ButtonBuilder().setCustomId(`event_signup_absent_${eventId}`).setLabel('Leave Giveaway').setStyle(ButtonStyle.Danger).setDisabled(isClosed),
-      new ButtonBuilder().setCustomId(`event_giveaway_draw_${eventId}`).setLabel('Pick Winners').setStyle(ButtonStyle.Primary).setDisabled(isClosed)
+      new ButtonBuilder().setCustomId(`event_giveaway_draw_${eventId}`).setLabel('Pick Winners').setStyle(ButtonStyle.Primary).setDisabled(drawOver)
     );
     return [row1];
   }
@@ -1342,6 +1345,7 @@ export async function processRecurringEvents(client) {
         reward: ev.reward,
         winner_count: ev.winner_count,
         tournament_format: ev.tournament_format,
+        team_mode: ev.team_mode,
         series_id: seriesId,
         max_lives: ev.max_lives,
         placement_mode: ev.placement_mode
@@ -1786,6 +1790,26 @@ async function cleanupEventChannels(client) {
 
 
 
+const DAY = 86400000;
+
+/**
+ * When the clock may end an event, in ms (0 = never).
+ * A tournament ends when its winner is known and a giveaway when its winners
+ * are drawn. Ending them two hours after the start stopped judges in the middle
+ * of a bracket and made it impossible to draw a prize. They only end by
+ * themselves when they were clearly forgotten.
+ */
+export function automaticEndMs(ev, matches = []) {
+  const start = ev.start_time || ev.timestamp;
+  if (!start) return 0;
+  const end = ev.end_time && ev.end_time > start ? ev.end_time : start + 7200000;
+  if (ev.event_type === 'giveaway') return end + 7 * DAY;
+  if (ev.event_type !== 'tournament') return end;
+  if (!matches.length) return end + DAY;
+  const newestMatch = Math.max(...matches.map((m) => Number(m.created_at) || 0));
+  return Math.max(end, newestMatch) + 7 * DAY;
+}
+
 export async function runEventSchedulerTick(client) {
 
 
@@ -1795,14 +1819,13 @@ export async function runEventSchedulerTick(client) {
   const { isBotActive } = await import('../utils/syncManager.js');
   if (!isBotActive()) return;
   try {
-    const { getPublishedEvents, updateEvent, getPendingReminders, claimReminder, releaseReminder } = await import('../database/eventsDb.js');
+    const { getPublishedEvents, updateEvent, getPendingReminders, claimReminder, releaseReminder, getTournamentMatches } = await import('../database/eventsDb.js');
     const now = Date.now();
 
 
     const allPublished = getPublishedEvents();
     for (const ev of allPublished) {
-      const start = ev.start_time || ev.timestamp;
-      const end = ev.end_time && ev.end_time > start ? ev.end_time : (start ? start + 7200000 : 0);
+      const end = automaticEndMs(ev, ev.event_type === 'tournament' ? getTournamentMatches(ev.id) : []);
       if (end && now >= end) {
         updateEvent(ev.id, { status: 'completed', updated_at: now });
         console.log(`✅ [EventScheduler] Auto-completed past event "${ev.title}" (ID: ${ev.id}, ended at ${new Date(end).toISOString()})`);
@@ -2895,6 +2918,11 @@ export function pickGiveawayWinners(participants, winnerCount, random = null, op
   return shuffled.slice(0, count).map(w => ({ user_id: w.user_id, username: w.username }));
 }
 
+function safeJsonList(value) {
+  if (Array.isArray(value)) return value;
+  try { const parsed = JSON.parse(value || '[]'); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
+}
+
 // Draws giveaway winners, stores them on the event and refreshes the Discord
 // embed. Callers own the channel announcement so the bot keeps its message.
 export async function drawGiveawayWinners(client, eventId) {
@@ -2903,8 +2931,11 @@ export async function drawGiveawayWinners(client, eventId) {
   if ((event.event_type || 'standard') !== 'giveaway') {
     return { success: false, error: 'This event is not a giveaway.' };
   }
-  if (event.status === 'completed') {
-    return { success: false, error: 'This giveaway has already been completed — winners were already drawn.' };
+  // The status alone does not say that winners were drawn: the clock may have
+  // ended a giveaway nobody drew.
+  const drawn = safeJsonList(event.winners ?? event.winners_json);
+  if (event.status === 'completed' && drawn.length > 0) {
+    return { success: false, error: 'The winners of this giveaway were already drawn.' };
   }
   if (event.status === 'cancelled' || event.status === 'deleted') {
     return { success: false, error: `This giveaway is ${event.status} and cannot be drawn.` };

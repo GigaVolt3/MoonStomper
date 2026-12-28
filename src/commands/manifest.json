@@ -375,6 +375,14 @@
               "name": "description",
               "description": "Giveaway details/rules",
               "required": false
+            },
+            {
+              "max_value": 720,
+              "min_value": 1,
+              "type": 4,
+              "name": "hours",
+              "description": "Hours until the draw; people can enter until then (default: 24)",
+              "required": false
             }
           ]
         }
@@ -446,6 +454,14 @@
               ],
               "name": "team_mode",
               "description": "3v3 only: fixed teams register together, random redraws teams every round",
+              "required": false
+            },
+            {
+              "max_value": 720,
+              "min_value": 1,
+              "type": 4,
+              "name": "hours",
+              "description": "Hours until it starts; people can register until then (default: 24)",
               "required": false
             }
           ]

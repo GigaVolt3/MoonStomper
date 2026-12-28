@@ -182,6 +182,10 @@ function parseCustomMessagesInput(raw) {
   return { ok: false };
 }
 
+// The app offers "daily". The scheduler knows weekly with chosen days, so daily
+// is stored as every day of the week; it used to run once a week.
+const EVERY_DAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
 function getEventWinnersForLock(event) {
   if (!event) return [];
   if (Array.isArray(event.winners)) return event.winners;
@@ -6690,6 +6694,13 @@ a:hover{background:#2ea043}
         }
       }
 
+      // More places for a role make room for people waiting for it.
+      const { fillFromWaitlist } = await loadEventsDb();
+      const { handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
+      for (const target of [existing, ...(applyToAll ? siblings : [])]) {
+        giveRoleToPromoted(target, fillFromWaitlist(target.id), handleAutoRoleAssignment);
+      }
+
       await syncEventDiscordEmbed(botClient, req.params.eventId);
       res.json({ success: true });
     } catch (e) {
@@ -6839,8 +6850,8 @@ a:hover{background:#2ea043}
         banner_url: req.body.banner_url || null,
         ping_everyone: req.body.ping_everyone ? 1 : 0,
         channel_config: req.body.channel_config || null,
-        recurrence_type: req.body.recurrence_type || 'none',
-        recurrence_days: req.body.recurrence_days || [],
+        recurrence_type: req.body.recurrence_type === 'daily' ? 'weekly' : (req.body.recurrence_type || 'none'),
+        recurrence_days: req.body.recurrence_type === 'daily' ? EVERY_DAY : (req.body.recurrence_days || []),
         recurrence_weeks: parseInt(req.body.recurrence_weeks || 0, 10),
         event_type: req.body.event_type || 'standard',
         reward: req.body.reward || null,
@@ -6964,6 +6975,10 @@ a:hover{background:#2ea043}
       if (req.body.template_id !== undefined) updates.template_id = req.body.template_id || null;
       if (req.body.recurrence_type !== undefined) updates.recurrence_type = req.body.recurrence_type;
       if (req.body.recurrence_days !== undefined) updates.recurrence_days = req.body.recurrence_days;
+      if (req.body.recurrence_type === 'daily') {
+        updates.recurrence_type = 'weekly';
+        updates.recurrence_days = EVERY_DAY;
+      }
       if (req.body.recurrence_weeks !== undefined) updates.recurrence_weeks = parseInt(req.body.recurrence_weeks, 10) || 0;
       if (req.body.event_type !== undefined) updates.event_type = req.body.event_type;
       if (req.body.reward !== undefined) updates.reward = req.body.reward;
@@ -7211,6 +7226,13 @@ a:hover{background:#2ea043}
             syncEventDiscordEmbed(botClient, sib.id).catch(err => console.error('❌ Async series embed sync error:', err));
           }
         }
+      }
+
+      // A higher limit, or going on after a pause, makes room for the waitlist.
+      const { fillFromWaitlist } = await loadEventsDb();
+      const { handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
+      for (const target of [existing, ...(applyToAll && seriesActive ? siblings : [])]) {
+        giveRoleToPromoted({ ...target, ...updates, guild_id: target.guild_id }, fillFromWaitlist(target.id), handleAutoRoleAssignment);
       }
 
       syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
@@ -7719,12 +7741,20 @@ a:hover{background:#2ea043}
     }
   });
 
+  // People who moved up from the waitlist get the event's Discord role too.
+  function giveRoleToPromoted(event, promoted, assign) {
+    if (!event.auto_role_id) return;
+    for (const p of promoted) {
+      if ((p.approval_status || 'approved') === 'approved') assign(event.guild_id, p.user_id, event.auto_role_id, true);
+    }
+  }
+
   app.put('/api/guild/:guildId/events/:eventId/participants/:userId', requireGuildAccess, async (req, res) => {
     try {
       if (!req.body?.approval_status && !req.body?.status) {
         return res.status(400).json({ error: 'approval_status or status required' });
       }
-      const { updateParticipantApproval, upsertParticipant, getParticipants } = await loadEventsDb();
+      const { updateParticipantApproval, upsertParticipant, getParticipants, approvalBlockedReason, fillFromWaitlist } = await loadEventsDb();
       const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
       const { eventId, userId } = req.params;
 
@@ -7734,6 +7764,10 @@ a:hover{background:#2ea043}
       const existingP = (await getParticipants(eventId)).find(p => String(p.user_id) === String(userId)) || null;
       // G14: omitted check_in_time preserves timestamp; explicit null clears it.
       const hasCheckInTime = Object.prototype.hasOwnProperty.call(req.body, 'check_in_time');
+      if (req.body.approval_status === 'approved') {
+        const blocked = approvalBlockedReason(eventId, userId);
+        if (blocked) return res.status(409).json({ error: blocked });
+      }
       if (req.body.approval_status) {
         await updateParticipantApproval(
           eventId, userId, req.body.approval_status,
@@ -7759,6 +7793,8 @@ a:hover{background:#2ea043}
         const add = req.body.approval_status === 'approved' || req.body.status === 'accepted';
         handleAutoRoleAssignment(req.params.guildId, userId, event.auto_role_id, add);
       }
+      // Turning someone down frees their place for the waitlist.
+      giveRoleToPromoted(event, fillFromWaitlist(eventId), handleAutoRoleAssignment);
 
       const botClient = getClientInstance() || clientInstance;
       syncEventDiscordEmbed(botClient, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
@@ -8038,6 +8074,7 @@ a:hover{background:#2ea043}
       const result = await pooledMap(tournaments, async t => {
         let participantCount = 0;
         let matchCount = 0;
+        let running = false;
         let mine = null;
         try {
           const parts = await getParticipants(t.id);
@@ -8046,6 +8083,8 @@ a:hover{background:#2ea043}
           mine = viewerId ? parts.find(p => String(p.user_id) === viewerId) || null : null;
           const matches = await getTournamentMatches(t.id);
           matchCount = matches.length;
+          // Stored as "published" until it ends; every client shows this as live.
+          running = t.status === 'published' && isBracketStartedFromMatches(matches);
         } catch {}
         return {
           id: t.id,
@@ -8058,9 +8097,10 @@ a:hover{background:#2ea043}
           placement_mode: t.placement_mode || 'podium_only',
           max_lives: t.max_lives ? parseInt(t.max_lives, 10) : 1,
           reward: t.reward,
-          status: t.status,
+          status: running ? 'in_progress' : t.status,
           start_time: t.start_time || t.timestamp,
           end_time: t.end_time,
+          reg_close_time: t.reg_close_time || null,
           banner_url: t.banner_url,
           leader_id: t.leader_id,
           participant_count: participantCount,

@@ -14,6 +14,7 @@ export const data = new SlashCommandBuilder()
       .addStringOption(opt => opt.setName('reward').setDescription('Prize/Reward description').setRequired(true))
       .addIntegerOption(opt => opt.setName('winner_count').setDescription('Number of winners (default: 1)').setRequired(false))
       .addStringOption(opt => opt.setName('description').setDescription('Giveaway details/rules').setRequired(false))
+      .addIntegerOption(opt => opt.setName('hours').setDescription('Hours until the draw; people can enter until then (default: 24)').setMinValue(1).setMaxValue(720).setRequired(false))
   );
 
 export async function execute(interaction) {
@@ -30,7 +31,8 @@ export async function execute(interaction) {
     const description = interaction.options.getString('description') || 'Select Enter giveaway below to enter.';
 
     const eventId = crypto.randomUUID();
-    const startTime = Date.now();
+    // The website closes entries at the start time. Starting "now" closed them at once.
+    const startTime = Date.now() + (interaction.options.getInteger('hours') || 24) * 3600000;
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     createEvent({

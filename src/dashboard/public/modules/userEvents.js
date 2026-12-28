@@ -4,6 +4,7 @@ import { delegate } from '../js/delegated.js';
 import { resolveListResponse, listErrorHtml, EVENTS_LOAD_ERROR } from '../js/list-state.js';
 import { renderTournamentDirectory } from './tournaments.js';
 import { getItemTimeMs, participantTimeMs, sortNewestFirst, sortSoonestFirst, sortUpcomingThenPast } from './eventSort.js';
+import { weekdaysToLocal } from '../js/weekdays.js';
 
 
 
@@ -559,9 +560,11 @@ function renderEventsList() {
 
     let recurrenceBadge = '';
     if (ev.recurrence_type && ev.recurrence_type !== 'none') {
-      const daysStr = Array.isArray(ev.recurrence_days) && ev.recurrence_days.length > 0 ? ` (${ev.recurrence_days.join(', ')})` : '';
-      const weeksStr = ev.recurrence_weeks > 0 ? ` for ${ev.recurrence_weeks} weeks` : ' (Indefinitely)';
-      recurrenceBadge = `<div class="event-recurrence">Repeats ${escHtml(ev.recurrence_type)}${escHtml(daysStr)}${escHtml(weeksStr)}</div>`;
+      const days = ev.recurrence_type === 'monthly' ? [] : weekdaysToLocal(ev.recurrence_days, getItemTimeMs(ev));
+      const every = { weekly: 'every week', biweekly: 'every 2 weeks', monthly: 'every month' }[ev.recurrence_type] || ev.recurrence_type;
+      const onDays = days.length === 7 ? 'every day' : `${every}${days.length ? ` on ${days.join(', ')}` : ''}`;
+      const weeksStr = ev.recurrence_weeks > 0 ? ` for ${ev.recurrence_weeks} weeks` : '';
+      recurrenceBadge = `<div class="event-recurrence">Repeats ${escHtml(onDays)}${escHtml(weeksStr)}</div>`;
     }
 
     const isPaused = ev.status === 'paused';

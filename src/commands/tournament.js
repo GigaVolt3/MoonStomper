@@ -23,6 +23,7 @@ export const data = new SlashCommandBuilder()
         { name: 'Fixed teams (register as team)', value: 'fixed' },
         { name: 'Random teams (redrawn each round)', value: 'random' }
       ))
+      .addIntegerOption(opt => opt.setName('hours').setDescription('Hours until it starts; people can register until then (default: 24)').setMinValue(1).setMaxValue(720).setRequired(false))
   )
   .addSubcommand(sub =>
     sub.setName('judge')
@@ -45,12 +46,13 @@ export async function execute(interaction) {
   if (subcommand === 'create') {
     const title = interaction.options.getString('title');
     const format = interaction.options.getString('format');
-    const reward = interaction.options.getString('reward') || 'Tournament Winner Trophy';
+    const reward = interaction.options.getString('reward') || null;
     const description = interaction.options.getString('description') || 'Click ⚔️ Register Tournament below to join!';
     const teamMode = format === '3v3' && interaction.options.getString('team_mode') === 'fixed' ? 'fixed' : 'random';
 
     const eventId = crypto.randomUUID();
-    const startTime = Date.now();
+    // The website closes sign-ups at the start time. Starting "now" closed them at once.
+    const startTime = Date.now() + (interaction.options.getInteger('hours') || 24) * 3600000;
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     createEvent({

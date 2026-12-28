@@ -410,7 +410,8 @@ export function completeGiveawayEvent(eventId, winners) {
   const stmt = db.prepare(`
     UPDATE events
     SET winners_json = ?, status = 'completed', updated_at = ?
-    WHERE id = ? AND status NOT IN ('completed', 'cancelled', 'deleted')
+    WHERE id = ? AND status NOT IN ('cancelled', 'deleted')
+      AND (status != 'completed' OR winners_json IS NULL OR winners_json IN ('', '[]'))
   `);
   const info = stmt.run(winnersJson, Date.now(), eventId);
   if (info.changes > 0) {
@@ -433,17 +434,27 @@ function isBracketStartedInTx(eventId) {
   }
 }
 
+// Seats taken by everyone except one player: the limit counts only people who
+// are accepted and approved.
+function takenSeatsInTx(eventId, exceptUserId = '', role = null) {
+  const row = db.prepare(`
+    SELECT COUNT(*) AS cnt FROM event_participants
+    WHERE event_id = ? AND user_id != ? AND status = 'accepted'
+      AND (approval_status IS NULL OR approval_status = 'approved')
+      ${role ? 'AND role_selected = ?' : ''}
+  `).get(...[eventId, String(exceptUserId), ...(role ? [role] : [])]);
+  return row ? Number(row.cnt) : 0;
+}
+
 function promoteFromWaitlistInTx(eventId) {
   const event = db.prepare(`SELECT * FROM events WHERE id = ?`).get(eventId);
   if (!event || ['completed', 'cancelled', 'deleted', 'paused'].includes(event.status)) {
     return null;
   }
+  // Nobody can join a bracket that is already running.
+  if (event.event_type === 'tournament' && isBracketStartedInTx(eventId)) return null;
 
-  const acceptedRow = db.prepare(`
-    SELECT COUNT(*) AS cnt FROM event_participants
-    WHERE event_id = ? AND status = 'accepted' AND (approval_status IS NULL OR approval_status = 'approved')
-  `).get(eventId);
-  const acceptedCount = acceptedRow ? Number(acceptedRow.cnt) : 0;
+  const acceptedCount = takenSeatsInTx(eventId);
   if (event.max_participants > 0 && acceptedCount >= event.max_participants) {
     return null;
   }
@@ -621,11 +632,12 @@ export function registerParticipantTx(eventId, userId, options = {}) {
       noteVal, noteVal
     );
 
+    // Leaving, or changing to another role, frees a place for the waitlist.
     const freedApprovedSeat = Boolean(
       existing &&
       existing.status === 'accepted' &&
       (existing.approval_status || 'approved') === 'approved' &&
-      finalStatus !== 'accepted'
+      (finalStatus !== 'accepted' || (existing.role_selected || null) !== roleSelected)
     );
     const promoted = freedApprovedSeat ? promoteFromWaitlistInTx(eventId) : null;
 
@@ -651,7 +663,11 @@ export function cancelParticipantTx(eventId, userId) {
 
     const rowId = `${eventId}_${userId}`;
     const existing = db.prepare(`SELECT * FROM event_participants WHERE id = ?`).get(rowId) || null;
-    if (existing) {
+    if (existing && event.event_type === 'tournament' && isBracketStartedInTx(eventId)) {
+      // The bracket knows this player. Without the row they would be paired
+      // again in every later round; marked absent they are left out.
+      db.prepare(`UPDATE event_participants SET status = 'absent' WHERE id = ?`).run(rowId);
+    } else if (existing) {
       db.prepare(`DELETE FROM event_participants WHERE id = ?`).run(rowId);
     }
 
@@ -796,8 +812,9 @@ export function updateParticipantApproval(eventId, userId, approvalStatus, check
     const stmt = db.prepare(`UPDATE event_participants SET approval_status = ? WHERE id = ?`);
     stmt.run(approvalStatus, id);
   } else {
-    const stmt = db.prepare(`UPDATE event_participants SET approval_status = ?, check_in_time = ? WHERE id = ?`);
-    stmt.run(approvalStatus, checkInTime, id);
+    const stmt = db.prepare(`UPDATE event_participants SET approval_status = ?, check_in_time = ?, checked_in = ? WHERE id = ?`);
+    // 3v3 teams are built from checked_in, so both fields must agree.
+    stmt.run(approvalStatus, checkInTime, checkInTime ? 1 : 0, id);
   }
 }
 
@@ -808,6 +825,53 @@ export function promoteFromWaitlist(eventId) {
     triggerAsyncTursoSync();
   }
   return promoted;
+}
+
+/**
+ * Gives every free place to the waitlist, e.g. after the limit was raised, a
+ * paused event went on or someone was turned down. Returns who moved up.
+ */
+export function fillFromWaitlist(eventId) {
+  const promoted = db.transaction(() => {
+    const event = db.prepare(`SELECT max_participants FROM events WHERE id = ?`).get(eventId);
+    const max = Number(event?.max_participants) || 0;
+    // People who still need approval do not take a seat, so count the places.
+    const free = max > 0 ? max - takenSeatsInTx(eventId) : Infinity;
+    const moved = [];
+    while (moved.length < free) {
+      const next = promoteFromWaitlistInTx(eventId);
+      if (!next) break;
+      moved.push(next);
+    }
+    return moved;
+  })();
+  if (promoted.length > 0) {
+    markTableDirty('event_participants');
+    triggerAsyncTursoSync();
+  }
+  return promoted;
+}
+
+/**
+ * Is there room to approve this player? People who wait for approval are not
+ * counted in the limit, so without this check a leader could overfill the event.
+ */
+export function approvalBlockedReason(eventId, userId) {
+  const event = db.prepare(`SELECT * FROM events WHERE id = ?`).get(eventId);
+  const row = db.prepare(`SELECT * FROM event_participants WHERE id = ?`).get(`${eventId}_${userId}`);
+  if (!event || !row || row.status !== 'accepted' || (row.approval_status || 'approved') === 'approved') return null;
+  const max = Number(event.max_participants) || 0;
+  if (max > 0 && takenSeatsInTx(eventId, userId) >= max) {
+    return `This event is full (${max} of ${max}). Raise the limit or remove someone first.`;
+  }
+  if (row.role_selected) {
+    const role = db.prepare(`SELECT max_slots FROM event_event_roles WHERE event_id = ? AND name = ?`).get(eventId, row.role_selected);
+    const slots = parseInt(role?.max_slots, 10) || 0;
+    if (slots > 0 && takenSeatsInTx(eventId, userId, row.role_selected) >= slots) {
+      return `All ${slots} places for ${row.role_selected} are taken. Raise the limit for this role or remove someone first.`;
+    }
+  }
+  return null;
 }
 
 
@@ -1565,6 +1629,14 @@ export async function cloneEventMetadata(oldEventId, newEventId) {
     }
   } catch (err) {
     console.error(`⚠️ [eventsDb] Failed to clone custom fields from ${oldEventId} to ${newEventId}:`, err.message);
+  }
+
+  try {
+    for (const userId of getTournamentJudges(oldEventId)) {
+      addTournamentJudge(newEventId, userId, 'series');
+    }
+  } catch (err) {
+    console.error(`⚠️ [eventsDb] Failed to clone judges from ${oldEventId} to ${newEventId}:`, err.message);
   }
 
   try {

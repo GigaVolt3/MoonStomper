@@ -12,6 +12,7 @@ import {
   getReportWithRows, getReport, listReports, acceptReport, withdrawReport,
   getGlobalIgnRegistry, buildWeeklySnapshot, updateReportStatus, findReportByHash, findReportByContent, contentFingerprint, resolveReportRow,
   auditClientReportWithReocr, listAcceptedReports, resolveGuildDeadline, resolveGuildDeadlineConfig,
+  countAcceptedReport,
 } from '../../database/guildActivityDb.js';
 import { saveGuildActivityImage, readGuildActivityImage } from '../../services/guildActivityImageStore.js';
 import { nameSimilarity, CLIENT_OPEN_WORLD_LANGS, normalizeKey } from '../../services/guildActivityExtractor.js';
@@ -390,7 +391,7 @@ export function registerGuildRewardRoutes(app, ctx) {
   }
 
   function nextDeadlineForConfig(cfg, fromDate = new Date()) {
-    const cur = submissionWeekAt(fromDate);
+    const cur = submissionWeekAt(fromDate, cfg);
     let dl = getSubmissionDeadline(cur, cfg);
     if (dl.getTime() <= fromDate.getTime()) dl = getSubmissionDeadline(shiftWeekKey(cur, 1), cfg);
     return dl;
@@ -987,7 +988,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       // Admin of this guild (live-checked by requireGuildMember) may accept
       // a flagged report through this same route.
       const report = acceptReport(req.params.reportId, req.params.guildId, req.user.userId, 'admin');
-      return res.json({ report });
+      return res.json({ report, counted: countAcceptedReport(report, req.user.userId) });
     } catch (err) {
       return sendError(res, err);
     }
@@ -1764,11 +1765,21 @@ export function registerGuildRewardRoutes(app, ctx) {
     try {
       const week = req.body?.weekKey || currentIsoWeek(req.params.guildId);
       if (!parseWeekKey(week)) return res.status(400).json({ error: 'weekKey must look like 2026-W01' });
+      const stillOpen = submissionsOpen(week, req.params.guildId);
       const built = buildWeeklySnapshot(req.params.guildId, week, {
-        lock: true,
+        // Locking a week that is still running made every later screenshot
+        // count for nothing. It locks by itself at the deadline.
+        lock: !stillOpen,
         actorId: req.user.userId,
         deadlineConfig: req.body?.deadlineConfig || {},
       });
+      if (stillOpen) {
+        // Clients pick the newest week in `targets` for a new reward: the
+        // running one, also before the first screenshot arrives.
+        const targets = (built.targets || []).filter((t) => t.week_key !== week);
+        const running = (built.targets || []).find((t) => t.week_key === week) || { week_key: week, rows: 0, locked_version: null };
+        return res.json({ ...built, targets: [...targets, running], still_open: true });
+      }
       const savedRows = (built.targets || []).reduce((n, t) => n + (t.rows || 0), 0);
       if (!savedRows) {
         throw Object.assign(new Error(`No draft weekly rows to lock for ${week}`), { code: 'NO_DRAFT_ROWS' });

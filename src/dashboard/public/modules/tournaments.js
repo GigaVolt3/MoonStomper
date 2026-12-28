@@ -93,6 +93,13 @@ async function fetchAndDisplayTournaments(token) {
   }
 }
 
+// The server keeps a tournament on "published" while it is played; the matches
+// tell whether it has begun.
+function isTournamentRunning(t) {
+  const s = String(t.status || '').toLowerCase();
+  return s === 'in_progress' || s === 'live' || ((s === 'published' || s === 'active') && Number(t.match_count) > 0);
+}
+
 function statusMeta(status) {
   const s = String(status || '').toLowerCase();
   if (s === 'in_progress' || s === 'live' || s === 'active') {
@@ -145,9 +152,14 @@ function isTournamentClosed(t, now) {
   const s = String(t.status || '').toLowerCase();
   if (s === 'completed' || s === 'ended' || s === 'archived' || s === 'cancelled' || s === 'deleted') return true;
   const startMs = parseDateMs(t.start_time);
+  if (isTournamentRunning(t)) return false;
   const isStaleActive = s === 'active' && startMs !== null && startMs > 0 && startMs < now - 86400000;
   if (isStaleActive) return true;
-  return hasTournamentStarted(t, now) && s !== 'in_progress' && s !== 'live' && s !== 'active';
+  // Without matches the organiser has not begun yet: late players may still
+  // join until the sign-up deadline, as on the tournament's own page.
+  const closesMs = parseDateMs(t.reg_close_time);
+  if (closesMs !== null && closesMs > 0) return closesMs < now;
+  return hasTournamentStarted(t, now - 86400000);
 }
 
 function renderTournamentCards() {
@@ -216,10 +228,11 @@ function renderTournamentCards() {
   }
 
   const cardsHtml = filtered.map(t => {
-    const meta = statusMeta(t.status);
     const s = String(t.status || '').toLowerCase();
     const isClosed = isTournamentClosed(t, now);
-    const isRunning = s === 'in_progress' || s === 'live' || (s === 'active' && hasTournamentStarted(t, now));
+    const isRunning = !isClosed && isTournamentRunning(t);
+    const meta = isRunning ? statusMeta('live')
+      : isClosed && s === 'published' ? { label: 'SIGN-UPS CLOSED', badge: 'badge-gray' } : statusMeta(t.status);
     const isPaused = s === 'paused';
     const hasBracket = Number(t.match_count) > 0;
     const startDate = t.start_time ? formatBrowserLocalTime(t.start_time) : 'Date TBA';

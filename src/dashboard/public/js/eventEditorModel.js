@@ -2,7 +2,7 @@
 /**
  * eventEditorModel.js - pure model for the shared event / giveaway / tournament editor.
  *
- * ES module. No DOM access, no imports from other dashboard modules.
+ * ES module. No DOM access; its only import is the pure weekday helper.
  * The editor UI owns rendering/state; this module owns field metadata,
  * defaults, phase computation, lock rules, validation, payload building,
  * template preset build/apply, status transitions and confirm copy.
@@ -81,6 +81,7 @@
  *   replacePodium, cancelEvent, discardUnsaved.
  * allowedStatusTransitions(currentStatus, ctx): ctx.mode='create'.
  */
+import { weekdaysToUtc } from './weekdays.js';
 
 export const EVENT_TYPES = ['standard', 'giveaway', 'tournament'];
 export const TYPE_LABELS = { standard: 'Standard', giveaway: 'Giveaway', tournament: 'Tournament' };
@@ -1062,7 +1063,7 @@ export function buildPayload(values = {}, mode = 'create', ctx = {}) {
   }
   const recTypeRaw = trimStr(v.recurrence_type ?? 'none').toLowerCase() || 'none';
   const recType = RECURRENCE_TYPES.includes(recTypeRaw) ? recTypeRaw : 'none';
-  let recDays = recType === 'none' ? [] : normalizeRecurrenceDays(v.recurrence_days);
+  const recDays = recType === 'none' ? [] : weekdaysToUtc(normalizeRecurrenceDays(v.recurrence_days), startMs);
   let finalRecType = recType;
   if (finalRecType === 'none' && recDays.length > 0) finalRecType = 'weekly';
   const recWeeks = recurrenceIsIndefinite(v) ? 0 : Math.max(0, Math.min(52, toInteger(v.recurrence_weeks, 0) || 0));
