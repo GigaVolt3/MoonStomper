@@ -108,12 +108,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Free disk space for APK + patches
-        run: |
-          df -h /
-          # In the background: the space is only needed later in the build.
-          nohup sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL \
-            /usr/local/share/boost /usr/share/swift > /dev/null 2>&1 &
       - uses: actions/setup-node@v5
         with:
           node-version: '22.12.0'
@@ -121,18 +115,32 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.41.9'
           channel: stable
           cache: true
 
+      # GitHub shares a cache with other runs only when a run on main made it. One
+      # made by a release tag is of no use to the next release and only fills the
+      # 10 GB limit. So releases read these caches, and other runs write them.
+      # To refresh them, start this workflow by hand on main with "build_only".
+      - name: Restore Gradle libraries
+        id: gradle-libraries
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          # Not the build.gradle files: the version number in them changes every time.
+          key: gradle-libraries-${{ hashFiles('moonstomper_app/pubspec.lock', 'moonstomper_app/android/settings.gradle.kts', 'moonstomper_app/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-libraries-
       # The build installs exactly these versions when they are missing, which took
       # over a minute in every release. A new version only means that it installs
-      # them again: then change the paths and the key here.
-      - name: Keep Android build tools
-        uses: actions/cache@v4
+      # them again: then change the paths and the key here and below.
+      - name: Restore Android build tools
+        id: android-tools
+        uses: actions/cache/restore@v4
         with:
           path: |
             /usr/local/lib/android/sdk/ndk/28.2.13676358
@@ -202,6 +210,25 @@ jobs:
             --history-window 5 \
             --max-ratio 0.85
 
+      - name: Save Gradle libraries
+        if: ${{ !startsWith(github.ref, 'refs/tags/') && steps.gradle-libraries.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-libraries.outputs.cache-primary-key }}
+      - name: Save Android build tools
+        if: ${{ !startsWith(github.ref, 'refs/tags/') && steps.android-tools.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /usr/local/lib/android/sdk/ndk/28.2.13676358
+            /usr/local/lib/android/sdk/ndk/27.0.12077973
+            /usr/local/lib/android/sdk/platforms/android-33
+            /usr/local/lib/android/sdk/cmake/3.22.1
+          key: ${{ steps.android-tools.outputs.cache-primary-key }}
+
       - name: List Android files
         run: |
           ls -la beta/mobile/patches
@@ -268,6 +295,9 @@ jobs:
           WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
           # Flutter calls `cmake --build` without a number, which means one project at a time.
           CMAKE_BUILD_PARALLEL_LEVEL: 4
+          # The compiler reads options from CL. /MP compiles the files of one project
+          # at the same time; the webview plugin alone is one big project.
+          CL: /MP4
         run: node scripts/build-pc.mjs --fetch-previous --velopack
 
       - name: List Windows files
