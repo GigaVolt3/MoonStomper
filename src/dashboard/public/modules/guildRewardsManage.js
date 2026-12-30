@@ -264,7 +264,7 @@ export async function openManage(ctx) {
   function campaignOptions() {
     const seen = new Map();
     for (const e of state.entries) {
-      if (e.campaign?.id) seen.set(e.campaign.id, e.campaign.name || e.campaign.id);
+      if (e.campaign?.id) seen.set(e.campaign.id, `${e.campaign.title || 'Rewards'} · ${weekRangeText(e.campaign.week_key)}`);
     }
     return [...seen.entries()];
   }
@@ -376,7 +376,7 @@ export async function openManage(ctx) {
       ? `<div class="card">
           <div class="gr-row-card" style="padding:0 0 6px;"><b>${state.requests.length} member${state.requests.length === 1 ? '' : 's'} waiting to join</b></div>
           ${state.requests.map((m) => `
-           <div class="gr-row-card" style="padding:6px 0;"><span>${escapeHtml(m.ign_snapshot || m.user_id)}</span>
+           <div class="gr-row-card" style="padding:6px 0;"><span>${escapeHtml(m.ign_snapshot || m.username || m.user_id)}</span>
              <span class="gr-btnrow"><button class="btn btn-primary" type="button" data-gr-review="${escapeHtml(m.user_id)}" data-approve="1">Accept</button>
              <button class="btn btn-secondary" type="button" data-gr-review="${escapeHtml(m.user_id)}" data-approve="0">Reject</button></span></div>`).join('')}
          </div>`
@@ -542,7 +542,7 @@ export async function openManage(ctx) {
         method: 'POST', body: JSON.stringify({ enabled }),
       });
       if (out) { toast(enabled ? 'Schedule resumed.' : 'Schedule paused.', 'success'); renderSchedules(); }
-      else { b.disabled = false; toast(out?.error || 'Could not update the schedule', 'error'); }
+      else { b.disabled = false; toast('Could not update the schedule', 'error'); }
     }));
     container.querySelectorAll('[data-gr-sched-more]').forEach((b) => b.addEventListener('click', (ev) => {
       const s = schedules.find((x) => String(x.id) === String(b.dataset.grSchedMore));
@@ -565,8 +565,11 @@ export async function openManage(ctx) {
     container.querySelectorAll('[data-gr-sched-generate]').forEach((b) => b.addEventListener('click', async () => {
       b.disabled = true;
       const out = await api(`${base()}/rewards/schedules/${encodeURIComponent(b.dataset.grSchedGenerate)}/generate`, { method: 'POST', body: JSON.stringify({}) });
-      if (out) { toast(`${(out.generated || []).length} campaign(s) generated.`, 'success'); renderSchedules(); }
-      else { b.disabled = false; toast(out?.error || 'Could not generate campaigns', 'error'); }
+      const made = out?.generated?.length || 0;
+      if (made) { toast('The round was created.', 'success'); renderSchedules(); return; }
+      b.disabled = false;
+      if (out) toast(out.message || 'No new round was created.', 'info');
+      else toast('Could not create the round. Try again.', 'error');
     }));
   }
 
@@ -660,7 +663,7 @@ export async function openManage(ctx) {
         };
         const out = await api(`${base()}/rewards/schedules`, { method: 'POST', body: JSON.stringify(payload) });
         if (out) { toast('Schedule created.', 'success'); return true; }
-        toast(out?.error || 'Could not create the schedule', 'error');
+        toast('Could not create the schedule', 'error');
         return false;
       },
     });
@@ -961,10 +964,12 @@ export async function openManage(ctx) {
     const res = await api(`${base()}/activity/reports/${encodeURIComponent(reportId)}/audit-reocr`, { method: 'POST', body: JSON.stringify({}) });
     if (button && button.isConnected) button.disabled = false;
     if (!res) { toast('Could not re-run OCR', 'error'); return; }
-    if (res.status === 'match') toast('Re-OCR finished: every saved row matches.', 'success');
-    else if (res.status === 'mismatch') toast(`Re-OCR finished: ${(res.mismatches || []).length} difference(s) found.`, 'warning');
-    else if (res.status === 'image_unavailable') toast('The stored screenshot is unavailable.', 'error');
-    else toast(`Re-OCR finished: ${res.status || 'unknown'}.`, 'warning');
+    const audit = res.audit || {};
+    const differences = (audit.mismatches || []).length;
+    if (audit.status === 'match') toast('Read again: every saved row matches.', 'success');
+    else if (audit.status === 'mismatch') toast(`Read again: ${differences} ${differences === 1 ? 'difference' : 'differences'} found.`, 'warning');
+    else if (audit.status === 'image_unavailable') toast('The stored screenshot is unavailable.', 'error');
+    else toast('The screenshot could not be read again.', 'warning');
   }
 
   async function withdrawReport(reportId, button) {

@@ -2004,7 +2004,7 @@
       } catch (_) {}
     }
     checkWebCacheVersion();
-    setInterval(checkWebCacheVersion, 45000);
+    setInterval(() => { if (!document.hidden) checkWebCacheVersion(); }, 45000);
 
 
     document.addEventListener('click', async (e) => {

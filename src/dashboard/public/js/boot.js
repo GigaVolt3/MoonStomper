@@ -47,7 +47,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
 
 document.addEventListener('DOMContentLoaded', function () {
-  fetch('/api/dev/status').then(r => r.json().catch(() => ({}))).then(function (data) {
+  // The sign-in panel needs the same answer (auth-account.js).
+  window.__devStatus = window.__devStatus || fetch('/api/dev/status', { credentials: 'same-origin' }).then(r => r.json()).catch(() => ({}));
+  window.__devStatus.then(function (data) {
     var demoSection = document.getElementById('demo-section');
     if (data && data.demoEnabled === false && demoSection) demoSection.style.display = 'none';
     var devDetails = document.getElementById('developer-demo-details');
@@ -55,15 +57,8 @@ document.addEventListener('DOMContentLoaded', function () {
     if (data && data.devMode) {
       document.getElementById('dev-login-section').style.display = 'block';
       var badge = document.getElementById('dev-mode-badge');
-      if (badge) {
-        badge.hidden = false;
-        fetch('/api/version').then(r => r.json().catch(() => ({}))).then(function (v) {
-          if (v && v.version) {
-            var ver = document.getElementById('dev-mode-version');
-            if (ver) ver.textContent = 'v' + String(v.version).slice(0, 10);
-          }
-        }).catch(function () {});
-      }
+      // The version text in the badge is filled by the request below.
+      if (badge) badge.hidden = false;
     }
   }).catch(function () {});
 

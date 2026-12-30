@@ -36,6 +36,7 @@ const state = {
   sending: false,
   ws: null,
   wsAttempts: 0,
+  wsWasOpen: false,
   wsTimer: null,
   wsPingTimer: null,
   typingUsers: new Map(),
@@ -97,7 +98,10 @@ async function api(path, options) {
   if (opts.body && !(opts.body instanceof FormData) && !opts.headers) {
     opts.headers = { 'Content-Type': 'application/json' };
   }
-  const response = await fetch(path, opts);
+  const response = await fetch(path, opts).catch((cause) => {
+    if (cause?.name === 'AbortError') throw cause;
+    throw new Error('No connection. Check your internet and try again.');
+  });
   let data = {};
   try { data = await response.json(); } catch (e) { /* empty body */ }
   if (!response.ok) {
@@ -1105,6 +1109,8 @@ function connectSocket() {
   state.ws = socket;
   socket.addEventListener('open', () => {
     state.wsAttempts = 0;
+    if (state.wsWasOpen) catchUpAfterReconnect();
+    state.wsWasOpen = true;
     setConnStatus('Live', 'live');
     sendSocket({ type: 'delivered' });
     if (state.wsPingTimer) clearInterval(state.wsPingTimer);
@@ -1124,6 +1130,35 @@ function connectSocket() {
   socket.addEventListener('error', () => {
     try { socket.close(); } catch (e) { /* ignore */ }
   });
+}
+
+// Messages, edits and reads that happened while the connection was down are not
+// sent again, so fetch the current state once.
+function catchUpAfterReconnect() {
+  loadConversations().catch(() => {});
+  const conversationId = state.activeId;
+  if (!conversationId) return;
+  api('/api/messages/conversations/' + encodeURIComponent(conversationId) + '/messages?limit=50').then((data) => {
+    if (String(state.activeId) !== String(conversationId)) return;
+    const fresh = Array.isArray(data.messages) ? data.messages : [];
+    if (!fresh.length) return;
+    const stick = isNearBottom();
+    const newest = state.messages.length ? Number(state.messages[state.messages.length - 1].id) : 0;
+    const missed = fresh.filter((m) => Number(m.id) > newest && !m.mine).length;
+    if (newest && Number(fresh[0].id) > newest && data.hasMore) {
+      // More was missed than one page holds: start again from the newest page,
+      // so no gap stays hidden in the middle.
+      state.messages = fresh;
+      state.hasMore = true;
+      show($('msg-load-older') || loadOlderNode, true);
+    } else {
+      mergeMessages(fresh);
+    }
+    renderMessages();
+    if (stick) scrollToBottom(false);
+    else if (missed) { state.scrollUnread += missed; updateScrollButton(); }
+    if (stick && document.visibilityState === 'visible') markConversationRead();
+  }).catch(() => {});
 }
 
 function scheduleSocketReconnect() {
@@ -1163,15 +1198,16 @@ function handleSocketEvent(event) {
       break;
     }
     case 'read.updated': {
-      if (String(event.conversationId) === String(state.activeId)) {
-        // Only my own read clears my unread badge; others reading just update receipts.
-        const mineRead = !event.readerId || String(event.readerId) === String(state.me && state.me.discordUserId);
-        const conv = conversationById(state.activeId);
-        if (conv && mineRead) conv.unreadCount = 0;
+      // Only my own read clears my unread badge, also when I read the chat on
+      // another device; others reading just update receipts.
+      const mineRead = !event.readerId || String(event.readerId) === String(state.me && state.me.discordUserId);
+      const conv = conversationById(event.conversationId);
+      if (conv && mineRead) {
+        conv.unreadCount = 0;
         renderConversationList();
         setTitleUnread();
-        refreshReceipts();
       }
+      if (String(event.conversationId) === String(state.activeId)) refreshReceipts();
       break;
     }
     case 'delivered.updated': {
@@ -1276,7 +1312,7 @@ function handleIncomingMessage(message, fallbackConversationId) {
         state.scrollUnread += 1;
         updateScrollButton();
       }
-      if (stick || message.mine || document.visibilityState === 'visible') markConversationRead();
+      if (message.mine || (stick && document.visibilityState === 'visible')) markConversationRead();
     }
   }
   updateConversationFromMessage(message);

@@ -98,7 +98,7 @@ export async function renderAdvancedRoster(root, { showHeader = true } = {}) {
                   <td style="padding:9px 12px;">${fmt(p.weeks_tracked || 0)}</td>
                   <td style="padding:9px 12px;">${p.registered ? '<span class="badge" style="color:var(--green)">yes</span>' : '<span class="badge" style="color:var(--warning)">no</span>'}</td>
                   <td style="padding:9px 12px;">${p.verified ? '<span style="color:var(--green);font-weight:800;">✓</span>' : '<span class="text-secondary">—</span>'}</td>
-                </tr>`).join('') : `<tr><td colspan="11" style="padding:24px;text-align:center;color:var(--text-secondary);">No roster data for this period. <button type="button" class="btn btn-secondary btn-sm" data-ar-retry>Retry</button></td></tr>`}
+                </tr>`).join('') : `<tr><td colspan="11" style="padding:24px;text-align:center;color:var(--text-secondary);">No players were read for this period. They appear once members upload their weekly screenshot.</td></tr>`}
             </tbody>
           </table>
         </div>

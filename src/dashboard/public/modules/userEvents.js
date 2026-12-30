@@ -50,27 +50,8 @@ let renderToken = 0;
 
 
 
-const rosterCheckedIds = new Set();
+// Events that turned out to be gone when someone opened their roster.
 const rosterMissingIds = new Set();
-
-async function verifyRosterExistence() {
-  const grid = $('user-events-grid');
-  if (!grid) return;
-  const buttons = Array.from(grid.querySelectorAll('.btn-view-public-roster'));
-  const toCheck = buttons
-    .map(b => b.dataset.id)
-    .filter(id => id && !rosterCheckedIds.has(id));
-  if (toCheck.length) {
-    await Promise.allSettled(toCheck.map(async id => {
-      try {
-        const res = await fetch(`/api/events/${encodeURIComponent(id)}/roster?_t=${Date.now()}`, { cache: 'no-store' });
-        if (res.status === 404) rosterMissingIds.add(id);
-      } catch {  }
-      rosterCheckedIds.add(id);
-    }));
-  }
-  applyRosterFlags(grid);
-}
 
 function applyRosterFlags(grid) {
   if (!rosterMissingIds.size) return;
@@ -136,6 +117,19 @@ async function cancelRegistrationWithUndo(ev) {
   return false;
 }
 
+function winnerLabel(w) {
+  return (w && typeof w === 'object') ? (w.username || w.user_id || 'Winner') : String(w ?? 'Winner');
+}
+
+function giveawayWinnerNames(ev) {
+  if (ev.event_type !== 'giveaway') return [];
+  let winners = ev.winners;
+  if (!Array.isArray(winners) || !winners.length) {
+    try { winners = JSON.parse(ev.winners_json || '[]'); } catch { winners = []; }
+  }
+  return Array.isArray(winners) ? winners.map(winnerLabel) : [];
+}
+
 function isHistoricalEvent(e, now) {
   const startMs = getItemTimeMs(e);
   return startMs < now || e.status === 'completed' || e.status === 'cancelled' || e.status === 'deleted';
@@ -148,13 +142,14 @@ function isUpcomingEvent(e, now, allEvents = null) {
   if (e.status === 'paused') return false;
   if (e.recurrence_type && e.recurrence_type !== 'none' && Array.isArray(allEvents)) {
     const seriesId = e.series_id || e.id;
-    const hasFutureSession = allEvents.some(o =>
+    // Of a series without a next date yet, only the latest one stays listed.
+    const hasLaterSession = allEvents.some(o =>
       o.id !== e.id &&
       (o.series_id || o.id) === seriesId &&
-      getItemTimeMs(o) > now &&
+      getItemTimeMs(o) > getItemTimeMs(e) &&
       o.status !== 'completed' && o.status !== 'cancelled' && o.status !== 'deleted'
     );
-    return !hasFutureSession;
+    return !hasLaterSession;
   }
   return false;
 }
@@ -179,14 +174,9 @@ export async function renderUserEvents(options = {}) {
   container.innerHTML = '<div class="loading-spinner-wrap"><div class="loading-spinner"></div><p>Loading events...</p></div>';
 
   let response;
-  try {
-    response = await api('/api/user-events');
-  } catch (err) {
-    // The tournament directory has its own states and does not depend on
-    // the events feed, so a failed events call must not blank it.
-    if (eventsSegment !== 'tournaments') throw err;
-    response = { items: [] };
-  }
+  // The tournament directory loads its own list and does not need the events.
+  if (eventsSegment === 'tournaments') response = { items: [] };
+  else response = await api('/api/user-events');
   if (currentToken !== renderToken) return;
   if (State.currentPage !== routeAtStart) return;
 
@@ -569,6 +559,7 @@ function renderEventsList() {
 
     const isPaused = ev.status === 'paused';
     const isTournament = ev.event_type === 'tournament';
+    const winnerNames = giveawayWinnerNames(ev);
     const typeLabel = ev.event_type === 'giveaway' ? 'Giveaway' : (isTournament ? 'Tournament' : 'Standard');
 
     let actionsHtml = '';
@@ -615,6 +606,7 @@ function renderEventsList() {
           <div class="event-card-meta">
             <div><i data-lucide="alarm-clock" class="mp-icon-inline" aria-hidden="true"></i> <strong>Start:</strong> ${startTimeStr}</div>
             <div><strong>Capacity:</strong> ${capacityStr} ${isFull ? '<span class="event-full">(FULL)</span>' : ''}</div>
+            ${winnerNames.length ? `<div><strong>${winnerNames.length === 1 ? 'Winner' : 'Winners'}:</strong> ${escHtml(winnerNames.join(', '))}</div>` : ''}
           </div>
 
           ${ev.description ? `<p class="event-desc">${escHtml(ev.description)}</p>` : ''}
@@ -644,7 +636,7 @@ function renderEventsList() {
   });
 
 
-  verifyRosterExistence();
+  applyRosterFlags(grid);
   initIcons();
 
 
@@ -739,11 +731,24 @@ function rosterDetailsHtml(details) {
 }
 
 async function loadRosterInto(container, ev) {
-  const details = await api(`/api/events/${ev.id}/roster`);
+  let status = 0;
+  let details = null;
+  try {
+    const res = await fetch(`/api/events/${encodeURIComponent(ev.id)}/roster?_t=${Date.now()}`, { cache: 'no-store', credentials: 'include' });
+    status = res.status;
+    if (res.ok) details = await res.json();
+  } catch { /* no connection: shown below */ }
   if (!container.isConnected) return;
-  if (!details || !details.event) {
-    rosterMissingIds.add(ev.id);
-    rosterCheckedIds.add(ev.id);
+  if (!details?.event && status !== 404) {
+    container.innerHTML = '<div class="empty-state" role="alert"><div class="empty-title">The roster could not be loaded</div><div class="empty-sub">Check your connection and try again.</div><button type="button" class="btn btn-secondary btn-sm mt-2">Try again</button></div>';
+    container.querySelector('button').addEventListener('click', () => {
+      container.innerHTML = '<div class="loading-spinner"></div>';
+      loadRosterInto(container, ev);
+    });
+    return;
+  }
+  if (!details?.event) {
+    rosterMissingIds.add(String(ev.id));
     const grid = $('user-events-grid');
     if (grid) applyRosterFlags(grid);
     container.innerHTML = '<div class="empty-state" style="color:var(--danger)"><div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div><div class="empty-title">Event Not Found</div><div class="empty-sub">This event no longer exists — its roster was removed.</div></div>';
@@ -788,18 +793,10 @@ export async function openEventSheet(ev, initialTab = 'details') {
   const serverIconHtml = ev.guild_icon
     ? `<img src="${escHtml(ev.guild_icon)}" alt="" class="mp-server-icon" />`
     : '';
-  const drawnWinners = Array.isArray(ev.winners) ? [...ev.winners] : [];
-  if (drawnWinners.length === 0 && typeof ev.winners_json === 'string' && ev.winners_json.trim()) {
-    try {
-      const parsedWinners = JSON.parse(ev.winners_json);
-      if (Array.isArray(parsedWinners)) drawnWinners.push(...parsedWinners);
-    } catch {}
-  }
-  const winnerLabel = (w) => (w && typeof w === 'object') ? (w.username || w.user_id || 'Winner') : String(w ?? 'Winner');
+  const winnerNames = giveawayWinnerNames(ev);
   const canDrawGiveaway = ev.event_type === 'giveaway' && Boolean(State.user) && (
     String(State.user.userId) === String(ev.leader_id) ||
     State.user.role === 'owner' ||
-    State.user.role === 'server_admin' ||
     (Array.isArray(State.user.managedGuilds) && State.user.managedGuilds.map(String).includes(String(ev.guild_id)))
   );
 
@@ -937,8 +934,8 @@ export async function openEventSheet(ev, initialTab = 'details') {
         <div class="event-organizer-tools mp-organizer-box">
           <h3>Organizer tools</h3>
           <p class="text-muted">This giveaway draws ${Math.max(1, parseInt(ev.winner_count, 10) || 1)} winner(s) from ${ev.participant_count || 0} entries. Drawing closes the giveaway and posts the winners.</p>
-          ${drawnWinners.length > 0 ? `<p><strong>Drawn winners:</strong> ${drawnWinners.map(w => escHtml(winnerLabel(w))).join(', ')}</p>` : ''}
-          <button type="button" class="btn btn-secondary" id="btn-giveaway-draw" ${drawnWinners.length > 0 ? 'disabled' : ''}>${drawnWinners.length > 0 ? 'Winners drawn' : 'Draw winners'}</button>
+          ${winnerNames.length > 0 ? `<p><strong>Drawn winners:</strong> ${escHtml(winnerNames.join(', '))}</p>` : ''}
+          <button type="button" class="btn btn-secondary" id="btn-giveaway-draw" ${winnerNames.length > 0 ? 'disabled' : ''}>${winnerNames.length > 0 ? 'Winners drawn' : 'Draw winners'}</button>
         </div>
       ` : ''}
       ${formHtml}

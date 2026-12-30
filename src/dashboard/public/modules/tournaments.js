@@ -1,6 +1,7 @@
+import { isTournamentRunning, isTournamentClosed } from '../js/tournament-state.js';
 import { $, api, toast, initIcons, formatBrowserLocalTime } from '../core.js';
 import { escHtml } from '../app.js';
-import { getItemTimeMs, parseDateMs, sortNewestFirst, sortSoonestFirst, sortUpcomingThenPast } from './eventSort.js';
+import { getItemTimeMs, sortNewestFirst, sortSoonestFirst, sortUpcomingThenPast } from './eventSort.js';
 
 // TOUR-1: the tournament directory lives inside Events > Tournaments.
 // renderTournaments() is the legacy /tournaments entry point; it now opens
@@ -93,13 +94,6 @@ async function fetchAndDisplayTournaments(token) {
   }
 }
 
-// The server keeps a tournament on "published" while it is played; the matches
-// tell whether it has begun.
-function isTournamentRunning(t) {
-  const s = String(t.status || '').toLowerCase();
-  return s === 'in_progress' || s === 'live' || ((s === 'published' || s === 'active') && Number(t.match_count) > 0);
-}
-
 function statusMeta(status) {
   const s = String(status || '').toLowerCase();
   if (s === 'in_progress' || s === 'live' || s === 'active') {
@@ -145,25 +139,6 @@ function tournamentChampion(t) {
   const podium = t.podium && typeof t.podium === 'object' ? t.podium : {};
   const winner = podium['1st'] || podium['1'] || (Array.isArray(t.winners) ? t.winners[0] : null);
   return cleanChampionName(winner);
-}
-
-function hasTournamentStarted(t, now) {
-  const startMs = parseDateMs(t.start_time);
-  return startMs !== null && startMs > 0 && startMs < now;
-}
-
-function isTournamentClosed(t, now) {
-  const s = String(t.status || '').toLowerCase();
-  if (s === 'completed' || s === 'ended' || s === 'archived' || s === 'cancelled' || s === 'deleted') return true;
-  const startMs = parseDateMs(t.start_time);
-  if (isTournamentRunning(t)) return false;
-  const isStaleActive = s === 'active' && startMs !== null && startMs > 0 && startMs < now - 86400000;
-  if (isStaleActive) return true;
-  // Without matches the organiser has not begun yet: late players may still
-  // join until the sign-up deadline, as on the tournament's own page.
-  const closesMs = parseDateMs(t.reg_close_time);
-  if (closesMs !== null && closesMs > 0) return closesMs < now;
-  return hasTournamentStarted(t, now - 86400000);
 }
 
 function renderTournamentCards() {
@@ -272,7 +247,7 @@ function renderTournamentCards() {
           <span class="badge ${meta.badge}">${meta.label === 'LIVE' ? '<span class="live-dot" aria-hidden="true"></span> ' : ''}${meta.label}</span>
         </div>
         <div class="mp-chip-wrap">
-          <span class="badge badge-gray">${Number(t.participant_count) || 0} participants</span>
+          <span class="badge badge-gray">${Number(t.participant_count) || 0} ${Number(t.participant_count) === 1 ? 'participant' : 'participants'}</span>
           <span class="badge badge-gray">${Number(t.match_count) || 0} ${Number(t.match_count) === 1 ? 'match' : 'matches'}</span>
           <span class="badge badge-gray">${Number(t.max_lives) || 1} ${Number(t.max_lives) === 1 ? 'life' : 'lives'}</span>
         </div>

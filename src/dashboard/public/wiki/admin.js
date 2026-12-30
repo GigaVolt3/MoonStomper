@@ -1,4 +1,4 @@
-import { $, api, toast, showConfirmDialog, showPromptDialog } from './context.js';
+import { $, api, toast, getState, showConfirmDialog, showPromptDialog } from './context.js';
 import { ensureWikiV2Css, wikiEscape, wikiDate } from './helpers.js';
 import { delegate } from '../js/delegated.js';
 import { moreMenu } from '../js/ui-kit.js';
@@ -160,6 +160,19 @@ function wikiReadableChangeHtml(c) {
 export async function renderWikiAdmin() {
   ensureWikiV2Css();
   const container = $('page-content');
+  // Managing a server does not include the wiki: the bot owner decides who
+  // moderates it. Without this check the lists look empty instead of locked.
+  container.innerHTML = '<div class="wiki-loading"><div class="loading-spinner"></div>Loading...</div>';
+  const access = await api('/api/wiki/users/role');
+  const page = getState()?.currentPage;
+  if (page && page !== 'wiki-admin') return;
+  if (!['moderator', 'admin'].includes(access?.role)) {
+    container.innerHTML = access?.role
+      ? '<div class="empty-state"><div class="empty-title">Only wiki moderators can open this</div><div class="empty-sub">Managing a server does not include the wiki. Ask the bot owner if you want to help review guides.</div></div>'
+      : '<div class="empty-state" role="alert"><div class="empty-title">Wiki moderation could not be loaded</div><div class="empty-sub">Check your connection and try again.</div><button type="button" class="btn btn-secondary btn-sm mt-2">Try again</button></div>';
+    container.querySelector('button')?.addEventListener('click', () => renderWikiAdmin());
+    return;
+  }
   container.innerHTML = '<div class="wiki-admin-dashboard"><div class="wiki-admin-hero"><h2 class="sr-only">Wiki moderation</h2><p>Manage pages, review edits, and monitor community contributions.</p><div class="wiki-admin-tabs"><button class="btn btn-sm btn-primary" data-click="wiki.admin.tab" data-tab="changes">Pending Edits</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="overview">Overview</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="ai-knowledge">AI Knowledge</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="categories">Categories</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="pages">All Pages</button></div></div><div id="wiki-admin-content"><div class="wiki-loading"><div class="loading-spinner"></div>Loading...</div></div></div>';
   wikiAdminTab('changes');
 }

@@ -148,24 +148,21 @@ export async function renderGuildRewards() {
   let restoringUpload = false;
   container.innerHTML = '<div class="loading-spinner-wrap"><div class="loading-spinner"></div><p>Loading weekly rewards…</p></div>';
 
-  const nameplateRes = await api('/api/guild-rewards/nameplate');
-  if (!stillActive()) return;
-  let nameplate = nameplateRes?.nameplate || { ign: null, uid: null };
   const isAdmin = State.user?.role === 'owner' || State.user?.role === 'server_admin';
   // Me > guild-rewards is the member view. Leader tools live only under
   // Manage > Rewards (manage-rewards), which opens them straight away.
   const manageMode = isAdmin && String(document.body?.dataset?.page || '').startsWith('manage-');
 
-  let guildOptions = [];
-  if (isAdmin) {
-    const guilds = await api('/api/my-guilds');
-    if (!stillActive()) return;
-    guildOptions = Array.isArray(guilds) ? guilds : [];
-  }
+  const [nameplateRes, guilds, guildsRes] = await Promise.all([
+    api('/api/guild-rewards/nameplate'),
+    isAdmin ? api('/api/my-guilds') : null,
+    api('/api/guild-rewards/my-guilds'),
+  ]);
+  if (!stillActive()) return;
+  let nameplate = nameplateRes?.nameplate || { ign: null, uid: null };
+  let guildOptions = Array.isArray(guilds) ? guilds : [];
 
   // Guild first: resolve the user's single main guild before anything else.
-  const guildsRes = await api('/api/guild-rewards/my-guilds');
-  if (!stillActive()) return;
   const userGuilds = Array.isArray(guildsRes?.guilds) ? guildsRes.guilds : [];
   const serverMain = guildsRes?.mainGuildId || null;
   if (isAdmin && !guildOptions.length) guildOptions = userGuilds;
@@ -808,6 +805,7 @@ export async function renderGuildRewards() {
         if (!membershipPollTimer) {
           membershipPollTimer = setInterval(async () => {
             if (!stillActive()) { clearInterval(membershipPollTimer); membershipPollTimer = null; return; }
+            if (document.hidden) return;
             const d = await api(`${base()}/activity/membership`);
             if (!stillActive()) { clearInterval(membershipPollTimer); membershipPollTimer = null; return; }
             const st = d?.membership?.status;
@@ -1098,6 +1096,23 @@ export async function renderGuildRewards() {
     }
     resumeError = '';
     clearPendingReport();
+    if (['rejected', 'failed_retry'].includes(scoreReport?.status)) {
+      // Not usable: say why, and offer the upload button again.
+      const problems = scoreReport.status === 'rejected' ? rewardProblems(scoreReport, scoreRows, nameplate.ign) : [];
+      scoreErrorMsg = problems.length
+        ? problems.map((p) => `${p.title} ${p.fix}`).join(' ')
+        : 'The screenshot could not be read this time. Press "Send for checking" again, or choose another one.';
+      const unusable = scoreReport.status === 'rejected';
+      scoreReport = null;
+      scoreRows = [];
+      if (unusable) {
+        pickedFile = null;
+        if (pickedPreviewUrl) { URL.revokeObjectURL(pickedPreviewUrl); pickedPreviewUrl = ''; }
+        deleteDraft();
+      }
+      renderScore();
+      return;
+    }
     deleteDraft();
     // R3: a duplicate re-read must say so instead of silently reusing the
     // old report (the server response flag is display-only here).
@@ -1729,6 +1744,7 @@ export async function renderGuildRewards() {
         else toast('Reward saved but members cannot see it yet. Open Manage > Rewards and press "Show to members".', 'warning');
       }
       loadCampaigns();
+      if (!campaignId) return false;
     }
     return true;
     }

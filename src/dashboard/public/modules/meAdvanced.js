@@ -88,8 +88,8 @@ function developerInnerHtml(d) {
         <section class="me-card">
           <div class="me-sec-head"><h2>Command activity</h2><span class="chip chip-info">${total} this month</span></div>
           <div class="me-list">
-            ${progressRow('Total commands', total, Math.max(total, 1), `${successRate} success rate`)}
-            ${topCommands.length ? topCommands.map((c) => progressRow(`/${c.command_name}`, c.count, maxTop, `${c.count} uses`)).join('') : '<p class="me-muted me-xs">No commands run yet.</p>'}
+            ${progressRow('Total commands', total, Math.max(total, 1), total ? `${successRate} success rate` : 'None yet')}
+            ${topCommands.length ? topCommands.map((c) => progressRow(`/${c.command_name}`, c.count, maxTop, `${c.count} ${Number(c.count) === 1 ? 'use' : 'uses'}`)).join('') : '<p class="me-muted me-xs">No commands run yet.</p>'}
           </div>
           ${history.length ? `<details class="me-details" open><summary>Recent activity (${historyLabel})</summary>
             <div class="table-wrap"><table><thead><tr><th scope="col">Command</th><th scope="col">Status</th><th scope="col">When</th></tr></thead><tbody>

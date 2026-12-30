@@ -2,6 +2,7 @@
 // cards' rules can be unit-tested without a browser.
 
 import { doneCodesLast, isDoneCode } from './code-order.js';
+import { isTournamentRunning, isTournamentClosed } from './tournament-state.js';
 
 const KILLED_EVENT_STATUSES = new Set(['cancelled', 'deleted', 'completed']);
 
@@ -70,17 +71,18 @@ export function pickHomeEvents(events, now = Date.now(), graceMs = 6 * 60 * 60 *
 }
 
 /** The tournament that needs attention: live first, then open/upcoming. */
-export function pickLiveTournament(tournaments) {
+export function pickLiveTournament(tournaments, now = Date.now()) {
   const list = Array.isArray(tournaments) ? tournaments : [];
-  const rank = (status) => {
-    const s = String(status || '').toLowerCase();
-    if (s === 'in_progress' || s === 'live' || s === 'active') return 0;
+  const rank = (t) => {
+    if (isTournamentRunning(t)) return 0;
+    const s = String(t?.status || '').toLowerCase();
+    if (s === 'active') return 0;
     if (s === 'open' || s === 'published') return 1;
     if (s === 'upcoming' || s === 'scheduled') return 2;
     return 99;
   };
-  const usable = list.filter((t) => rank(t?.status) < 99);
-  usable.sort((a, b) => rank(a.status) - rank(b.status) || startOfEvent(a) - startOfEvent(b));
+  const usable = list.filter((t) => rank(t) < 99 && !isTournamentClosed(t, now));
+  usable.sort((a, b) => rank(a) - rank(b) || startOfEvent(a) - startOfEvent(b));
   return usable.length ? usable[0] : null;
 }
 

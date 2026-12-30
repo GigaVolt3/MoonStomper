@@ -4,6 +4,7 @@ import { emptyStateHtml, errorStateHtml, offlineBannerHtml, isOffline } from '..
 import { browserNotificationPermission, requestBrowserNotificationPermission } from '../js/liveNotifications.js';
 import { pageHeader, undoToast, moreMenu, confirmAction } from '../js/ui-kit.js';
 import { sortNewestFirst, firstDateMs } from './dateSort.js';
+import { notificationTarget } from '../js/notificationTargets.js';
 
 // M4: Notifications inbox + notification settings.
 // Inbox: GET/DELETE /api/notifications/history, POST history/read.
@@ -62,22 +63,6 @@ function bucketFor(row) {
   if (category.startsWith('vc_') || category === 'voice') return 'voice';
   if (['mention', 'reply', 'dm', 'message', 'reaction', 'friend_request'].includes(category)) return 'mentions';
   return 'system';
-}
-
-function targetFor(row) {
-  const link = row?.deepLink || {};
-  const view = String(link.view || '').toLowerCase();
-  if (view === 'chat') {
-    if (link.conversationId) return `chat?dm=1&conversationId=${encodeURIComponent(link.conversationId)}`;
-    return 'chat';
-  }
-  if (view === 'event' || view === 'events' || row?.category === 'events') return 'user-events';
-  if (view === 'wiki' || row?.category === 'wiki') return 'wiki';
-  if (view === 'rewards' || view === 'guild-rewards') return 'guild-rewards';
-  if (view === 'profile') return 'user-profile';
-  if (view === 'messages') return 'chat?dm=1';
-  if (row?.category === 'dm') return 'chat?dm=1';
-  return null;
 }
 
 function inboxFiltered() {
@@ -220,7 +205,7 @@ function renderInboxBody() {
     ? rows.map((row) => {
       const [label] = categoryMeta(row.category || row.subType);
       const unread = !row.isRead;
-      const target = targetFor(row);
+      const target = notificationTarget(row);
       const title = row.title || label || 'Notification';
       const bodyText = formatNotifMessage(row.message || '');
       return `<div class="me-notif-row ${unread ? 'is-unread' : ''}" data-notif-row="${escHtml(String(row.id))}">
@@ -280,7 +265,7 @@ function renderInboxBody() {
         inboxUnread = Math.max(0, inboxUnread - 1);
         api('/api/notifications/history/read', { method: 'POST', body: JSON.stringify({ id: row.id }) }).catch(() => {});
       }
-      const target = targetFor(row);
+      const target = notificationTarget(row);
       if (target) navigate(target);
       else renderInboxBody();
     });

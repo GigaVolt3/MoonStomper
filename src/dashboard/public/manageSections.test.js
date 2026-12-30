@@ -42,6 +42,13 @@ describe('M4 Members: roster, away and joining', () => {
     expect(src).toContain('manage-join-invite');
   });
 
+  it('lists people who ask to be accepted into the guild next to server requests', () => {
+    expect(src).toContain('/rewards/memberships?status=pending');
+    // Overview, the Joining tab and its number all read the same combined list.
+    expect(src.match(/loadWaitingRequests\(\)/g).length).toBe(4);
+    expect(src).toContain("r.requester?.ign || r.requester?.username || r.userId");
+  });
+
   it('keeps the away-clear action and the reject reason sheet', () => {
     expect(src).toContain('data-clear-away');
     expect(src).toContain('The away note');

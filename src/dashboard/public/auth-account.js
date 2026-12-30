@@ -556,8 +556,9 @@
   // Dev-only role bypass: the block is created only when the existing dev
   // detection endpoint reports devMode. Production markup has no bypass
   // controls at all.
-  fetch('/api/dev/status', { credentials: 'same-origin' })
-    .then(function (response) { return response.json(); })
+  window.__devStatus = window.__devStatus || fetch('/api/dev/status', { credentials: 'same-origin' })
+    .then(function (response) { return response.json(); });
+  window.__devStatus
     .then(function (data) {
       var section = document.getElementById('dev-login-section');
       if (!section) return;

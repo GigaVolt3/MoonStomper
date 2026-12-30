@@ -7,6 +7,7 @@ import {
   pickNextSignup, pickHomeEvents, pickLiveTournament, latestCodes, topWikiPages,
   rewardsProgress, isNewMember, isFreshHomeCache, isTournamentEvent,
 } from '../js/home-state.js';
+import { isTournamentRunning } from '../js/tournament-state.js';
 import { uploadedThisWeek, hasOpenRoundClaim } from '../js/reward-week.js';
 import { isOffline } from '../js/list-state.js';
 
@@ -448,14 +449,14 @@ function tournamentCardHtml() {
   }
 
   const status = String(live.status || '').toLowerCase();
-  const isLive = status === 'in_progress' || status === 'live' || status === 'active';
+  const isLive = isTournamentRunning(live);
   const isPaused = status === 'paused';
   const chipLabel = isLive ? 'Live' : (isPaused ? 'Paused' : 'Sign-up open');
   const chipClass = isLive ? 'chip-danger' : (isPaused ? 'chip-warning' : 'chip-success');
   const format = live.tournament_format || '1v1';
   const players = Number(live.participant_count) || 0;
   const matches = Number(live.match_count) || 0;
-  const meta = `${format} · ${players} players · ${matches} matches`;
+  const meta = `${format} · ${players} ${players === 1 ? 'player' : 'players'} · ${matches} ${matches === 1 ? 'match' : 'matches'}`;
   const mine = (homeState.events?.data?.items || []).find(e => String(e.id) === String(live.id));
   const reg = mine?.my_registration;
   const regLabel = reg && reg.status !== 'declined' ? 'Edit sign-up' : 'Sign up';
@@ -463,7 +464,7 @@ function tournamentCardHtml() {
     <p class="home-card-sub">${escHtml(meta)}</p>
     ${live.reward ? `<p class="home-card-sub">Reward: ${escHtml(live.reward)}</p>` : ''}
     <div class="home-card-actions">
-      <button type="button" class="btn btn-primary btn-sm" data-home-event="${escHtml(encodeURIComponent(live.id))}">${regLabel}</button>
+      ${isLive ? '' : `<button type="button" class="btn btn-primary btn-sm" data-home-event="${escHtml(encodeURIComponent(live.id))}">${regLabel}</button>`}
       <a class="btn btn-secondary" href="/tournament/${encodeURIComponent(live.id)}">View bracket</a>
       <button type="button" class="btn btn-ghost btn-sm" data-home-nav="tournaments">Browse tournaments</button>
     </div>

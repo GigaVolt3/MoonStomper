@@ -96,7 +96,10 @@ tbody tr:hover { background: var(--bg-raised); }
 .badge-yellow, .badge-warning { background: var(--warning-bg); color: var(--warning); border-color: var(--warning-border); }
 .badge-red, .badge-danger { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-border); }
 .badge-blue, .badge-info, .badge-cyan { background: var(--info-bg); color: var(--info); border-color: var(--info-border); }
-.badge-purple { background: var(--purple-bg); color: var(--purple); border-color: rgba(var(--rgb-violet-500),0.15); }
+.badge-purple { background: var(--purple-bg); color: var(--color-violet-300); border-color: rgba(var(--rgb-violet-500),0.15); }
+[data-theme="light"] .badge-purple { color: var(--purple); }
+/* Buttons do not take the text colour of the page by themselves. */
+button.card { color: inherit; font: inherit; text-align: inherit; }
 .badge-gray, .badge-secondary { background: var(--neutral-bg); color: var(--text-secondary); border-color: var(--border); }
 .badge-brand { background: var(--brand-bg); color: var(--brand); border-color: var(--brand-border); }
 .badge-lg { font-size: var(--fs-85); padding: 0.35rem 0.9rem; }
@@ -1025,7 +1028,7 @@ button[data-htype].btn-primary,
 
 .gr-tabs { display: flex; gap: 6px; background: var(--bg-raised); border: 1px solid var(--border); border-radius: 12px; padding: 4px; }
 .gr-tab { flex: 1; min-height: 40px; border: 0; border-radius: 9px; background: transparent; color: var(--text-muted); font-weight: 700; cursor: pointer; }
-.gr-tab.on { background: var(--accent); color: var(--color-black); }
+.gr-tab.on { background: var(--accent); color: var(--ds-on-accent); }
 .gr-wideview { max-width: 760px; }
 .gr-pl-controls { display: flex; gap: 8px; flex-wrap: wrap; }
 .gr-pl-controls select { flex: 1; min-width: 180px; }

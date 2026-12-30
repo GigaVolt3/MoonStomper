@@ -1,4 +1,4 @@
-import { $, el, api, State, toast, showOverlayConfirm, showDestructiveConfirm, openOverlay, closeBackdrop, enhanceModal, initIcons, formatBrowserLocalTime } from '../core.js';
+import { $, el, api, clearApiCache, State, toast, showOverlayConfirm, showDestructiveConfirm, openOverlay, closeBackdrop, enhanceModal, initIcons, formatBrowserLocalTime } from '../core.js';
 import '../app.js';
 import { escapeHtml, eventRowHtml } from '../js/render-safe.js';
 import { delegate } from '../js/delegated.js';
@@ -444,13 +444,14 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
 
     if (ev.recurrence_type && ev.recurrence_type !== 'none') {
       const seriesId = ev.series_id || ev.id;
-      const hasFutureSession = allEvents.some(o =>
+      // Of a series without a next date yet, only the latest one stays listed.
+      const hasLaterSession = allEvents.some(o =>
         o.id !== ev.id &&
         (o.series_id || o.id) === seriesId &&
-        (o.start_time || o.timestamp || 0) > now &&
+        (o.start_time || o.timestamp || 0) > (ev.start_time || ev.timestamp || 0) &&
         o.status !== 'completed' && o.status !== 'cancelled' && o.status !== 'deleted'
       );
-      return !hasFutureSession;
+      return !hasLaterSession;
     }
     return false;
   });
@@ -662,10 +663,12 @@ async function editorRequest(url, { method = 'GET', body } = {}) {
     let data = null;
     const text = await res.text();
     try { data = text ? JSON.parse(text) : null; } catch { data = null; }
-    if (!res.ok) return { ok: false, status: res.status, data, error: (data && data.error) || `HTTP ${res.status}` };
+    if (method !== 'GET') clearApiCache();
+    if (!res.ok) return { ok: false, status: res.status, data, error: (data && data.error) || `The server answered with an error (${res.status}). Try again.` };
     return { ok: true, status: res.status, data };
   } catch (e) {
-    return { ok: false, status: 0, data: null, error: (e && e.message) || 'Network error' };
+    console.error('[Events] request failed:', e);
+    return { ok: false, status: 0, data: null, error: 'No connection. Check your internet and try again.' };
   }
 }
 

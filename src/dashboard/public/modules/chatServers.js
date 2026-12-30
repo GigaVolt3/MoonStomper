@@ -29,8 +29,10 @@ export function messagesUrl(guildId, channelId, params = '') {
 export function messageUrl(guildId, channelId, messageId) {
   return messagesUrl(guildId, channelId, `/${encodeURIComponent(messageId)}`);
 }
-export function streamUrl(guildId, channelId) {
-  return `/api/beta/stream?guild=${encodeURIComponent(guildId)}&channel=${encodeURIComponent(channelId)}`;
+export function streamUrl(guildId, channelId, lastMessageId = '') {
+  const url = `/api/beta/stream?guild=${encodeURIComponent(guildId)}&channel=${encodeURIComponent(channelId)}`;
+  // The server first sends everything newer than this message.
+  return lastMessageId ? `${url}&last_event_id=${encodeURIComponent(lastMessageId)}` : url;
 }
 export function snowCompare(a, b) {
   const sa = String(a || ''), sb = String(b || '');
@@ -66,6 +68,8 @@ let replyTo = null;
 let editId = '';
 let lastReadId = '0';
 let evtSource = null;
+let streamRetryTimer = null;
+let streamRetries = 0;
 let markReadTimer = null;
 let langEntries = null;
 const translateLangKey = 'ms_cs_translate_lang';
@@ -103,11 +107,14 @@ function isInVoiceChannel(channelIdValue) {
 
 export function stopChatServersStream() {
   if (evtSource) { try { evtSource.close(); } catch {} evtSource = null; }
+  if (streamRetryTimer) { clearTimeout(streamRetryTimer); streamRetryTimer = null; }
   if (markReadTimer) { clearTimeout(markReadTimer); markReadTimer = null; }
 }
 
 async function fetchJson(url, options) {
-  const res = await fetch(url, { credentials: 'include', ...options });
+  const res = await fetch(url, { credentials: 'include', ...options }).catch(() => {
+    throw new Error('No connection. Check your internet and try again.');
+  });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error((data && data.error) || `Request failed (${res.status})`);
   return data;
@@ -413,6 +420,8 @@ async function openTextChannel(id) {
   } else {
     renderNotifyControl();
     renderMessages(false);
+    // Opening a voice channel ended the live updates of this one.
+    if (!evtSource) startStream();
   }
 }
 
@@ -640,8 +649,10 @@ function startStream() {
   stopChatServersStream();
   if (!guildId || !channelId || typeof EventSource === 'undefined') return;
   try {
-    evtSource = new EventSource(streamUrl(guildId, channelId), { withCredentials: true });
+    const newest = [...messages].reverse().find((m) => /^\d+$/.test(String(m.message_id || '')));
+    evtSource = new EventSource(streamUrl(guildId, channelId, newest?.message_id), { withCredentials: true });
   } catch { return; }
+  evtSource.onopen = () => { streamRetries = 0; };
   // Leaving the page ends the stream; it would otherwise stay open until the next message.
   getNavigationSignal()?.addEventListener('abort', stopChatServersStream, { once: true });
   evtSource.onmessage = (ev) => {
@@ -668,7 +679,15 @@ function startStream() {
     scheduleMarkRead();
   };
   evtSource.onerror = () => {
-    if (!$('cs-messages')) stopChatServersStream();
+    if (!$('cs-messages')) { stopChatServersStream(); return; }
+    // The browser reconnects by itself, except after an error answer (server
+    // restart, too many streams): then the live updates would stay off.
+    if (evtSource?.readyState !== 2 || streamRetryTimer) return;
+    streamRetryTimer = setTimeout(() => {
+      streamRetryTimer = null;
+      if ($('cs-messages') && activeKind === 'text') startStream();
+    }, Math.min(60000, 3000 * 2 ** streamRetries));
+    streamRetries += 1;
   };
 }
 
@@ -699,8 +718,10 @@ async function loadOlder() {
     const rows = await fetchJson(messagesUrl(guildId, channelId, `?limit=50&before=${encodeURIComponent(oldest)}`));
     const older = sortMessages(Array.isArray(rows) ? rows : []);
     const known = new Set(messages.map((m) => String(m.message_id)));
-    messages = sortMessages([...older.filter((m) => !known.has(String(m.message_id))), ...messages]);
+    const added = older.filter((m) => !known.has(String(m.message_id)));
+    messages = sortMessages([...added, ...messages]);
     renderMessages(true);
+    if (!added.length) toast('There are no older messages in this channel.', 'info');
   } catch (e) {
     toast(e.message || 'Could not load older messages', 'error');
   } finally {
