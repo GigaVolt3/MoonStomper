@@ -88,7 +88,11 @@ export function startRewardScheduler({ intervalMs = 60000 } = {}) {
   let stopped = false;
   const scheduleNext = (delay) => {
     timer = setTimeout(async () => {
-      try { await tickRewardScheduler(); } catch {}
+      // During a deploy two servers run side by side; only the active one may
+      // create rounds, or both would create the same one.
+      let active = true;
+      try { active = (await import('../utils/syncManager.js')).isBotActive(); } catch {}
+      try { if (active) await tickRewardScheduler(); } catch {}
       if (!stopped) scheduleNext(intervalMs);
     }, delay);
     timer.unref?.();

@@ -1,8 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Database from 'libsql';
 import jwt from 'jsonwebtoken';
+
+vi.mock('../../database/appChatDb.js', async (original) => ({ ...(await original()) }));
 import { registerNotificationRoutes, DEFAULT_NOTIFICATION_SETTINGS, mergeSettings } from './notifications.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
+import * as appChatDb from '../../database/appChatDb.js';
 
 
 
@@ -412,6 +415,27 @@ describe('Notification API & Settings', () => {
       const state = events.filter((e) => e.type === 'state').at(-1);
       expect(state.unread).toBe(1);
     });
+
+    it('ends an open stream after the person signed out', async () => {
+      vi.useFakeTimers();
+      try {
+        const signedOut = vi.spyOn(appChatDb, 'isSessionRevoked').mockReturnValue(false);
+        const streamRes = await invoke('get', '/api/notifications/stream');
+        streamRes.end = vi.fn(() => { streamRes.writableEnded = true; });
+        vi.advanceTimersByTime(15000);
+        expect(streamRes.end).not.toHaveBeenCalled();
+        expect(streamRes.chunks.at(-1)).toContain('ping');
+        signedOut.mockReturnValue(true);
+        vi.advanceTimersByTime(15000);
+        expect(streamRes.end).toHaveBeenCalledTimes(1);
+        const sent = streamRes.chunks.length;
+        vi.advanceTimersByTime(60000);
+        expect(streamRes.chunks.length).toBe(sent);
+        signedOut.mockRestore();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   describe('per-channel read watermark', () => {
@@ -610,6 +634,32 @@ describe('Notification API & Settings', () => {
 
       const getRes = await invoke('get', '/api/guild/guild-123/notifications/policy');
       expect(getRes.body.policy.events_enabled).toBe(false);
+    });
+
+    it('understands the names the phone app uses for the policy switches', async () => {
+      await invoke('put', '/api/guild/guild-123/notifications/policy', { body: { events_enabled: true, eventsEnabled: false } });
+      const { policy } = (await invoke('get', '/api/guild/guild-123/notifications/policy')).body;
+      expect(policy.events_enabled).toBe(false);
+      expect(policy.eventsEnabled).toBe(false);
+      expect(policy.tournamentsEnabled).toBe(true);
+    });
+
+    it('does not wipe the inbox when the id is empty', async () => {
+      await invoke('post', '/api/notifications/test', { body: { category: 'mention' } });
+      const slip = await invoke('delete', '/api/notifications/history', { body: { id: '' } });
+      expect(slip.statusCode).toBe(400);
+      expect((await invoke('get', '/api/notifications/history')).body.notifications).toHaveLength(1);
+      // The phone app sends nothing at all to clear everything.
+      const all = await invoke('delete', '/api/notifications/history');
+      expect(all.body).toMatchObject({ success: true, unread: 0 });
+      expect((await invoke('get', '/api/notifications/history')).body.notifications).toHaveLength(0);
+    });
+
+    it('drops an old time zone when the phone reports another offset', async () => {
+      const save = (quietHours) => invoke('put', '/api/notifications/settings', { body: { smartRules: { quietHours } } });
+      await save({ enabled: true, start: '22:00', end: '07:00', timeZone: 'Asia/Kolkata' });
+      expect((await save({ utcOffsetMinutes: 330 })).body.settings.smartRules.quietHours.timeZone).toBe('Asia/Kolkata');
+      expect((await save({ utcOffsetMinutes: -300 })).body.settings.smartRules.quietHours.timeZone).toBe('');
     });
   });
 

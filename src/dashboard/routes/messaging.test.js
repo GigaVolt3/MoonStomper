@@ -223,6 +223,17 @@ describe('messaging routes', () => {
     expect(bytes[0]).toBe(0x89);
   });
 
+  it('refuses a picture nobody could open, whatever its name says', async () => {
+    const heic = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypheic'), Buffer.alloc(24)]);
+    for (const [name, type] of [['photo.heic', 'image/heic'], ['photo.jpg', 'image/jpeg'], ['favicon.ico', 'image/x-icon']]) {
+      const form = new FormData();
+      form.append('file', new Blob([heic], { type }), name);
+      const res = await request('100000000000000301', '/api/messages/uploads', { method: 'POST', body: form });
+      expect(res.status, name).toBe(400);
+      expect(res.data.error).toMatch(/not allowed/);
+    }
+  });
+
   it('stores chat files in GitHub and re-downloads them when the local copy is gone', async () => {
     const pngBytes = Uint8Array.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 9, 9]);
     const form = new FormData();

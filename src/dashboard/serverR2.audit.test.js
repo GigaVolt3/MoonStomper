@@ -112,6 +112,16 @@ describe('device link codes (SA-07)', () => {
     expect(db.prepare('SELECT code FROM app_link_codes WHERE code = ?').get('111111111111')).toBeUndefined();
   });
 
+  it('following a link never signs in, even when it asks for JSON', async () => {
+    insertLinkCode('333333333333');
+    const { get } = await import('node:http');
+    const res = await new Promise((resolve, reject) => {
+      get(`${base}/auth/device?code=333333333333&format=json`, { headers: { 'sec-fetch-mode': 'navigate' } }, (r) => { r.resume(); resolve(r); }).on('error', reject);
+    });
+    expect(String(res.headers['set-cookie'] || '')).not.toContain('jwt_token=');
+    expect(db.prepare('SELECT code FROM app_link_codes WHERE code = ?').get('333333333333')).toBeTruthy();
+  });
+
   it('JSON exchange still works and a code mints only once', async () => {
     insertLinkCode('222222222222');
     const results = await Promise.all([1, 2].map(() =>

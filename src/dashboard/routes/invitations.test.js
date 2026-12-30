@@ -106,6 +106,23 @@ describe('invitations route', () => {
     expect(res.body.counts.joinApprovals).toBe(2);
   });
 
+  it('hides join requests from someone who is no longer an admin there', async () => {
+    h.db.prepare(`INSERT INTO server_join_requests (id, guild_id, user_id, status, reason, created_at, updated_at)
+      VALUES ('r1', 'g1', ?, 'pending', 'Healer main', ?, ?)`).run(B, Date.now(), Date.now());
+    const checked = [];
+    let answer = 'ok';
+    const made = makeApp();
+    registerInvitationRoutes(made.app, { ...h.deps, verifyGuildAdminLive: async (_user, gid) => { checked.push(gid); return answer; } });
+    const ask = () => invoke(made.routes, 'get', '/api/invitations', { user: { userId: ADMIN, managedGuilds: ['g1'] } });
+    expect((await ask()).body.joinRequests.approvals).toHaveLength(1);
+    answer = 'denied';
+    const res = await ask();
+    expect(res.statusCode).toBe(200);
+    expect(res.body.joinRequests.approvals).toHaveLength(0);
+    expect(res.body.counts.joinApprovals).toBe(0);
+    expect(checked).toEqual(['g1', 'g1']);
+  });
+
   it('accepts an invite through the API and updates the sender view', async () => {
     await h.deps.memoryRun(
       `INSERT INTO user_invitations (id, type, inviter_id, invitee_id, status, message, created_at, updated_at, expires_at)

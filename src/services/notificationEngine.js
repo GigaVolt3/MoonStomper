@@ -150,15 +150,25 @@ export function evaluateDelivery(settings, {
     }
   }
 
+  // "Enforced" policy: the server's own categories cannot be switched off by a
+  // member. The master switch, do not disturb and quiet hours still work.
+  const enforced = serverPolicy?.policyMode === 'forced'
+    && ['events', 'tournaments', 'announcement', 'membership_requests'].includes(catKey);
+
   if (s.masterEnabled === false && !isCritical) {
     return { ...out, alert: false, reason: 'master_disabled' };
   }
-  if (catCfg.enabled === false && !isCritical) {
+  if (catCfg.enabled === false && !isCritical && !enforced) {
     return { ...out, alert: false, reason: 'category_disabled' };
+  }
+  // The level only decides about the alert: the item still waits in the inbox.
+  if (!isCritical && !enforced
+    && (catCfg.level === 'none' || (catCfg.level === 'mentions' && catKey !== 'mention' && catKey !== 'reply'))) {
+    return { ...out, alert: false, reason: 'category_level' };
   }
 
 
-  if (serverPreferences && typeof serverPreferences === 'object') {
+  if (serverPreferences && typeof serverPreferences === 'object' && !enforced) {
     if (serverPreferences.muted === true && !isCritical) {
       return { ...out, alert: false, reason: 'server_muted' };
     }
@@ -596,7 +606,7 @@ export function createNotificationEngine({
         }
       }
       // Alerts the user switched off are stored read; DND/quiet stay unread.
-      if (delivery.alert === false && isSwitchedOffReason(delivery.reason)) storeRead = true;
+      if (settings.historyEnabled === false || (delivery.alert === false && isSwitchedOffReason(delivery.reason))) storeRead = true;
       let pushSuppressed = false;
       if (notify && priority !== 'urgent' && priority !== 'critical') {
         const maxPerMin = Number(sr.rateLimitMaxPerMin);
@@ -1231,7 +1241,7 @@ export function createNotificationEngine({
     message = '',
     data = {},
     priority = 'normal',
-    guildId = null,
+    guildId = data?.guildId || null,
     channelId = null
   }) {
     await ensureSchema();
@@ -1313,7 +1323,8 @@ export function createNotificationEngine({
       }
     }
 
-    const storeRead = delivery.alert === false && isSwitchedOffReason(delivery.reason);
+    const storeRead = userSettings.historyEnabled === false
+      || (delivery.alert === false && isSwitchedOffReason(delivery.reason));
     const notifId = id || `n_${uid}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
     const dataStr = JSON.stringify({ ...data, priority, subType: effectiveSubType, dedupeKey, delivery });
 
@@ -1367,6 +1378,19 @@ export function createNotificationEngine({
 
 
 
+  // Sends the current unread number to every open page of this person.
+  async function refreshUnread(userId) {
+    const uid = String(userId);
+    const total = (await getUnreadCounts([uid])).get(uid) || 0;
+    emitToUser(uid, { type: 'state', unread: total });
+    return total;
+  }
+
+  async function keepsHistory(userId) {
+    const uid = String(userId);
+    return (await settingsFor([uid])).get(uid)?.historyEnabled !== false;
+  }
+
   const DAY_MS = 24 * 60 * 60 * 1000;
   function positiveIntEnv(name, fallback) {
     const raw = parseInt(process.env[name] ?? '', 10);
@@ -1414,7 +1438,11 @@ export function createNotificationEngine({
         pruned += Number(r?.changes ?? r?.rowsAffected ?? 0);
       }
     } catch {}
-    if (pruned > 0) dirty('user_notifications');
+    if (pruned > 0) {
+      dirty('user_notifications');
+      // Open pages would keep showing the old unread number.
+      for (const uid of bus.eventNames().map(String)) await refreshUnread(uid).catch(() => {});
+    }
     return { pruned };
   }
 
@@ -1443,6 +1471,8 @@ export function createNotificationEngine({
     markRead,
     markChannelRead,
     markDirectRead,
+    refreshUnread,
+    keepsHistory,
     getChannelRead,
     setChannelMute,
     listChannelMutes,

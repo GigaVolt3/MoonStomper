@@ -51,8 +51,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_UPLOAD_DIR = path.resolve(__dirname, '../../../data/chat-uploads');
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
+// Browsers and the app cannot show these, so they are refused before the upload.
+const NOT_FOR_CHAT = ['.heic', '.heif', '.ico'];
 const CHAT_ALLOWED_EXTS = new Set([
-  ...ALLOWED_MEDIA_EXTS,
+  ...[...ALLOWED_MEDIA_EXTS].filter((ext) => !NOT_FOR_CHAT.includes(ext)),
   '.ogg', '.oga', '.m4a', '.aac', '.mov'
 ]);
 
@@ -416,8 +418,11 @@ export function registerMessagingRoutes(app, deps = {}) {
       const sniffed = sniffContentType(head.subarray(0, read), ext);
       const hint = String(req.body?.kind || '').toLowerCase();
       let mime = isAllowedChatMime(sniffed) ? sniffed : null;
-      if (!mime && EXT_MIME[ext]) mime = EXT_MIME[ext];
-      if (!mime && isAllowedChatMime(req.file.mimetype)) mime = req.file.mimetype;
+      // A picture is only a picture when its content says so. A phone photo
+      // renamed to .jpg would be stored and then never show.
+      const claimsImage = (EXT_MIME[ext] || req.file.mimetype || '').startsWith('image/');
+      if (!mime && !claimsImage && EXT_MIME[ext]) mime = EXT_MIME[ext];
+      if (!mime && !claimsImage && isAllowedChatMime(req.file.mimetype)) mime = req.file.mimetype;
       if (hint === 'audio' && ext === '.webm') mime = 'audio/webm';
       if (!mime || !isAllowedChatMime(mime)) {
         try { await fs.promises.unlink(filePath); } catch {}

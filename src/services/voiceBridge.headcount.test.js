@@ -84,6 +84,35 @@ describe('voiceBridge countHumans', () => {
   });
 });
 
+describe('voiceBridge with two servers in voice at once', () => {
+  afterEach(() => { _test.setBridgeClients({}); });
+  const socket = (guildId) => ({ guildId, canAnchor: true, readyState: 1, bufferedAmount: 0, sent: [], send(data) { this.sent.push(data); } });
+  const roles = (ws) => ws.sent.filter((m) => typeof m === 'string').map((m) => JSON.parse(m));
+
+  it('each server has its own sound link, handover and end', () => {
+    const [a1, a2, b1, b2] = [socket('g-a'), socket('g-a'), socket('g-b'), socket('g-b')];
+    for (const ws of [a1, a2, b1, b2]) _test.assignRole(ws);
+    expect([a1, a2, b1, b2].map((ws) => ws.isAnchor)).toEqual([true, false, true, false]);
+
+    const packet = Buffer.from([1, 2, 3]);
+    _test.sendDiscordFrame(packet, 'g-b');
+    expect(b1.sent).toContain(packet);
+    expect(a1.sent).not.toContain(packet);
+
+    a1.readyState = 3;
+    _test.promoteStandby('g-a');
+    expect(a2.isAnchor).toBe(true);
+    expect(b1.isAnchor).toBe(true);
+    expect(b2.isAnchor).toBe(false);
+
+    _test.broadcastSessionGone('g-a');
+    expect(roles(a2).at(-1)).toMatchObject({ t: 'bye' });
+    expect(roles(b1).some((m) => m.t === 'bye')).toBe(false);
+    expect(_test.hasBridgeClients('g-a')).toBe(false);
+    expect(_test.hasBridgeClients('g-b')).toBe(true);
+  });
+});
+
 describe('voiceBridge empty-channel leave with app-only listeners', () => {
   afterEach(() => {
     vi.useRealTimers();

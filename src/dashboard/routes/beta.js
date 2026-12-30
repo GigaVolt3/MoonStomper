@@ -1147,10 +1147,10 @@ export function registerBetaRoutes(app, ctx) {
       };
 
       const bk = key(guildId, channelId);
-      const backfillDue = (gapMs) => {
-        const last = backfillAt.get(bk) || 0;
+      const backfillDue = (gapMs, at = bk) => {
+        const last = backfillAt.get(at) || 0;
         if (Date.now() - last < gapMs) return false;
-        backfillAt.set(bk, Date.now());
+        backfillAt.set(at, Date.now());
         return true;
       };
 
@@ -1262,7 +1262,9 @@ export function registerBetaRoutes(app, ctx) {
         }
       } else {
 
-        if (rows.length < limit && backfillDue(15000)) {
+        // Its own pause: opening the channel a moment ago must not stop
+        // "Load older messages".
+        if (rows.length < limit && backfillDue(3000, `${bk}:older`)) {
           try {
             let oldest = null;
             try {

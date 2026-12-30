@@ -47,7 +47,7 @@ import {
   claimReward, listClaims, markDistributed, undoDistributed, releaseClaim, deleteRewardItem, deleteSchedule, clearGuildRewardData,
   confirmReceived, confirmPromotion, withdrawClaim, getCampaignCounters, exportClaimsCsv,
   createSchedule, listSchedules, updateSchedule, setScheduleEnabled, getWeekPointsState,
-  listScheduleItems, replaceScheduleItems, generateCampaignsForSchedule,
+  listScheduleItems, replaceScheduleItems, generateCampaignsForSchedule, NO_ROUND_REASONS,
   getMainGuildId, setMainGuildId,
   getGuildMembership, requestGuildMembership, reviewGuildMembership, listGuildMemberships, isApprovedGuildMember,
 } from '../../database/rewardDb.js';
@@ -635,7 +635,11 @@ export function registerGuildRewardRoutes(app, ctx) {
 
   app.get('/api/guilds/:guildId/rewards/memberships', requireGuildAccess, async (req, res) => {
     try {
-      const memberships = listGuildMemberships(req.params.guildId, { status: req.query.status || null });
+      // The Discord name helps when the member has not set a game name yet.
+      const client = getClientInstance?.() || null;
+      const people = client?.guilds?.cache?.get?.(req.params.guildId)?.members?.cache;
+      const memberships = listGuildMemberships(req.params.guildId, { status: req.query.status || null })
+        .map((m) => ({ ...m, username: people?.get?.(m.user_id)?.displayName || client?.users?.cache?.get?.(m.user_id)?.username || null }));
       return res.json({ memberships });
     } catch (err) {
       return sendError(res, err);
@@ -2146,8 +2150,9 @@ export function registerGuildRewardRoutes(app, ctx) {
 
   app.post('/api/guilds/:guildId/rewards/schedules/:scheduleId/generate', requireGuildAccess, async (req, res) => {
     try {
-      const generated = generateCampaignsForSchedule(req.params.scheduleId, req.params.guildId, {});
-      return res.json({ generated });
+      let reason = null;
+      const generated = generateCampaignsForSchedule(req.params.scheduleId, req.params.guildId, { onSkip: (r) => { reason = r; } });
+      return res.json({ generated, ...(reason ? { reason, message: NO_ROUND_REASONS[reason] } : {}) });
     } catch (err) {
       return sendError(res, err);
     }

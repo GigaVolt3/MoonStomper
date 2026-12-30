@@ -471,6 +471,10 @@ function evaluateAppliedClaimsTx(guildId, weekKey, version, actorId = 'system', 
             slotNumber = nextFreeSlotNumber(item.id, item.quantity);
             slotsUsed++;
             expiresAt = now + (campaign.reserve_expiry_hours || 24) * HOUR_MS;
+          } else if (campaign.status === 'closed') {
+            // The round is over and every slot is taken: no slot can free up.
+            status = 'expired';
+            reason = 'campaign_closed';
           } else {
             // Every slot is marked/taken: keep the application as standby.
             // FCFS order applies across waitlist/standby; the first in line is
@@ -486,13 +490,16 @@ function evaluateAppliedClaimsTx(guildId, weekKey, version, actorId = 'system', 
               eligibility_snapshot_json = COALESCE(?, eligibility_snapshot_json)
           WHERE id = ?
         `).run(status, queueKind, slotNumber, expiresAt, weekly?.ign_registered || null, snapshot ? JSON.stringify(snapshot) : null, claim.id);
+        if (status === 'expired') {
+          db.prepare("UPDATE reward_claims SET released_by = 'system', released_at = ?, release_reason = ? WHERE id = ?").run(now, reason, claim.id);
+        }
         audit({
           guildId, campaignId: campaign.id, rewardItemId: item.id, claimId: claim.id,
           actorId, actorRole: 'system',
           action: status === 'reserved' ? 'claim_reserved'
             : status === 'waitlisted' ? (queueKind === 'standby' ? 'claim_standby' : 'claim_waitlisted')
               : status === 'applied' ? 'claim_pending_confirmation'
-                : 'claim_not_eligible',
+                : status === 'expired' ? 'claim_expired' : 'claim_not_eligible',
           targetUserId: claim.user_id, beforeStatus: claim.status, afterStatus: status, reason,
           metadata: {
             slot_number: slotNumber, queue_kind: queueKind,
@@ -1135,6 +1142,7 @@ export function claimReward({ campaignId, itemId, guildId, userId, actorId = nul
       // It is re-evaluated whenever a newer snapshot locks (e.g. after they
       // upload a better screenshot), so they can qualify later.
       checkMembership();
+      checkAllowMultiple();
       const waitId = randomUUID();
       const reason = weekly ? 'criteria_not_met' : 'no_locked_activity';
       db.prepare(`
@@ -1336,7 +1344,8 @@ export function releaseClaim(claimId, guildId, actorId = null, actorRole = 'admi
     let promoted = null;
     const campaignClosed = !campaign || ['closed', 'completed', 'cancelled'].includes(campaign.status)
       || (campaign.closes_at && now > campaign.closes_at);
-    if (wasSlot && item && campaign && !campaignClosed) {
+    // A leader can hand out more than planned; then the freed place is not free.
+    if (wasSlot && item && campaign && !campaignClosed && slotConsumingCount(item.id) < item.quantity) {
       promoted = promoteNextInTx(item.id, guildId, campaign, now, actorId);
     }
     result = {
@@ -1412,8 +1421,12 @@ export function undoDistributed(claimId, guildId, actorId = null, actorRole = 'a
     `).get(claimId, guildId);
     const allowed = ['reserved', 'pending_confirmation', 'applied', 'waitlisted', 'not_eligible'];
     const back = allowed.includes(last?.before_status) ? last.before_status : 'reserved';
-    db.prepare('UPDATE reward_claims SET status = ?, distributed_by = NULL, distributed_at = NULL, received_confirmed_at = NULL WHERE id = ?')
-      .run(back, claimId);
+    // A held place needs an end again, or it would stay blocked for good.
+    const campaign = getCampaign(current.campaign_id, guildId);
+    const holdHours = back === 'reserved' ? (campaign?.reserve_expiry_hours || 24)
+      : back === 'pending_confirmation' ? (campaign?.promoted_confirm_hours || 2) : 0;
+    db.prepare('UPDATE reward_claims SET status = ?, distributed_by = NULL, distributed_at = NULL, received_confirmed_at = NULL, reserved_expires_at = ? WHERE id = ?')
+      .run(back, holdHours ? Date.now() + holdHours * HOUR_MS : null, claimId);
     audit({
       guildId, campaignId: current.campaign_id, rewardItemId: current.reward_item_id, claimId,
       actorId, actorRole, action: 'claim_distribution_undone', targetUserId: current.user_id,
@@ -1531,16 +1544,26 @@ export function closeDueCampaigns({ now = new Date() } = {}) {
 // Recurring generation
 // ---------------------------------------------------------------------------
 
-export function generateCampaignsForSchedule(scheduleId, guildId, { now = new Date(), snapshotLockedForWeek = null } = {}) {
+/** Why a schedule opened no round, in words for the admin who asked for one. */
+export const NO_ROUND_REASONS = {
+  paused: 'This schedule is paused. Resume it first.',
+  not_started: 'The first round of this schedule has not started yet.',
+  exists: 'The current round of this schedule was already created.',
+  points_not_saved: 'No round was created: the points of that week are not saved yet, and this schedule skips weeks without saved points.',
+  nobody_can_qualify: 'No round was created: nobody has points for the week these rewards are judged on, and uploads for that week are closed.',
+};
+
+export function generateCampaignsForSchedule(scheduleId, guildId, { now = new Date(), snapshotLockedForWeek = null, onSkip = () => {} } = {}) {
+  const skip = (reason) => { onSkip(reason); return []; };
   const schedule = getSchedule(scheduleId, guildId);
   if (!schedule) throw fail('NOT_FOUND', 'schedule not found');
-  if (!schedule.enabled) return [];
+  if (!schedule.enabled) return skip('paused');
   const normalized = normalizeSchedule(scheduleInputFromRow(schedule));
   // Only the occurrences that have already opened matter here. Walking 10,000
   // future occurrences of an open-ended schedule every scheduler tick (60s)
   // kept the free Render instance at its CPU cap.
   const due = computeOccurrences(normalized, { from: new Date(normalized.start_at), until: now, count: 10000 });
-  if (!due.length) return [];
+  if (!due.length) return skip('not_started');
   const occurrence = due[due.length - 1];
   const occurrenceKey = `${scheduleId}:${occurrence.occurrence_at.getTime()}`;
   const existing = db.prepare('SELECT id FROM reward_campaigns WHERE guild_id = ? AND occurrence_key = ?').get(guildId, occurrenceKey);
@@ -1553,7 +1576,7 @@ export function generateCampaignsForSchedule(scheduleId, guildId, { now = new Da
       WHERE id = ? AND (next_run_at IS NOT ? OR occurrence_count IS NOT ?)
     `).run(nextRunAt, occurrence.occurrence_index, Date.now(), scheduleId, nextRunAt, occurrence.occurrence_index);
     if (info.changes > 0) dirty('reward_schedules');
-    return [];
+    return skip('exists');
   }
   const locked = snapshotLockedForWeek
     ? Boolean(snapshotLockedForWeek(occurrence.week_key))
@@ -1565,13 +1588,13 @@ export function generateCampaignsForSchedule(scheduleId, guildId, { now = new Da
       audit({ guildId, actorId: 'system', actorRole: 'system', action: 'schedule_occurrence_skipped', metadata: { schedule_id: scheduleId, occurrence_key: occurrenceKey, week_key: occurrence.week_key } });
     })();
     dirty('reward_schedules', 'reward_audit_log');
-    return [];
+    return skip('points_not_saved');
   }
   // Nobody uploaded for the week these rewards are judged on, and it is too
   // late to do so: an open round would only collect wishes nobody can get.
   // Nothing is recorded, so the round still opens if points turn up later.
   if (!locked && !snapshotLockedForWeek
-    && !getWeekPointsState(guildId, occurrence.week_key, { config: schedule, now }).possible) return [];
+    && !getWeekPointsState(guildId, occurrence.week_key, { config: schedule, now }).possible) return skip('nobody_can_qualify');
   const items = listScheduleItems(scheduleId, guildId);
   const built = buildCampaignFromSchedule(
     { ...scheduleInputFromRow(schedule), id: scheduleId },

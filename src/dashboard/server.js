@@ -1912,7 +1912,10 @@ a:hover{background:#2ea043}
     if (!row) {
       return fail('used/expired');
     }
-    const wantsJson = req.headers.accept?.includes('application/json') || req.query.format === 'json';
+    // Following a link in a browser always gets the page below, also with
+    // format=json in the link: only the app itself may finish without asking.
+    const openedAsPage = req.headers['sec-fetch-mode'] === 'navigate';
+    const wantsJson = !openedAsPage && (req.headers.accept?.includes('application/json') || req.query.format === 'json');
     if (!wantsJson) {
       // Browser visit: do not sign in from a bare link (login CSRF). Show
       // who this code belongs to and let the same-origin POST finish it.
@@ -2052,10 +2055,13 @@ a:hover{background:#2ea043}
 
 
 
-      const token = req.headers.authorization?.startsWith('Bearer ')
+      // Both places are checked: with a broken Bearer header the sign-in check
+      // falls back to the cookie, so the header alone does not say who writes.
+      const bearer = req.headers.authorization?.startsWith('Bearer ')
         ? req.headers.authorization.slice(7).trim()
-        : req.cookies.jwt_token;
-      if (token) {
+        : null;
+      for (const token of [bearer, req.cookies.jwt_token]) {
+        if (!token) continue;
         try {
           const decoded = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
           if (decoded.isTestUser && !DEMO_ALLOWED_WRITES.has(req.originalUrl.split('?')[0])) {
@@ -3824,6 +3830,7 @@ a:hover{background:#2ea043}
   // the existing notifications routes; the inbox only reads them.
   registerInvitationRoutes(app, {
     requireAuth,
+    verifyGuildAdminLive,
     memoryGet,
     memoryAll,
     memoryRun,
@@ -4771,6 +4778,7 @@ a:hover{background:#2ea043}
     try {
       const page = await resolveWikiPage(req.params.id);
       if (!page) return res.status(404).json({error: 'Not found'});
+      if (!canReadWikiPage(page, await wikiReader(req))) return res.status(403).json({ error: 'This page is a draft of another author.' });
       if (page.locked) return res.status(403).json({error: 'Page is locked'});
 
       // W1: version-conflict guard for member submissions. Clients may send
@@ -5162,6 +5170,7 @@ a:hover{background:#2ea043}
     try {
       const page = await resolveWikiPage(req.params.id);
       if (!page) return res.status(404).json({error: 'Not found'});
+      if (!canReadWikiPage(page, await wikiReader(req))) return res.status(403).json({ error: 'This page is a draft of another author.' });
       const pageId = page.id;
       await memoryRun('UPDATE guide_pages SET needs_update = ? WHERE id = ?', [req.body.needs_update ? 1 : 0, pageId]);
       res.json({ success: true });
@@ -6347,7 +6356,7 @@ a:hover{background:#2ea043}
     try {
       const { eventId } = req.params;
       const userId = req.user.userId;
-      const { registerParticipantTx, saveFormResponse } = await loadEventsDb();
+      const { registerParticipantTx, saveFormResponse, getCustomFields } = await loadEventsDb();
       const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
 
       const { getProfile } = await import('../database/db.js');
@@ -6398,12 +6407,14 @@ a:hover{background:#2ea043}
       const { status: finalStatus, approval_status: approvalStatus, promoted } = txResult;
 
       if (form_responses && typeof form_responses === 'object') {
-        for (const [fieldId, val] of Object.entries(form_responses)) {
+        for (const field of (await getCustomFields(eventId)) || []) {
+          const answer = form_responses[field.id];
+          if (answer === undefined) continue;
           await saveFormResponse({
             event_id: eventId,
             user_id: userId,
-            field_id: fieldId,
-            response_value: String(val)
+            field_id: field.id,
+            response_value: String(answer ?? '').slice(0, 2000)
           });
         }
       }
@@ -6779,7 +6790,9 @@ a:hover{background:#2ea043}
         return res.status(400).json({ error: 'Invalid status. Events and tournaments are published immediately.' });
       }
 
-      const startTime = parseEventTime(req.body.start_time) || parseEventTime(req.body.timestamp) || (Date.now() + 86400000);
+      const rawStart = [req.body.start_time, req.body.timestamp].find(v => v !== undefined && v !== null && v !== '');
+      const startTime = rawStart === undefined ? Date.now() + 86400000 : parseEventTime(rawStart);
+      if (!startTime) return res.status(400).json({ error: 'Invalid start time.' });
       const endTime = parseEventTime(req.body.end_time);
       const hasRawRegOpen = req.body.reg_open_time !== undefined && req.body.reg_open_time !== null && req.body.reg_open_time !== '';
       const hasRawRegClose = req.body.reg_close_time !== undefined && req.body.reg_close_time !== null && req.body.reg_close_time !== '';
@@ -6789,6 +6802,9 @@ a:hover{background:#2ea043}
       if (hasRawRegClose && regClose === null) return res.status(400).json({ error: 'Invalid registration close time.' });
       if (req.body.end_time !== undefined && req.body.end_time !== null && req.body.end_time !== '' && endTime === null) {
         return res.status(400).json({ error: 'Invalid end time.' });
+      }
+      if (endTime && endTime <= startTime) {
+        return res.status(400).json({ error: 'The event must end after it starts.' });
       }
       if (regOpen !== null && regClose !== null && regOpen >= regClose) {
         return res.status(400).json({ error: 'Registration open time must be before registration closes.' });
@@ -7031,6 +7047,10 @@ a:hover{background:#2ea043}
         const effRegOpen = updates.reg_open_time !== undefined ? updates.reg_open_time : existing.reg_open_time;
         const effRegClose = updates.reg_close_time !== undefined ? updates.reg_close_time : existing.reg_close_time;
         const effEnd = updates.end_time !== undefined ? updates.end_time : existing.end_time;
+        const effStart = updates.start_time ?? existing.start_time ?? existing.timestamp;
+        if (updates.end_time && effStart && updates.end_time <= effStart) {
+          return res.status(400).json({ error: 'The event must end after it starts.' });
+        }
         if (effRegOpen !== null && effRegOpen !== undefined && effRegClose !== null && effRegClose !== undefined && effRegOpen >= effRegClose) {
           return res.status(400).json({ error: 'Registration open time must be before registration closes.' });
         }
@@ -8078,7 +8098,7 @@ a:hover{background:#2ea043}
         let mine = null;
         try {
           const parts = await getParticipants(t.id);
-          participantCount = parts.length;
+          participantCount = turnoutSummary(parts).approved;
           const viewerId = req.user?.userId ? String(req.user.userId) : '';
           mine = viewerId ? parts.find(p => String(p.user_id) === viewerId) || null : null;
           const matches = await getTournamentMatches(t.id);
