@@ -92,8 +92,13 @@ export async function handleInteractionCreate(client, interaction) {
         const isProfileInteraction = (interaction.isChatInputCommand() && PROFILE_COMMANDS.includes(interaction.commandName))
           || ((interaction.isButton() || interaction.isAnySelectMenu() || interaction.isModalSubmit()) && PROFILE_COMPONENT.test(interaction.customId || ''));
 
+        const isOwnerDbCommand = interaction.isChatInputCommand()
+          && interaction.commandName === 'admin'
+          && interaction.user.id === getBotOwnerId()
+          && String(interaction.options?.getSubcommand?.(false) || '').startsWith('db-');
+
         const modules = approval?.modules || {};
-        if (isProfileInteraction && !modules.nameplate) {
+        if (isProfileInteraction && !isOwnerDbCommand && !modules.nameplate) {
           const msg = { content: 'Profile is turned off on this server. Contact a server administrator.', flags: MessageFlags.Ephemeral };
           if (interaction.deferred || interaction.replied) {
             await interaction.followUp(msg).catch(() => null);

@@ -134,6 +134,8 @@ async function handleAddProfileSelect(interaction) {
     return interaction.reply({ content: 'You cannot use this menu.', flags: MessageFlags.Ephemeral });
   }
 
+  await interaction.deferUpdate();
+
   const selectedValues = interaction.values;
 
 
@@ -144,7 +146,7 @@ async function handleAddProfileSelect(interaction) {
   const { renderAddProfileMessage } = await import('../commands/admin.js');
   const messageData = await renderAddProfileMessage(interaction.guild, adminId);
 
-  await interaction.update(messageData);
+  await interaction.editReply(messageData);
 }
 
 

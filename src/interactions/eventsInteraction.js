@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto';
 import _discordPkg from 'discord.js';
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, EmbedBuilder, StringSelectMenuBuilder, MessageFlags } = _discordPkg;
 import {
@@ -48,6 +49,88 @@ function isEventStaff(interaction) {
 
 const isStaged = (event) => event.status === 'cancelled' && !event.message_id;
 
+const clip = (text, max) => (String(text).length > max ? `${String(text).slice(0, max - 1)}…` : String(text));
+
+const IGN_MODAL_PREFIX = 'event_ign_modal_';
+const IGN_MODAL_REF_PREFIX = 'event_ign_modal_ref_';
+const KNOWN_IGN_STATUSES = ['accepted', 'tentative', 'absent', 'declined', 'waitlist', 'checkin', 'approved'];
+const IGN_MODAL_TTL_MS = 30 * 60 * 1000;
+const IGN_MODAL_MAX_ENTRIES = 1000;
+const pendingIgnModals = new Map();
+
+function safeDecode(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function storeIgnModalPayload(payload) {
+  const now = Date.now();
+  for (const [key, entry] of pendingIgnModals) {
+    if (entry.expiresAt <= now) pendingIgnModals.delete(key);
+  }
+  while (pendingIgnModals.size >= IGN_MODAL_MAX_ENTRIES) {
+    const oldestKey = pendingIgnModals.keys().next().value;
+    if (oldestKey === undefined) break;
+    pendingIgnModals.delete(oldestKey);
+  }
+  const token = randomBytes(8).toString('hex');
+  pendingIgnModals.set(token, { ...payload, expiresAt: now + IGN_MODAL_TTL_MS });
+  return token;
+}
+
+function parseIgnModalCustomId(customId) {
+  if (customId.startsWith(IGN_MODAL_REF_PREFIX)) {
+    const token = customId.slice(IGN_MODAL_REF_PREFIX.length);
+    const entry = pendingIgnModals.get(token);
+    pendingIgnModals.delete(token);
+    if (!entry || entry.expiresAt <= Date.now()) {
+      return { expired: true };
+    }
+    return {
+      eventId: entry.eventId,
+      statusChoice: entry.statusChoice,
+      roleSelected: entry.roleSelected
+    };
+  }
+
+  const remainder = customId.slice(IGN_MODAL_PREFIX.length);
+  let eventId = remainder;
+  let statusChoice = 'accepted';
+  let encRole = 'none';
+
+  // Match rightmost known _<status>_ boundary so legacy roles with unencoded "_" still parse.
+  let bestIdx = -1;
+  let bestStatus = null;
+  for (const candidate of KNOWN_IGN_STATUSES) {
+    const marker = `_${candidate}_`;
+    const idx = remainder.lastIndexOf(marker);
+    if (idx > bestIdx) {
+      bestIdx = idx;
+      bestStatus = candidate;
+    }
+  }
+
+  if (bestIdx !== -1) {
+    eventId = remainder.slice(0, bestIdx);
+    statusChoice = bestStatus;
+    encRole = remainder.slice(bestIdx + bestStatus.length + 2);
+  } else {
+    const lastUnderscore = remainder.lastIndexOf('_');
+    const secondLastUnderscore = remainder.lastIndexOf('_', lastUnderscore - 1);
+    if (secondLastUnderscore !== -1 && lastUnderscore !== -1) {
+      eventId = remainder.slice(0, secondLastUnderscore);
+      statusChoice = safeDecode(remainder.slice(secondLastUnderscore + 1, lastUnderscore));
+      encRole = remainder.slice(lastUnderscore + 1);
+    }
+  }
+
+  const roleSelected = encRole && encRole !== 'none' ? safeDecode(encRole) : null;
+  return { eventId, statusChoice, roleSelected };
+}
+
 export async function handleEventWizardSelect(interaction) {
   const eventId = interaction.customId.slice('event_wizard_'.length);
   const selected = interaction.values[0];
@@ -59,12 +142,12 @@ export async function handleEventWizardSelect(interaction) {
 
   if (selected === 'title') {
     const modal = new ModalBuilder().setCustomId(`event_modal_title_${eventId}`).setTitle('Edit Event Title');
-    const input = new TextInputBuilder().setCustomId('title_input').setLabel('Title').setStyle(TextInputStyle.Short).setValue(event.title || '').setRequired(true);
+    const input = new TextInputBuilder().setCustomId('title_input').setLabel('Title').setStyle(TextInputStyle.Short).setValue(String(event.title || '').slice(0, 256)).setMaxLength(256).setRequired(true);
     modal.addComponents(new ActionRowBuilder().addComponents(input));
     await interaction.showModal(modal);
   } else if (selected === 'description') {
     const modal = new ModalBuilder().setCustomId(`event_modal_desc_${eventId}`).setTitle('Edit Event Description');
-    const input = new TextInputBuilder().setCustomId('desc_input').setLabel('Description').setStyle(TextInputStyle.Paragraph).setValue(event.description || '').setRequired(true);
+    const input = new TextInputBuilder().setCustomId('desc_input').setLabel('Description').setStyle(TextInputStyle.Paragraph).setValue(String(event.description || '').slice(0, 4000)).setMaxLength(4000).setRequired(true);
     modal.addComponents(new ActionRowBuilder().addComponents(input));
     await interaction.showModal(modal);
   } else if (selected === 'time') {
@@ -106,9 +189,16 @@ export async function handleEventWizardSelect(interaction) {
 }
 
 export async function showIgnModalForEvent(interaction, eventId, statusChoice, roleSelected = null) {
-  const encRole = roleSelected ? encodeURIComponent(roleSelected) : 'none';
+  const normalizedStatus = statusChoice || 'accepted';
+  const encStatus = encodeURIComponent(normalizedStatus).replace(/_/g, '%5F');
+  const encRole = roleSelected ? encodeURIComponent(roleSelected).replace(/_/g, '%5F') : 'none';
+  const inlineId = `${IGN_MODAL_PREFIX}${eventId}_${encStatus}_${encRole}`;
+  const customId = inlineId.length <= 100
+    ? inlineId
+    : `${IGN_MODAL_REF_PREFIX}${storeIgnModalPayload({ eventId, statusChoice: normalizedStatus, roleSelected })}`;
+
   const modal = new ModalBuilder()
-    .setCustomId(`event_ign_modal_${eventId}_${statusChoice}_${encRole}`)
+    .setCustomId(customId)
     .setTitle('Set In-Game Name (IGN) Profile');
 
   const input = new TextInputBuilder()
@@ -123,23 +213,11 @@ export async function showIgnModalForEvent(interaction, eventId, statusChoice, r
 }
 
 export async function handleEventIgnModal(interaction) {
-  const customId = interaction.customId;
-  const remainder = customId.slice('event_ign_modal_'.length);
-
-  const lastUnderscore = remainder.lastIndexOf('_');
-  const secondLastUnderscore = remainder.lastIndexOf('_', lastUnderscore - 1);
-
-  let eventId = remainder;
-  let statusChoice = 'accepted';
-  let encRole = 'none';
-
-  if (secondLastUnderscore !== -1 && lastUnderscore !== -1) {
-    eventId = remainder.slice(0, secondLastUnderscore);
-    statusChoice = remainder.slice(secondLastUnderscore + 1, lastUnderscore);
-    encRole = remainder.slice(lastUnderscore + 1);
+  const parsed = parseIgnModalCustomId(interaction.customId);
+  if (parsed.expired) {
+    return interaction.reply({ content: 'This form expired. Try signing up again.', flags: MessageFlags.Ephemeral });
   }
-
-  const roleSelected = encRole && encRole !== 'none' ? decodeURIComponent(encRole) : null;
+  const { eventId, statusChoice, roleSelected } = parsed;
 
   const ign = interaction.fields.getTextInputValue('ign_input').trim();
   if (!ign) {
@@ -150,7 +228,10 @@ export async function handleEventIgnModal(interaction) {
   // Discord waits 3 seconds for an answer; saving the name can take longer.
   await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => null);
   const { updateNameplate } = await import('../services/profileService.js');
-  await updateNameplate(interaction.user.id, interaction.user.username, { game_username: ign });
+  const result = await updateNameplate(interaction.user.id, interaction.user.username, { game_username: ign });
+  if (!result.success) {
+    return interaction.editReply({ content: `${result.error}` }).catch(() => null);
+  }
   // Updates the profile card in every shared server. The sign-up does not wait for it.
   updateOriginalProfileMessage(interaction.client, interaction.user.id, interaction.guild).catch(() => null);
 
@@ -314,9 +395,9 @@ export async function handleEventModal(interaction) {
   const refuse = (content) => interaction.reply({ content, flags: MessageFlags.Ephemeral });
   const updates = {};
   if (type === 'title') {
-    updates.title = interaction.fields.getTextInputValue('title_input');
+    updates.title = interaction.fields.getTextInputValue('title_input').slice(0, 256);
   } else if (type === 'desc') {
-    updates.description = interaction.fields.getTextInputValue('desc_input');
+    updates.description = interaction.fields.getTextInputValue('desc_input').slice(0, 4000);
   } else if (type === 'time') {
     const timeInput = interaction.fields.getTextInputValue('time_input');
     let timeStr = timeInput.trim();
@@ -410,8 +491,6 @@ export async function handleEventModal(interaction) {
 
   await refreshWizardAfterModal(interaction, eventId);
 }
-
-const clip = (text, max) => (String(text).length > max ? `${String(text).slice(0, max - 1)}…` : String(text));
 
 async function refreshWizardAfterModal(interaction, eventId) {
   const event = eventInThisServer(interaction, eventId);
