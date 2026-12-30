@@ -367,12 +367,11 @@ export async function initMemoryDb() {
         const parsed = m ? (() => { try { return JSON.parse(m[1]); } catch { return null; } })() : null;
         // The child persisted the manifest in its own process; reload it here
         // so partial restores keep their failed-table guards in the parent.
-        if (parsed) {
-          try {
-            const gh = await import('./githubDbSync.js');
-            gh.reloadExportManifest();
-          } catch {}
-        }
+        try {
+          const gh = await import('./githubDbSync.js');
+          if (parsed) gh.reloadExportManifest();
+          gh.blockExportsAfterFailedRestore(parsed);
+        } catch {}
         restored = restoreChildResultOk(parsed);
         console.log(parsed ? `[GithubDbSync] restore-child: ${JSON.stringify(parsed)}` : '[GithubDbSync] restore-child: no result');
       } catch (ghErr) {

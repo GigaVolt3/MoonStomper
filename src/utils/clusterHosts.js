@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { verifyAuthToken } from '../dashboard/authTokens.js';
 import { getBotOwnerId } from './constants.js';
+import { isSessionRevoked } from '../database/appChatDb.js';
 
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -85,7 +86,7 @@ function isOwnerAuthRequest(req) {
   try {
     const ownerId = getBotOwnerId();
     const decoded = verifyAuthToken(token, { ownerId });
-    return decoded?.role === 'owner' && String(decoded.userId) === String(ownerId);
+    return decoded?.role === 'owner' && String(decoded.userId) === String(ownerId) && !isSessionRevoked(decoded, token);
   } catch {
     return false;
   }

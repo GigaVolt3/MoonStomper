@@ -44,6 +44,9 @@ export function ensureBetaSchema(d) {
   )`);
   d.exec(`CREATE INDEX IF NOT EXISTS idx_beta_discord_chan
     ON ${BETA_TABLE} (guild_id, channel_id, id DESC)`);
+  // The chat reads a channel by time; without this every read sorts the channel.
+  d.exec(`CREATE INDEX IF NOT EXISTS idx_beta_discord_time
+    ON ${BETA_TABLE} (guild_id, channel_id, created_at, message_id)`);
   d.exec(`CREATE INDEX IF NOT EXISTS idx_beta_discord_mid ON ${BETA_TABLE} (message_id)`);
   return d;
 }

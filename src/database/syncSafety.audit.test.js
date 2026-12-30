@@ -249,6 +249,36 @@ describe('partial restore persistence and SHA gating', () => {
     expect(gh.evaluateExportGuard('bad_tbl', 1, 100)).toBeNull();
   });
 
+  it('uploads nothing after a boot restore that crashed or gave up', () => {
+    gh.resetExportGuardState();
+    expect(gh.blockExportsAfterFailedRestore({ success: true, partial: true })).toBe(false);
+    expect(gh.isGithubExportBlocked()).toBe(false);
+
+    // The restore process was killed (no answer) or stopped early.
+    for (const answer of [null, { success: false, reason: 'db_locked' }]) {
+      gh.resetExportGuardState();
+      expect(gh.blockExportsAfterFailedRestore(answer)).toBe(true);
+      expect(gh.isGithubExportBlocked()).toBe(true);
+      expect(JSON.parse(fs.readFileSync(manifestFile, 'utf8')).bootRestoreOk).toBe(false);
+    }
+  });
+
+  it('lets the last entries of a small table be deleted, but not a table that never loaded', async () => {
+    gh.resetExportGuardState();
+    memoryDbMock.db.exec('CREATE TABLE small_tbl (id TEXT PRIMARY KEY, v TEXT);');
+    fs.writeFileSync(path.join(gh.LOCAL_STORE_DIR, 'schema.sql'), 'CREATE TABLE small_tbl (id TEXT PRIMARY KEY, v TEXT);', 'utf8');
+    fs.writeFileSync(path.join(tablesDir, 'small_tbl.json'), JSON.stringify([{ id: '1', v: 'a' }, { id: '2', v: 'b' }]), 'utf8');
+    expect(gh.evaluateExportGuard('small_tbl', 0, 100)).toMatchObject({ code: 'emptied' });
+
+    await gh.restoreFromGithubStructured(memoryDbMock.db, [], { ensureRepo: async () => {} });
+    // The restore at startup runs in its own process; the manifest carries it over.
+    gh.resetExportGuardState();
+    gh.reloadExportManifest();
+    expect(gh.evaluateExportGuard('small_tbl', 0, 100)).toBeNull();
+    expect(gh.evaluateExportGuard('other_tbl', 0, 100)).toMatchObject({ code: 'emptied' });
+    expect(gh.evaluateExportGuard('big_tbl', 0, 9999, 400)).toMatchObject({ code: 'emptied' });
+  });
+
   it('keeps exports guarded across a partial pull and clears the guard only after a full pull succeeds', async () => {
     gh.setPersistedLastCommitSha('sha-old');
     gh._setExportBlockedForTests(true);
@@ -440,6 +470,8 @@ describe('push retry guards, schema rewrite, and fetch aborts', () => {
     await gh.pullFromGithub();
 
     expect(gitMock.rebase).toHaveBeenCalledWith(['--abort']);
+    // The old copy is not read as if it were current: the remote state replaces it.
+    expect(gitMock.reset.mock.calls.flat(2).some((arg) => String(arg).includes('origin/'))).toBe(true);
   });
 });
 

@@ -85,6 +85,13 @@ let _lastUploadedHashPath = null;
 let _dirtySince = 0;
 let _lastBackupTime = 0;
 let _lastUploadStartedAt = 0;
+// Failed uploads in a row. GitHub allows 60 requests an hour, so each further
+// attempt waits longer.
+let _failedUploads = 0;
+const MAX_RETRY_DELAY_MS = 30 * 60 * 1000;
+export function uploadRetryDelayMs(failures = _failedUploads) {
+  return failures > 0 ? Math.min(MAX_RETRY_DELAY_MS, APP_CHAT_HARD_MIN_UPLOAD_MS * 2 ** (failures - 1)) : 0;
+}
 // Set when boot restore could not recover the remote snapshot. Uploads are
 // refused while set so an empty local DB can never evict the last good
 // remote snapshot via retention pruning.
@@ -227,7 +234,7 @@ function ensureStaleTimer({ minDelayMs = 0 } = {}) {
     if (_stopped || !_schedulerActive || !_isDirty) return;
     syncAppChatBackupNow({ reason: 'stale', force: true }).catch(() => null).finally(() => {
       if (!_stopped && _schedulerActive && _isDirty) {
-        ensureStaleTimer({ minDelayMs: APP_CHAT_HARD_MIN_UPLOAD_MS });
+        ensureStaleTimer({ minDelayMs: Math.max(APP_CHAT_HARD_MIN_UPLOAD_MS, uploadRetryDelayMs()) });
       }
     });
   }, delayMs);
@@ -1299,6 +1306,7 @@ export async function syncAppChatBackupNow(opts = {}) {
       }
       _lastBackupTime = Date.now();
       _lastBackupStatus = 'success';
+      _failedUploads = 0;
       _lastBackupError = null;
       _lastBackupAsset = uploadedAsset.name || assetName;
 
@@ -1324,6 +1332,7 @@ export async function syncAppChatBackupNow(opts = {}) {
       if (hadPriority) _priorityPending = true;
       _lastBackupTime = Date.now();
       _lastBackupStatus = 'error';
+      _failedUploads += 1;
       _lastBackupError = err?.message || String(err);
       console.warn(`[AppChatSync] Backup upload failed (${opts.reason || 'manual'}): ${_lastBackupError}`);
       return { success: false, error: _lastBackupError };
@@ -1331,7 +1340,7 @@ export async function syncAppChatBackupNow(opts = {}) {
       _isSyncing = false;
       _inFlightSyncPromise = null;
       if (!_stopped && _schedulerActive && _isDirty) {
-        ensureStaleTimer();
+        ensureStaleTimer({ minDelayMs: uploadRetryDelayMs() });
         if (_priorityPending && !_priorityTimer) {
           schedulePriorityDebounce(_schedulerTimings);
         }
@@ -1364,7 +1373,7 @@ function schedulePriorityDebounce(timings = {}) {
   if (_priorityTimer || _stopped || !_schedulerActive) return;
   const minMs = timings.priorityMinMs ?? PRIORITY_DEBOUNCE_MIN_MS;
   const maxMs = timings.priorityMaxMs ?? PRIORITY_DEBOUNCE_MAX_MS;
-  const delayMs = randomIntInclusive(minMs, maxMs);
+  const delayMs = Math.max(randomIntInclusive(minMs, maxMs), uploadRetryDelayMs());
   _priorityTimer = setTimeout(() => {
     _priorityTimer = null;
     if (_stopped || !_schedulerActive || !_isDirty) return;
