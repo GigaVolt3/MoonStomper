@@ -2773,7 +2773,9 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                                                 : 0;
                                             if (mounted) {
                                               showAppSnackBar(context,
-                                                  '$n campaign${n == 1 ? '' : 's'} generated.');
+                                                  n > 0
+                                                      ? 'The round was created.'
+                                                      : '${out['message'] ?? 'No new round was created.'}');
                                             }
                                           }, ''),
                                 ),

@@ -222,10 +222,14 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
-  Future<bool> _handleSignInSubmit([StateSetter? sheetSetState]) async {
+  Future<bool> _handleSignInSubmit(
+      [StateSetter? sheetSetState, BuildContext? sheetContext]) async {
     void sync(VoidCallback fn) {
       setState(fn);
-      if (sheetSetState != null) sheetSetState(fn);
+      // The sheet can be closed while the answer is on its way.
+      if (sheetSetState != null && (sheetContext?.mounted ?? true)) {
+        sheetSetState(() {});
+      }
     }
 
     final String id = _siIdentifierController.text.trim();
@@ -302,7 +306,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   icon: Icons.login,
                   isLoading: _isAccountBusy,
                   onPressed: () async {
-                    final bool ok = await _handleSignInSubmit(setSheetState);
+                    final bool ok = await _handleSignInSubmit(
+                        setSheetState, sheetContext);
                     if (ok && sheetContext.mounted) {
                       Navigator.of(sheetContext).pop();
                     }
@@ -932,7 +937,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       }
                       return KeyEventResult.ignored;
                     },
-                    child: TextField(
+                    child: Semantics(
+                      label: 'Digit ${index + 1} of 6',
+                      child: TextField(
                       controller: _otpControllers[index],
                       focusNode: _otpFocusNodes[index],
                       keyboardType: TextInputType.number,
@@ -972,6 +979,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           _otpFocusNodes[index + 1].requestFocus();
                         }
                       },
+                    ),
                     ),
                   ),
                 ),

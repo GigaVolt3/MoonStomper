@@ -30,7 +30,7 @@ class CacheDatabase {
     if (_initialized) return;
 
     try {
-      final Directory dir = _resolveCacheDirectory();
+      final Directory dir = await _resolveCacheDirectory();
       if (!dir.existsSync()) {
         dir.createSync(recursive: true);
       }
@@ -52,10 +52,11 @@ class CacheDatabase {
     }
   }
 
-  Directory _resolveCacheDirectory() {
+  Future<Directory> _resolveCacheDirectory() async {
     if (isRunningInTest) {
       return Directory.systemTemp.createTempSync('moonstomper_cache_');
     }
+    if (Platform.isAndroid) return androidDataDirectory('moonstomper_cache');
     if (Platform.isWindows) {
       final Directory? portableCache = _resolvePortableCacheDir();
       if (portableCache != null) return portableCache;
@@ -63,7 +64,7 @@ class CacheDatabase {
       if (appData != null && appData.isNotEmpty) {
         return Directory('$appData${Platform.pathSeparator}MoonStomperApp${Platform.pathSeparator}cache');
       }
-    } else if (Platform.isAndroid || Platform.isLinux) {
+    } else if (Platform.isLinux) {
       final String? home = Platform.environment['HOME'];
       if (home != null && home.isNotEmpty) {
         return Directory('$home${Platform.pathSeparator}.moonstomper_app${Platform.pathSeparator}cache');

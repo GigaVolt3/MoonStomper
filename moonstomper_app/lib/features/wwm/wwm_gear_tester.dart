@@ -275,11 +275,17 @@ class WwmGearTester {
     final List<List<WwmGearCandidate>> combosToRun = <List<WwmGearCandidate>>[];
     final List<List<WwmGearCandidate>> comboCandidates =
         <List<WwmGearCandidate>>[];
-    if (rankedCandidates.length >= 2) {
-      comboCandidates.add(rankedCandidates.take(2).toList());
+    // Only one change per line of gear can be worn at the same time.
+    final Set<String> usedLines = <String>{};
+    final List<WwmGearCandidate> combinable = <WwmGearCandidate>[
+      for (final WwmGearCandidate c in rankedCandidates)
+        if (usedLines.add('${c.mutation.slot}/${c.mutation.affixId}')) c,
+    ];
+    if (combinable.length >= 2) {
+      comboCandidates.add(combinable.take(2).toList());
     }
-    if (rankedCandidates.length >= 3) {
-      comboCandidates.add(rankedCandidates.take(3).toList());
+    if (combinable.length >= 3) {
+      comboCandidates.add(combinable.take(3).toList());
     }
     final Set<String> testedComboKeys = <String>{};
     for (final List<WwmGearCandidate> combo in comboCandidates) {

@@ -79,6 +79,9 @@ class _ChatScreenState extends State<ChatScreen> {
   Timer? _readMarkTimer;
 
   bool _isLoading = false;
+  bool _loadFailed = false;
+  // Which channel the messages on screen belong to.
+  String _shownChannel = '';
   bool _isSending = false;
 
 
@@ -171,7 +174,7 @@ class _ChatScreenState extends State<ChatScreen> {
             .map((m) => ChatMessageModel.fromJson(m))
             .toList();
       }
-      if (!mounted) return;
+      if (!mounted || !_isCurrentChannel(guild.id, channel.id)) return;
       older.sort((a, b) => a.timestamp.compareTo(b.timestamp));
       final Set<String> existing =
           _messages.map((m) => m.effectiveId).toSet();
@@ -573,12 +576,24 @@ class _ChatScreenState extends State<ChatScreen> {
       _fallbackPollTimer?.cancel();
       setState(() {
         _isLoading = false;
+        _loadFailed = false;
+        _shownChannel = '';
         _messages.clear();
       });
       return;
     }
 
-    setState(() => _isLoading = true);
+    final String channelKey = '${guild.id}/${channel.id}';
+    setState(() {
+      // Another channel's messages must not stand under this one's name.
+      if (_shownChannel != channelKey) {
+        _messages.clear();
+        _replyingTo = null;
+        _shownChannel = channelKey;
+      }
+      _loadFailed = false;
+      _isLoading = true;
+    });
 
     try {
       final dynamic res = await ApiClient.instance.get(
@@ -602,7 +617,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
       msgs.sort((a, b) => a.timestamp.compareTo(b.timestamp));
 
-      if (mounted) {
+      // The person may have moved on to another channel meanwhile.
+      if (mounted && _isCurrentChannel(guild.id, channel.id)) {
         setState(() {
           _messages.clear();
           _messages.addAll(msgs);
@@ -619,7 +635,12 @@ class _ChatScreenState extends State<ChatScreen> {
         _scheduleChannelReadMark(guild.id, channel.id);
       }
     } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted && _isCurrentChannel(guild.id, channel.id)) {
+        setState(() {
+          _isLoading = false;
+          _loadFailed = true;
+        });
+      }
     }
   }
 
@@ -720,7 +741,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
       if (res is Map<String, dynamic> && mounted) {
         final ChatMessageModel sentMsg = ChatMessageModel.fromJson(res);
-        if (!_messages.any((m) => m.effectiveId == sentMsg.effectiveId)) {
+        if (_isCurrentChannel(guild.id, channel.id) &&
+            !_messages.any((m) => m.effectiveId == sentMsg.effectiveId)) {
           setState(() {
             _messages.add(sentMsg);
             _pendingBelow = 0;
@@ -1432,6 +1454,7 @@ class _ChatScreenState extends State<ChatScreen> {
       username: _auth.user?.username ?? '',
       isOwner: _auth.user?.isOwner == true,
       isLoading: _isLoading,
+      loadFailed: _loadFailed,
       isSending: _isSending,
       messages: _messages,
       translations: _translations,

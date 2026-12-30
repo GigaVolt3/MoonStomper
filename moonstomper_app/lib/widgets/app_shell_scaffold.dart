@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import '../core/notifications/notification_hub.dart';
+import '../core/notifications/notification_settings_cache.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_typography.dart';
 import '../core/utils/responsive.dart';
@@ -141,7 +142,8 @@ class AppShellScaffold extends StatelessWidget {
           valueListenable: NotificationHub.instance.unreadCount,
           builder: (BuildContext context, int unread, Widget? _) => IconButton(
             icon: Badge(
-              isLabelVisible: unread > 0,
+              isLabelVisible: unread > 0 &&
+                  NotificationSettingsCache.instance.badgeEnabled,
               label: Text(unread > 99 ? '99+' : '$unread'),
               backgroundColor: AppColors.dangerFill,
               textColor: Colors.white,

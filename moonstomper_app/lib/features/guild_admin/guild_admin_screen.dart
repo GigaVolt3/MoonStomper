@@ -7,6 +7,7 @@ import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../models/guild_model.dart';
+import '../../state/auth_controller.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_error_state.dart';
@@ -52,12 +53,7 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
   Map<String, dynamic>? _analytics;
   List<dynamic> _awayMembers = <dynamic>[];
   List<dynamic> _commandLogs = <dynamic>[];
-  Map<String, dynamic> _modules = <String, dynamic>{
-    'ai_chat': true,
-    'nameplates': true,
-    'events': true,
-    'notifications': true,
-  };
+  Map<String, dynamic> _modules = <String, dynamic>{};
   final Map<String, int> _moduleToggleSeq = <String, int>{};
   bool _isSavingConfig = false;
   String? _joinBusyId;
@@ -71,22 +67,14 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
   final TextEditingController _logChannelController = TextEditingController();
 
 
-  Map<String, dynamic> _joiningPolicy = <String, dynamic>{
-    'policy': 'request_to_join',
-    'requiresReason': true
-  };
+  // Empty until loaded: a default shown as if it were saved could be stored
+  // over the server's real rules.
+  Map<String, dynamic> _joiningPolicy = <String, dynamic>{};
   List<dynamic> _joinRequests = <dynamic>[];
   bool _isLoadingRequests = false;
 
 
-  Map<String, dynamic> _serverNotificationPolicy = <String, dynamic>{
-    'eventsEnabled': true,
-    'tournamentsEnabled': true,
-    'adminJoinRequestsEnabled': true,
-    'systemAnnouncementsEnabled': true,
-    'policyMode': 'recommended',
-    'announcementChannelId': null,
-  };
+  Map<String, dynamic> _serverNotificationPolicy = <String, dynamic>{};
   bool _isSavingPolicy = false;
 
   bool _isLoading = true;
@@ -175,37 +163,23 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
             await ApiClient.instance.get(ApiEndpoints.guildAnalytics(guildId));
       } catch (_) {}
 
+      _joiningPolicy = <String, dynamic>{};
+      _serverNotificationPolicy = <String, dynamic>{};
       try {
-        final dynamic jpRes =
-            await ApiClient.instance.get('/api/guild/$guildId/joining-policy');
-        if (jpRes is Map<String, dynamic> && jpRes['policy'] is Map) {
-          _joiningPolicy = Map<String, dynamic>.from(jpRes['policy'] as Map);
+        final dynamic jpRes = await ApiClient.instance
+            .get('/api/guild/$guildId/joining-policy', useCache: false);
+        if (jpRes is Map<String, dynamic> && jpRes['policy'] is String) {
+          _joiningPolicy = Map<String, dynamic>.from(jpRes);
         }
       } catch (_) {}
 
       try {
-        final dynamic reqRes =
-            await ApiClient.instance.get('/api/guild/$guildId/join-requests');
-        if (reqRes is Map<String, dynamic> && reqRes['requests'] is List) {
-          _joinRequests = sortByDateDesc<dynamic>(
-            reqRes['requests'] as List<dynamic>,
-            date: (dynamic r) => r is Map
-                ? listDateFromMap(r, const <String>[
-                    'created_at',
-                    'createdAt',
-                    'requested_at',
-                    'requestedAt',
-                    'timestamp',
-                  ])
-                : null,
-            id: (dynamic r) => r is Map ? (r['id'] ?? r['userId']) : null,
-          );
-        }
+        _joinRequests = await _fetchRequests(guildId);
       } catch (_) {}
 
       try {
         final dynamic npRes = await ApiClient.instance
-            .get('/api/guild/$guildId/notifications/policy');
+            .get('/api/guild/$guildId/notifications/policy', useCache: false);
         if (npRes is Map<String, dynamic> && npRes['policy'] is Map) {
           _serverNotificationPolicy =
               Map<String, dynamic>.from(npRes['policy'] as Map);
@@ -280,30 +254,37 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
     _logChannelController.text = '${_guildConfig['logChannel'] ?? ''}';
   }
 
+  Future<List<dynamic>> _fetchRequests(String guildId) async {
+    final ApiClient client = ApiClient.instance;
+    final List<dynamic> res = await Future.wait<dynamic>(<Future<dynamic>>[
+      client.get('/api/guild/$guildId/join-requests', useCache: false),
+      client.get('/api/guilds/$guildId/rewards/memberships',
+          queryParams: <String, String>{'status': 'pending'}, useCache: false),
+    ]);
+    return GuildAdminParsers.waitingRequests(
+      res[0] is Map ? res[0]['requests'] : null,
+      res[1] is Map ? res[1]['memberships'] : null,
+    );
+  }
+
+  /// Accepts or declines someone who asked to be accepted into the guild.
+  Future<bool> _reviewGuildMember(
+      String guildId, String userId, bool approve, String reason) async {
+    final dynamic res = await ApiClient.instance.post(
+      '/api/guilds/$guildId/rewards/memberships/$userId/review',
+      body: <String, dynamic>{
+        'approve': approve,
+        if (reason.isNotEmpty) 'reason': reason,
+      },
+    );
+    return res is Map && res['membership'] is Map;
+  }
+
   Future<void> _loadJoinRequests(String guildId) async {
     setState(() => _isLoadingRequests = true);
     try {
-      final dynamic reqRes = await ApiClient.instance
-          .get('/api/guild/$guildId/join-requests', useCache: false);
-      if (reqRes is Map<String, dynamic> &&
-          reqRes['requests'] is List &&
-          mounted) {
-        setState(() {
-          _joinRequests = sortByDateDesc<dynamic>(
-            reqRes['requests'] as List<dynamic>,
-            date: (dynamic r) => r is Map
-                ? listDateFromMap(r, const <String>[
-                    'created_at',
-                    'createdAt',
-                    'requested_at',
-                    'requestedAt',
-                    'timestamp',
-                  ])
-                : null,
-            id: (dynamic r) => r is Map ? (r['id'] ?? r['userId']) : null,
-          );
-        });
-      }
+      final List<dynamic> requests = await _fetchRequests(guildId);
+      if (mounted) setState(() => _joinRequests = requests);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -324,7 +305,9 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
         '/api/guild/$guildId/joining-policy',
         body: <String, dynamic>{
           'policy': newPolicy,
-          'requiresReason': newPolicy == 'request_to_join',
+          'rules_text': _joiningPolicy['rules_text'] ?? '',
+          'auto_invite_channel_id':
+              _joiningPolicy['auto_invite_channel_id'] ?? '',
         },
       );
       if (res is Map<String, dynamic> && res['success'] == true && mounted) {
@@ -353,6 +336,17 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
       _joinBusyAction = 'approve';
     });
     try {
+      final String? memberId = GuildAdminParsers.guildRequestUserId(requestId);
+      if (memberId != null) {
+        final bool done = await _reviewGuildMember(guildId, memberId, true, '');
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(done
+                ? 'Member accepted into the guild.'
+                : 'Approve failed. Try again.')));
+        await _loadJoinRequests(guildId);
+        return;
+      }
       final dynamic res = await ApiClient.instance.post(
         '/api/guild/$guildId/join-requests/$requestId/approve',
         body: <String, dynamic>{},
@@ -435,6 +429,19 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
       );
       if (reason == null) return;
       try {
+        final String? memberId =
+            GuildAdminParsers.guildRequestUserId(requestId);
+        if (memberId != null) {
+          final bool done =
+              await _reviewGuildMember(guildId, memberId, false, reason);
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(done
+                  ? 'Request rejected.'
+                  : 'Reject failed. Try again.')));
+          await _loadJoinRequests(guildId);
+          return;
+        }
         final dynamic res = await ApiClient.instance.post(
           '/api/guild/$guildId/join-requests/$requestId/reject',
           body: <String, dynamic>{'reason': reason},
@@ -499,11 +506,15 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
     try {
       await ApiClient.instance.post(
         ApiEndpoints.guildSettings(guildId),
-        body: <String, dynamic>{'modules': Map<String, dynamic>.from(_modules)},
+        body: <String, dynamic>{
+          'modules': <String, dynamic>{..._modules, moduleKey: value},
+        },
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Module "$moduleKey" updated.')),
+          SnackBar(
+              content: Text(
+                  '${kGuildModules[moduleKey]?.$1 ?? moduleKey} turned ${value ? 'on' : 'off'}.')),
         );
       }
     } catch (e) {
@@ -511,7 +522,10 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
       if (!mounted || _moduleToggleSeq[moduleKey] != seq) return;
       setState(() => _modules[moduleKey] = !value);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to update module. Try again.')),
+        SnackBar(
+            content: Text(e is ApiException && e.statusCode < 500 && e.statusCode >= 400
+                ? e.message
+                : 'The change was not saved. Try again.')),
       );
     }
   }
@@ -559,7 +573,7 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
     final String guildId = _guildCtrl.currentGuild?.id ?? '';
     if (guildId.isEmpty || key.trim().isEmpty) return;
     if (!await _confirm('Request module?',
-        'Send a request to the bot owner to enable $label for this server?')) {
+        'The bot owner is asked to turn on $label for this server.')) {
       return;
     }
     try {
@@ -570,6 +584,7 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
           'moduleLabel': label.trim().isEmpty ? key.trim() : label.trim(),
         },
       );
+      await _loadAdminData();
       _notify('Request for $label sent to the bot owner.');
     } catch (e) {
       _notify('Failed to send module request: $e', isError: true);
@@ -643,72 +658,6 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
     } catch (e) {
       _notify('Failed to remove server key: $e', isError: true);
     }
-  }
-
-  Future<void> _showModuleRequestDialog({required bool resolve}) async {
-    final TextEditingController keyController = TextEditingController();
-    final TextEditingController labelController = TextEditingController();
-      final bool? submitted = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => OwnedControllers(
-          controllers: <TextEditingController>[keyController, labelController],
-          child: AlertDialog(
-          title: Text(resolve ? 'Resolve module request' : 'Request a module'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              TextField(
-                controller: keyController,
-                decoration: const InputDecoration(labelText: 'Module key'),
-              ),
-              if (!resolve)
-                TextField(
-                  controller: labelController,
-                  decoration: const InputDecoration(labelText: 'Display label'),
-                ),
-            ],
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text(resolve ? 'Review' : 'Send'),
-            ),
-          ],
-        ),
-        ),
-      );
-      if (submitted != true || !mounted) return;
-      final String key = keyController.text.trim();
-      if (key.isEmpty) {
-        _notify('Module key is required.', isError: true);
-        return;
-      }
-      if (resolve) {
-        final bool? approved = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Approve module request?'),
-            content: Text('Module: $key'),
-            actions: <Widget>[
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('Reject'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('Approve'),
-              ),
-            ],
-          ),
-        );
-        if (approved != null) await _resolveModuleRequest(key, approved);
-      } else {
-        await _requestModule(key, labelController.text);
-      }
   }
 
   Future<void> _openEventCreator({bool tournament = false}) async {
@@ -865,7 +814,9 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
                           joiningPolicy: _joiningPolicy,
                           isLoadingRequests: _isLoadingRequests,
                           joinRequests: _joinRequests,
-                          onUpdatePolicy: _updateJoiningPolicy,
+                          onUpdatePolicy: _joiningPolicy.isEmpty
+                              ? null
+                              : _updateJoiningPolicy,
                           onRefreshRequests: () {
                             final String gid =
                                 _guildCtrl.currentGuild?.id ?? '';
@@ -904,15 +855,21 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
                           () => _serverNotificationPolicy[key] = value),
                       onPolicyModeChanged: (mode) => setState(
                           () => _serverNotificationPolicy['policyMode'] = mode),
-                      onSavePolicy: _saveNotificationPolicy,
+                      onSavePolicy: _serverNotificationPolicy.isEmpty
+                          ? null
+                          : _saveNotificationPolicy,
                     ),
                     GuildAdminModulesTab(
                       modules: _modules,
                       onToggleModule: _toggleModule,
-                      onRequestModule: () =>
-                          _showModuleRequestDialog(resolve: false),
-                      onResolveModule: () =>
-                          _showModuleRequestDialog(resolve: true),
+                      requests: (_guildConfig['module_requests']
+                                  as List<dynamic>? ??
+                              const <dynamic>[])
+                          .map((dynamic key) => key.toString())
+                          .toList(),
+                      isOwner: AuthController.instance.user?.isOwner == true,
+                      onRequestModule: _requestModule,
+                      onResolveModule: _resolveModuleRequest,
                     ),
                     GuildAdminSettingsTab(
                       guildConfig: _guildConfig,

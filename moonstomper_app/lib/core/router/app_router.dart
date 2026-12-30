@@ -317,7 +317,7 @@ class AppRouter {
               routes: [
                 GoRoute(
                   path: '/chat',
-                  builder: (context, state) => ChatScreen(
+                  builder: (context, state) => _forUser(ChatScreen(
                     initialDmMode: state.uri.queryParameters['dm'] == '1',
                     initialConversationId:
                         state.uri.queryParameters['conversationId'],
@@ -327,13 +327,13 @@ class AppRouter {
                             : state.uri.queryParameters['tab'] == 'messages'
                                 ? ChatSegment.messages
                                 : null,
-                  ),
+                  )),
                   routes: [
                     GoRoute(
                       path: 'assistant',
-                      builder: (context, state) => const ChatScreen(
+                      builder: (context, state) => _forUser(const ChatScreen(
                         initialSegment: ChatSegment.assistant,
-                      ),
+                      )),
                     ),
                   ],
                 ),
@@ -348,7 +348,8 @@ class AppRouter {
                   routes: [
                     GoRoute(
                       path: 'profile',
-                      builder: (context, state) => const ProfileScreen(),
+                      builder: (context, state) =>
+                          _forUser(const ProfileScreen()),
                     ),
                     GoRoute(
                       path: 'invitations',
@@ -361,7 +362,8 @@ class AppRouter {
                     ),
                     GoRoute(
                       path: 'settings',
-                      builder: (context, state) => const SettingsScreen(),
+                      builder: (context, state) =>
+                          _forUser(const SettingsScreen()),
                       routes: <RouteBase>[
                         GoRoute(
                           path: 'link-device',

@@ -108,8 +108,8 @@ void main() {
 
       expect(furthestRoundFor(tourney, first), 2);
       expect(matchesForParticipant(tourney, first), hasLength(2));
-      expect(roundLabelFor(2, 2), 'Grand Final');
-      expect(roundLabelFor(1, 2), 'Semi-final');
+      expect(roundLabelFor(tourney, 2), 'Grand Final');
+      expect(roundLabelFor(tourney, 1), 'Semi-final');
       expect(winPercentFor(first), 100);
     });
 

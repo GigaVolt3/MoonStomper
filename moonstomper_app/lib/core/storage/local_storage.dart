@@ -58,7 +58,7 @@ class LocalStorage {
     if (_initialized) return;
 
     try {
-      final Directory dir = _resolveStorageDirectory();
+      final Directory dir = await _resolveStorageDirectory();
       if (!dir.existsSync()) {
         dir.createSync(recursive: true);
       }
@@ -122,8 +122,9 @@ class LocalStorage {
     await _persist();
   }
 
-  Directory _resolveStorageDirectory() {
+  Future<Directory> _resolveStorageDirectory() async {
     if (isRunningInTest) return Directory.systemTemp.createTempSync('moonstomper_');
+    if (Platform.isAndroid) return androidDataDirectory('moonstomper');
     if (Platform.isWindows) {
       final Directory? portableDir = _resolvePortableDataDir();
       if (portableDir != null) return portableDir;
@@ -131,7 +132,7 @@ class LocalStorage {
       if (appData != null && appData.isNotEmpty) {
         return Directory('$appData${Platform.pathSeparator}MoonStomperApp');
       }
-    } else if (Platform.isAndroid || Platform.isLinux) {
+    } else if (Platform.isLinux) {
       final String? home = Platform.environment['HOME'];
       if (home != null && home.isNotEmpty) {
         return Directory('$home${Platform.pathSeparator}.moonstomper_app');

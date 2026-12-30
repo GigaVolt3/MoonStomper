@@ -1602,10 +1602,14 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
   }) {
     final Color primary =
         dark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+    // The site can list the same choice twice, which a dropdown cannot show.
+    final Set<String> seen = <String>{};
+    final List<WwmSetupChoice> unique = <WwmSetupChoice>[
+      for (final WwmSetupChoice c in choices)
+        if (seen.add(c.value)) c,
+    ];
     final String? safeValue =
-        value != null && choices.any((WwmSetupChoice c) => c.value == value)
-            ? value
-            : null;
+        value != null && seen.contains(value) ? value : null;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: DropdownButtonFormField<String?>(
@@ -1620,7 +1624,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
             value: null,
             child: Text('Site default', maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
-          for (final WwmSetupChoice c in choices)
+          for (final WwmSetupChoice c in unique)
             DropdownMenuItem<String?>(
               value: c.value,
               child: Text(c.label, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -1628,7 +1632,7 @@ class _WwmBuildsScreenState extends State<WwmBuildsScreen> {
         ],
         selectedItemBuilder: (BuildContext context) => <Widget>[
           const Text('Site default', maxLines: 1, overflow: TextOverflow.ellipsis),
-          for (final WwmSetupChoice c in choices)
+          for (final WwmSetupChoice c in unique)
             Text(c.label, maxLines: 1, overflow: TextOverflow.ellipsis),
         ],
         onChanged: (String? v) => onChanged(v),

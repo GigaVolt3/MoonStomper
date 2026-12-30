@@ -322,7 +322,15 @@ class UpdateService extends ChangeNotifier {
         } else {
           _currentPlan = null;
           _deliveryMode = UpdateDeliveryMode.none;
-          _status = UpdateStatus.upToDate;
+          // The server answers with an error when it could not ask for the
+          // newest version. That is not the same as being up to date.
+          final String problem = res['error']?.toString() ?? '';
+          if (isManual && problem.isNotEmpty) {
+            _status = UpdateStatus.failed;
+            _errorMessage = problem;
+          } else {
+            _status = UpdateStatus.upToDate;
+          }
         }
       } else if (primaryError != null) {
         throw primaryError;

@@ -159,7 +159,9 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
             ? <String, dynamic>{}
             : <String, dynamic>{'notes': notes ?? ''},
       );
-      _toast(approve ? 'Proposal approved and published.' : 'Proposal rejected.');
+      _toast(approve
+          ? 'Suggestion approved. The page is marked for an editor to update.'
+          : 'Suggestion rejected.');
       await _loadAll();
     } catch (e) {
       debugPrint(e.toString());

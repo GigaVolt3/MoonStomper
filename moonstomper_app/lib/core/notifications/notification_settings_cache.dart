@@ -133,7 +133,13 @@ class NotificationSettingsCache {
     final bool? categoryEnabled = v.categories[categoryKey];
     if (categoryEnabled == false) return false;
 
-    if (isDesktop ? !v.desktopNativeEnabled : !v.pushEnabled) return false;
+    // This check only runs while the app is open, so on a phone the switch for
+    // alerts inside the app counts as well.
+    if (isDesktop
+        ? !v.desktopNativeEnabled
+        : !v.pushEnabled || !v.inAppEnabled) {
+      return false;
+    }
     if (v.dnd) return false;
     if (_inQuietWindow(DateTime.now())) return false;
     return true;

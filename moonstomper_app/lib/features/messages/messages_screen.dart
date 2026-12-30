@@ -20,6 +20,7 @@ import '../../state/auth_controller.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_overlay.dart';
 import '../../widgets/skeleton_loader.dart';
+import 'message_action.dart';
 import 'messages_controller.dart';
 import 'messages_details_pane.dart';
 import 'messages_models.dart';
@@ -1275,7 +1276,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         runSpacing: 4,
                         children: msg.reactions.map((MessageReactionItem r) {
                           return InkWell(
-                            onTap: () => _ctrl.toggleReaction(msg.id, r.emoji),
+                            onTap: () => _run(
+                                () => _ctrl.toggleReaction(msg.id, r.emoji)),
                             borderRadius: BorderRadius.circular(999),
                             child: Container(
                               padding: const EdgeInsets.symmetric(
@@ -1589,7 +1591,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     label: Text(emoji, style: const TextStyle(fontSize: 18)),
                     onPressed: () {
                       Navigator.pop(ctx);
-                      _ctrl.toggleReaction(msg.id, emoji);
+                      _run(() => _ctrl.toggleReaction(msg.id, emoji));
                     },
                   );
                 }).toList(),
@@ -1616,7 +1618,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
               title: Text(msg.pinned ? 'Unpin' : 'Pin'),
               onTap: () {
                 Navigator.pop(ctx);
-                _ctrl.togglePin(msg);
+                _run(() => _ctrl.togglePin(msg));
               },
             ),
             ListTile(
@@ -1648,7 +1650,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   message: 'This message will be removed for you only.',
                   confirmLabel: 'Delete',
                 );
-                if (ok) await _ctrl.deleteMessage(msg.id, 'me');
+                if (ok) await _run(() => _ctrl.deleteMessage(msg.id, 'me'));
               },
             ),
             if (msg.mine)
@@ -1668,7 +1670,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         'This message will be deleted for everyone.',
                     confirmLabel: 'Delete',
                   );
-                  if (ok) await _ctrl.deleteMessage(msg.id, 'everyone');
+                  if (ok) {
+                    await _run(() => _ctrl.deleteMessage(msg.id, 'everyone'));
+                  }
                 },
               ),
           ],
@@ -1715,7 +1719,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   ? null
                   : () async {
                       Navigator.pop(ctx);
-                      await _ctrl.forwardMessage(msg.id, targets.toList());
+                      await _run(() =>
+                          _ctrl.forwardMessage(msg.id, targets.toList()));
                     },
               child: const Text('Forward'),
             ),
@@ -1725,8 +1730,26 @@ class _MessagesScreenState extends State<MessagesScreen> {
     );
   }
 
+  int _userSearch = 0;
+
+  /// Null when the search failed (the person is told) or when a newer search
+  /// has started: a slow answer for "a" must not replace the one for "anna".
+  Future<List<AppUserBrief>?> _findUsers(String query) async {
+    final int mine = ++_userSearch;
+    List<AppUserBrief>? found;
+    await _run(() async => found = await _ctrl.searchUsers(query),
+        failure: 'People could not be loaded. Try again.');
+    return mine == _userSearch ? found : null;
+  }
+
+  Future<bool> _run(Future<void> Function() action, {String? failure}) =>
+      failure == null
+          ? runMessageAction(context, action)
+          : runMessageAction(context, action, failure: failure);
+
   Future<void> _openNewDmDialog() async {
-    List<AppUserBrief> users = await _ctrl.searchUsers('');
+    List<AppUserBrief> users =
+        await _findUsers('') ?? const <AppUserBrief>[];
     if (!mounted) return;
     await showDialog<void>(
       context: context,
@@ -1744,8 +1767,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     prefixIcon: Icon(Icons.search),
                   ),
                   onChanged: (String q) async {
-                    final List<AppUserBrief> found =
-                        await _ctrl.searchUsers(q);
+                    final List<AppUserBrief>? found =
+                        await _findUsers(q);
+                    if (found == null || !ctx.mounted) return;
                     setLocal(() => users = found);
                   },
                 ),
@@ -1762,7 +1786,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
                               subtitle: Text('@${u.username}'),
                               onTap: () async {
                                 Navigator.pop(ctx);
-                                await _ctrl.startDirectMessage(u.id);
+                                await _run(
+                                    () => _ctrl.startDirectMessage(u.id));
                               },
                             );
                           },
@@ -1786,7 +1811,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
     final TextEditingController nameCtrl = TextEditingController();
     final TextEditingController avatarCtrl = TextEditingController();
     final Set<String> selected = <String>{};
-    List<AppUserBrief> users = await _ctrl.searchUsers('');
+    List<AppUserBrief> users =
+        await _findUsers('') ?? const <AppUserBrief>[];
     if (!mounted) return;
     await showDialog<void>(
       context: context,
@@ -1826,8 +1852,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     prefixIcon: Icon(Icons.search),
                   ),
                   onChanged: (String q) async {
-                    final List<AppUserBrief> found =
-                        await _ctrl.searchUsers(q);
+                    final List<AppUserBrief>? found =
+                        await _findUsers(q);
+                    if (found == null || !ctx.mounted) return;
                     setLocal(() => users = found);
                   },
                 ),
@@ -1860,13 +1887,15 @@ class _MessagesScreenState extends State<MessagesScreen> {
               onPressed: (selected.isEmpty && nameCtrl.text.trim().isEmpty)
                   ? null
                   : () async {
+                      final String name = nameCtrl.text;
+                      final String avatar = avatarCtrl.text;
                       Navigator.pop(ctx);
-                      await _ctrl.createGroup(
-                        name: nameCtrl.text,
-                        avatar: avatarCtrl.text,
-                        memberIds: selected.toList(),
-                        allowEmpty: selected.isEmpty,
-                      );
+                      await _run(() => _ctrl.createGroup(
+                            name: name,
+                            avatar: avatar,
+                            memberIds: selected.toList(),
+                            allowEmpty: selected.isEmpty,
+                          ));
                     },
               child: const Text('Create'),
             ),
@@ -1878,7 +1907,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
   }
 
   Future<void> _openAddMemberDialog() async {
-    List<AppUserBrief> users = await _ctrl.searchUsers('');
+    List<AppUserBrief> users =
+        await _findUsers('') ?? const <AppUserBrief>[];
     if (!mounted) return;
     final Set<String> existing =
         _ctrl.members.map((AppUserBrief m) => m.id).toSet();
@@ -1902,8 +1932,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
                       prefixIcon: Icon(Icons.search),
                     ),
                     onChanged: (String q) async {
-                      final List<AppUserBrief> found =
-                          await _ctrl.searchUsers(q);
+                      final List<AppUserBrief>? found =
+                          await _findUsers(q);
+                      if (found == null || !ctx.mounted) return;
                       setLocal(() => users = found);
                     },
                   ),
@@ -1918,7 +1949,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                           subtitle: Text('@${u.username}'),
                           onTap: () async {
                             Navigator.pop(ctx);
-                            await _ctrl.addMember(u.id);
+                            await _run(() => _ctrl.addMember(u.id));
                           },
                         );
                       },

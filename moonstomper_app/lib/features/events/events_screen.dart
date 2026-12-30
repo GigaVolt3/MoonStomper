@@ -64,7 +64,9 @@ class _EventsScreenState extends State<EventsScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _errorMessage = e.toString();
+          _errorMessage = e is ApiException
+              ? e.message
+              : 'Check your connection and try again.';
           _isLoading = false;
         });
       }

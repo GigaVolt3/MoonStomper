@@ -6,6 +6,7 @@ import '../../core/utils/formatters.dart';
 import '../../core/utils/responsive.dart';
 import '../../models/chat_message_model.dart';
 import '../../models/guild_model.dart';
+import '../../widgets/app_error_state.dart';
 import '../../widgets/media_view.dart';
 import 'chat_logic.dart';
 import '../../core/theme/app_typography.dart';
@@ -453,8 +454,11 @@ class ChatTextStage extends StatefulWidget {
     this.showLoadOlder = false,
     this.onLoadOlder,
     this.onBack,
+    this.loadFailed = false,
   });
 
+  /// The messages could not be loaded: say so instead of "Welcome".
+  final bool loadFailed;
   final ChannelModel? channel;
   final GuildModel? guild;
   final String currentUserId;
@@ -848,6 +852,13 @@ class _ChatTextStageState extends State<ChatTextStage> {
                     ? Center(
                         child: CircularProgressIndicator(
                             color: AppColors.discordBlurple))
+                    : widget.loadFailed && widget.messages.isEmpty
+                    ? AppErrorState(
+                        title: 'Messages could not be loaded',
+                        message: 'Check your connection and try again.',
+                        retryLabel: 'Try again',
+                        onRetry: widget.onRefresh,
+                      )
                     : widget.messages.isEmpty
                         ? Center(
                             child: SingleChildScrollView(

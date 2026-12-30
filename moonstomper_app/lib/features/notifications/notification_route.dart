@@ -37,6 +37,11 @@ String? notificationRoute(NotificationModel notif) {
   // Rewards.
   if (has('reward')) return '/guild';
 
+  // A new request waits for a decision: that is on the admin page.
+  if (has('membership_requests') || has('server_join_request')) {
+    return '/me/guild-admin';
+  }
+
   // Guild membership / join requests.
   if (has('membership') || has('join_request') || has('join-request') || has('guild_join')) {
     return '/guild/mine';

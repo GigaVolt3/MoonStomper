@@ -8,6 +8,16 @@ import '../security/url_policy.dart';
 import '../storage/local_storage.dart';
 import 'api_endpoints.dart';
 
+/// Shown when the request never reached the server.
+const String kNoConnectionMessage =
+    'No connection to MoonStomper. Check your internet and try again.';
+
+/// Shown when the server did not answer in time.
+const String kTimeoutMessage =
+    'The connection timed out because the server took too long. Try again.';
+
+/// A failed request. Screens put this into their messages, so the text is only
+/// what a person can read; the status code is in [statusCode].
 class ApiException implements Exception {
   final int statusCode;
   final String message;
@@ -16,7 +26,7 @@ class ApiException implements Exception {
   ApiException({required this.statusCode, required this.message, this.data});
 
   @override
-  String toString() => 'ApiException($statusCode): $message';
+  String toString() => message;
 }
 
 
@@ -283,10 +293,10 @@ class ApiClient {
       }
       final dynamic errorData = _decodeResponseBody(response);
       throw _createApiException(response, errorData, path: uri.path);
-    } on SocketException catch (e) {
-      throw ApiException(statusCode: 0, message: 'Network connection failed: ${e.message}');
+    } on SocketException {
+      throw ApiException(statusCode: 0, message: kNoConnectionMessage);
     } on TimeoutException {
-      throw ApiException(statusCode: 408, message: 'Request timed out. Server may be sleeping.');
+      throw ApiException(statusCode: 408, message: kTimeoutMessage);
     }
   }
 
@@ -352,10 +362,10 @@ class ApiClient {
 
       final dynamic errorData = _decodeResponseBody(response);
       throw _createApiException(response, errorData, path: uri.path);
-    } on SocketException catch (e) {
-      throw ApiException(statusCode: 0, message: 'Network connection failed: ${e.message}');
+    } on SocketException {
+      throw ApiException(statusCode: 0, message: kNoConnectionMessage);
     } on TimeoutException {
-      throw ApiException(statusCode: 408, message: 'Request timed out. Server may be sleeping.');
+      throw ApiException(statusCode: 408, message: kTimeoutMessage);
     }
   }
 
@@ -407,10 +417,10 @@ class ApiClient {
           .timeout(const Duration(seconds: 25));
 
       return _processResponse(response, path: uri.path);
-    } on SocketException catch (e) {
-      throw ApiException(statusCode: 0, message: 'Network connection failed: ${e.message}');
+    } on SocketException {
+      throw ApiException(statusCode: 0, message: kNoConnectionMessage);
     } on TimeoutException {
-      throw ApiException(statusCode: 408, message: 'Request timed out.');
+      throw ApiException(statusCode: 408, message: kTimeoutMessage);
     }
   }
 
@@ -429,10 +439,10 @@ class ApiClient {
           .timeout(const Duration(seconds: 25));
 
       return _processResponse(response, path: uri.path);
-    } on SocketException catch (e) {
-      throw ApiException(statusCode: 0, message: 'Network connection failed: ${e.message}');
+    } on SocketException {
+      throw ApiException(statusCode: 0, message: kNoConnectionMessage);
     } on TimeoutException {
-      throw ApiException(statusCode: 408, message: 'Request timed out.');
+      throw ApiException(statusCode: 408, message: kTimeoutMessage);
     }
   }
 
@@ -451,10 +461,10 @@ class ApiClient {
           .timeout(const Duration(seconds: 25));
 
       return _processResponse(response, path: uri.path);
-    } on SocketException catch (e) {
-      throw ApiException(statusCode: 0, message: 'Network connection failed: ${e.message}');
+    } on SocketException {
+      throw ApiException(statusCode: 0, message: kNoConnectionMessage);
     } on TimeoutException {
-      throw ApiException(statusCode: 408, message: 'Request timed out.');
+      throw ApiException(statusCode: 408, message: kTimeoutMessage);
     }
   }
 
@@ -473,10 +483,10 @@ class ApiClient {
           .timeout(const Duration(seconds: 15));
 
       return _processResponse(response, path: uri.path);
-    } on SocketException catch (e) {
-      throw ApiException(statusCode: 0, message: 'Network connection failed: ${e.message}');
+    } on SocketException {
+      throw ApiException(statusCode: 0, message: kNoConnectionMessage);
     } on TimeoutException {
-      throw ApiException(statusCode: 408, message: 'Request timed out.');
+      throw ApiException(statusCode: 408, message: kTimeoutMessage);
     }
   }
 
@@ -510,10 +520,10 @@ class ApiClient {
       final http.StreamedResponse streamedRes = await request.send().timeout(const Duration(seconds: 45));
       final http.Response response = await http.Response.fromStream(streamedRes);
       return _processResponse(response, path: uri.path);
-    } on SocketException catch (e) {
-      throw ApiException(statusCode: 0, message: 'Network connection failed: ${e.message}');
+    } on SocketException {
+      throw ApiException(statusCode: 0, message: kNoConnectionMessage);
     } on TimeoutException {
-      throw ApiException(statusCode: 408, message: 'Upload timed out.');
+      throw ApiException(statusCode: 408, message: 'The upload timed out. Try again on a better connection.');
     }
   }
 
@@ -546,7 +556,15 @@ class ApiClient {
       onSessionExpired?.call();
     }
 
-    String message = 'HTTP ${response.statusCode}: ${response.reasonPhrase}';
+    String message = switch (response.statusCode) {
+      401 => 'Sign in to continue.',
+      403 => 'You do not have permission to do that.',
+      404 => 'This was not found. It may have been removed.',
+      413 => 'This is too large to send.',
+      429 => 'Too many tries. Wait a moment and try again.',
+      >= 500 => 'The server had a problem. Try again in a moment.',
+      _ => 'The request did not work (${response.statusCode}). Try again.',
+    };
     if (decoded is Map<String, dynamic>) {
       if (decoded['error'] != null && decoded['error'].toString().isNotEmpty) {
         message = decoded['error'].toString();

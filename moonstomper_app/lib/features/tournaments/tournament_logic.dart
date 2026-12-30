@@ -198,15 +198,38 @@ List<TournamentParticipantModel> unavailableParticipantsFor(
       .toList();
 }
 
+/// Matches that only decide 3rd place and below come from the server as round
+/// 0. They get a round of their own here, after the bracket, because 0 also
+/// stands for "all rounds" in the filter.
+const int kPlacementRound = 1 << 20;
+
+int displayRoundFor(TournamentMatchModel match) =>
+    match.isPlacement ? kPlacementRound : match.round;
+
 int maxRoundFor(TournamentModel tourney) {
-  if (tourney.matches.isEmpty) return 1;
-  return tourney.matches.map((m) => m.round).reduce((a, b) => a > b ? a : b);
+  int highest = 1;
+  for (final TournamentMatchModel match in tourney.matches) {
+    if (!match.isPlacement && match.round > highest) highest = match.round;
+  }
+  return highest;
 }
 
-String roundLabelFor(int round, int maxRound) {
-  if (round == maxRound) return 'Grand Final';
-  if (round == maxRound - 1) return 'Semi-final';
-  if (round == maxRound - 2) return 'Quarter-final';
+/// The name of a round. A round is only called the final when a single match
+/// is left in it: earlier the bracket can still grow.
+String roundLabelFor(TournamentModel tourney, int round) {
+  if (round == kPlacementRound) return 'Placement';
+  final int maxRound = maxRoundFor(tourney);
+  int matchesIn(int wanted) => tourney.matches
+      .where((TournamentMatchModel m) =>
+          !m.isPlacement && !m.isConsolation && !m.isBye && m.round == wanted)
+      .length;
+  final bool finalReached =
+      matchesIn(maxRound) == 1 || tourney.status.toLowerCase() == 'completed';
+  if (finalReached) {
+    if (round == maxRound) return 'Grand Final';
+    if (round == maxRound - 1 && matchesIn(round) <= 4) return 'Semi-final';
+    if (round == maxRound - 2 && matchesIn(round) <= 8) return 'Quarter-final';
+  }
   return 'Round $round';
 }
 
@@ -216,7 +239,9 @@ int furthestRoundFor(
   for (final TournamentMatchModel match in tourney.matches) {
     final bool plays = match.players.any(
         (p) => p.matches(participant.userId) || p.matches(participant.uid));
-    if (plays && match.round > furthest) furthest = match.round;
+    if (plays && !match.isPlacement && match.round > furthest) {
+      furthest = match.round;
+    }
   }
   if (furthest == 0) {
     return participant.finalPlacement > 0 ? maxRoundFor(tourney) : 0;
@@ -231,7 +256,9 @@ List<TournamentMatchModel> matchesForParticipant(
           (p) => p.matches(participant.userId) || p.matches(participant.uid)))
       .toList();
   list.sort((a, b) =>
-      a.round == b.round ? a.id.compareTo(b.id) : a.round.compareTo(b.round));
+      displayRoundFor(a) == displayRoundFor(b)
+          ? a.number.compareTo(b.number)
+          : displayRoundFor(a).compareTo(displayRoundFor(b)));
   return list;
 }
 

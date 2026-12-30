@@ -31,16 +31,10 @@ QuickNotificationSettings parseQuickNotificationSettings(
       master: master, inApp: inApp, sound: sound, dnd: dnd);
 }
 
-Map<String, dynamic> buildQuickNotificationPayload({
-  required bool master,
-  required bool inApp,
-  required bool sound,
-  required bool dnd,
-}) {
-  return <String, dynamic>{
-    'masterEnabled': master,
-    'inAppEnabled': inApp,
-    'soundEnabled': sound,
-    'smartRules': <String, dynamic>{'dnd': dnd},
-  };
-}
+/// Only the switch that was tapped: the server keeps everything else as it is.
+Map<String, dynamic> buildQuickNotificationPatch(String key, bool value) =>
+    key == 'dnd'
+        ? <String, dynamic>{
+            'smartRules': <String, dynamic>{'dnd': value},
+          }
+        : <String, dynamic>{key: value};
