@@ -13,6 +13,7 @@ import {
 import { createNotificationEngine } from '../../services/notificationEngine.js';
 import { PermissionFlagsBits } from '../../utils/discordConstants.js';
 import { decryptApiKey, encryptApiKey } from '../../utils/crypto.js';
+import { isSessionRevoked } from '../../database/appChatDb.js';
 
 export {
   DEFAULT_NOTIFICATION_SETTINGS,
@@ -27,6 +28,30 @@ const MAX_STREAMS_PER_USER = 8;
 const MAX_STREAMS_TOTAL = 1000;
 const MAX_SETTINGS_JSON_CHARS = 32_000;
 const MAX_RULES_TEXT_CHARS = 4000;
+
+// The app's admin screen and the website use different names for the same four
+// switches. Whichever name a client sends, both are stored and returned.
+const POLICY_NAMES = {
+  eventsEnabled: 'events_enabled',
+  tournamentsEnabled: 'tournaments_enabled',
+  adminJoinRequestsEnabled: 'membership_requests_enabled',
+  systemAnnouncementsEnabled: 'announcements_enabled'
+};
+
+function zoneOffsetMinutes(timeZone, at = new Date()) {
+  try {
+    const wall = new Date(at.toLocaleString('en-US', { timeZone, hour12: false }).replace(', 24:', ', 00:') + ' UTC');
+    return Math.round((wall - at) / 60000);
+  } catch { return null; }
+}
+
+function syncPolicyNames(policy, sent = {}) {
+  for (const [camel, snake] of Object.entries(POLICY_NAMES)) {
+    if (typeof sent[camel] === 'boolean') policy[snake] = sent[camel];
+    policy[camel] = policy[snake] !== false;
+  }
+  return policy;
+}
 
 export function registerNotificationRoutes(app, deps) {
   const { requireAuth, optionalAuth, requireGuildAccess, memoryGet, memoryAll, memoryRun, markTableDirty } = deps;
@@ -315,7 +340,14 @@ export function registerNotificationRoutes(app, deps) {
       if (!allowedPositions.includes(merged.position)) {
         merged.position = 'bottom-right';
       }
-      const quietError = validateQuietHours(merged.smartRules?.quietHours);
+      const quiet = merged.smartRules?.quietHours;
+      // The app only sends its offset. A time zone saved earlier on the website
+      // must not win when the person has since moved to another one.
+      const sentOffset = newSettings.smartRules?.quietHours?.utcOffsetMinutes;
+      if (quiet?.timeZone && sentOffset != null && zoneOffsetMinutes(quiet.timeZone) !== Number(sentOffset)) {
+        quiet.timeZone = '';
+      }
+      const quietError = validateQuietHours(quiet);
       if (quietError) {
         return res.status(400).json({ success: false, error: quietError, code: 'VALIDATION_FAILED' });
       }
@@ -444,7 +476,7 @@ export function registerNotificationRoutes(app, deps) {
       if (row && row.policy_json) {
         try { policy = mergeSettings(DEFAULT_SERVER_NOTIFICATION_POLICY, JSON.parse(row.policy_json)); } catch {}
       }
-      res.json({ success: true, policy, updatedAt: row?.updated_at || null });
+      res.json({ success: true, policy: syncPolicyNames({ ...policy }), updatedAt: row?.updated_at || null });
     } catch (err) {
       console.error('[Notifications] Failed to get server policy:', err);
       res.status(500).json({ error: 'Failed to load server notification policy' });
@@ -464,7 +496,7 @@ export function registerNotificationRoutes(app, deps) {
       if (row && row.policy_json) {
         try { current = JSON.parse(row.policy_json); } catch {}
       }
-      const merged = mergeSettings(mergeSettings(DEFAULT_SERVER_NOTIFICATION_POLICY, current), raw);
+      const merged = syncPolicyNames(mergeSettings(mergeSettings(DEFAULT_SERVER_NOTIFICATION_POLICY, current), raw), raw);
       const now = Date.now();
       const policyStr = JSON.stringify(merged);
       if (policyStr.length > MAX_SETTINGS_JSON_CHARS) return res.status(413).json({ error: 'These settings are too large to save.' });
@@ -516,8 +548,13 @@ export function registerNotificationRoutes(app, deps) {
       if (!validPolicies.includes(policy)) {
         return res.status(400).json({ error: 'Invalid policy. Must be request_to_join, allow_automatically, or disable_joining.' });
       }
-      const rulesText = String(req.body?.rules_text || '');
-      const autoChannelId = String(req.body?.auto_invite_channel_id || '');
+      // Older app versions send only the rule itself. What is not sent stays.
+      const saved = await memoryGet(
+        'SELECT rules_text, auto_invite_channel_id FROM guild_joining_policy WHERE guild_id = ?',
+        [guildId]
+      );
+      const rulesText = String(req.body?.rules_text ?? saved?.rules_text ?? '');
+      const autoChannelId = String(req.body?.auto_invite_channel_id ?? saved?.auto_invite_channel_id ?? '');
       if (rulesText.length > MAX_RULES_TEXT_CHARS) {
         return res.status(400).json({ error: `Rules can have at most ${MAX_RULES_TEXT_CHARS} characters.` });
       }
@@ -1011,7 +1048,10 @@ export function registerNotificationRoutes(app, deps) {
   app.get('/api/notifications/history', requireAuth, async (req, res) => {
     try {
       const userId = req.user.userId;
-      const limit = Math.max(1, Math.min(100, parseInt(req.query.limit || '50', 10)));
+      const limit = Math.max(1, Math.min(100, parseInt(req.query.limit || '50', 10) || 50));
+      if (!(await engine.keepsHistory(userId))) {
+        return res.json({ success: true, notifications: [], unread: 0, historyEnabled: false });
+      }
       const category = req.query.category;
 
       let sql = 'SELECT id, category, title, message, data_json, is_read, created_at FROM user_notifications WHERE user_id = ?';
@@ -1081,16 +1121,23 @@ export function registerNotificationRoutes(app, deps) {
       const userId = req.user.userId;
       // A client may send the id in the address and an empty JSON body.
       const id = req.body?.id ?? req.query?.id;
-      const all = req.body?.all ?? req.query?.all;
+      // The phone app clears its inbox by sending nothing at all. An id that is
+      // there but empty is a mistake and must not wipe the inbox.
+      const emptyId = !id && [req.body, req.query].some((src) => src && 'id' in src);
+      const all = String(req.body?.all ?? req.query?.all ?? !id) === 'true';
+      if (!all && !id || (emptyId && !(req.body?.all ?? req.query?.all))) {
+        return res.status(400).json({ error: 'Specify notification id or all: true' });
+      }
 
-      if (all || !id) {
+      if (all) {
         await memoryRun('DELETE FROM user_notifications WHERE user_id = ?', [userId]);
-      } else if (id) {
+      } else {
         await memoryRun('DELETE FROM user_notifications WHERE user_id = ? AND id = ?', [userId, id]);
       }
 
       try { markTableDirty?.('user_notifications'); } catch {}
-      res.json({ success: true });
+      const unread = await engine.refreshUnread(userId);
+      res.json({ success: true, unread });
     } catch (err) {
       res.status(500).json({ error: 'Failed to delete notifications' });
     }
@@ -1283,6 +1330,8 @@ export function registerNotificationRoutes(app, deps) {
 
     const hb = setInterval(() => {
       if (closed || res.writableEnded) return;
+      // Signed out on this or another device: a page left open stops here.
+      if (isSessionRevoked(req.user)) { try { res.end(); } catch {} cleanup(); return; }
       try { res.write(': ping\n\n'); res.flush?.(); } catch {}
     }, 15000);
     hb.unref?.();

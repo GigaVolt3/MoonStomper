@@ -77,11 +77,13 @@ class _TournamentBracketViewState extends State<TournamentBracketView> {
     final Map<int, List<TournamentMatchModel>> roundMap =
         <int, List<TournamentMatchModel>>{};
     for (final TournamentMatchModel m in tourney.matches) {
-      roundMap.putIfAbsent(m.round, () => <TournamentMatchModel>[]).add(m);
+      roundMap
+          .putIfAbsent(displayRoundFor(m), () => <TournamentMatchModel>[])
+          .add(m);
     }
 
     final List<int> sortedRounds = roundMap.keys.toList()..sort();
-    final int maxRound = sortedRounds.isNotEmpty ? sortedRounds.last : 1;
+    final int maxRound = maxRoundFor(tourney);
     const double columnWidth = 338;
     final double contentWidth = sortedRounds.length * columnWidth;
 
@@ -202,7 +204,7 @@ class _TournamentBracketViewState extends State<TournamentBracketView> {
                                 ),
                                 child: Text(
                                   Formatters.sentence(
-                                      roundLabelFor(round, maxRound)),
+                                      roundLabelFor(tourney, round)),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800,
@@ -278,12 +280,14 @@ class TournamentMatchesView extends StatelessWidget {
       );
     }
 
-    final Set<int> distinctRounds = tourney.matches.map((m) => m.round).toSet();
+    final Set<int> distinctRounds = tourney.matches.map(displayRoundFor).toSet();
     final List<int> sortedRounds = distinctRounds.toList()..sort();
 
     final List<TournamentMatchModel> displayedMatches = selectedRound == 0
         ? tourney.matches
-        : tourney.matches.where((m) => m.round == selectedRound).toList();
+        : tourney.matches
+            .where((m) => displayRoundFor(m) == selectedRound)
+            .toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -292,11 +296,15 @@ class TournamentMatchesView extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: [
-            _buildRoundFilterChip(0, 'All Rounds (${tourney.matches.length})'),
+            _buildRoundFilterChip(0, 'All rounds (${tourney.matches.length})'),
             ...sortedRounds.map((r) {
               final int count =
-                  tourney.matches.where((m) => m.round == r).length;
-              return _buildRoundFilterChip(r, 'Round $r ($count)');
+                  tourney.matches.where((m) => displayRoundFor(m) == r).length;
+              return _buildRoundFilterChip(
+                  r,
+                  r == kPlacementRound
+                      ? 'Placement ($count)'
+                      : 'Round $r ($count)');
             }),
           ],
         ),
@@ -416,7 +424,7 @@ class TournamentMatchCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Text(
-              'Mark ${player.ign} as the winner of this match?',
+              'Mark ${player.shortName} as the winner of this match?',
               style: TextStyle(fontSize: 14, color: AppColors.text),
             ),
             const SizedBox(height: 16),
@@ -451,8 +459,7 @@ class TournamentMatchCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool isCompleted = match.status.toLowerCase() == 'completed';
     final bool isCancelled = match.isCancelled;
-    final int maxRound = maxRoundFor(tourney);
-    final String roundLabel = roundLabelFor(match.round, maxRound);
+    final String roundLabel = roundLabelFor(tourney, displayRoundFor(match));
     final bool cooldownActive =
         match.cooldownUntil > DateTime.now().millisecondsSinceEpoch &&
             !isCompleted &&
@@ -477,23 +484,25 @@ class TournamentMatchCard extends StatelessWidget {
       statusLabel = Formatters.sentence(match.status);
     }
 
-    final TournamentPlayerModel? p1 =
-        match.players.isNotEmpty ? match.players[0] : null;
-    final TournamentPlayerModel? p2 =
-        match.players.length > 1 ? match.players[1] : null;
+    // Two sides normally, three in a free-for-all. An empty side is still open.
+    final List<TournamentPlayerModel?> sides = <TournamentPlayerModel?>[
+      ...match.players,
+      for (int i = match.players.length; i < 2; i++) null,
+    ];
+    bool won(TournamentPlayerModel? player) =>
+        isCompleted &&
+        player != null &&
+        match.winner != null &&
+        player.matches(match.winner!.key);
+    final bool canPickWinner = canDeclare &&
+        !isCompleted &&
+        !isCancelled &&
+        !match.isBye &&
+        match.players.length > 1;
 
-    final bool isP1Winner = isCompleted &&
-        p1 != null &&
-        (p1.matches(match.winner?.key) || p1.matches(match.winner?.userId));
-    final bool isP2Winner = isCompleted &&
-        p2 != null &&
-        (p2.matches(match.winner?.key) || p2.matches(match.winner?.userId));
-
-    final String matchNum =
-        match.id.contains('_') ? match.id.split('_').last : match.id;
-    final String matchTitle = match.isPlacement
-        ? 'PLACEMENT #$matchNum'
-        : '$roundLabel · MATCH #$matchNum';
+    final String matchTitle = match.number > 0
+        ? '$roundLabel · Match #${match.number}'
+        : roundLabel;
 
     return Container(
       decoration: BoxDecoration(
@@ -559,91 +568,65 @@ class TournamentMatchCard extends StatelessWidget {
               ],
             ),
           ),
-          _buildPlayerSlot(
-            player: p1,
-            isWinner: isP1Winner,
-            isLoser: isCompleted && !isP1Winner,
-            score: match.score,
-            lives: tourney.maxLives,
-            participant: _participantFor(p1),
-            isBye: p1?.isBye ?? false,
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            color: AppColors.surface,
-            alignment: Alignment.center,
-            child: Text(
-              'VS',
-              style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 2,
-                  color: AppColors.textMuted),
+          for (int i = 0; i < sides.length; i++) ...<Widget>[
+            if (i > 0)
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                color: AppColors.surface,
+                alignment: Alignment.center,
+                child: Text(
+                  'VS',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 2,
+                      color: AppColors.textMuted),
+                ),
+              ),
+            _buildPlayerSlot(
+              player: sides[i],
+              isWinner: won(sides[i]),
+              isLoser: isCompleted && sides[i] != null && !won(sides[i]),
+              score: match.score,
+              lives: tourney.maxLives,
+              participant: _participantFor(sides[i]),
+              isBye: sides[i]?.isBye ?? false,
             ),
-          ),
-          _buildPlayerSlot(
-            player: p2,
-            isWinner: isP2Winner,
-            isLoser: isCompleted && !isP2Winner,
-            score: match.score,
-            lives: tourney.maxLives,
-            participant: _participantFor(p2),
-            isBye: p2?.isBye ?? false,
-          ),
-          if (!isCompleted && canDeclare) ...[
+          ],
+          if (canPickWinner)
             Container(
               padding: AppSpacing.h10v8,
               decoration: BoxDecoration(
                 color: AppColors.mediaInk,
                 border: Border(top: BorderSide(color: AppColors.slateDivider)),
               ),
-              child: Row(
-                children: [
-                  Text('Declare winner: ',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text('Who won?',
                       style: TextStyle(
                           fontSize: 12, color: AppColors.textSecondary)),
-                  const SizedBox(width: 8),
-                  if (p1 != null)
-                    InkWell(
-                      onTap: () => _confirmDeclareWinner(context, p1),
-                      child: Container(
-                        padding: AppSpacing.h8v4,
-                        decoration: BoxDecoration(
-                          color: AppColors.jade.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                              color: AppColors.jade.withValues(alpha: 0.3)),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: <Widget>[
+                      for (final TournamentPlayerModel player in match.players)
+                        OutlinedButton(
+                          onPressed: () =>
+                              _confirmDeclareWinner(context, player),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.jade,
+                            side: BorderSide(
+                                color: AppColors.jade.withValues(alpha: 0.4)),
+                          ),
+                          child: Text(player.shortName),
                         ),
-                        child: Text(p1.ign,
-                            style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.jade)),
-                      ),
-                    ),
-                  const SizedBox(width: 6),
-                  if (p2 != null)
-                    InkWell(
-                      onTap: () => _confirmDeclareWinner(context, p2),
-                      child: Container(
-                        padding: AppSpacing.h8v4,
-                        decoration: BoxDecoration(
-                          color: AppColors.jade.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                              color: AppColors.jade.withValues(alpha: 0.3)),
-                        ),
-                        child: Text(p2.ign,
-                            style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.jade)),
-                      ),
-                    ),
+                    ],
+                  ),
                 ],
               ),
             ),
-          ],
         ],
       ),
     );
@@ -669,7 +652,7 @@ class TournamentMatchCard extends StatelessWidget {
       slotBg = AppColors.alizarin.withValues(alpha: 0.06);
     }
 
-    final String displayName = player?.display ?? 'BYE / TBD';
+    final String displayName = player?.display ?? 'Not decided yet';
     final int livesLeft =
         (lives - (participant?.losses ?? 0)).clamp(0, lives).toInt();
 
@@ -681,7 +664,7 @@ class TournamentMatchCard extends StatelessWidget {
       ),
       child: Row(
         children: <Widget>[
-          if (!isBye) ...<Widget>[
+          if (!isBye && player != null) ...<Widget>[
             Row(
               mainAxisSize: MainAxisSize.min,
               children: List<Widget>.generate(
@@ -705,7 +688,7 @@ class TournamentMatchCard extends StatelessWidget {
                 color: isLoser ? AppColors.textMuted : (AppColors.text),
                 decoration: isLoser ? TextDecoration.lineThrough : null,
               ),
-              maxLines: 1,
+              maxLines: player?.isTeam == true ? 3 : 1,
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -1005,7 +988,7 @@ class TournamentStandingsView extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                'Furthest round: ${roundLabelFor(furthestRoundFor(tourney, p), maxRound)}',
+                'Furthest round: ${roundLabelFor(tourney, furthestRoundFor(tourney, p))}',
                 style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
               ),
               if (i == 0)
@@ -1100,7 +1083,7 @@ class TournamentStandingsView extends StatelessWidget {
                   ],
                 ),
                 Text(
-                  'W ${p.wins} · L ${p.losses} · ${winPercentFor(p)}% · Furthest ${roundLabelFor(furthestRoundFor(tourney, p), maxRound)}',
+                  'W ${p.wins} · L ${p.losses} · ${winPercentFor(p)}% · Furthest ${roundLabelFor(tourney, furthestRoundFor(tourney, p))}',
                   style:
                       TextStyle(fontSize: 12, color: AppColors.textSecondary),
                 ),
@@ -1137,7 +1120,7 @@ class TournamentStandingsView extends StatelessWidget {
     } else if (furthestRoundFor(tourney, above) !=
         furthestRoundFor(tourney, p)) {
       decided =
-          'Furthest round decided it. ${above.display} reached ${roundLabelFor(furthestRoundFor(tourney, above), maxRound)}.';
+          'Furthest round decided it. ${above.display} reached ${roundLabelFor(tourney, furthestRoundFor(tourney, above))}.';
     } else {
       decided =
           'These players are tied on wins, win percent and furthest round. Earlier check-in decides the order.';
@@ -1174,7 +1157,7 @@ class TournamentStandingsView extends StatelessWidget {
               _whyRow('2 · Win percent', '${winPercentFor(p)}%'),
               _whyRow('3 · Head-to-head', 'Used only when wins are equal.'),
               _whyRow('4 · Lives left, then furthest round',
-                  'Furthest: ${roundLabelFor(furthestRoundFor(tourney, p), maxRound)}'),
+                  'Furthest: ${roundLabelFor(tourney, furthestRoundFor(tourney, p))}'),
               const SizedBox(height: 8),
               Text(
                 'Full order: wins, win percent, head-to-head, lives left, furthest round, earlier check-in.',
@@ -1252,7 +1235,7 @@ class TournamentStandingsView extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
                               Text(
-                                '${roundLabelFor(m.round, maxRound)} · ${m.score ?? m.status}',
+                                '${roundLabelFor(tourney, displayRoundFor(m))} · ${m.score ?? m.status}',
                                 style: const TextStyle(
                                     fontSize: 14, fontWeight: FontWeight.w700),
                               ),

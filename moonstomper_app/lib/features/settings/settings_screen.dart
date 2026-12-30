@@ -1,6 +1,3 @@
-import 'dart:io';
-
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -35,8 +32,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   int _syncs = 0;
   bool _isManualSyncing = false;
-  bool _startMinimized = false;
 
+  bool _quickLoaded = false;
+  bool _quickFailed = false;
   bool _quickMaster = true;
   bool _quickInApp = true;
   bool _quickSound = true;
@@ -55,7 +53,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.initState();
     _loadQuickNotificationSettings();
     _loadTranslateLangs();
-    _startMinimized = LocalStorage.instance.getBool('start_minimized') ?? false;
     _translateTo = LocalStorage.instance.getString('chat_translate_to') ?? 'en';
     _translateOut = LocalStorage.instance.getString('chat_translate_out') ?? '';
     _autoTranslate =
@@ -89,19 +86,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _loadQuickNotificationSettings() async {
+    if (_quickFailed) setState(() => _quickFailed = false);
     try {
       final dynamic res = await ApiClient.instance
           .get(ApiEndpoints.notificationsSettings, useCache: false);
       if (res is Map<String, dynamic> && mounted) {
         final QuickNotificationSettings q = parseQuickNotificationSettings(res);
         setState(() {
+          _quickLoaded = true;
           _quickMaster = q.master;
           _quickInApp = q.inApp;
           _quickSound = q.sound;
           _quickDnd = q.dnd;
         });
       }
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) setState(() => _quickFailed = true);
+    }
   }
 
   /// Saves run one after another: two quick taps used to race, and the older
@@ -126,12 +127,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final dynamic res = await ApiClient.instance.post(
         ApiEndpoints.notificationsSettings,
-        body: buildQuickNotificationPayload(
-          master: _quickMaster,
-          inApp: _quickInApp,
-          sound: _quickSound,
-          dnd: _quickDnd,
-        ),
+        body: buildQuickNotificationPatch(key, value),
       );
       if (res is Map<String, dynamic> && res['error'] != null) {
         throw Exception(res['error'].toString());
@@ -284,19 +280,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
               style: AppTypography.caption12Muted),
         ]),
         _sectionCard('Notifications', <Widget>[
+          if (_quickFailed)
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text('Your notification settings could not be loaded.',
+                      style: AppTypography.caption12Muted),
+                ),
+                TextButton(
+                  onPressed: _loadQuickNotificationSettings,
+                  child: const Text('Try again'),
+                ),
+              ],
+            ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Enable all notifications'),
             subtitle: const Text('Turns every alert on or off.'),
             value: _quickMaster,
-            onChanged: (bool v) =>
-                _updateQuickNotificationSetting('masterEnabled', v),
+            onChanged: _quickLoaded
+                ? (bool v) =>
+                    _updateQuickNotificationSetting('masterEnabled', v)
+                : null,
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('In-app banners'),
             value: _quickInApp,
-            onChanged: _quickMaster
+            onChanged: _quickLoaded && _quickMaster
                 ? (bool v) => _updateQuickNotificationSetting('inAppEnabled', v)
                 : null,
           ),
@@ -304,7 +315,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             contentPadding: EdgeInsets.zero,
             title: const Text('Sound'),
             value: _quickSound,
-            onChanged: _quickMaster
+            onChanged: _quickLoaded && _quickMaster
                 ? (bool v) => _updateQuickNotificationSetting('soundEnabled', v)
                 : null,
           ),
@@ -312,7 +323,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             contentPadding: EdgeInsets.zero,
             title: const Text('Do not disturb'),
             value: _quickDnd,
-            onChanged: (bool v) => _updateQuickNotificationSetting('dnd', v),
+            onChanged: _quickLoaded
+                ? (bool v) => _updateQuickNotificationSetting('dnd', v)
+                : null,
           ),
           _linkRow(
             icon: Icons.tune,
@@ -409,18 +422,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _sectionCard('Account and devices', <Widget>[
           const AccountPasswordCard(),
           const SizedBox(height: 8),
-          if (!kIsWeb && Platform.isWindows)
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Start minimized to system tray'),
-              subtitle:
-                  const Text('Start in the background when the PC starts.'),
-              value: _startMinimized,
-              onChanged: (bool v) {
-                setState(() => _startMinimized = v);
-                LocalStorage.instance.setBool('start_minimized', v);
-              },
-            ),
           _linkRow(
             icon: Icons.devices,
             title: 'Link a device',

@@ -514,7 +514,14 @@ class _TournamentScreenState extends State<TournamentScreen>
       case 'skipCooldown':
         {
           final String? matchId =
-              await _selectMatch('Skip cooldown for match', tourney.matches);
+              await _selectMatch(
+                  'Skip the break before a match',
+                  tourney,
+                  (TournamentMatchModel m) =>
+                      !m.isCompleted &&
+                      !m.isCancelled &&
+                      m.cooldownUntil >
+                          DateTime.now().millisecondsSinceEpoch);
           if (matchId != null) {
             await _postTournamentAction(
               ApiEndpoints.tournamentSkipCooldown(tourney.eventId),
@@ -528,7 +535,11 @@ class _TournamentScreenState extends State<TournamentScreen>
       case 'cancelMatch':
         {
           final String? matchId =
-              await _selectMatch('Mark match no contest', tourney.matches);
+              await _selectMatch(
+                  'Mark match no contest',
+                  tourney,
+                  (TournamentMatchModel m) =>
+                      !m.isCompleted && !m.isCancelled);
           if (matchId == null || !mounted) return;
           final bool ok = await showDestructiveConfirm(
             context,
@@ -551,7 +562,10 @@ class _TournamentScreenState extends State<TournamentScreen>
       case 'reopenMatch':
         {
           final String? matchId =
-              await _selectMatch('Re-open match', tourney.matches);
+              await _selectMatch(
+                  'Re-open match',
+                  tourney,
+                  (TournamentMatchModel m) => m.isCompleted || m.isCancelled);
           if (matchId == null || !mounted) return;
           final bool ok = await showDestructiveConfirm(
             context,
@@ -607,15 +621,12 @@ class _TournamentScreenState extends State<TournamentScreen>
 
   Future<void> _declareMatchWinner(TournamentModel tourney,
       {required bool changeWinner}) async {
-    final List<TournamentMatchModel> pool = changeWinner
-        ? tourney.matches
-            .where((TournamentMatchModel m) => m.isCompleted)
-            .toList()
-        : tourney.matches
-            .where((TournamentMatchModel m) => !m.isCancelled)
-            .toList();
     final String? matchId = await _selectMatch(
-        changeWinner ? 'Change winner' : 'Declare match winner', pool);
+        changeWinner ? 'Change winner' : 'Declare match winner',
+        tourney,
+        (TournamentMatchModel m) => changeWinner
+            ? m.isCompleted && !m.isBye
+            : !m.isCompleted && !m.isCancelled && !m.isBye);
     if (matchId == null) return;
     final TournamentMatchModel match =
         tourney.matches.firstWhere((TournamentMatchModel m) => m.id == matchId);
@@ -962,12 +973,15 @@ class _TournamentScreenState extends State<TournamentScreen>
 
   Future<String?> _selectMatch(
     String title,
-    List<TournamentMatchModel> matches,
+    TournamentModel tourney,
+    bool Function(TournamentMatchModel match) fits,
   ) async {
+    final List<TournamentMatchModel> matches =
+        tourney.matches.where(fits).toList();
     if (matches.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No matches available yet.')),
+          const SnackBar(content: Text('No match can be used for this right now.')),
         );
       }
       return null;
@@ -984,7 +998,9 @@ class _TournamentScreenState extends State<TournamentScreen>
             itemBuilder: (BuildContext ctx, int index) {
               final TournamentMatchModel match = matches[index];
               return ListTile(
-                title: Text('Round ${match.round} • ${match.id}'),
+                title: Text(match.number > 0
+                    ? '${roundLabelFor(tourney, displayRoundFor(match))} · Match #${match.number}'
+                    : roundLabelFor(tourney, displayRoundFor(match))),
                 subtitle: Text(
                   match.players
                       .map((TournamentPlayerModel p) => p.display)

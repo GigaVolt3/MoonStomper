@@ -127,11 +127,72 @@ for (const [uid, name] of [['u1', 'Volt-Z'], ['u2', 'Mei'], ['u3', 'Newbie']]) {
   assert(hasCode(() => R.confirmPromotion(pendingClaim.id, G, 'u2'), 'INVALID_STATE'), 21);
   assert(R.markDistributed(reserved.claim.id, G, 'admin1', 'admin').status === 'distributed', 22);
 }
+
+const rows = (list) => list.map(([user_id, points]) => ({ user_id, ign_registered: user_id, last_week_activity: points, verification_status: 'verified', consensus_flags: [] }));
+const over = (value) => ({ conditions: [{ field: 'last_week_activity', op: '>=', value }] });
+
+// A round that closed before the points were saved: the winner keeps the place,
+// everybody else gets an end instead of waiting for a place that never frees.
+{
+  const camp = R.createCampaign(G, { title: 'Closed early', weekKey: '2026-W04', status: 'open', items: [{ name: 'One', quantity: 1, criteria: over(1000) }] }, 'admin1', 'admin');
+  const item = R.listRewardItems(camp.id, G)[0];
+  for (const userId of ['u1', 'u2']) R.claimReward({ campaignId: camp.id, itemId: item.id, guildId: G, userId });
+  R.updateCampaign(camp.id, G, { closesAt: new Date(Date.now() - 60000).toISOString() }, 'admin1', 'admin');
+  R.closeDueCampaigns({ now: new Date() });
+  R.saveWeeklyConsensusRows(G, '2026-W04', rows([['u1', 6000], ['u2', 5000]]), 'admin1');
+  R.lockWeeklySnapshot(G, '2026-W04', 'admin1');
+  const states = R.listClaims(camp.id, G).map((c) => c.status).sort();
+  assert(JSON.stringify(states) === '["expired","reserved"]', 30, JSON.stringify(states));
+}
+
+// One reward per player also counts for a reward they do not qualify for yet.
+{
+  const camp = R.createCampaign(G, { title: 'One each', weekKey: '2026-W04', status: 'open', items: [
+    { name: 'Easy', quantity: 1, criteria: over(1000) }, { name: 'Hard', quantity: 1, criteria: over(9000) },
+  ] }, 'admin1', 'admin');
+  const items = R.listRewardItems(camp.id, G);
+  const pick = (name) => items.find((i) => i.name === name).id;
+  R.claimReward({ campaignId: camp.id, itemId: pick('Easy'), guildId: G, userId: 'u1' });
+  let second = null;
+  try { second = R.claimReward({ campaignId: camp.id, itemId: pick('Hard'), guildId: G, userId: 'u1' }); } catch (e) { second = e.code; }
+  assert(typeof second === 'string', 31, JSON.stringify(second));
+}
+
+// Handing out more than planned, then freeing one: nobody is promoted into a
+// place that does not exist. Taking a hand-out back gives the place an end.
+{
+  const camp = R.createCampaign(G, { title: 'Overbooked', weekKey: '2026-W05', status: 'open', items: [{ name: 'One', quantity: 1, criteria: over(1000) }] }, 'admin1', 'admin');
+  const item = R.listRewardItems(camp.id, G)[0];
+  R.saveWeeklyConsensusRows(G, '2026-W05', rows([['u1', 6000], ['u2', 5000], ['u3', 4000]]), 'admin1');
+  R.lockWeeklySnapshot(G, '2026-W05', 'admin1');
+  const [c1, c2, c3] = ['u1', 'u2', 'u3'].map((userId) => R.claimReward({ campaignId: camp.id, itemId: item.id, guildId: G, userId }).claim);
+  assert(c1.status === 'reserved' && c2.status === 'waitlisted' && c3.status === 'waitlisted', 32, JSON.stringify([c1.status, c2.status, c3.status]));
+  R.markDistributed(c2.id, G, 'admin1', 'admin');
+  const freed = R.releaseClaim(c1.id, G, 'admin1', 'admin', { reason: 'x' });
+  assert(!freed.promoted && R.getClaim(c3.id, G).status === 'waitlisted', 33, JSON.stringify(freed));
+
+  const camp2 = R.createCampaign(G, { title: 'Undo', weekKey: '2026-W05', status: 'open', items: [{ name: 'One', quantity: 1, criteria: over(1000) }] }, 'admin1', 'admin');
+  const held = R.claimReward({ campaignId: camp2.id, itemId: R.listRewardItems(camp2.id, G)[0].id, guildId: G, userId: 'u1' }).claim;
+  R.markDistributed(held.id, G, 'admin1', 'admin');
+  R.undoDistributed(held.id, G, 'admin1', 'admin');
+  const back = R.getClaim(held.id, G);
+  assert(back.status === 'reserved' && back.reserved_expires_at > Date.now(), 34, JSON.stringify(back));
+}
+
+// A schedule that opens no round says why.
+{
+  const reasons = [];
+  const s = R.createSchedule(G, { name: 'Later', title: 'Later', recurrence: 'weekly', startAt: new Date(Date.now() + 7 * 86400000).toISOString(), items: [{ name: 'One', quantity: 1, criteria: over(1000) }] }, 'admin1', 'admin');
+  R.generateCampaignsForSchedule(s.id, G, { onSkip: (r) => reasons.push(r) });
+  R.setScheduleEnabled(s.id, G, false, 'admin1', 'admin');
+  R.generateCampaignsForSchedule(s.id, G, { onSkip: (r) => reasons.push(r) });
+  assert(JSON.stringify(reasons) === '["not_started","paused"]' && reasons.every((r) => R.NO_ROUND_REASONS[r]), 35, JSON.stringify(reasons));
+}
 process.exit(0);
 `;
 
 describe('reward fixes: client hints, flagged claims, campaign close', () => {
-  it('keeps other-player hints, holds flagged claims for leader confirmation, expires waitlists/pending on close', () => {
+  it('keeps hints and flagged claims for the leader, ends waitlists on close, never overbooks, explains skipped rounds', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'moonstomper-rewardfixes-'));
     try {
       const result = spawnSync(process.execPath, ['--input-type=module', '-'], {

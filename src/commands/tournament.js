@@ -44,10 +44,11 @@ export async function execute(interaction) {
   const subcommand = interaction.options.getSubcommand();
 
   if (subcommand === 'create') {
-    const title = interaction.options.getString('title');
+    // Reserve 20 chars for the "Tournament (1v1v1): " embed title prefix.
+    const title = String(interaction.options.getString('title') || '').slice(0, 236);
     const format = interaction.options.getString('format');
     const reward = interaction.options.getString('reward') || null;
-    const description = interaction.options.getString('description') || 'Click ⚔️ Register Tournament below to join!';
+    const description = String(interaction.options.getString('description') || 'Click ⚔️ Register Tournament below to join!').slice(0, 4096);
     const teamMode = format === '3v3' && interaction.options.getString('team_mode') === 'fixed' ? 'fixed' : 'random';
 
     const eventId = crypto.randomUUID();

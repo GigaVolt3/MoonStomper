@@ -102,6 +102,16 @@ describe('HOME-W live tournament', () => {
     expect(pickLiveTournament([{ id: 'open', status: 'open' }])?.id).toBe('open');
     expect(pickLiveTournament([{ id: 'act', status: 'active' }])?.id).toBe('act');
   });
+
+  it('agrees with the tournament list on who can still sign up', () => {
+    const old = { id: 'old', status: 'published', start_time: NOW - 72 * HOUR, match_count: 0 };
+    const closed = { id: 'closed', status: 'published', start_time: NOW + HOUR, reg_close_time: NOW - HOUR, match_count: 0 };
+    const played = { id: 'played', status: 'published', start_time: NOW - 72 * HOUR, match_count: 4 };
+    const next = { id: 'next', status: 'published', start_time: NOW + 24 * HOUR, match_count: 0 };
+    expect(pickLiveTournament([old, closed], NOW)).toBeNull();
+    expect(pickLiveTournament([old, next], NOW).id).toBe('next');
+    expect(pickLiveTournament([next, played], NOW).id).toBe('played');
+  });
 });
 
 describe('HOME-W code and wiki cards', () => {

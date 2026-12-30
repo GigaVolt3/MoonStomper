@@ -152,8 +152,21 @@ db.prepare('DELETE FROM profiles WHERE user_id = ?').run('u2');
 r = await j('/rewards/schedules', { method: 'POST', headers: { ...asAdmin(), 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Weekly', recurrence_type: 'weekly', timezone: 'UTC', start_at: '2026-01-05T10:00:00Z', items: [{ name: 'Pack', quantity: 1, criteria: { conditions: [{ field: 'level', op: '>=', value: 100 }] } }] }) });
 assert(r.status === 201, 7, JSON.stringify(r.data));
 const firstScheduleId = r.data.schedule.id;
+// The round is judged on an earlier week, whose uploads close during this one.
+// Saved points for the last weeks keep the result the same on every weekday.
+{
+  const { submissionWeekAt, shiftWeekKey } = await import('./src/services/rewardEngine.js');
+  for (const back of [1, 2, 3]) {
+    const week = shiftWeekKey(submissionWeekAt(new Date()), -back);
+    R.saveWeeklyConsensusRows(G, week, [{ user_id: 'u1', ign_registered: 'Volt-Z', level: 100, last_week_activity: 6100 }], 'admin1');
+    R.lockWeeklySnapshot(G, week, 'admin1');
+  }
+}
 r = await j('/rewards/schedules/' + r.data.schedule.id + '/generate', { method: 'POST', headers: asAdmin() });
-assert(r.status === 200 && r.data.generated.length === 1, 8, JSON.stringify(r.data));
+assert(r.status === 200 && r.data.generated.length === 1 && !r.data.reason, 8, JSON.stringify(r.data));
+// Asking again explains why nothing happened.
+r = await j('/rewards/schedules/' + firstScheduleId + '/generate', { method: 'POST', headers: asAdmin() });
+assert(r.status === 200 && r.data.generated.length === 0 && r.data.reason === 'exists' && r.data.message.includes('already created'), 81, JSON.stringify(r.data));
 
 // Nameplate endpoint: identity comes from the registered profile.
 {

@@ -484,6 +484,8 @@ async function handlePageChange(interaction) {
   }
 
 
+  await interaction.deferUpdate();
+
   saveProfile(adminId, {
     temp_addprofile_page: currentPage,
     temp_addprofile_selections: []
@@ -492,7 +494,7 @@ async function handlePageChange(interaction) {
   const { renderAddProfileMessage } = await import('../commands/admin.js');
   const messageData = await renderAddProfileMessage(interaction.guild, adminId);
 
-  await interaction.update(messageData);
+  await interaction.editReply(messageData);
 }
 
 async function handleMembershipReviewButton(interaction) {
@@ -988,7 +990,7 @@ export async function handleButton(interaction) {
 
       const originalComponents = interaction.message.components[0] ? [interaction.message.components[0]] : [];
       await interaction.editReply({
-        content: interaction.message.content + `\n\n*Could not regenerate. Try again.*`,
+        content: withNote(interaction.message.content, `\n\n*Could not regenerate. Try again.*`),
         components: originalComponents
       });
     }
@@ -1088,7 +1090,11 @@ export async function handleButton(interaction) {
     }
 
     const { updateNameplate } = await import('../services/profileService.js');
-    await updateNameplate(userId, interaction.user.username, { game_username: displayName });
+    const result = await updateNameplate(userId, interaction.user.username, { game_username: displayName });
+
+    if (!result.success) {
+      return interaction.editReply({ content: `${result.error}` });
+    }
 
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
@@ -1304,6 +1310,11 @@ export async function handleButton(interaction) {
 
   if (customId.startsWith('btn_confirm_remove_') || customId.startsWith('btn_cancel_remove_')) {
     return handleConfirmRemoveButtons(interaction);
+  }
+
+  // Collected inline by confirmOverwrite in src/commands/admin.js.
+  if (customId === 'owner_db_confirm' || customId === 'owner_db_cancel') {
+    return;
   }
 
   const parts = customId.split('_');

@@ -202,6 +202,37 @@ describe('registration and waitlist transactions', () => {
 });
 
 describe('cross-guild and cross-event database guards', () => {
+  it('keeps your place in the waitlist when you change your note', () => {
+    seedEvent({ id: 'evt-queue', max_participants: 1 });
+    const join = (user, now, note = '') => eventsDb.registerParticipantTx('evt-queue', user, { username: user, status: 'accepted', note, now });
+    join('first', 1000);
+    expect(join('second', 2000).status).toBe('waitlist');
+    expect(join('third', 3000).status).toBe('waitlist');
+    expect(join('second', 4000, 'I can come 10 minutes later').status).toBe('waitlist');
+
+    const left = eventsDb.cancelParticipantTx('evt-queue', 'first');
+    expect(left.promoted.user_id).toBe('second');
+  });
+
+  it('never lets one event overwrite the questions of another', () => {
+    seedEvent({ id: 'evt-a' });
+    seedEvent({ id: 'evt-b', guild_id: 'guild-b' });
+    eventsDb.saveCustomFieldsBatch('evt-a', [{ label: 'Weapon' }, { label: 'Hours' }]);
+    const [weapon, hours] = eventsDb.getCustomFields('evt-a');
+
+    eventsDb.saveCustomFieldsBatch('evt-b', [{ id: weapon.id, label: 'Hijacked' }]);
+    eventsDb.saveCustomField({ id: weapon.id, event_id: 'evt-b', field_key: 'x', label: 'Hijacked', field_type: 'text' });
+    expect(eventsDb.getCustomFields('evt-a').map(f => f.label)).toEqual(['Weapon', 'Hours']);
+    expect(eventsDb.getCustomFields('evt-b').map(f => f.label)).toEqual(['Hijacked']);
+
+    // A new question in front of the old ones keeps all of them, with their ids.
+    eventsDb.saveCustomFieldsBatch('evt-a', [{ label: 'Language' }, weapon, hours]);
+    const after = eventsDb.getCustomFields('evt-a');
+    expect(after.map(f => f.label)).toEqual(['Language', 'Weapon', 'Hours']);
+    expect(after.slice(1).map(f => f.id)).toEqual([weapon.id, hours.id]);
+    expect(new Set(after.map(f => f.id)).size).toBe(3);
+  });
+
   it('deleteGuildRole only deletes within the matching guild', () => {
     eventRolesDb.saveGuildRole({ id: 'gr-b', guild_id: 'guild-b', name: 'Healer' });
     expect(eventRolesDb.deleteGuildRole('gr-b', 'guild-a')).toBe(0);
@@ -418,5 +449,47 @@ describe('eventSyncService rules', () => {
     expect(res.nextRound).toBe(2);
     const r2 = eventsDb.getTournamentMatches('t-rest').filter(m => m.round === 2);
     expect(r2.length).toBeGreaterThanOrEqual(2);
+  });
+
+  // Plays a whole bracket, always letting `pick` choose who wins.
+  async function playToTheEnd(id, players, pick, limit = 400) {
+    for (const p of players) {
+      eventsDb.registerParticipantTx(id, p, { username: p, discord_username: p, status: 'accepted' });
+    }
+    const start = await eventSyncService.generateInitialTournamentMatches({ isDummy: true }, id);
+    expect(start.error).toBeUndefined();
+    for (let i = 0; i < limit; i++) {
+      const open = eventsDb.getTournamentMatches(id).find(m => m.status === 'pending');
+      if (!open) break;
+      const res = await eventSyncService.setAndAdvanceMatchWinner({ isDummy: true }, id, open.id, pick(open.player_ids, i), 'judge');
+      expect(res.success).toBe(true);
+    }
+    return eventsDb.getEvent(id);
+  }
+
+  it('always reaches a champion, whatever the format, lives and number of players', async () => {
+    for (const [format, lives, count] of [['1v1', 3, 3], ['1v1', 3, 4], ['1v1', 3, 7], ['1v1', 5, 5], ['1v1', 2, 6], ['1v1v1', 2, 5], ['1v1v1', 3, 10], ['1v1', 3, 32]]) {
+      for (const pick of [ids => ids[0], ids => ids[ids.length - 1], (ids, i) => ids[i % ids.length]]) {
+        const id = `t-full-${format}-${lives}-${count}-${Math.random()}`;
+        seedEvent({ id, event_type: 'tournament', tournament_format: format, max_lives: lives });
+        const ev = await playToTheEnd(id, Array.from({ length: count }, (_, i) => `u${i + 1}`), pick);
+        expect(`${format} ${lives} lives ${count} players: ${ev.status}`).toBe(`${format} ${lives} lives ${count} players: completed`);
+      }
+    }
+  });
+
+  it('the scheduler draws a match for a running tournament that has none left', async () => {
+    // Three players with 0, 1 and 2 losses: the old rules rested all of them.
+    seedEvent({ id: 't-stall', event_type: 'tournament', tournament_format: '1v1', max_lives: 3 });
+    const played = [['a', 'b', 'a'], ['a', 'c', 'a'], ['b', 'c', 'b']];
+    played.forEach(([x, y, w], i) => eventsDb.createTournamentMatch({ id: `s${i}`, event_id: 't-stall', match_number: i + 1, round: i + 1, player_ids: [x, y], winner_id: w, status: 'completed' }));
+
+    await eventSyncService.runEventSchedulerTick({ isDummy: true });
+    const open = eventsDb.getTournamentMatches('t-stall').filter(m => m.status === 'pending');
+    expect(open.map(m => [...m.player_ids].sort())).toEqual([['b', 'c']]);
+    expect(open[0].round).toBe(4);
+
+    await eventSyncService.runEventSchedulerTick({ isDummy: true });
+    expect(eventsDb.getTournamentMatches('t-stall').filter(m => m.status === 'pending')).toHaveLength(1);
   });
 });

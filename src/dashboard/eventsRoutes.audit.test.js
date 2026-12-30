@@ -376,6 +376,37 @@ describe('event and tournament authorization & validation routes', () => {
     expect(cancelRes.status).toBe(400);
   });
 
+  it('saves only the answers to questions of this event, cut to a sane length', async () => {
+    h.events.getEvent.mockResolvedValue(baseEvent());
+    h.events.getCustomFields.mockResolvedValue([{ id: 'f1' }, { id: 'f2' }]);
+    const reg = await api('/api/user-events/evt-1/register', {
+      method: 'POST', token: memberToken(),
+      body: { status: 'accepted', form_responses: { f1: 'x'.repeat(5000), other: 'not a question here' } }
+    });
+    expect(reg.status).toBe(200);
+    expect(h.events.saveFormResponse).toHaveBeenCalledTimes(1);
+    const saved = JSON.stringify(h.events.saveFormResponse.mock.calls[0]);
+    expect(saved).toContain('f1');
+    expect(saved).not.toContain('not a question here');
+    expect(saved.length).toBeLessThan(2300);
+  });
+
+  it('refuses events that end before they start or have an unreadable start', async () => {
+    const start = Date.now() + 3600000;
+    const create = (body) => api('/api/guild/guild-a/events', { method: 'POST', token: adminAToken(), body: { title: 'Times', ...body } });
+    const backwards = await create({ start_time: start, end_time: start - 60000 });
+    expect(backwards.status).toBe(400);
+    expect(backwards.body.error).toBe('The event must end after it starts.');
+    expect((await create({ start_time: 'soon-ish' })).body.error).toBe('Invalid start time.');
+    expect(h.events.createEvent).not.toHaveBeenCalled();
+
+    h.events.getEvent.mockResolvedValue(baseEvent({ start_time: start, end_time: start + 7200000 }));
+    const moved = await api('/api/guild/guild-a/events/evt-1', { method: 'PUT', token: adminAToken(), body: { end_time: start - 60000 } });
+    expect(moved.status).toBe(400);
+    expect(moved.body.error).toBe('The event must end after it starts.');
+    expect(h.events.updateEvent).not.toHaveBeenCalled();
+  });
+
   it('validates participant auto_role_id comes from event and not request body', async () => {
     h.events.getEvent.mockResolvedValue(baseEvent({ auto_role_id: 'event-role-1' }));
     h.events.getParticipants.mockResolvedValue([{ user_id: 'u1', username: 'One', status: 'accepted' }]);

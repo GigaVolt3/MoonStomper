@@ -108,6 +108,7 @@ export function registerUpdateRoutes(app) {
 
       if (picked) {
         releaseInfo.latestVersion = picked.version;
+        releaseInfo.confirmed = true;
         releaseInfo.releasePlatform = picked.platform;
         releaseInfo.releaseNotes = picked.release.body || releaseInfo.releaseNotes;
         releaseInfo.releaseDate = picked.release.published_at || releaseInfo.releaseDate;
@@ -164,6 +165,7 @@ export function registerUpdateRoutes(app) {
 
           if (workerApplies) {
             releaseInfo.latestVersion = workerTag.version;
+            releaseInfo.confirmed = true;
             releaseInfo.releaseNotes = workerData.release_notes || workerData.body || releaseInfo.releaseNotes;
             releaseInfo.releaseDate = workerData.published_at || releaseInfo.releaseDate;
             const asset = assetForPlatform({ assets: workerData.assets }, releasePlatform);
@@ -253,6 +255,9 @@ export function registerUpdateRoutes(app) {
         platform,
         req.query.force === '1' && mayForceRefresh(platform),
       );
+      // Without an answer from GitHub or the worker nobody knows whether a file
+      // for the server's own version exists: offering it leads to a failed download.
+      if (!release.confirmed) throw new Error('no release list available');
       const isNewer = compareVersions(release.latestVersion, installedVersion) > 0;
       const history = parseChangelogHistory();
 

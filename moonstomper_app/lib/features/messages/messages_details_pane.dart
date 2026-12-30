@@ -10,6 +10,7 @@ import '../../core/theme/app_typography.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/owned_controllers.dart';
 import '../../widgets/app_overlay.dart';
+import 'message_action.dart';
 import 'messages_controller.dart';
 import 'messages_models.dart';
 
@@ -209,11 +210,15 @@ class MessagesDetailsPane extends StatelessWidget {
                             icon: const Icon(Icons.more_vert, size: 16),
                             onSelected: (String action) async {
                               if (action == 'promote') {
-                                await controller.setMemberRole(
-                                    member.id, 'admin');
+                                await runMessageAction(
+                                    context,
+                                    () => controller.setMemberRole(
+                                        member.id, 'admin'));
                               } else if (action == 'demote') {
-                                await controller.setMemberRole(
-                                    member.id, 'member');
+                                await runMessageAction(
+                                    context,
+                                    () => controller.setMemberRole(
+                                        member.id, 'member'));
                               } else if (action == 'remove') {
                                 final bool ok = await showDestructiveConfirm(
                                   context,
@@ -222,8 +227,11 @@ class MessagesDetailsPane extends StatelessWidget {
                                       '${member.displayName} will be removed from this group.',
                                   confirmLabel: 'Remove',
                                 );
-                                if (ok) {
-                                  await controller.removeMember(member.id);
+                                if (ok && context.mounted) {
+                                  await runMessageAction(
+                                      context,
+                                      () =>
+                                          controller.removeMember(member.id));
                                 }
                               }
                             },
@@ -350,7 +358,8 @@ class MessagesDetailsPane extends StatelessWidget {
                               ),
                               if (isAdmin)
                                 OutlinedButton.icon(
-                                  onPressed: () => controller.rotateInvite(),
+                                  onPressed: () =>
+                                      runMessageAction(context, controller.rotateInvite),
                                   icon: const Icon(Icons.refresh, size: 14),
                                   label: const Text('New link'),
                                 ),
@@ -361,7 +370,8 @@ class MessagesDetailsPane extends StatelessWidget {
                     )
                   else if (isAdmin)
                     OutlinedButton.icon(
-                      onPressed: () => controller.rotateInvite(),
+                      onPressed: () =>
+                                      runMessageAction(context, controller.rotateInvite),
                       icon: const Icon(Icons.link, size: 16),
                       label: const Text('Create invite link'),
                     )

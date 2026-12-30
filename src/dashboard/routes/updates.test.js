@@ -283,6 +283,20 @@ describe('GET /api/version/check', () => {
     expect(pcPayload.differential.fullPackage.SHA256).toBe(fullNupkgSha);
   });
 
+  it('says the server could not be reached instead of offering a version nobody confirmed', async () => {
+    // GitHub and the worker both answer without a usable release.
+    answerWith({ message: 'Not Found' });
+    const handlers = {};
+    registerUpdateRoutes({ get: (route, handler) => { handlers[route] = handler; } });
+    let body = null;
+    await handlers['/api/version/check'](
+      { query: { platform: 'android', currentVersion: '0.0.1', force: '1' } },
+      { json: (sent) => { body = sent; } },
+    );
+    expect(body).toMatchObject({ updateAvailable: false, latestVersion: '0.0.1' });
+    expect(body.error).toMatch(/could not reach/i);
+  });
+
   it('builds differential metadata from the worker fallback when the GitHub API pickup fails', async () => {
     // Regression: in production the GitHub API call can fail (private repo,
     // no effective token on the host). The manifest then advertised

@@ -15,6 +15,7 @@ import { participantsInState } from '../utils/turnout.js';
 import { effectiveHealerFlag } from '../utils/healerRole.js';
 import { getCachedPrimaryUrl } from '../utils/instanceRegistry.js';
 import { pooledMap } from '../utils/bounded.js';
+import { pairIntoGroups } from './tournamentPairing.js';
 
 
 
@@ -249,6 +250,10 @@ function buildEventTimeString(event) {
 
 
 
+// Discord refuses the whole message when a title is over 256 characters or all
+// texts together are over 6000.
+const clipText = (text, max) => (String(text).length > max ? `${String(text).slice(0, max - 1)}…` : String(text));
+
 export async function buildEventEmbed(eventId, guild = null) {
   const event = getEvent(eventId);
   if (!event) return new EmbedBuilder().setTitle('Event Not Found').setColor('#ED4245');
@@ -259,8 +264,8 @@ export async function buildEventEmbed(eventId, guild = null) {
 
   if (event.event_type === 'giveaway') {
     const embed = new EmbedBuilder()
-      .setTitle(`Giveaway: ${event.title}`)
-      .setDescription(event.description || 'No description provided.')
+      .setTitle(clipText(`Giveaway: ${event.title}`, 256))
+      .setDescription(clipText(event.description || 'No description provided.', 3500))
       .setColor(event.embed_color || '#F1C40F')
       .setFooter({ text: `Giveaway ID: ${eventId}` });
 
@@ -295,8 +300,8 @@ export async function buildEventEmbed(eventId, guild = null) {
 
   if (event.event_type === 'tournament') {
     const embed = new EmbedBuilder()
-      .setTitle(`Tournament (${event.tournament_format || '1v1'}): ${event.title}`)
-      .setDescription(event.description || 'No description provided.')
+      .setTitle(clipText(`Tournament (${event.tournament_format || '1v1'}): ${event.title}`, 256))
+      .setDescription(clipText(event.description || 'No description provided.', 3500))
       .setColor(event.embed_color || '#E74C3C')
       .setFooter({ text: `Tournament ID: ${eventId}` });
 
@@ -418,8 +423,8 @@ export async function buildEventEmbed(eventId, guild = null) {
   }
 
   const embed = new EmbedBuilder()
-    .setTitle(event.title)
-    .setDescription(event.description || 'No description provided.')
+    .setTitle(clipText(event.title, 256))
+    .setDescription(clipText(event.description || 'No description provided.', 3500))
     .setColor(event.embed_color || '#5865F2')
     .setFooter({ text: `Event ID: ${eventId}` });
 
@@ -1113,7 +1118,7 @@ export async function sendRecurringEventNotifications(client, event) {
 
           await discordUser.send({
             embeds: [new EmbedBuilder()
-              .setTitle(`New session scheduled: ${event.title}`)
+              .setTitle(clipText(`New session scheduled: ${event.title}`, 256))
               .setDescription(`A new session of **${event.title}** is scheduled.\n\nSign up on the roster:`)
               .setColor(event.embed_color || '#5865F2')
               .setFooter({ text: `Event ID: ${event.id}` })
@@ -1825,7 +1830,15 @@ export async function runEventSchedulerTick(client) {
 
     const allPublished = getPublishedEvents();
     for (const ev of allPublished) {
-      const end = automaticEndMs(ev, ev.event_type === 'tournament' ? getTournamentMatches(ev.id) : []);
+      const matches = ev.event_type === 'tournament' ? getTournamentMatches(ev.id) : [];
+      if (isStalledTournament(matches)) {
+        const resumed = await resumeStalledTournament(client, ev.id).catch(err => {
+          console.warn(`[EventScheduler] Could not resume "${ev.title}": ${err.message}`);
+          return false;
+        });
+        if (resumed) continue;
+      }
+      const end = automaticEndMs(ev, matches);
       if (end && now >= end) {
         updateEvent(ev.id, { status: 'completed', updated_at: now });
         console.log(`✅ [EventScheduler] Auto-completed past event "${ev.title}" (ID: ${ev.id}, ended at ${new Date(end).toISOString()})`);
@@ -2184,6 +2197,29 @@ async function applyMatchWinner(client, eventId, matchId, winnerId, declaredByUs
 
 
 
+// Draws the next round of a running tournament that has nothing left to declare.
+// That state cannot be left through the UI (there is no match to pick a winner
+// in), so the scheduler repairs it: tournaments that stalled on the old
+// three-lives rule, or whose server stopped between a result and the next draw.
+export function resumeStalledTournament(client, eventId) {
+  return inMatchOrder(async () => {
+    const event = await tdb('getEvent', eventId);
+    if (!event || event.status !== 'published') return false;
+    const matches = await tdb('getTournamentMatches', eventId);
+    if (!isStalledTournament(matches)) return false;
+    const lastRound = Math.max(...matches.filter(m => m.is_placement_match !== 1).map(m => m.round || 1));
+    await advanceTournamentRoundCore(eventId, lastRound, null);
+    console.log(`[Tournament] ${eventId} had no open match after round ${lastRound}; drew the next one.`);
+    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    return true;
+  });
+}
+
+function isStalledTournament(matches) {
+  return matches.some(m => m.is_placement_match !== 1) &&
+    matches.every(m => m.status === 'completed' || m.status === 'cancelled');
+}
+
 export function cancelTournamentMatchById(...args) {
   return inMatchOrder(() => applyMatchCancel(...args));
 }
@@ -2409,8 +2445,9 @@ export async function advanceTournamentRoundCore(eventId, currentRound, winnerId
           stats[p].losses += 1;
         }
 
-        const opp = players.find(x => x !== p);
-        if (opp) stats[p].opponents.add(opp);
+        for (const opp of players) {
+          if (opp !== p) stats[p].opponents.add(opp);
+        }
       }
     }
   }
@@ -2743,95 +2780,26 @@ export async function advanceTournamentRoundCore(eventId, currentRound, winnerId
 
 
 
-  function solveOptimalPairings(pool, gSize = 2) {
-    if (pool.length < gSize) return [pool];
-
-    let bestPairing = null;
-    let minRematches = Infinity;
-
-    function getGroupCost(group) {
-      let cost = 0;
-      for (let i = 0; i < group.length; i++) {
-        for (let j = i + 1; j < group.length; j++) {
-          if (stats[group[i]] && stats[group[i]].opponents.has(group[j])) {
-            cost += 1000;
-          }
-          if (format === '3v3' && gSize === 2) {
-            const tagA = getEntityCompTag(group[i]);
-            const tagB = getEntityCompTag(group[j]);
-            if (tagA !== tagB) {
-              const hcA = getEntityHealerCount(group[i]);
-              const hcB = getEntityHealerCount(group[j]);
-              cost += 100 + Math.abs(hcA - hcB) * 50;
-            }
-          }
-          // Similar records fight each other: losses matter most, then wins.
-          const statsA = stats[group[i]] || {};
-          const statsB = stats[group[j]] || {};
-          cost += Math.abs((statsA.losses || 0) - (statsB.losses || 0)) * 15;
-          cost += Math.abs((statsA.wins || 0) - (statsB.wins || 0)) * 5;
+  // Lower is better: rematches are avoided first, then (fixed 3v3) mixed healer
+  // line-ups, then entries whose records are far apart.
+  function getGroupCost(group) {
+    let cost = 0;
+    for (let i = 0; i < group.length; i++) {
+      for (let j = i + 1; j < group.length; j++) {
+        if (stats[group[i]] && stats[group[i]].opponents.has(group[j])) {
+          cost += 1000;
         }
+        if (format === '3v3' && getEntityCompTag(group[i]) !== getEntityCompTag(group[j])) {
+          cost += 100 + Math.abs(getEntityHealerCount(group[i]) - getEntityHealerCount(group[j])) * 50;
+        }
+        const statsA = stats[group[i]] || {};
+        const statsB = stats[group[j]] || {};
+        cost += Math.abs((statsA.losses || 0) - (statsB.losses || 0)) * 15;
+        cost += Math.abs((statsA.wins || 0) - (statsB.wins || 0)) * 5;
       }
-      return cost;
     }
-
-    function backtrack(remaining, currentPairs, currentRematches) {
-      if (minRematches === 0) return;
-      if (currentRematches >= minRematches) return;
-
-      if (remaining.length === 0) {
-        if (currentRematches < minRematches) {
-          minRematches = currentRematches;
-          bestPairing = currentPairs.map(group => [...group]);
-        }
-        return;
-      }
-
-      if (remaining.length < gSize) {
-        const groupCost = getGroupCost(remaining);
-        const totalRematches = currentRematches + groupCost;
-        if (totalRematches < minRematches) {
-          minRematches = totalRematches;
-          bestPairing = [...currentPairs, [...remaining]];
-        }
-        return;
-      }
-
-      const p1 = remaining[0];
-      const rest = remaining.slice(1);
-
-      function pickCombinations(candidates, count, startIdx, currentGroup) {
-        if (currentGroup.length === count) {
-          const group = [p1, ...currentGroup];
-          const cost = getGroupCost(group);
-
-          const usedSet = new Set(currentGroup);
-          const nextRemaining = candidates.filter(x => !usedSet.has(x));
-
-          currentPairs.push(group);
-          backtrack(nextRemaining, currentPairs, currentRematches + cost);
-          currentPairs.pop();
-          return;
-        }
-
-        for (let i = startIdx; i < candidates.length; i++) {
-          currentGroup.push(candidates[i]);
-          pickCombinations(candidates, count, i + 1, currentGroup);
-          currentGroup.pop();
-          if (minRematches === 0) return;
-        }
-      }
-
-      pickCombinations(rest, gSize - 1, 0, []);
-    }
-
-    backtrack(pool, [], 0);
-    return bestPairing || [];
+    return cost;
   }
-
-
-
-
 
   if (activePlayers.length <= groupSize) {
     console.log(`[Tournament] Finals reached. Transitioning active players [${activePlayers.join(', ')}] to GRAND_FINAL.`);
@@ -2872,8 +2840,7 @@ export async function advanceTournamentRoundCore(eventId, currentRound, winnerId
       }
     }
 
-    const optimalGroups = solveOptimalPairings(pool, groupSize);
-    for (const grp of optimalGroups) {
+    for (const grp of pairIntoGroups(pool, groupSize, getGroupCost)) {
       if (grp.length > 0) await spawnMatchGroup(grp, isLosers);
     }
   }
@@ -2895,6 +2862,16 @@ export async function advanceTournamentRoundCore(eventId, currentRound, winnerId
 
   for (const [, bucketPlayers] of lbBuckets) {
     await pairBucket(bucketPlayers, true);
+  }
+
+  // Every loss group can be too small to fill a match on its own (three players
+  // left with 0, 1 and 2 losses, for example). Resting all of them would leave
+  // no match to declare and the tournament could never finish, so the groups are
+  // merged for this round. A sole undefeated leader still waits if the others
+  // are enough for a match.
+  if (matchNum === maxMatchNum + 1) {
+    const leaderWaits = wbPlayers.length === 1 && lowerBuckets.length >= groupSize;
+    await pairBucket(leaderWaits ? lowerBuckets : activePlayers, true);
   }
 
   return { completed: false, nextRound };

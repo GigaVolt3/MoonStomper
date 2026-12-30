@@ -78,9 +78,12 @@ export function registerInvitationRoutes(app, deps) {
     try {
       const userId = String(req.user?.userId || '');
       const inbox = await listInvitations(userId, serviceDeps);
-      const managed = Array.isArray(req.user?.managedGuilds)
-        ? req.user.managedGuilds.map(String).filter(Boolean)
-        : [];
+      // The session keeps the servers of the day it was made. Somebody who is no
+      // longer an admin there must not see who asks to join.
+      const managed = [];
+      for (const gid of new Set((Array.isArray(req.user?.managedGuilds) ? req.user.managedGuilds : []).map(String).filter(Boolean))) {
+        if (!deps.verifyGuildAdminLive || (await deps.verifyGuildAdminLive(req.user, gid)) === 'ok') managed.push(gid);
+      }
 
       let approvals = [];
       if (managed.length) {

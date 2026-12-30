@@ -212,6 +212,9 @@ class NotificationDisplayService {
             importance: Importance.high,
             priority: Priority.high,
             playSound: sound,
+            // Since Android 8 the channel decides about sound, except for
+            // notifications marked as silent.
+            silent: !sound,
             enableVibration: true,
             styleInformation: BigTextStyleInformation(body),
           ),

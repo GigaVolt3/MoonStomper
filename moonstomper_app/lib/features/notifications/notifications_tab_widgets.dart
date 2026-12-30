@@ -611,7 +611,7 @@ class NotificationsSettingsTab extends StatelessWidget {
                     SwitchListTile(
                       title: const Text('Notification sound'),
                       subtitle: const Text(
-                          'Play sound chime when high-priority notifications arrive.'),
+                          'Play a sound when a notification arrives.'),
                       value: soundEnabled,
                       onChanged: masterEnabled ? onSoundChanged : null,
                     ),
@@ -630,20 +630,20 @@ class NotificationsSettingsTab extends StatelessWidget {
                     SwitchListTile(
                       title: const Text('Unread badges'),
                       subtitle: const Text(
-                          'Show unread counts on the app icon and notification center.'),
+                          'Show the number of unread messages on the inbox.'),
                       value: badgeEnabled,
                       onChanged: masterEnabled ? onBadgeChanged : null,
                     ),
                     SwitchListTile(
                       title: const Text('Message preview'),
                       subtitle: const Text(
-                          'Show message text inside OS notifications. When off, only a generic line is shown.'),
+                          'Show the message text in notifications. When off, you only see that there is a new one.'),
                       value: previewEnabled,
                       onChanged: masterEnabled ? onPreviewChanged : null,
                     ),
                     ListTile(
                       title: Text(
-                          'Sound volume — ${(soundVolume * 100).round()}%'),
+                          'Sound volume on the website: ${(soundVolume * 100).round()}%'),
                       subtitle: Slider(
                         value: soundVolume,
                         min: 0,
@@ -655,7 +655,7 @@ class NotificationsSettingsTab extends StatelessWidget {
                       ),
                     ),
                     ListTile(
-                      title: Text('In-app toast duration — ${durationSeconds}s'),
+                      title: Text('Alerts on the website stay for $durationSeconds seconds'),
                       subtitle: Slider(
                         value: durationSeconds.toDouble(),
                         min: 1,

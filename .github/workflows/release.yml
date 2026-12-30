@@ -27,6 +27,12 @@ on:
 permissions:
   contents: read
 
+# One release at a time: the first job of a run removes the staging drafts of
+# other runs, which would take the files away from a run still building.
+concurrency:
+  group: release-builds
+  cancel-in-progress: false
+
 # Build outputs move between jobs through a temporary draft release instead of
 # Actions artifacts: release assets do not count toward the artifact storage
 # quota, which a private repo hits after a couple of builds. Drafts are skipped

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
+import '../../core/utils/formatters.dart';
 import '../../models/wiki_model.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
@@ -92,7 +93,9 @@ class WikiEditorMetadataBar extends StatelessWidget {
   final String selectedCategory;
   final String selectedStatus;
   final ValueChanged<String> onCategoryChanged;
-  final ValueChanged<String> onStatusChanged;
+
+  /// Null for people who may not choose the status: the field is left out.
+  final ValueChanged<String>? onStatusChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -112,12 +115,21 @@ class WikiEditorMetadataBar extends StatelessWidget {
       items: <String, String>{for (final String c in availableCats) c: c},
       onChanged: onCategoryChanged,
     );
-    final Widget status = _select(
-      label: 'Status',
-      value: selectedStatus,
-      items: const <String, String>{'published': 'Published', 'draft': 'Draft'},
-      onChanged: onStatusChanged,
-    );
+    final ValueChanged<String>? changeStatus = onStatusChanged;
+    final Widget? status = changeStatus == null
+        ? null
+        : _select(
+            label: 'Status',
+            value: selectedStatus,
+            items: <String, String>{
+              'published': 'Published',
+              'draft': 'Draft',
+              // A page can also be archived, for example.
+              if (selectedStatus != 'published' && selectedStatus != 'draft')
+                selectedStatus: Formatters.sentence(selectedStatus),
+            },
+            onChanged: changeStatus,
+          );
     final Widget version = AppTextField(
         controller: gameVerCtrl, hint: 'Game version, like 1.0.3');
     final Widget summary =
@@ -148,7 +160,7 @@ class WikiEditorMetadataBar extends StatelessWidget {
                         const SizedBox(height: 8),
                         for (final Widget field in <Widget>[
                           category,
-                          status,
+                          if (status != null) status,
                           version,
                           summary,
                           tags,
@@ -184,8 +196,10 @@ class WikiEditorMetadataBar extends StatelessWidget {
               Expanded(flex: 4, child: title),
               const SizedBox(width: 8),
               Expanded(flex: 2, child: category),
-              const SizedBox(width: 8),
-              Expanded(flex: 2, child: status),
+              if (status != null) ...<Widget>[
+                const SizedBox(width: 8),
+                Expanded(flex: 2, child: status),
+              ],
             ],
           ),
           const SizedBox(height: 8),

@@ -1467,6 +1467,11 @@ export function registerBetaVoiceRoutes(app, ctx) {
     let checkingAccess = false;
     const recheckAccess = async () => {
       if (checkingAccess || closed) return;
+      // Signed out here or on another device: the open call ends too.
+      if (isSessionRevoked(req.user)) {
+        if (!purgePeer(roomName, peerId)) write.close?.();
+        return;
+      }
       checkingAccess = true;
       try {
         const meta = rooms.get(roomName)?.meta || {};

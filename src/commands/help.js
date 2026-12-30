@@ -26,6 +26,8 @@ export function getHelpEmbed(client, user = null, guild = null, member = null, m
         '`/playercard <ign>` — Find a profile by in-game name.',
         '`/stats` — Server totals: sects, weapons, and martial art paths.',
         '`/invite vc` — Invite members playing Where Winds Meet to your voice channel.',
+        '`/event create` — Create a new event using the interactive wizard.',
+        '`/event manage` — Get a link to manage events via the Web Dashboard.',
         '`/giveaway create` — Create a giveaway.',
         '`/tournament create` — Create a 1v1, 1v1v1, or 3v3 tournament.',
         '`/tournament judge` — Add or remove a tournament judge.',
@@ -51,8 +53,12 @@ export function getHelpEmbed(client, user = null, guild = null, member = null, m
       '`/admin clear-vacation <member>` — Clear a member\'s leave.',
       '`/admin file-leave <member> <duration>` — Record leave for a member.',
       '`/admin addprofile` — Send registration DMs to members without a profile.',
-      '`/admin addprofilemanual <members>` — Send a registration DM to selected members.',
+      '`/admin addprofilemanual` — Send a registration DM to selected members.',
       '`/admin sync` — Resync the member and leave channels.',
+      '`/set voice <channel>` — Place the bot in a Discord voice channel.',
+      '`/exchangecode enable` — Bind the current channel to receive new redeem codes.',
+      '`/exchangecode disable` — Stop posting redeem codes in this server.',
+      '`/exchangecode status` — Check the bound redeem code channel and sync status.',
     ];
     fields.push({
       name: 'Server admin',
@@ -75,7 +81,14 @@ export function getHelpEmbed(client, user = null, guild = null, member = null, m
   if (user && user.id === getBotOwnerId()) {
     fields.push({
       name: 'Bot owner',
-      value: '`/server` — Manage server approvals and modules.',
+      value: [
+        '`/server` — Manage server approvals and modules.',
+        '`/cluster` — View cluster status.',
+        '`/admin db-status` — View database backup status.',
+        '`/admin db-sync` — Download the latest backup and upload local changes.',
+        '`/admin db-pull` — Replace the local database with the latest backup.',
+        '`/admin bump-web-version` — Update the website cache version and reload open pages.',
+      ].join('\n'),
       inline: false
     });
   }
@@ -85,11 +98,12 @@ export function getHelpEmbed(client, user = null, guild = null, member = null, m
     name: 'General',
     value: [
       '`/help` — Show this guide.',
+      '`/reward` — Get the Guild Rewards website link.',
       '`/key` — Add or manage your API key.',
       '`/status` — AI network capacity and status.',
       '`/wiki` — Open the game wiki.',
       '`/mystats` — Your command usage.',
-      '`/memories` — What the AI has saved about you.',
+      '`/memories view` — What the AI has saved about you.',
     ].join('\n'),
     inline: false
   });

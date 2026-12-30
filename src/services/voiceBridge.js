@@ -151,7 +151,7 @@ function armEmptyTimer(guildId, binding) {
 
 
 
-    if (hasBridgeClients()) {
+    if (hasBridgeClients(guildId)) {
       console.log(`[VoiceBridge] Channel ${current.channelId} empty but bridge client connected — staying`);
       armEmptyTimer(guildId, current);
       return;
@@ -316,8 +316,15 @@ function rebuildConnection(binding, why) {
 
 
 let bridgeWss = null;
-let anchorWs = null;
+// One anchor per Discord server: it alone carries the sound between that
+// server's web room and Discord. Entries leave with their socket.
+const anchors = new Map();
 const standbyWs = new Set();
+const anchorKey = (guildId) => String(guildId || '');
+const liveAnchor = (guildId) => {
+  const ws = anchors.get(anchorKey(guildId));
+  return ws?.readyState === 1 ? ws : null;
+};
 
 function wsSend(obj) {
   try { this.send(JSON.stringify(obj)); } catch {  }
@@ -330,24 +337,25 @@ function assignRole(ws) {
     wsSend.call(ws, { t: 'role', anchor: false });
     return;
   }
-  if (anchorWs && anchorWs.readyState === 1) {
+  if (liveAnchor(ws.guildId)) {
     standbyWs.add(ws);
     ws.isAnchor = false;
     wsSend.call(ws, { t: 'role', anchor: false });
   } else {
-    anchorWs = ws;
+    anchors.set(anchorKey(ws.guildId), ws);
     ws.isAnchor = true;
     wsSend.call(ws, { t: 'role', anchor: true });
   }
 }
 
-function promoteStandby() {
-  anchorWs = null;
+function promoteStandby(guildId) {
+  const key = anchorKey(guildId);
+  anchors.delete(key);
   for (const ws of standbyWs) {
     if (ws.readyState === 1) {
-      if (!ws.canAnchor) continue;
+      if (!ws.canAnchor || anchorKey(ws.guildId) !== key) continue;
       standbyWs.delete(ws);
-      anchorWs = ws;
+      anchors.set(key, ws);
       ws.isAnchor = true;
       wsSend.call(ws, { t: 'role', anchor: true });
       console.log('[VoiceBridge] Promoted standby ws to anchor');
@@ -370,12 +378,11 @@ function findSessionBinding(guildId) {
   return null;
 }
 
-function hasBridgeClients() {
-  if (anchorWs && anchorWs.readyState === 1) return true;
-  for (const ws of standbyWs) {
-    if (ws.readyState === 1) return true;
-  }
-  return false;
+// Without a guild id: any client at all.
+const ofGuild = (ws, guildId) => !guildId || !ws.guildId || String(ws.guildId) === String(guildId);
+
+function hasBridgeClients(guildId = null) {
+  return [...anchors.values(), ...standbyWs].some((ws) => ws.readyState === 1 && ofGuild(ws, guildId));
 }
 
 const SPEAK_MEMBER_TTL_MS = 60000;
@@ -476,17 +483,17 @@ function socketMaySpeak(ws, binding, now = Date.now()) {
 }
 
 function sendDiscordFrame(packet, guildId) {
-  if (!anchorWs || anchorWs.readyState !== 1) return;
-  if (anchorWs.guildId && guildId && anchorWs.guildId !== guildId) return;
-  if (anchorWs.bufferedAmount > DOWNLINK_BUF_MAX) return;
-  try { anchorWs.send(packet, { binary: true }); } catch {  }
+  // A socket without a server id belongs to the only session (older clients).
+  const ws = liveAnchor(guildId) || liveAnchor(null);
+  if (!ws || ws.bufferedAmount > DOWNLINK_BUF_MAX) return;
+  try { ws.send(packet, { binary: true }); } catch {  }
 }
 
-function broadcastSessionGone() {
-  const all = [anchorWs, ...standbyWs].filter(Boolean);
-  anchorWs = null;
-  standbyWs.clear();
+function broadcastSessionGone(guildId) {
+  const all = [...anchors.values(), ...standbyWs].filter((ws) => ofGuild(ws, guildId));
   for (const ws of all) {
+    standbyWs.delete(ws);
+    if (liveAnchor(ws.guildId) === ws) anchors.delete(anchorKey(ws.guildId));
     ws.isAnchor = false;
     wsSend.call(ws, { t: 'bye', reason: 'session-ended' });
   }
@@ -560,12 +567,12 @@ export function startBridgeServer() {
       const wasAnchor = ws.isAnchor;
       ws.isAnchor = false;
       standbyWs.delete(ws);
-      if (anchorWs === ws) anchorWs = null;
+      if (anchors.get(anchorKey(ws.guildId)) === ws) anchors.delete(anchorKey(ws.guildId));
       if (code !== undefined) {
         const role = wasAnchor ? 'anchor' : 'standby';
         console.log(`[VoiceBridge] ${role} WS closed (${code}${reason?.length ? ` ${reason}` : ''})`);
       }
-      if (wasAnchor) promoteStandby();
+      if (wasAnchor) promoteStandby(ws.guildId);
     };
     ws.on('close', (code, reason) => drop(code, reason));
     ws.on('error', (err) => {
@@ -785,7 +792,7 @@ function attachConnHandlers(binding, connection) {
         clearEmptyTimer(binding);
         teardownMedia(binding);
         bindings.delete(guildId);
-        broadcastSessionGone();
+        broadcastSessionGone(guildId);
       }
     } else if (newS.status === VoiceConnectionStatus.Ready) {
       binding.recoveryAttempts = 0;
@@ -829,7 +836,7 @@ function handleDisconnected(binding, connection, state, oldState) {
     clearEmptyTimer(binding);
     teardownMedia(binding);
     bindings.delete(guildId);
-    broadcastSessionGone();
+    broadcastSessionGone(guildId);
     return;
   }
 
@@ -931,7 +938,7 @@ export function unbindVoiceChannel(guildId) {
   teardownMedia(binding);
   binding.connection = null;
   memCheckpoint(`voice:unbind guild=${guildId}`);
-  broadcastSessionGone();
+  broadcastSessionGone(guildId);
   try {
     const connection = getVoiceConnection(guildId);
     if (connection) connection.destroy();
@@ -942,7 +949,7 @@ export function unbindVoiceChannel(guildId) {
 export function shutdownVoiceBridge() {
   for (const guildId of [...pendingDisconnects.keys()]) cancelPendingDisconnect(guildId);
   for (const guildId of [...bindings.keys()]) unbindVoiceChannel(guildId);
-  anchorWs = null;
+  anchors.clear();
   for (const ws of [...standbyWs]) {
     try { ws.terminate?.(); } catch {}
   }
@@ -973,7 +980,7 @@ export function handleVoiceStateUpdate(oldState, newState) {
       binding.humans.clear();
       teardownMedia(binding);
       bindings.delete(guild.id);
-      broadcastSessionGone();
+      broadcastSessionGone(guild.id);
       return;
     }
   }
@@ -1022,8 +1029,13 @@ export const _test = {
   hasBridgeClients,
   canMemberSpeak,
   socketMaySpeak,
+  assignRole,
+  promoteStandby,
+  broadcastSessionGone,
+  sendDiscordFrame,
   setBridgeClients({ anchor = null, standby = [] } = {}) {
-    anchorWs = anchor;
+    anchors.clear();
+    if (anchor) anchors.set(anchorKey(anchor.guildId), anchor);
     standbyWs.clear();
     for (const ws of standby) standbyWs.add(ws);
   }

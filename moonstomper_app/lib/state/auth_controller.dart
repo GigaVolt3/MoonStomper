@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../core/api/api_client.dart';
 import '../core/api/api_endpoints.dart';
 import '../core/cache/cache_database.dart';
@@ -63,10 +65,30 @@ class AuthController extends ChangeNotifier {
     final UserModel? previous = _user;
     _user = user;
     ApiClient.instance.setUserScope(user?.userId);
+    if (user != null) {
+      unawaited(LocalStorage.instance
+          .setString(_savedUserKey, jsonEncode(user.toJson())));
+    }
     if (previous != null &&
         user != null &&
         user.userId != previous.userId) {
       _clearPerUserState();
+    }
+  }
+
+  /// Who was signed in last (no token), so the app opens with its saved content
+  /// when it starts without a connection. Removed on sign-out.
+  static const String _savedUserKey = 'last_user';
+
+  UserModel? _savedUser() {
+    try {
+      final dynamic saved = jsonDecode(
+          LocalStorage.instance.getString(_savedUserKey) ?? 'null');
+      if (saved is! Map<String, dynamic>) return null;
+      final UserModel user = UserModel.fromJson(saved);
+      return user.userId.isEmpty ? null : user;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -118,6 +140,16 @@ class AuthController extends ChangeNotifier {
       if (token != null && token.isNotEmpty) {
         ApiClient.instance.setAuthToken(token);
         await refreshUser();
+        // Only a "no" from the server ends the session, and that removes the
+        // token. Without an answer the last account stays signed in.
+        if (_user == null &&
+            LocalStorage.instance.getSecureToken('auth_token') != null) {
+          final UserModel? saved = _savedUser();
+          if (saved != null) {
+            _setUser(saved);
+            unawaited(NotificationHub.instance.start());
+          }
+        }
       }
     } catch (_) {
 
@@ -804,6 +836,7 @@ class AuthController extends ChangeNotifier {
 
   Future<void> _purgeSessionStorage() async {
     await LocalStorage.instance.remove('sec_auth_token');
+    await LocalStorage.instance.remove(_savedUserKey);
     await LocalStorage.instance.remove('active_guild_id');
     await LocalStorage.instance.remove('fcm_device_id');
     await CacheDatabase.instance.clearAllCache();
@@ -836,6 +869,8 @@ class AuthController extends ChangeNotifier {
         await Process.run('open', <String>[url]);
       } else if (Platform.isLinux) {
         await Process.run('xdg-open', <String>[url]);
+      } else {
+        await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
       }
     } catch (_) {
       try {

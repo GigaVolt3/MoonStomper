@@ -13,6 +13,7 @@ import '../../widgets/app_card.dart';
 import '../../widgets/app_error_state.dart';
 import '../../widgets/app_text_field.dart';
 import '../../widgets/skeleton_loader.dart';
+import '../../widgets/owned_controllers.dart';
 import 'edit_nameplate_dialog.dart';
 import 'wuxia_nameplate_card.dart';
 import '../../core/theme/app_typography.dart';
@@ -360,7 +361,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       context: context,
       barrierDismissible: false,
       builder: (ctx) {
-        return AlertDialog(
+        return OwnedControllers(
+          controllers: <TextEditingController>[customIgnCtrl],
+          child: AlertDialog(
+          scrollable: true,
           backgroundColor: AppColors.surface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
@@ -370,9 +374,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
             children: [
               Icon(Icons.badge, color: AppColors.gold, size: 24),
               SizedBox(width: 10),
-              Text(
-                'Set your IGN first',
-                style: AppTypography.heading18Bold,
+              Flexible(
+                child: Text(
+                  'Set your in-game name first',
+                  style: AppTypography.heading18Bold,
+                ),
               ),
             ],
           ),
@@ -450,7 +456,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: const Text('Save custom IGN'),
             ),
           ],
-        );
+        ));
       },
     );
   }
@@ -541,7 +547,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => OwnedControllers(
+          controllers: <TextEditingController>[durationCtrl],
+          child: AlertDialog(
         backgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: const Text('Extend leave'),
@@ -598,7 +606,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: const Text('Extend'),
           ),
         ],
-      ),
+      )),
     );
   }
 
@@ -961,29 +969,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     controller: _vacReasonCtrl,
                                   ),
                                   const SizedBox(height: 10),
-                                  Row(
-                                    children: [
-                                      Checkbox(
-                                        value: _isVacationPrivate,
-                                        activeColor: AppColors.gold,
-                                        checkColor: AppColors.onAccent,
-                                        onChanged: (val) => setState(() =>
-                                            _isVacationPrivate = val ?? false),
-                                      ),
-                                      Icon(Icons.lock,
-                                          size: 14,
+                                  CheckboxListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                    value: _isVacationPrivate,
+                                    activeColor: AppColors.gold,
+                                    checkColor: AppColors.onAccent,
+                                    title: Text(
+                                      'Keep reason private (guild leaders see time only)',
+                                      style: TextStyle(
+                                          fontSize: 14,
                                           color: AppColors.textSecondary),
-                                      const SizedBox(width: 4),
-                                      Flexible(
-                                        child: Text(
-                                          'Keep reason private (guild leaders see time only)',
-                                          style: TextStyle(
-                                              fontSize: 14,
-                                              color:
-                                                  AppColors.textSecondary),
-                                        ),
-                                      ),
-                                    ],
+                                    ),
+                                    onChanged: (bool? val) => setState(() =>
+                                        _isVacationPrivate = val ?? false),
                                   ),
                                   const SizedBox(height: 14),
                                   AppButton(

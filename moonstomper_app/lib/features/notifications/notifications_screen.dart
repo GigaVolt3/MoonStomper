@@ -15,6 +15,7 @@ import '../../models/notification_model.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/app_error_state.dart';
 import '../../widgets/app_overlay.dart';
 import '../../widgets/app_snackbar.dart';
 import 'notification_parsers.dart';
@@ -53,6 +54,11 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   String _quietHoursEnd = '08:00';
   String? _lastSavedLabel;
   bool _settingsEdited = false;
+
+  /// The switches stay hidden until the saved settings are here: every change
+  /// saves all of them, so guesses would replace what the user chose before.
+  bool _settingsLoaded = false;
+  bool _settingsFailed = false;
 
   // This-device push diagnostics (Settings tab card).
   String _pushPermissionLabel = 'unknown';
@@ -172,6 +178,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   }
 
   Future<void> _fetchSettings() async {
+    if (_settingsFailed && mounted) setState(() => _settingsFailed = false);
     try {
       final dynamic res = await ApiClient.instance
           .get(ApiEndpoints.notificationsSettings, useCache: false);
@@ -179,6 +186,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       if (res is Map<String, dynamic> && mounted && !_settingsEdited) {
         final NotificationSettingsValues v = parseNotificationSettings(res);
         setState(() {
+          _settingsLoaded = true;
           _masterEnabled = v.masterEnabled;
           _inAppEnabled = v.inAppEnabled;
           _pushEnabled = v.pushEnabled;
@@ -197,7 +205,10 @@ class _NotificationsScreenState extends State<NotificationsScreen>
           }
         });
       }
-    } catch (_) {}
+    } catch (_) {
+      // Handled below: the page offers to try again.
+    }
+    if (mounted && !_settingsLoaded) setState(() => _settingsFailed = true);
   }
 
   NotificationSettingsValues _currentSettingsValues() {
@@ -731,7 +742,19 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                 onMarkRead: _markAsRead,
                 onOpenSettings: () => _tabController.animateTo(1),
               ),
-              NotificationsSettingsTab(
+              if (!_settingsLoaded)
+                Center(
+                  child: _settingsFailed
+                      ? AppErrorState(
+                          title: 'Settings could not be loaded',
+                          message: 'Check your connection and try again.',
+                          retryLabel: 'Try again',
+                          onRetry: _fetchSettings,
+                        )
+                      : const CircularProgressIndicator(),
+                )
+              else
+                NotificationsSettingsTab(
                 masterEnabled: _masterEnabled,
                 inAppEnabled: _inAppEnabled,
                 pushEnabled: _pushEnabled,

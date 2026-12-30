@@ -1348,7 +1348,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
             ? payload['error'].toString()
             : e.statusCode == 409
                 ? 'This page changed since you started editing. Your draft is still here - review the latest version, then submit again.'
-                : 'Save failed: ${e.message}';
+                : e.message;
         setState(() {
           _dialogError = message;
           _isSaving = false;
@@ -1438,8 +1438,9 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 selectedStatus: _selectedStatus,
                 onCategoryChanged: (val) =>
                     setState(() => _selectedCategory = val),
-                onStatusChanged: (val) =>
-                    setState(() => _selectedStatus = val),
+                onStatusChanged: _canModerate
+                    ? (val) => setState(() => _selectedStatus = val)
+                    : null,
               ),
               SizedBox(height: phone ? 4 : 12),
 

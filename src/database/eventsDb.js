@@ -1,6 +1,7 @@
 import { db, triggerAsyncTursoSync } from './memoryDb.js';
 import { markTableDirty } from './githubDbSync.js';
 import { isHealerRoleName } from '../utils/healerRole.js';
+import { randomUUID } from 'node:crypto';
 
 function safeJsonParse(raw, fallback) {
   if (raw === null || raw === undefined || raw === '') return fallback;
@@ -618,7 +619,9 @@ export function registerParticipantTx(eventId, userId, options = {}) {
       options.username || 'Member',
       finalStatus,
       roleSelected,
-      now,
+      // The queue is ordered by this time: changing a note or an answer must not
+      // send somebody to the back of the waitlist.
+      existing?.status === finalStatus && existing.timestamp ? existing.timestamp : now,
       approvalStatus,
       options.check_in_time || null,
       resolvedTeamId,
@@ -889,6 +892,7 @@ export function saveCustomField(fieldData) {
       required = excluded.required,
       validation_rules_json = excluded.validation_rules_json,
       order_index = excluded.order_index
+    WHERE event_custom_fields.event_id = excluded.event_id
   `);
   stmt.run(
     fieldData.id,
@@ -916,11 +920,16 @@ export function getCustomFields(eventId) {
 export function saveCustomFieldsBatch(eventId, fieldsArr) {
   markTableDirty('event_custom_fields');
   db.transaction(() => {
+    // An id is only kept when it already belongs to this event. Ids come from
+    // the browser: one of another event would overwrite that event's field, and
+    // a reused one would show old answers under a new question.
+    const known = new Set(db.prepare(`SELECT id FROM event_custom_fields WHERE event_id = ?`).all(eventId).map(r => String(r.id)));
     db.prepare(`DELETE FROM event_custom_fields WHERE event_id = ?`).run(eventId);
     for (let i = 0; i < fieldsArr.length; i++) {
       const f = fieldsArr[i];
+      const keepsId = f.id && known.delete(String(f.id));
       saveCustomField({
-        id: f.id || `${eventId}_field_${i}`,
+        id: keepsId ? f.id : `${eventId}_field_${randomUUID().slice(0, 8)}`,
         event_id: eventId,
         field_key: f.field_key || `field_${i}`,
         label: f.label || `Field ${i+1}`,

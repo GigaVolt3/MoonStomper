@@ -2,6 +2,9 @@
 // in-app banners, notification sound, browser Notification popups and unread
 // badge sync. Replaces the beta shell notification stream on the website.
 
+import { notificationTarget } from './notificationTargets.js';
+import { loadNotificationSettings, forgetNotificationSettings } from './notificationSettings.js';
+
 let source = null;
 let currentUser = null;
 let navigateFn = null;
@@ -14,6 +17,7 @@ let prefs = {
   durationSeconds: 8,
   position: 'top-right',
   compact: false,
+  quietWhenActive: true,
 };
 let unreadCount = 0;
 let reconnectTimer = null;
@@ -27,10 +31,7 @@ function clampDuration(n) {
 
 async function loadPrefs() {
   try {
-    const res = await fetch('/api/notifications/settings', { credentials: 'include' });
-    if (!res.ok) return;
-    const data = await res.json().catch(() => null);
-    const s = data?.settings;
+    const s = await loadNotificationSettings();
     if (!s) return;
     prefs.masterEnabled = s.masterEnabled !== false;
     prefs.inAppEnabled = s.inAppEnabled !== false;
@@ -40,6 +41,7 @@ async function loadPrefs() {
     prefs.durationSeconds = clampDuration(s.durationSeconds || 8);
     prefs.position = ['top-right', 'top-left', 'bottom-right', 'bottom-left'].includes(s.position) ? s.position : 'top-right';
     prefs.compact = Boolean(s.appearance?.compact);
+    prefs.quietWhenActive = s.smartRules?.muteActiveChannel !== false;
     updateBannersPosition();
   } catch {}
 }
@@ -62,22 +64,6 @@ function updateBannersPosition() {
   const host = document.getElementById('moon-notif-banners');
   if (!host) return;
   host.className = `mn-banners mn-pos-${prefs.position}${prefs.compact ? ' is-compact' : ''}`;
-}
-
-function targetFor(row) {
-  const link = row?.deepLink || {};
-  const view = String(link.view || '').toLowerCase();
-  if (view === 'chat') {
-    if (link.conversationId) return `chat?tab=messages&dm=1&conversationId=${encodeURIComponent(link.conversationId)}`;
-    return 'chat?tab=servers';
-  }
-  if (view === 'messages') return 'chat?tab=messages&dm=1';
-  if (view === 'event' || view === 'events' || row?.category === 'events' || row?.category === 'tournaments') return 'user-events';
-  if (view === 'wiki' || row?.category === 'wiki') return 'wiki';
-  if (view === 'rewards' || row?.category === 'rewards') return 'guild-rewards';
-  if (view === 'profile') return 'user-profile';
-  if (view === 'notifications') return 'user-notifications';
-  return 'user-notifications';
 }
 
 function updateUnreadBadge(count) {
@@ -139,7 +125,7 @@ function openNotification(row) {
     row.isRead = true;
     markRead(row.id);
   }
-  const target = targetFor(row);
+  const target = notificationTarget(row) || 'user-notifications';
   if (typeof navigateFn === 'function') navigateFn(target);
   else window.location.href = `/?page=${encodeURIComponent(target)}`;
 }
@@ -195,15 +181,28 @@ function maybeNativeNotification(row) {
   } catch {}
 }
 
+function isOpenConversation(row) {
+  const id = row?.deepLink?.conversationId || row?.conversationId;
+  if (!id) return false;
+  const frame = document.querySelector('iframe.chat-messages-frame');
+  try {
+    // The messages page keeps the open conversation in its own address.
+    return new URLSearchParams(frame?.contentWindow?.location?.search || '').get('c') === String(id);
+  } catch { return false; }
+}
+
 function handleIncoming(notification, quiet) {
   if (!notification) return;
   if (quiet) return; // quiet_notif only updates the unread badge via state events
-  const alertWanted = notification.delivery?.alert !== false;
+  const delivery = notification.delivery || {};
   if (!prefs.masterEnabled) return;
-  if (alertWanted) {
-    showBanner(notification);
-    if (prefs.soundEnabled) playChime();
-    maybeNativeNotification(notification);
+  // "Mute when the app is active": while this page is in front, a banner is
+  // enough, and a conversation that is already open needs nothing at all.
+  const looking = prefs.quietWhenActive && document.visibilityState === 'visible' && document.hasFocus();
+  if (delivery.alert !== false && !(looking && isOpenConversation(notification))) {
+    if (delivery.inApp !== false) showBanner(notification);
+    if (prefs.soundEnabled && delivery.sound !== false && !looking) playChime();
+    if (delivery.native !== false && !looking) maybeNativeNotification(notification);
   }
   window.dispatchEvent(new CustomEvent('moon-notifications:incoming', { detail: notification }));
 }
@@ -261,12 +260,12 @@ export function initLiveNotifications(user, options = {}) {
   loadPrefs();
   fetch('/api/notifications/unread', { credentials: 'include' })
     .then((res) => (res.ok ? res.json() : null))
-    .then((data) => { if (data && typeof data.total === 'number') updateUnreadBadge(data.total); })
+    .then((data) => { if (data && typeof data.unread === 'number') updateUnreadBadge(data.unread); })
     .catch(() => {});
   connect();
   if (!window.__moonLiveNotifWired) {
     window.__moonLiveNotifWired = true;
-    window.addEventListener('moon-notifications:settings-changed', () => { loadPrefs(); });
+    window.addEventListener('moon-notifications:settings-changed', () => { forgetNotificationSettings(); loadPrefs(); });
   }
   refreshBadgeMount();
 }

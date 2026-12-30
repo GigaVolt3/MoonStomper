@@ -7,6 +7,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../models/profile_model.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_error_state.dart';
 import '../../widgets/empty_state.dart';
 import '../profile/wuxia_nameplate_card.dart';
 import '../../core/theme/app_typography.dart';
@@ -23,6 +24,10 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
   List<ProfileModel> _results = <ProfileModel>[];
   bool _isSearching = false;
   bool _hasSearched = false;
+  bool _failed = false;
+
+  /// Counts the searches, so a slow answer never replaces a newer one.
+  int _searchSeq = 0;
   String _activeFilter = 'All';
   Timer? _debounceTimer;
 
@@ -49,6 +54,7 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
   Future<void> _performSearch({String? queryText}) async {
     final String query = (queryText ?? _queryController.text).trim();
 
+    final int seq = ++_searchSeq;
     setState(() {
       _isSearching = true;
       _hasSearched = true;
@@ -67,7 +73,8 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
         rawList = res;
       }
 
-      if (rawList != null && mounted) {
+      if (seq != _searchSeq || !mounted) return;
+      if (rawList != null) {
         final parsed = rawList
             .whereType<Map<String, dynamic>>()
             .map((r) => ProfileModel.fromJson(r))
@@ -75,20 +82,21 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
         setState(() {
           _results = parsed;
           _isSearching = false;
+          _failed = false;
         });
       } else {
-        if (mounted) {
-          setState(() {
-            _results = <ProfileModel>[];
-            _isSearching = false;
-          });
-        }
-      }
-    } catch (_) {
-      if (mounted) {
         setState(() {
           _results = <ProfileModel>[];
           _isSearching = false;
+          _failed = true;
+        });
+      }
+    } catch (_) {
+      if (mounted && seq == _searchSeq) {
+        setState(() {
+          _results = <ProfileModel>[];
+          _isSearching = false;
+          _failed = true;
         });
       }
     }
@@ -223,7 +231,14 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
               const SizedBox(height: 24),
 
 
-              if (_hasSearched && _results.isEmpty && !_isSearching) ...[
+              if (_failed && !_isSearching) ...[
+                AppErrorState(
+                  title: 'The search did not work',
+                  message: 'Check your connection and try again.',
+                  retryLabel: 'Try again',
+                  onRetry: _performSearch,
+                ),
+              ] else if (_hasSearched && _results.isEmpty && !_isSearching) ...[
                 const EmptyState(
                   icon: Icons.person_off,
                   title: 'No players found',

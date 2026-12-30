@@ -129,6 +129,7 @@ describe('memory budget: unbounded structures', () => {
 
       'src/services/guildActivityImageStore.js': 'pending GitHub image copies, capped at 40',
       'src/services/rewardEngine.js': 'Intl formatter per time zone, cleared above 200',
+      'src/interactions/eventsInteraction.js': 'open name forms, 30 min TTL, capped at 1000',
 
       'src/dashboard/discordGuildAccess.js': 'size cap 2000 + 5m TTL',
 

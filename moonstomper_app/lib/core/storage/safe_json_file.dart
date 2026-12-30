@@ -1,8 +1,22 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path_provider/path_provider.dart';
+
 /// Tests must never write into the app data of the person who runs them.
 bool get isRunningInTest => Platform.environment.containsKey('FLUTTER_TEST');
+
+/// The app's own folder on Android. There is no HOME on a phone: a random
+/// temporary folder was used instead, so every start began with empty settings.
+Future<Directory> androidDataDirectory(String name) async {
+  try {
+    final Directory base = await getApplicationSupportDirectory();
+    return Directory('${base.path}${Platform.pathSeparator}$name');
+  } catch (_) {
+    return Directory(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}$name');
+  }
+}
 
 /// One JSON file that survives a sudden end of the app.
 ///

@@ -25,10 +25,11 @@ export async function execute(interaction) {
   const subcommand = interaction.options.getSubcommand();
 
   if (subcommand === 'create') {
-    const title = interaction.options.getString('title');
+    // Reserve 10 chars for the "Giveaway: " embed title prefix.
+    const title = String(interaction.options.getString('title') || '').slice(0, 246);
     const reward = interaction.options.getString('reward');
     const winnerCount = interaction.options.getInteger('winner_count') || 1;
-    const description = interaction.options.getString('description') || 'Select Enter giveaway below to enter.';
+    const description = String(interaction.options.getString('description') || 'Select Enter giveaway below to enter.').slice(0, 4096);
 
     const eventId = crypto.randomUUID();
     // The website closes entries at the start time. Starting "now" closed them at once.

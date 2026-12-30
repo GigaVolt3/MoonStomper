@@ -53,6 +53,9 @@ export const EXPORT_GUARD = {
 
 
 const _lastExportRowCounts = new Map();
+// Rows each table held right after the last restore. Kept in the manifest,
+// because the restore at startup runs in a process of its own.
+const _restoredRowCounts = new Map();
 const _parkedGuards = Object.create(null);
 
 // Set when boot restore fails/empties while GitHub is configured. Blocks all
@@ -67,6 +70,17 @@ export function _setExportBlockedForTests(value) {
   exportBlocked = Boolean(value);
 }
 
+// The restore at startup did not deliver the saved data. Until a later pull
+// succeeds nothing may be uploaded: a table that has one new row by then would
+// replace the full copy on GitHub.
+export function blockExportsAfterFailedRestore(result) {
+  if (result?.success === true || !getGithubDbConfig().configured) return false;
+  exportBlocked = true;
+  persistExportManifest();
+  console.error(`[GithubDbSync] Boot restore did not finish (${result?.reason || 'no answer'}) — uploads stay off until a pull succeeds.`);
+  return true;
+}
+
 function manifestPath() {
   return path.join(LOCAL_STORE_DIR, 'export-manifest.json');
 }
@@ -78,6 +92,7 @@ export function persistExportManifest() {
     fs.mkdirSync(LOCAL_STORE_DIR, { recursive: true });
     fs.writeFileSync(manifestPath(), JSON.stringify({
       rowsByTable: Object.fromEntries(_lastExportRowCounts),
+      restoredRows: Object.fromEntries(_restoredRowCounts),
       bootRestoreOk: !exportBlocked,
       restoreFailedTables: [..._restoreFailedTables],
       updatedAt: new Date().toISOString(),
@@ -93,6 +108,10 @@ function loadExportManifest() {
       _lastExportRowCounts.clear();
       for (const [table, rows] of Object.entries(parsed.rowsByTable || {})) {
         _lastExportRowCounts.set(table, Number(rows) || 0);
+      }
+      _restoredRowCounts.clear();
+      for (const [table, rows] of Object.entries(parsed.restoredRows || {})) {
+        _restoredRowCounts.set(table, Number(rows) || 0);
       }
       if (parsed.bootRestoreOk === false) exportBlocked = true;
       else if (parsed.bootRestoreOk === true) exportBlocked = false;
@@ -141,6 +160,7 @@ export function getRestoreFailedTables() {
 
 export function resetExportGuardState() {
   _lastExportRowCounts.clear();
+  _restoredRowCounts.clear();
   for (const k of Object.keys(_parkedGuards)) delete _parkedGuards[k];
   _restoreFailedTables = new Set();
   exportBlocked = false;
@@ -151,12 +171,18 @@ export function resetExportGuardState() {
 
 
 
-export function evaluateExportGuard(tableName, localRowCount, remoteBytes, baselineRowCount = _lastExportRowCounts.get(tableName)) {
+export function evaluateExportGuard(tableName, localRowCount, remoteBytes, baselineRowCount = _lastExportRowCounts.get(tableName), { otherWriter = false } = {}) {
   if (_restoreFailedTables.has(tableName)) {
     return { code: 'partial_restore', reason: `${tableName}: last restore failed to populate it` };
   }
   const rows = Number(localRowCount) || 0;
-  if (rows === 0 && Number(remoteBytes) > EXPORT_GUARD.emptyJsonBytes) {
+  // Deleting the last few entries of a small table is normal use. The rows were
+  // here before, so the empty table is not a failed restore. Without this they
+  // came back with the next restart. After a rejected push the remote rows are
+  // somebody else's, so then an empty table never replaces them.
+  const known = baselineRowCount ?? _restoredRowCounts.get(tableName);
+  const clearedOnPurpose = !otherWriter && known > 0 && known < EXPORT_GUARD.minRowsForShrinkCheck;
+  if (rows === 0 && !clearedOnPurpose && Number(remoteBytes) > EXPORT_GUARD.emptyJsonBytes) {
     return { code: 'emptied', reason: `${tableName}: local table is empty but the remote copy has rows` };
   }
   if (baselineRowCount != null && baselineRowCount >= EXPORT_GUARD.minRowsForShrinkCheck
@@ -1766,10 +1792,13 @@ async function ensureLocalGitRepo() {
       await git.fetch('origin', config.branch, { '--depth': '1' });
       await git.checkout(config.branch).catch(() => null);
       await git.pull('origin', config.branch, { '--rebase': 'true' }).catch(async (pullErr) => {
-        console.warn('[GithubDbSync] Local git pull --rebase failed, aborting rebase:', pullErr.message);
+        console.warn('[GithubDbSync] Local git pull --rebase failed, using the remote state instead:', pullErr.message);
         if (typeof git.rebase === 'function') {
           await git.rebase(['--abort']).catch(() => null);
         }
+        // Reading the old copy as if it were current would bring back old data.
+        // Local rows are written out again with the next upload.
+        await resetToRemote(git, config.branch);
       });
     } catch (fetchErr) {
       console.warn('[GithubDbSync] Local git cache fetch failed:', fetchErr.message);
@@ -2285,10 +2314,10 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
       if (idx >= 0) results[idx] = entry;
       else results.push(entry);
     };
-    const makePriorityBeforeCommit = (tableName) => ({ rowCount, existingBytes, tmpFiles }) => {
+    const makePriorityBeforeCommit = (tableName, otherWriter = false) => ({ rowCount, existingBytes, tmpFiles }) => {
       const guard = tableName === BETA_TABLE
         ? evaluateBetaExportGuard(rowCount, existingBytes, { allowEmpty: true })
-        : evaluateExportGuard(tableName, rowCount, existingBytes);
+        : evaluateExportGuard(tableName, rowCount, existingBytes, undefined, { otherWriter });
       if (guard) {
         console.error(`[GithubDbSync] PRIORITY EXPORT SKIPPED (${guard.code}): ${guard.reason}`);
         return guard;
@@ -2355,7 +2384,7 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
             for (const tName of [...changedTables]) {
               try {
                 const snap = writeTableSnapshotToLocal(activeDb, tName, tablesDir, {
-                  beforeCommit: makePriorityBeforeCommit(tName)
+                  beforeCommit: makePriorityBeforeCommit(tName, true)
                 });
                 if (snap.guarded) {
                   changedTables.delete(tName);
@@ -3218,8 +3247,8 @@ export async function saveAllGithubTables(dbInstance = null) {
 
       const writtenPaths = new Set(['schema.sql']);
       const changedTables = new Set();
-      const makeMainBeforeCommit = (table) => ({ rowCount, existingBytes, tmpFiles }) => {
-        const guard = evaluateExportGuard(table, rowCount, existingBytes);
+      const makeMainBeforeCommit = (table, otherWriter = false) => ({ rowCount, existingBytes, tmpFiles }) => {
+        const guard = evaluateExportGuard(table, rowCount, existingBytes, undefined, { otherWriter });
         if (guard) {
           console.error(`[GithubDbSync] EXPORT SKIPPED (${guard.code}): ${guard.reason}`);
           return guard;
@@ -3326,7 +3355,7 @@ export async function saveAllGithubTables(dbInstance = null) {
                 if (guardedSet.has(table)) continue;
                 try {
                   const snap = writeTableSnapshotToLocal(activeDb, table, tablesDir, {
-                    beforeCommit: makeMainBeforeCommit(table)
+                    beforeCommit: makeMainBeforeCommit(table, true)
                   });
                   if (snap.guarded) {
                     guardedTables.push({ table, code: snap.guarded.code, reason: snap.guarded.reason });
@@ -3945,7 +3974,10 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
           if (streamed && streamed.rows > 0) {
             restoredTablesCount++;
             totalRestoredRows += streamed.rows;
-            if (!streamed.skipped) restoredOkNames.add(tableName);
+            if (!streamed.skipped) {
+              restoredOkNames.add(tableName);
+              _restoredRowCounts.set(tableName, streamed.rows);
+            }
           } else if (inputBytes > 16 * Math.max(1, localPaths.length) && !streamed?.skipped && !preferLocal) {
             // The file had content (an empty table is "[]") but nothing was
             // restored: truncated or unparsable. Guard it like a failure.

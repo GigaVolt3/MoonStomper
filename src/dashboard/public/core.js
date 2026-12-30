@@ -588,6 +588,14 @@ function toast(msg, type = 'info', action = null, durationMs = TOAST_DURATION_MS
   }
   const container = $('toast-container');
   if (!container) return;
+  // Several parts of a page can fail for the same reason: say it once. A toast
+  // with a button stays, its button may belong to something else.
+  if (!action) {
+    for (const shown of [...(container.children || [])]) {
+      if (shown.className === t.className && !shown.querySelector?.('.toast-action')
+        && shown.querySelector?.('.toast-msg')?.textContent === msgEl.textContent) shown.remove();
+    }
+  }
   container.appendChild(t);
 
   let timer = null;
@@ -671,6 +679,15 @@ const _apiPending = new Map();
 
 
 const API_CACHE_MAX = 200;
+let _apiEpoch = 0;
+
+// Call after a change that did not go through api(): the next read must not
+// come from memory, nor from a request that started before the change.
+function clearApiCache() {
+  _apiEpoch += 1;
+  _apiCache.clear();
+  _apiPending.clear();
+}
 
 function apiCacheKey(url, opts) {
   return url + '|' + JSON.stringify(opts.headers || {});
@@ -689,6 +706,7 @@ async function api(url, opts = {}) {
 
 
   const cacheEnabled = isGet && opts.cache !== false;
+  const epoch = _apiEpoch;
 
   if (cacheEnabled && _apiCache.has(cacheKey)) {
     const entry = _apiCache.get(cacheKey);
@@ -745,7 +763,7 @@ async function api(url, opts = {}) {
       }
       if (!r.ok) {
         const data = await r.json().catch(() => ({}));
-        apiToast(data.error || `Error ${r.status}`, 'error');
+        apiToast(data.error || `The server answered with an error (${r.status}). Try again.`, 'error');
         return null;
       }
 
@@ -767,10 +785,10 @@ async function api(url, opts = {}) {
       clearTimeout(timer);
       if (e.name === 'AbortError') {
         console.error('[API Timeout]:', url);
-        apiToast(`Request timed out: ${url}`, 'error');
+        apiToast('The server took too long to answer. Try again in a moment.', 'error');
       } else {
         console.error(`[API Fetch Error for ${url}]:`, e);
-        apiToast(`Network error: ${e.message}`, 'error');
+        apiToast('No connection. Check your internet and try again.', 'error');
       }
       return null;
     }
@@ -779,10 +797,10 @@ async function api(url, opts = {}) {
   if (cacheEnabled) {
     _apiPending.set(cacheKey, fetchPromise);
     fetchPromise.finally(() => {
-      _apiPending.delete(cacheKey);
+      if (_apiPending.get(cacheKey) === fetchPromise) _apiPending.delete(cacheKey);
     });
     const result = await fetchPromise;
-    if (result !== null) {
+    if (result !== null && epoch === _apiEpoch) {
       _apiCache.set(cacheKey, { data: result, ts: Date.now() });
 
 
@@ -798,9 +816,7 @@ async function api(url, opts = {}) {
 
 
 
-  if (!isGet && result !== null) {
-    _apiCache.clear();
-  }
+  if (!isGet && result !== null) clearApiCache();
   return result;
 }
 
@@ -1328,7 +1344,7 @@ async function syncAdsState() {
 }
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   syncAdsState();
-  setInterval(syncAdsState, 45000);
+  setInterval(() => { if (!document.hidden) syncAdsState(); }, 45000);
 }
 
 
@@ -1395,4 +1411,4 @@ if (typeof window !== 'undefined') {
   window.getNavModel = getNavModel;
 }
 
-export { State, UserNamesCache, resolveUserNames, NAV_MODEL, getNavModel, getDestinationForRoute, getRouteMeta, getRouteAccess, getSectionTabs, breadcrumbHtml, $, el, fmt, ago, fmtUptime, fmtBytes, formatBrowserLocalTime, showModal, showConfirmDialog, showPromptDialog, closeModal, enhanceModal, toast, showUndoToast, showOfflineBanner, hideOfflineBanner, openOverlay, closeOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm, showOverlayPrompt, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, initIcons, ErrorState, registerShortcut, showShortcutsHelp, showCommandPalette, animateStats, setTextAnimated, closeBackdrop, feedbackBtn };
+export { State, UserNamesCache, resolveUserNames, NAV_MODEL, getNavModel, getDestinationForRoute, getRouteMeta, getRouteAccess, getSectionTabs, breadcrumbHtml, $, el, fmt, ago, fmtUptime, fmtBytes, formatBrowserLocalTime, showModal, showConfirmDialog, showPromptDialog, closeModal, enhanceModal, toast, showUndoToast, showOfflineBanner, hideOfflineBanner, openOverlay, closeOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm, showOverlayPrompt, api, clearApiCache, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, initIcons, ErrorState, registerShortcut, showShortcutsHelp, showCommandPalette, animateStats, setTextAnimated, closeBackdrop, feedbackBtn };

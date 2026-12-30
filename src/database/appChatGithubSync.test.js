@@ -154,6 +154,17 @@ function createMockGithubReleasesServer({
   };
 }
 
+describe('pause after failed chat backups', () => {
+  it('grows with every failure and never passes half an hour', async () => {
+    const { uploadRetryDelayMs } = await import('./appChatGithubSync.js');
+    expect(uploadRetryDelayMs(0)).toBe(0);
+    const delays = [1, 2, 3, 4].map(uploadRetryDelayMs);
+    expect(delays.every((ms, i) => ms > 0 && (i === 0 || ms >= delays[i - 1]))).toBe(true);
+    expect(delays[1]).toBeGreaterThan(delays[0]);
+    expect(uploadRetryDelayMs(50)).toBe(30 * 60 * 1000);
+  });
+});
+
 describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () => {
   const origEnv = { ...process.env };
   let tempDir;

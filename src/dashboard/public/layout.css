@@ -134,6 +134,7 @@
   letter-spacing: 0.05em;
 }
 .user-badge.owner { background: var(--warning-bg); color: var(--warning); border: 1px solid var(--warning-border); }
+[data-theme="light"] .user-badge.owner { color: var(--ds-warning); }
 .user-badge.server_admin { background: var(--accent-glow); color: var(--accent); border: 1px solid var(--border); }
 .user-badge.user { background: var(--success-bg); color: var(--success); border: 1px solid var(--success-border); }
 .user-badge.test { background: var(--warning-bg); color: var(--warning); border: 1px solid var(--warning-border); }

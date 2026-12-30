@@ -51,7 +51,7 @@ void main() {
   test('rewards, invitations and membership', () {
     expect(notificationRoute(n(type: 'reward')), '/guild');
     expect(notificationRoute(n(type: 'invitation')), '/me/invitations');
-    expect(notificationRoute(n(type: 'membership_requests')), '/guild/mine');
+    expect(notificationRoute(n(type: 'membership_requests')), '/me/guild-admin');
     expect(notificationRoute(n(type: 'join_request_decisions')), '/guild/mine');
   });
 

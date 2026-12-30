@@ -299,6 +299,19 @@ describe('/auth/test-login', () => {
     }
   });
 
+  it('keeps a demo session read-only when a broken Bearer header is added', async () => {
+    const demo = jwt.sign({ userId: 'test-1', username: 'test-1', role: 'user', isTestUser: true, managedGuilds: [], sharedGuilds: [] }, JWT_SECRET, { expiresIn: '10m' });
+    for (const authorization of [undefined, 'Bearer not-a-token']) {
+      const res = await fetch(`${baseUrl}/api/wiki/pages/pg1/edit-request`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: `jwt_token=${demo}`, ...(authorization ? { authorization } : {}) },
+        body: JSON.stringify({ new_content: 'x' }),
+      });
+      expect(res.status).toBe(403);
+      expect((await res.json()).isTestUser).toBe(true);
+    }
+  });
+
   it('mints no tenant access: a demo token carrying a guild claim cannot open a guild stream', async () => {
     process.env.DEMO_LOGIN_ENABLED = 'true';
     const login = await fetch(`${baseUrl}/auth/test-login`, { method: 'POST' });
@@ -525,7 +538,7 @@ describe('wiki edit-request / approve base_version conflicts (W1)', () => {
   }
 
   it('rejects a stale edit-request submit with 409 and writes nothing', async () => {
-    h.turso.memoryGet.mockResolvedValue(pageRow);
+    h.turso.memoryGet.mockResolvedValue({ ...pageRow, status: 'published' });
     const res = await fetch(`${baseUrl}/api/wiki/pages/pg1/edit-request`, {
       method: 'POST',
       headers: bearer(signUser({ userId: 'user-9', username: 'Sub', role: 'user' })),
@@ -539,7 +552,7 @@ describe('wiki edit-request / approve base_version conflicts (W1)', () => {
   });
 
   it('stores base_version on a matching submit', async () => {
-    h.turso.memoryGet.mockResolvedValue(pageRow);
+    h.turso.memoryGet.mockResolvedValue({ ...pageRow, status: 'published' });
     const res = await fetch(`${baseUrl}/api/wiki/pages/pg1/edit-request`, {
       method: 'POST',
       headers: bearer(signUser({ userId: 'user-9', username: 'Sub', role: 'user' })),
@@ -556,7 +569,7 @@ describe('wiki edit-request / approve base_version conflicts (W1)', () => {
   });
 
   it('defaults stored base_version to the live version when the client sends none', async () => {
-    h.turso.memoryGet.mockResolvedValue(pageRow);
+    h.turso.memoryGet.mockResolvedValue({ ...pageRow, status: 'published' });
     const res = await fetch(`${baseUrl}/api/wiki/pages/pg1/edit-request`, {
       method: 'POST',
       headers: bearer(signUser({ userId: 'user-9', username: 'Sub', role: 'user' })),

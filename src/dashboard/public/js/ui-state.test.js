@@ -64,12 +64,14 @@ describe('DS6 error state builder', () => {
 });
 
 describe('DS6 offline banner builder', () => {
-  it('announces offline with saved-data copy and role=status', () => {
+  it('announces offline without promising to send changes later, role=status', () => {
     const html = offlineBannerHtml();
     expect(html).toContain('class="ds-banner"');
     expect(html).toContain('role="status"');
     expect(html).toContain('You&#39;re offline');
-    expect(html).toContain('saved data');
+    expect(html).toContain('Saved pages still open');
+    // Only the code list queues changes; everything else asks to try again.
+    expect(html).not.toMatch(/will send/i);
     expect(html).toBe(offlineBannerHtml({ message: OFFLINE_BANNER_DEFAULT }));
   });
 

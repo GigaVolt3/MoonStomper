@@ -648,11 +648,16 @@ class RedeemCodeCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            // The badges move under the code when there is no room beside it.
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.xs,
+              runSpacing: AppSpacing.xs,
               children: <Widget>[
-                Expanded(
-                  child: SelectableText(
+                SelectableText(
                     item.code,
                     onTap: onSelect,
                     style: TextStyle(
@@ -662,9 +667,7 @@ class RedeemCodeCard extends StatelessWidget {
                       letterSpacing: 0.8,
                       decoration: isUsed ? TextDecoration.lineThrough : null,
                     ),
-                  ),
                 ),
-                const SizedBox(width: AppSpacing.xs),
                 Wrap(
                   spacing: AppSpacing.xs,
                   runSpacing: AppSpacing.xs,
@@ -708,6 +711,7 @@ class RedeemCodeCard extends StatelessWidget {
                   ],
                 ),
               ],
+              ),
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(

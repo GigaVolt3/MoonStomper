@@ -364,7 +364,7 @@ async function renderOwnerServers() {
         ${badge(escHtml(g.status), g.status === 'approved' ? 'green' : g.status === 'pending' ? 'yellow' : 'red')}
       </div>
       <div class="flex flex-wrap gap-1">
-        ${Object.entries(mods).filter(([k,v])=>v && ['nameplate','ai'].includes(k)).map(([k]) => badge(escHtml(k), 'blue')).join('') || badge('no modules', 'gray')}
+        ${Object.entries(mods).filter(([k,v])=>v && ['nameplate','ai'].includes(k)).map(([k]) => badge(k === 'ai' ? 'AI chat' : 'Profiles', 'blue')).join('') || badge('No modules', 'gray')}
       </div>
       <div class="flex flex-wrap gap-1 mt-2">
         ${g.status === 'pending' ? `
@@ -976,7 +976,7 @@ async function renderOwnerControls() {
           </select>
         </div>
         <div class="form-group">
-          <label class="form-label">Activity Text</label>
+          <label class="form-label" for="ctrl-activity">Activity Text</label>
           <input class="form-control" id="ctrl-activity" placeholder="Playing..." />
         </div>
         <button class="btn btn-primary w-full" data-click="owner.update-presence"><i data-lucide="refresh-cw" class="icon-sm"></i> Update Presence</button>

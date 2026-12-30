@@ -9,6 +9,9 @@ class TournamentPlayerModel {
   final bool isBye;
   final String label;
 
+  /// The players of a 3v3 team. Empty for a single player.
+  final List<TournamentPlayerModel> members;
+
   const TournamentPlayerModel({
     required this.key,
     this.userId,
@@ -16,10 +19,27 @@ class TournamentPlayerModel {
     this.ign = '',
     this.isBye = false,
     this.label = '',
+    this.members = const <TournamentPlayerModel>[],
   });
+
+  bool get isTeam => members.isNotEmpty;
+
+  /// The short name for buttons and questions, without the Discord name.
+  String get shortName {
+    if (isTeam) return members.map((m) => m.shortName).join(', ');
+    return ign.isNotEmpty ? ign : display;
+  }
+
+  /// The Discord IDs behind a key: three for a team, one for a player.
+  static Set<String> _userIds(String key) => key
+      .split('|')
+      .map((String part) => part.trim().split('§').first)
+      .where((String id) => id.isNotEmpty)
+      .toSet();
 
   String get display {
     if (isBye) return 'BYE';
+    if (isTeam) return shortName;
     if (ign.isNotEmpty && discordName.isNotEmpty && ign.toLowerCase() != discordName.toLowerCase()) {
       return '$ign (@$discordName)';
     }
@@ -35,9 +55,14 @@ class TournamentPlayerModel {
     if (str.isEmpty) return false;
     if (key == str) return true;
     if (userId != null && userId == str) return true;
-    final String myUid = key.contains('§') ? key.split('§')[0] : (userId ?? '');
-    final String otherUid = str.contains('§') ? str.split('§')[0] : str;
-    if (myUid.isNotEmpty && myUid == otherUid) return true;
+    if (key.contains('§') || str.contains('§')) {
+      // A player matches the team they are in. Two teams match only when they
+      // have the same players.
+      final Set<String> mine = _userIds(key);
+      final Set<String> other = _userIds(str);
+      if (other.length == 1 && mine.contains(other.first)) return true;
+      if (mine.length == other.length && mine.containsAll(other)) return true;
+    }
     if (discordName.isNotEmpty && (discordName == str || display == str)) return true;
     if (ign.isNotEmpty && ign == str) return true;
     return false;
@@ -45,6 +70,28 @@ class TournamentPlayerModel {
 
   factory TournamentPlayerModel.fromJson(Map<String, dynamic> json) {
     final String k = json['key']?.toString() ?? '';
+    if (k.contains('|') && k.contains('§')) {
+      final List<dynamic> sent =
+          json['members'] is List ? json['members'] as List<dynamic> : <dynamic>[];
+      return TournamentPlayerModel(
+        key: k,
+        label: json['label']?.toString() ?? '',
+        members: sent.isNotEmpty
+            ? sent
+                .whereType<Map<String, dynamic>>()
+                .map(TournamentPlayerModel.fromJson)
+                .toList()
+            : k.split('|').map((String part) {
+                final List<String> parts = part.trim().split('§');
+                return TournamentPlayerModel(
+                  key: part.trim(),
+                  userId: parts.first,
+                  discordName: parts.length > 1 ? parts[1] : '',
+                  ign: parts.length > 2 ? parts[2] : '',
+                );
+              }).toList(),
+      );
+    }
     final String? uId = json['userId']?.toString();
     final String dName = json['discordName']?.toString() ?? '';
     final String iName = json['ign']?.toString() ?? '';
@@ -84,6 +131,9 @@ class TournamentMatchModel {
   final bool isPlacement;
   final int cooldownUntil;
 
+  /// The number the bracket, Discord and the website show for this match.
+  final int number;
+
   const TournamentMatchModel({
     required this.id,
     this.round = 1,
@@ -94,6 +144,7 @@ class TournamentMatchModel {
     this.isConsolation = false,
     this.isPlacement = false,
     this.cooldownUntil = 0,
+    this.number = 0,
   });
 
   bool get isCompleted => status.toLowerCase() == 'completed';
@@ -123,6 +174,7 @@ class TournamentMatchModel {
       cooldownUntil: (json['cooldown_until'] as num?)?.toInt() ??
           (json['cooldownUntil'] as num?)?.toInt() ??
           0,
+      number: (json['match_number'] as num?)?.toInt() ?? 0,
     );
   }
 }

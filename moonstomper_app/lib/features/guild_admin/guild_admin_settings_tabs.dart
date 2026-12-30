@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
-import '../../state/auth_controller.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
@@ -27,7 +26,8 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
   final Map<String, dynamic> joiningPolicy;
   final bool isLoadingRequests;
   final List<dynamic> joinRequests;
-  final ValueChanged<String> onUpdatePolicy;
+  /// Null while the current rule is unknown: nothing can be chosen then.
+  final ValueChanged<String>? onUpdatePolicy;
   final VoidCallback onRefreshRequests;
   final ValueChanged<String> onApproveRequest;
   final ValueChanged<String> onRejectRequest;
@@ -37,7 +37,7 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final String currentPolicy =
-        joiningPolicy['policy']?.toString() ?? 'request_to_join';
+        joiningPolicy['policy']?.toString() ?? '';
     final List<dynamic> sortedRequests = sortByDateDesc<dynamic>(
       joinRequests,
       date: (dynamic r) => r is Map
@@ -68,7 +68,9 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 6),
                     Text(
-                      'Choose how new members get into this server.',
+                      onUpdatePolicy == null
+                          ? 'The current rule could not be loaded. Refresh to try again.'
+                          : 'Choose how new members get into this server.',
                       style: AppTypography.body13Secondary,
                     ),
                     const SizedBox(height: 16),
@@ -79,8 +81,10 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                           'New members send a request with their in-game name. An admin approves it.'),
                       value: 'request_to_join',
                       groupValue: currentPolicy,
-                      onChanged: (val) =>
-                          val != null ? onUpdatePolicy(val) : null,
+                      onChanged: onUpdatePolicy == null
+                          ? null
+                          : (val) =>
+                              val != null ? onUpdatePolicy!(val) : null,
                     ),
                     RadioListTile<String>(
                       title: const Text('Open to everyone'),
@@ -88,8 +92,10 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                           'Any verified user can join the server instantly without admin approval.'),
                       value: 'allow_automatically',
                       groupValue: currentPolicy,
-                      onChanged: (val) =>
-                          val != null ? onUpdatePolicy(val) : null,
+                      onChanged: onUpdatePolicy == null
+                          ? null
+                          : (val) =>
+                              val != null ? onUpdatePolicy!(val) : null,
                     ),
                     RadioListTile<String>(
                       title:
@@ -98,8 +104,10 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                           'Do not accept new members. The server is hidden or shown as closed in Discover.'),
                       value: 'disable_joining',
                       groupValue: currentPolicy,
-                      onChanged: (val) =>
-                          val != null ? onUpdatePolicy(val) : null,
+                      onChanged: onUpdatePolicy == null
+                          ? null
+                          : (val) =>
+                              val != null ? onUpdatePolicy!(val) : null,
                     ),
                   ],
                 ),
@@ -133,7 +141,7 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                   icon: Icons.how_to_reg,
                   title: 'No pending requests',
                   message:
-                      'All membership requests have been reviewed or none are currently pending.',
+                      'New requests to join the server or the guild appear here.',
                 )
               else
                 ListView.separated(
@@ -144,14 +152,12 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                   itemBuilder: (context, idx) {
                     final dynamic req = sortedRequests[idx];
                     final String reqId = req['id']?.toString() ?? '';
-                    final String userId = req['userId']?.toString() ?? '';
-                    final String username =
-                        req['username']?.toString() ?? userId;
-                    final String reason =
-                        req['reason']?.toString() ?? 'No note provided';
+                    final String name = req['name']?.toString() ?? '';
+                    final String about = req['about']?.toString() ?? '';
+                    final String reason = req['reason']?.toString() ?? '';
                     final String status =
                         req['status']?.toString() ?? 'pending';
-                    final String createdAt = req['createdAt']?.toString() ?? '';
+                    final int? createdAt = parseListDateMs(req['createdAt']);
 
                     return AppCard(
                       child: Row(
@@ -174,7 +180,7 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                                       WrapCrossAlignment.center,
                                   children: [
                                     Text(
-                                      username,
+                                      name,
                                       style: AppTypography.heading15Bold,
                                     ),
                                     AppBadge(
@@ -185,15 +191,19 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                                               ? AppBadgeVariant.crimson
                                               : AppBadgeVariant.gold),
                                     ),
-                                    if (DateTime.tryParse(createdAt) != null)
+                                    if (createdAt != null)
                                       Text(
                                         Formatters.timeAgo(
-                                            DateTime.tryParse(createdAt)),
+                                            DateTime.fromMillisecondsSinceEpoch(
+                                                createdAt)),
                                         style: AppTypography.caption11Muted,
                                       ),
                                   ],
                                 ),
                                 const SizedBox(height: 6),
+                                if (about.isNotEmpty)
+                                  Text(about,
+                                      style: AppTypography.body13Secondary),
                                 if (reason.trim().isNotEmpty) Text(
                                   'Note: $reason',
                                   style: AppTypography.body13Secondary,
@@ -265,7 +275,8 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
   final bool isSavingPolicy;
   final void Function(String key, bool value) onTogglePolicy;
   final void Function(String? mode) onPolicyModeChanged;
-  final VoidCallback onSavePolicy;
+  /// Null while the saved policy is unknown, so defaults never replace it.
+  final VoidCallback? onSavePolicy;
 
   @override
   Widget build(BuildContext context) {
@@ -293,7 +304,9 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Configure server-wide default announcement rules and administrative pings. These policies govern automated bot broadcasts.',
+                      onSavePolicy == null
+                          ? 'The saved policy could not be loaded. Open this page again to try once more.'
+                          : 'What the bot announces in this server, and when it pings admins.',
                       style: AppTypography.body13Secondary,
                     ),
                     const SizedBox(height: 16),
@@ -302,30 +315,36 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
                       subtitle: const Text(
                           'Dispatch scheduled raid and guild event announcements to members.'),
                       value: policy['eventsEnabled'] != false,
-                      onChanged: (v) => onTogglePolicy('eventsEnabled', v),
+                      onChanged: onSavePolicy == null
+                          ? null
+                          : (v) => onTogglePolicy('eventsEnabled', v),
                     ),
                     SwitchListTile(
                       title: const Text('Tournament & bracket alerts'),
                       subtitle: const Text(
                           'Broadcast tournament round pairings, match progress, and results.'),
                       value: policy['tournamentsEnabled'] != false,
-                      onChanged: (v) => onTogglePolicy('tournamentsEnabled', v),
+                      onChanged: onSavePolicy == null
+                          ? null
+                          : (v) => onTogglePolicy('tournamentsEnabled', v),
                     ),
                     SwitchListTile(
                       title: const Text('Admin join request alerts'),
                       subtitle: const Text(
                           'Ping server administrators when a prospective member submits a join request.'),
                       value: policy['adminJoinRequestsEnabled'] != false,
-                      onChanged: (v) =>
-                          onTogglePolicy('adminJoinRequestsEnabled', v),
+                      onChanged: onSavePolicy == null
+                          ? null
+                          : (v) => onTogglePolicy('adminJoinRequestsEnabled', v),
                     ),
                     SwitchListTile(
                       title: const Text('System & maintenance broadcasts'),
                       subtitle: const Text(
                           'Deliver bot gateway status updates and maintenance notices.'),
                       value: policy['systemAnnouncementsEnabled'] != false,
-                      onChanged: (v) =>
-                          onTogglePolicy('systemAnnouncementsEnabled', v),
+                      onChanged: onSavePolicy == null
+                          ? null
+                          : (v) => onTogglePolicy('systemAnnouncementsEnabled', v),
                     ),
                     const SizedBox(height: 16),
                     const Divider(),
@@ -340,7 +359,8 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
                       value: 'recommended',
                       groupValue: policy['policyMode']?.toString() ??
                           'recommended',
-                      onChanged: (v) => onPolicyModeChanged(v),
+                      onChanged:
+                          onSavePolicy == null ? null : onPolicyModeChanged,
                     ),
                     RadioListTile<String>(
                       title: const Text('Enforced (server mandate)'),
@@ -349,7 +369,8 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
                       value: 'forced',
                       groupValue: policy['policyMode']?.toString() ??
                           'recommended',
-                      onChanged: (v) => onPolicyModeChanged(v),
+                      onChanged:
+                          onSavePolicy == null ? null : onPolicyModeChanged,
                     ),
                     const SizedBox(height: 16),
                     Align(
@@ -373,19 +394,37 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
   }
 }
 
+/// The features of a server, with the same names as on the website.
+const Map<String, (String, String)> kGuildModules = <String, (String, String)>{
+  'nameplate': (
+    'Profiles',
+    'Player profiles, levels and weekly points.',
+  ),
+  'ai': (
+    'AI chat',
+    'Members can talk to the bot. Needs a Groq key in Settings.',
+  ),
+};
+
 class GuildAdminModulesTab extends StatelessWidget {
   const GuildAdminModulesTab({
     super.key,
     required this.modules,
+    required this.requests,
+    required this.isOwner,
     required this.onToggleModule,
     required this.onRequestModule,
     required this.onResolveModule,
   });
 
   final Map<String, dynamic> modules;
+
+  /// Features an admin asked for and the bot owner has not decided yet.
+  final List<String> requests;
+  final bool isOwner;
   final void Function(String key, bool value) onToggleModule;
-  final VoidCallback onRequestModule;
-  final VoidCallback onResolveModule;
+  final void Function(String key, String label) onRequestModule;
+  final void Function(String key, bool approve) onResolveModule;
 
   @override
   Widget build(BuildContext context) {
@@ -397,74 +436,87 @@ class GuildAdminModulesTab extends StatelessWidget {
           child: AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Guild feature modules',
+              children: <Widget>[
+                const Text('Server features',
                     style:
                         TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
                 const SizedBox(height: 6),
                 Text(
-                  'Enable or disable MoonStomper capabilities specifically for this server.',
+                  isOwner
+                      ? 'Turn features on or off for this server.'
+                      : 'You can switch profiles yourself. The bot owner decides about AI chat.',
                   style: AppTypography.body13Secondary,
                 ),
-                const SizedBox(height: 20),
-                SwitchListTile(
-                  title: const Text('AI chatbot & knowledge engine'),
-                  subtitle: const Text(
-                      'Allow members to chat with Groq LLM in approved channels.'),
-                  value: modules['ai_chat'] == true,
-                  onChanged: (val) => onToggleModule('ai_chat', val),
-                ),
-                const Divider(),
-                SwitchListTile(
-                  title: const Text('Profiles'),
-                  subtitle: const Text(
-                      'Enable /profile commands, weapon arsenals, and inner ways.'),
-                  value: modules['nameplates'] == true,
-                  onChanged: (val) => onToggleModule('nameplates', val),
-                ),
-                const Divider(),
-                SwitchListTile(
-                  title: const Text('Guild raid events & tournaments'),
-                  subtitle: const Text(
-                      'Enable scheduled raid signups, 3v3 brackets, and reminders.'),
-                  value: modules['events'] == true,
-                  onChanged: (val) => onToggleModule('events', val),
-                ),
-                const Divider(),
-                SwitchListTile(
-                  title: const Text('Push notifications & mention alerts'),
-                  subtitle: const Text(
-                      'Deliver real-time mobile push notifications for guild tags.'),
-                  value: modules['notifications'] == true,
-                  onChanged: (val) => onToggleModule('notifications', val),
-                ),
-                const Divider(),
-                const Text('Module access',
-                    style: AppTypography.heading15Bold),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  children: <Widget>[
-                    AppButton(
-                      label: 'Request a module',
-                      icon: Icons.outbound,
-                      variant: AppButtonVariant.outline,
-                      onPressed: onRequestModule,
-                    ),
-                    if (AuthController.instance.user?.isOwner == true)
-                      AppButton(
-                        label: 'Resolve request (owner)',
-                        icon: Icons.fact_check,
-                        variant: AppButtonVariant.outline,
-                        onPressed: onResolveModule,
-                      ),
-                  ],
-                ),
+                const SizedBox(height: 12),
+                for (final MapEntry<String, (String, String)> module
+                    in kGuildModules.entries)
+                  _row(module.key, module.value.$1, module.value.$2),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _row(String key, String label, String description) {
+    final bool enabled = modules[key] == true;
+    final bool requested = !enabled && requests.contains(key);
+    if (isOwner || key == 'nameplate') {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(label),
+            subtitle: Text(description),
+            value: enabled,
+            onChanged: (bool value) => onToggleModule(key, value),
+          ),
+          if (isOwner && requested)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                const Text('A server admin asked for this.'),
+                AppButton(
+                  label: 'Approve',
+                  onPressed: () => onResolveModule(key, true),
+                ),
+                AppButton(
+                  label: 'Reject',
+                  variant: AppButtonVariant.outline,
+                  onPressed: () => onResolveModule(key, false),
+                ),
+              ],
+            ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(label),
+          subtitle: Text(description),
+          trailing: enabled
+              ? const AppBadge(label: 'On', variant: AppBadgeVariant.jade)
+              : requested
+                  ? const AppBadge(
+                      label: 'Requested', variant: AppBadgeVariant.warning)
+                  : const AppBadge(
+                      label: 'Off', variant: AppBadgeVariant.muted),
+        ),
+        if (!enabled && !requested)
+          AppButton(
+            label: 'Ask the bot owner',
+            icon: Icons.outbound,
+            variant: AppButtonVariant.outline,
+            onPressed: () => onRequestModule(key, label),
+          ),
+      ],
     );
   }
 }

@@ -694,8 +694,8 @@ body {
   --ds-accent-soft: rgba(161, 74, 8, 0.10);
   --ds-success: #046C4E;
   --ds-success-soft: rgba(4, 120, 87, 0.10);
-  --ds-warning: #C2410C;
-  --ds-warning-soft: rgba(194, 65, 12, 0.10);
+  --ds-warning: #9A3412;
+  --ds-warning-soft: rgba(154, 52, 18, 0.10);
   --ds-danger: #B91C1C;
   --ds-on-danger: #FFFFFF;
   --ds-danger-soft: rgba(185, 28, 28, 0.09);
@@ -722,8 +722,8 @@ body {
     --ds-accent-soft: rgba(161, 74, 8, 0.10);
     --ds-success: #046C4E;
     --ds-success-soft: rgba(4, 120, 87, 0.10);
-    --ds-warning: #C2410C;
-    --ds-warning-soft: rgba(194, 65, 12, 0.10);
+    --ds-warning: #9A3412;
+    --ds-warning-soft: rgba(154, 52, 18, 0.10);
     --ds-danger: #B91C1C;
     --ds-on-danger: #FFFFFF;
     --ds-danger-soft: rgba(185, 28, 28, 0.09);

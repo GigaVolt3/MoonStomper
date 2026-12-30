@@ -465,6 +465,10 @@ class OwnerControlsTab extends StatelessWidget {
   }
 }
 
+DateTime? _fromMillis(dynamic value) => value is num && value > 0
+    ? DateTime.fromMillisecondsSinceEpoch(value.toInt())
+    : null;
+
 Widget _statCard(String title, String value, Color color) {
   return AppCard(
     child: Column(
@@ -574,13 +578,13 @@ class OwnerInsightsTab extends StatelessWidget {
                             style: AppTypography.heading16Bold),
                         const SizedBox(height: 8),
                         Text(
-                          'State: ${OwnerParsers.text(syncStatus, 'status', 'unknown')}',
+                          'State: ${OwnerParsers.text(OwnerParsers.syncOf(syncStatus, 'memory'), 'status', 'unknown')}',
                         ),
                         Text(
-                          'Last updated: ${OwnerParsers.text(syncStatus, 'lastSync', '—')}',
+                          'Last updated: ${Formatters.timeAgo(DateTime.tryParse(OwnerParsers.text(OwnerParsers.syncOf(syncStatus, 'memory'), 'lastSync', '')) ?? _fromMillis(OwnerParsers.syncOf(syncStatus, 'memory')['lastSync']))}',
                         ),
                         Text(
-                          'Failures (7d): ${OwnerParsers.text(botAnalytics, 'failures7d', '0')}',
+                          'Failed commands in 7 days: ${OwnerParsers.recentFailures(botAnalytics)}',
                         ),
                         Text(
                           'Version: ${formatVersionLabel(systemStats['version'])}',

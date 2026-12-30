@@ -141,8 +141,10 @@ class _OwnerScreenState extends State<OwnerScreen>
           _isLoadingStorage = false;
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _isLoadingStorage = false);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoadingStorage = false);
+      _ownerToast('The files could not be loaded. $e', isError: true);
     }
   }
 
@@ -201,21 +203,18 @@ class _OwnerScreenState extends State<OwnerScreen>
         body: <String, dynamic>{'ids': _selectedFileIds.toList()},
       );
       if (!mounted) return;
-      final List<dynamic> skipped =
-          res is Map && res['skippedReferenced'] is List
-              ? res['skippedReferenced'] as List<dynamic>
-              : const <dynamic>[];
+      final List<String> skipped = OwnerParsers.keptFileIds(res);
       final int deleted =
           res is Map ? ((res['deletedCount'] as num?)?.toInt() ?? 0) : 0;
       setState(() {
         _selectedFileIds
           ..clear()
-          ..addAll(skipped.map((e) => '$e'));
+          ..addAll(skipped);
       });
       await _loadStorageData();
       _ownerToast(skipped.isEmpty
           ? 'Selected assets removed.'
-          : 'Removed $deleted. ${skipped.length} still in use and kept.');
+          : '$deleted removed. ${skipped.length} ${skipped.length == 1 ? 'file is' : 'files are'} still in use and stayed.');
     } catch (e) {
       _ownerToast('Bulk delete failed: $e', isError: true);
     }
@@ -295,10 +294,15 @@ class _OwnerScreenState extends State<OwnerScreen>
     if (!confirm || !mounted) return;
 
     try {
-      await ApiClient.instance.delete(ApiEndpoints.ownerStorageFile(id));
+      final dynamic res =
+          await ApiClient.instance.delete(ApiEndpoints.ownerStorageFile(id));
+      final bool kept = res is Map && res['referenced'] == true;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('"$filename" removed from GitHub storage.')),
+          SnackBar(
+              content: Text(kept
+                  ? '"$filename" is still used somewhere else, so the file stayed.'
+                  : '"$filename" removed from GitHub storage.')),
         );
       }
       await _loadStorageData();

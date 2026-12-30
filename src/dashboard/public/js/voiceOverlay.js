@@ -3,6 +3,7 @@
 // website. Reads state from window.MoonVoiceDock; never opens its own room.
 
 import { escapeHtml } from './render-safe.js';
+import { loadNotificationSettings } from './notificationSettings.js';
 
 const IS_EMBEDDED = typeof window !== 'undefined' && window.parent !== window;
 const POS_KEY = 'moon_voice_overlay_pos';
@@ -31,10 +32,7 @@ function loadPrefs() {
 
 async function fetchPrefs() {
   try {
-    const res = await fetch('/api/notifications/settings', { credentials: 'include' });
-    if (!res.ok) return;
-    const data = await res.json().catch(() => null);
-    const vo = data?.settings?.voiceOverlay;
+    const vo = (await loadNotificationSettings())?.voiceOverlay;
     if (vo && typeof vo === 'object') {
       prefs.enabled = vo.enabled !== false;
       prefs.inAppEnabled = vo.inAppEnabled !== false;
@@ -199,7 +197,15 @@ function mount() {
     }
   });
   observer.observe(root, { childList: true, subtree: true });
-  window.addEventListener('moonvoice:change', render);
+  // Only people in a voice channel see the overlay, so the saved settings are
+  // read when the first call starts, not on every page (or for guests).
+  let prefsAsked = false;
+  window.addEventListener('moonvoice:change', () => {
+    render();
+    if (prefsAsked || !state()?.active) return;
+    prefsAsked = true;
+    fetchPrefs().then(render).catch(() => {});
+  });
   window.addEventListener('moonvoice:prefs', (event) => {
     const vo = event.detail;
     if (vo && typeof vo === 'object') Object.assign(prefs, vo);
@@ -211,7 +217,6 @@ function mount() {
     render();
   });
   window.addEventListener('resize', () => { if (root) applyPosition(); });
-  fetchPrefs().then(render).catch(() => {});
   render();
 }
 

@@ -97,7 +97,7 @@ export function buildAnnouncementPayload({ campaign, perItem, registerUrl }) {
     });
   }
   if (!perItem?.length) {
-    embed.addFields({ name: 'No reward items yet', value: 'An admin can add rewards with /reward add-item or the dashboard.', inline: false });
+    embed.addFields({ name: 'No reward items yet', value: 'An admin can add rewards from the dashboard (`/reward`).', inline: false });
   }
 
   const components = [];

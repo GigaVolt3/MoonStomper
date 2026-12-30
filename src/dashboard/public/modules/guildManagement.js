@@ -98,7 +98,7 @@ async function renderGuildSelect() {
     card.setAttribute('aria-label', `Manage ${g.name}`);
     const modules = g.modules || {};
     const managedModules = ['nameplate', 'ai'];
-    const modList = Object.entries(modules).filter(([k,v]) => v && managedModules.includes(k)).map(([k]) => badge(escHtml(k), 'blue')).join(' ');
+    const modList = Object.entries(modules).filter(([k,v]) => v && managedModules.includes(k)).map(([k]) => badge(escHtml(moduleLabel(k)), 'blue')).join(' ');
     card.innerHTML = `
       <div class="guild-card-header">
         ${g.icon ? `<img src="${escHtml(g.icon)}" class="guild-icon" alt="${escHtml(g.name)}" />` : `<div class="guild-icon">${escHtml(((g.name || '?').trim().charAt(0) || '?').toUpperCase())}</div>`}
@@ -240,20 +240,64 @@ async function openServerDiscoveryModal() {
 
 /* ── Join requests (Overview + Members > Joining) ──────────────────── */
 
+// Two kinds of request reach an admin: people who are not in the Discord server
+// yet, and members of it who ask to be accepted into the guild (needed for
+// weekly rewards). Both are answered in the same list.
+async function loadWaitingRequests() {
+  const [joinRes, guildRes] = await Promise.all([
+    api(`/api/guild/${State.currentGuildId}/join-requests`).catch(() => null),
+    api(`/api/guilds/${State.currentGuildId}/rewards/memberships?status=pending`).catch(() => null),
+  ]);
+  const waiting = [
+    ...(joinRes?.requests || []).filter((r) => r.status === 'pending').map((r) => ({
+      kind: 'server',
+      id: r.id,
+      name: r.requester?.ign || r.requester?.username || r.userId,
+      note: r.reason || '',
+      createdAt: r.createdAt,
+    })),
+    ...(guildRes?.memberships || []).filter((m) => m.status === 'pending').map((m) => ({
+      kind: 'guild',
+      id: m.user_id,
+      name: m.ign_snapshot || m.username || m.user_id,
+      note: '',
+      createdAt: m.requested_at,
+    })),
+  ];
+  return {
+    loaded: Boolean(joinRes && guildRes),
+    waiting: sortNewestFirst(waiting, (r) => firstDateMs(r, ['createdAt']), (r) => `${r.kind}:${r.id}`),
+  };
+}
+
 function joinRequestRowHtml(r) {
+  const what = r.kind === 'guild' ? 'Wants to be accepted into the guild' : 'Wants to join the Discord server';
   return `<div class="card manage-list-row">
     <div style="min-width:0">
-      <div style="font-weight:600;">${escHtml(r.username || r.userId)}</div>
-      <div class="text-secondary" style="font-size:var(--fs-82);">Note: "${escHtml(r.reason || 'None')}" &middot; ${ago(r.createdAt)}</div>
+      <div style="font-weight:600;overflow-wrap:anywhere;">${escHtml(r.name)}</div>
+      <div class="text-secondary" style="font-size:var(--fs-82);">${what} &middot; ${ago(r.createdAt)}</div>
+      ${r.note ? `<div class="text-secondary" style="font-size:var(--fs-82);overflow-wrap:anywhere;">Note: ${escHtml(r.note)}</div>` : ''}
     </div>
     <div class="flex gap-2">
-      <button class="btn btn-secondary btn-sm" type="button" data-join-approve="${escHtml(r.id)}">Approve</button>
-      <button class="btn btn-ghost btn-sm" type="button" data-join-reject="${escHtml(r.id)}">Decline</button>
+      <button class="btn btn-secondary btn-sm" type="button" data-join-approve="${escHtml(r.id)}" data-join-kind="${r.kind}" aria-label="Approve ${escHtml(r.name)}">Approve</button>
+      <button class="btn btn-ghost btn-sm" type="button" data-join-reject="${escHtml(r.id)}" data-join-kind="${r.kind}" aria-label="Decline ${escHtml(r.name)}">Decline</button>
     </div>
   </div>`;
 }
 
-async function approveJoinRequest(requestId) {
+function reviewGuildMember(userId, body) {
+  return api(`/api/guilds/${State.currentGuildId}/rewards/memberships/${encodeURIComponent(userId)}/review`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+async function approveJoinRequest(requestId, kind) {
+  if (kind === 'guild') {
+    const reviewed = await reviewGuildMember(requestId, { approve: true });
+    toast(reviewed?.membership ? 'Member accepted into the guild.' : 'Could not accept the member. Try again.', reviewed?.membership ? 'success' : 'error');
+    return Boolean(reviewed?.membership);
+  }
   const res = await api(`/api/guild/${State.currentGuildId}/join-requests/${requestId}/approve`, { method: 'POST', body: '{}' });
   if (res && res.success) {
     toast(res.inviteUrl ? 'Request approved. Invite link generated.' : 'Request approved.', 'success');
@@ -263,16 +307,21 @@ async function approveJoinRequest(requestId) {
   return false;
 }
 
-async function declineJoinRequest(requestId) {
+async function declineJoinRequest(requestId, kind) {
   const entered = await showOverlayPrompt({
     title: 'Decline this request',
     label: 'Reason for declining (optional)',
-    helpText: 'The player reads this reason in their notification.',
+    helpText: kind === 'guild' ? 'The player sees this reason on their guild page and can ask again.' : 'The player reads this reason in their notification.',
     confirmLabel: 'Decline request',
     variant: 'sheet',
     multiline: true,
   });
   if (entered === null) return false;
+  if (kind === 'guild') {
+    const reviewed = await reviewGuildMember(requestId, { approve: false, reason: entered || null });
+    toast(reviewed?.membership ? 'Request declined.' : 'Could not decline the request. Try again.', reviewed?.membership ? 'success' : 'error');
+    return Boolean(reviewed?.membership);
+  }
   const res = await api(`/api/guild/${State.currentGuildId}/join-requests/${requestId}/reject`, {
     method: 'POST',
     body: JSON.stringify({ reason: entered || '' }),
@@ -289,7 +338,7 @@ function wireJoinRequestButtons(scope, refresh) {
   scope.querySelectorAll('[data-join-approve]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       btn.disabled = true;
-      const ok = await approveJoinRequest(btn.dataset.joinApprove);
+      const ok = await approveJoinRequest(btn.dataset.joinApprove, btn.dataset.joinKind);
       if (ok) { if (refresh) await refresh(); }
       else btn.disabled = false;
     });
@@ -297,7 +346,7 @@ function wireJoinRequestButtons(scope, refresh) {
   scope.querySelectorAll('[data-join-reject]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       btn.disabled = true;
-      const ok = await declineJoinRequest(btn.dataset.joinReject);
+      const ok = await declineJoinRequest(btn.dataset.joinReject, btn.dataset.joinKind);
       if (ok) { if (refresh) await refresh(); }
       else btn.disabled = false;
     });
@@ -309,9 +358,9 @@ function wireJoinRequestButtons(scope, refresh) {
 async function renderGuildOverview() {
   if (!State.currentGuildId) { toast('Select a server first', 'info'); navigate('guild-select'); return; }
   setLoading();
-  const [data, requestsRes, rosterRes] = await Promise.all([
+  const [data, requests, rosterRes] = await Promise.all([
     api(`/api/guild/${State.currentGuildId}/overview`),
-    api(`/api/guild/${State.currentGuildId}/join-requests`).catch(() => null),
+    loadWaitingRequests(),
     api(`/api/guilds/${State.currentGuildId}/activity/roster`).catch(() => null),
   ]);
   if (!pageStillActive(['manage-overview', 'guild-overview'])) return;
@@ -327,12 +376,7 @@ async function renderGuildOverview() {
   const g = data.guild;
   const s = data.stats;
   const mods = data.approval.modules || {};
-  const joinRequests = requestsRes?.requests || [];
-  const pendingRequests = sortNewestFirst(
-    joinRequests.filter((r) => r.status === 'pending'),
-    (r) => firstDateMs(r, ['createdAt', 'created_at', 'timestamp', 'updatedAt']),
-    (r) => String(r?.id ?? '')
-  );
+  const pendingRequests = requests.waiting;
   const rst = rosterRes?.stats || null;
   const rfoot = rosterRes?.footer || {};
   const rosterMembers = rosterRes?.members || [];
@@ -408,11 +452,11 @@ async function renderGuildOverview() {
         <h3 id="overview-join-title">Join requests</h3>
         ${pendingRequests.length
           ? `<span class="chip chip-warning" data-waiting-count aria-label="${pendingRequests.length} join requests waiting">${pendingRequests.length} waiting</span>`
-          : '<span class="chip chip-muted">None</span>'}
+          : `<span class="chip chip-muted">${requests.loaded ? 'None' : 'Not loaded'}</span>`}
       </div>
       ${pendingRequests.length
         ? `<div class="flex flex-col gap-2">${pendingRequests.map((r) => joinRequestRowHtml(r)).join('')}</div>`
-        : '<p class="manage-purpose" style="margin:0;">No one is waiting</p>'}
+        : `<p class="manage-purpose" style="margin:0;">${requests.loaded ? 'No one is waiting' : 'The requests could not be loaded. Reload the page to try again.'}</p>`}
     </section>`;
 
   container.innerHTML = `
@@ -422,7 +466,7 @@ async function renderGuildOverview() {
       name: g.name,
       memberCountLabel: fmt(g.memberCount),
       approvalStatus: data.approval.status,
-      modules: Object.entries(mods).filter(([k, v]) => v && ['nameplate', 'ai'].includes(k)).map(([k]) => k),
+      modules: Object.entries(mods).filter(([k, v]) => v && ['nameplate', 'ai'].includes(k)).map(([k]) => moduleLabel(k)),
     })}
 
     <div class="grid-4 grid-stats-compact mb-2">
@@ -434,7 +478,7 @@ async function renderGuildOverview() {
 
     <section class="card manage-attention mb-4" aria-labelledby="manage-attention-title">
       <div class="manage-section-head">
-        <h3 id="manage-attention-title">Needs attention</h3>
+        <h3 id="manage-attention-title">Server setup</h3>
       </div>
       <div class="manage-attention-row">
         <div>
@@ -554,10 +598,10 @@ function channelSelectOptions(channels, selected, noneLabel = 'No channel') {
 
 async function renderMembersJoining(panel) {
   panel.innerHTML = '<div class="loading-spinner-wrap"><div class="loading-spinner"></div><p>Loading joining settings…</p></div>';
-  const [policyRes, channelsRes, requestsRes] = await Promise.all([
+  const [policyRes, channelsRes, requests] = await Promise.all([
     api(`/api/guild/${State.currentGuildId}/joining-policy`),
     api(`/api/guild/${State.currentGuildId}/channels-and-roles`).catch(() => null),
-    api(`/api/guild/${State.currentGuildId}/join-requests`).catch(() => null),
+    loadWaitingRequests(),
   ]);
   if (!panel.isConnected) return;
   if (!policyRes) {
@@ -569,21 +613,17 @@ async function renderMembersJoining(panel) {
   const rulesText = policyRes.rules_text || '';
   const autoChannel = policyRes.auto_invite_channel_id || '';
   const channels = Array.isArray(channelsRes?.channels) ? channelsRes.channels : null;
-  const requests = requestsRes?.requests || [];
-  const pending = sortNewestFirst(
-    requests.filter((r) => r.status === 'pending'),
-    (r) => firstDateMs(r, ['createdAt', 'created_at', 'timestamp', 'updatedAt']),
-    (r) => String(r?.id ?? '')
-  );
+  const pending = requests.waiting;
+  if (requests.loaded) panel.dispatchEvent(new CustomEvent('requests:count', { detail: pending.length }));
 
   panel.innerHTML = `
     <p class="manage-purpose">Choose how new members join, what they agree to, and where approved members are sent.</p>
     <section class="card mb-3" aria-labelledby="joining-requests-title">
       <div class="manage-section-head">
         <h3 id="joining-requests-title">Requests (${pending.length})</h3>
-        ${pending.length ? '<span class="chip chip-warning">Waiting</span>' : '<span class="chip chip-muted">None waiting</span>'}
+        ${pending.length ? '<span class="chip chip-warning">Waiting</span>' : `<span class="chip chip-muted">${requests.loaded ? 'None waiting' : 'Not loaded'}</span>`}
       </div>
-      ${pending.length ? `<div class="flex flex-col gap-2">${pending.map((r) => joinRequestRowHtml(r)).join('')}</div>` : emptyCard('No pending requests', 'No pending membership requests for this server. New requests will appear here.', '<button class="btn btn-secondary btn-sm" type="button" data-click="guild.navigate" data-route="manage-overview">Back to Overview</button>')}
+      ${pending.length ? `<div class="flex flex-col gap-2">${pending.map((r) => joinRequestRowHtml(r)).join('')}</div>` : emptyCard(requests.loaded ? 'No pending requests' : 'The requests could not be loaded', requests.loaded ? 'New requests to join the server or the guild appear here.' : 'Check your connection and reload the page.', '<button class="btn btn-secondary btn-sm" type="button" data-click="guild.navigate" data-route="manage-overview">Back to Overview</button>')}
       <p class="field-hint mt-2">Declining asks for a reason first, so the player knows what to fix.</p>
     </section>
     <section class="card mb-3" aria-labelledby="joining-policy-title">
@@ -660,9 +700,9 @@ async function renderGuildMembers() {
       attrs: { rel: 'noopener' },
     }),
   });
-  const pendingRes = await api(`/api/guild/${State.currentGuildId}/join-requests`).catch(() => null);
+  const waitingRes = await loadWaitingRequests();
   if (!pageStillActive(['manage-members', 'guild-members'])) return;
-  const pendingCount = (pendingRes?.requests || []).filter((r) => r.status === 'pending').length;
+  let pendingCount = waitingRes.waiting.length;
   container.innerHTML = `
     <div id="members-tabs">${membersTabsHtml(active, pendingCount)}</div>
     <div id="members-panel" role="tabpanel" aria-labelledby="members-tab-${active}"></div>
@@ -670,6 +710,13 @@ async function renderGuildMembers() {
   container.prepend(header);
   const panel = document.getElementById('members-panel');
   const tabsHost = document.getElementById('members-tabs');
+  // The number on the Joining tab follows every answer given in the panel.
+  panel.addEventListener('requests:count', (event) => {
+    if (event.detail === pendingCount) return;
+    pendingCount = event.detail;
+    tabsHost.innerHTML = membersTabsHtml(active, pendingCount);
+    wireTabs();
+  });
 
   async function paint(next) {
     active = next;
@@ -705,6 +752,10 @@ async function renderGuildMembers() {
 }
 
 /* ── Modules ────────────────────────────────────────────────────────── */
+
+function moduleLabel(key) {
+  return MODULE_DEFS.find((m) => m.key === key)?.label || key;
+}
 
 const MODULE_DEFS = [
   { key: 'nameplate', label: 'Profiles', desc: 'Player profiles, levels and weekly points.' },
@@ -826,7 +877,7 @@ async function renderGuildNotifications() {
           </label>
           <label class="manage-radio">
             <input type="radio" name="manage-policy-mode" value="forced" ${mode === 'forced' ? 'checked' : ''}>
-            <span><strong>Enforced</strong><span class="manage-radio-desc">The server default is the minimum. Members cannot lower these categories.</span></span>
+            <span><strong>Enforced</strong><span class="manage-radio-desc">Members cannot turn these categories off for this server. Do not disturb and quiet hours still work.</span></span>
           </label>
         </div>
         <p class="field-hint">Enforcement is saved with the policy. Every member can still mute direct messages.</p>

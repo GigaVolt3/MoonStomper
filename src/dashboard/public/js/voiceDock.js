@@ -978,6 +978,8 @@ async function leave() {
 
 async function joinRoom({ room, label, kind, conversationId = null, guildId = null, channelId = null }, { prevPeerId = null } = {}) {
   if (!room) return;
+  // A second tap while the first one still connects would join twice.
+  if (state.connecting) return;
   if (typeof RTCPeerConnection === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
     announce('WebRTC voice is not supported in this browser.', true);
     return;
